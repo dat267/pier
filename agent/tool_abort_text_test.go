@@ -120,3 +120,20 @@ func TestAbortedToolBatchAnswersEveryCall(t *testing.T) {
 		})
 	}
 }
+
+// An aborted run answers a call to an unknown tool "Operation aborted", not
+// "Tool X not found": prepareToolCall checks the signal before it looks the tool
+// up (agent-loop.ts, v1.6.0 faac5858, #9986).
+func TestAbortedUnknownToolReportsAbort(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	call := ai.ToolCall{ID: "a", Name: "missing", Arguments: json.RawMessage(`{}`)}
+	message := &ai.AssistantMessage{API: ai.APIAnthropicMessages, Provider: "anthropic", Model: "m"}
+	outcome := prepareToolCall(ctx, &AgentContext{}, message, call, &AgentLoopConfig{})
+	if outcome.immediate == nil || !outcome.immediate.isError {
+		t.Fatalf("outcome = %+v, want an immediate error", outcome)
+	}
+	if got := outcome.immediate.result.Content[0].(ai.TextContent).Text; got != "Operation aborted" {
+		t.Fatalf("result = %q, want %q", got, "Operation aborted")
+	}
+}

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D556)
+# Deliberate divergences from pi (D1–D557)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -9705,3 +9705,21 @@ what the declaration says rather than reproducing the NaN.
 
 Test: `TestUsageCostBreakdownFiltersAndSortsByNumericCost` pins the breakdown's numeric cost and
 ordering; `TestSessionStatsReportCost` pins the stats value.
+
+### D557
+
+**A request-scoped model and thinking level in `prepareRequest`.**
+
+Reference: pi v1.6.0 (`faac5858`), `packages/agent/src/agent-loop.ts` applies a
+`prepareRequest` update (`model`, `thinkingLevel`) to the run's config, so the
+selection persists into every later request. The pinned `packages/agent` has no
+way to apply a value to one request only.
+
+`AgentRequestUpdate.RequestModel` and `RequestThinkingLevel` apply to the request
+that follows and leave the run's own selection untouched, so the next request is
+prepared again. A harness that routes a virtual model to a physical one needs
+this: with only the persistent form, the routed physical model would replace the
+virtual selection and the next request could not be routed again. The persistent
+fields behave as upstream; the request-scoped ones are pier-only.
+
+Test: `TestPrepareRequestRequestScopedModel`.

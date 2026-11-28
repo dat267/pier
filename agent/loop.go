@@ -822,6 +822,14 @@ func prepareToolCall(
 	toolCall ai.ToolCall,
 	config *AgentLoopConfig,
 ) prepareOutcome {
+	// Once aborted, the reference skips the lookup, validation and the hooks, so
+	// an unknown tool is also answered "Operation aborted" (agent-loop.ts
+	// prepareToolCall, #9986).
+	if ctxDone(ctx) {
+		return prepareOutcome{immediate: &immediateToolCallOutcome{
+			result: createErrorToolResult("Operation aborted"), isError: true,
+		}}
+	}
 	var tool *AgentTool
 	for i := range currentContext.Tools {
 		if currentContext.Tools[i].Name == toolCall.Name {
@@ -870,13 +878,6 @@ func prepareToolCallUnprotected(
 	tool *AgentTool,
 	config *AgentLoopConfig,
 ) prepareOutcome {
-	// Once aborted, skip validation and the hooks: the caller still records this
-	// result, so no call in the batch is left without one (#9986).
-	if ctxDone(ctx) {
-		return prepareOutcome{immediate: &immediateToolCallOutcome{
-			result: createErrorToolResult("Operation aborted"), isError: true,
-		}}
-	}
 	preparedCall := prepareToolCallArguments(tool, toolCall)
 	validatedArgs, err := ai.ValidateToolArguments(ai.Tool{
 		Name: tool.Name, Description: tool.Description, Parameters: tool.Parameters,
@@ -912,11 +913,6 @@ func prepareToolCallUnprotected(
 			}
 			return prepareOutcome{immediate: &immediateToolCallOutcome{result: result, isError: true}}
 		}
-	}
-	if ctxDone(ctx) {
-		return prepareOutcome{immediate: &immediateToolCallOutcome{
-			result: createErrorToolResult("Operation aborted"), isError: true,
-		}}
 	}
 	return prepareOutcome{prepared: &preparedToolCallValue{toolCall: toolCall, tool: tool, args: validatedArgs}}
 }
