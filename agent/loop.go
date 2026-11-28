@@ -667,13 +667,6 @@ func executeToolCallsSequential(
 	}
 }
 
-// finalizedEntry is either a settled outcome or a deferred concurrent one
-// (upstream's `FinalizedToolCallEntry` function-vs-value union).
-type finalizedEntry struct {
-	settled *finalizedToolCallOutcome
-	run     func() finalizedToolCallOutcome
-}
-
 func executeToolCallsParallel(
 	ctx context.Context,
 	currentContext *AgentContext,
@@ -694,25 +687,27 @@ func executeToolCallsParallel(
 		return emit(event)
 	}
 
-	var entries []finalizedEntry
+	// results holds every call's outcome in call order. An immediate outcome is
+	// stored while preparing; a prepared call is stored by its worker.
+	results := make([]finalizedToolCallOutcome, len(toolCalls))
+	deferred := make(map[int]func() finalizedToolCallOutcome)
 
-	for _, toolCall := range toolCalls {
+	for i, toolCall := range toolCalls {
 		mustEmit(emit, AgentEvent{
 			Type: ToolExecutionStart, ToolCallID: toolCall.ID, ToolName: toolCall.Name, Args: toolCall.Arguments,
 		})
 
 		preparation := prepareToolCall(ctx, currentContext, assistantMessage, toolCall, config)
 		if preparation.immediate != nil {
-			finalized := finalizedToolCallOutcome{
+			results[i] = finalizedToolCallOutcome{
 				toolCall: toolCall, result: preparation.immediate.result, isError: preparation.immediate.isError,
 			}
-			emitToolExecutionEnd(finalized, emit)
-			entries = append(entries, finalizedEntry{settled: &finalized})
+			emitToolExecutionEnd(results[i], emit)
 			continue
 		}
 
 		prepared := preparation.prepared
-		entries = append(entries, finalizedEntry{run: func() finalizedToolCallOutcome {
+		deferred[i] = func() finalizedToolCallOutcome {
 			if ctxDone(ctx) {
 				finalized := finalizedToolCallOutcome{
 					toolCall: prepared.toolCall,
@@ -726,22 +721,17 @@ func executeToolCallsParallel(
 			finalized := finalizeExecutedToolCall(ctx, currentContext, assistantMessage, prepared, executed, config)
 			emitToolExecutionEnd(finalized, serializedEmit)
 			return finalized
-		}})
+		}
 	}
 
 	var wg sync.WaitGroup
-	results := make([]finalizedToolCallOutcome, len(entries))
 	// A worker panic is re-raised on the loop goroutine after the workers settle:
 	// the sequential executor's panics (an emit error, a hook) propagate there, so
 	// the parallel path must reach the same run-failure contract instead of
 	// killing the process from a worker goroutine.
 	var workerPanic any
 	var panicMu sync.Mutex
-	for i, entry := range entries {
-		if entry.settled != nil {
-			results[i] = *entry.settled
-			continue
-		}
+	for i, run := range deferred {
 		wg.Add(1)
 		go func(i int, run func() finalizedToolCallOutcome) {
 			defer wg.Done()
@@ -755,7 +745,7 @@ func executeToolCallsParallel(
 				}
 			}()
 			results[i] = run()
-		}(i, entry.run)
+		}(i, run)
 	}
 	wg.Wait()
 	if workerPanic != nil {
@@ -807,11 +797,7 @@ func prepareToolCallArguments(tool *AgentTool, toolCall ai.ToolCall) ai.ToolCall
 	if tool.PrepareArguments == nil {
 		return toolCall
 	}
-	preparedArguments := tool.PrepareArguments(toolCall.Arguments)
-	if string(preparedArguments) == string(toolCall.Arguments) {
-		return toolCall
-	}
-	toolCall.Arguments = preparedArguments
+	toolCall.Arguments = tool.PrepareArguments(toolCall.Arguments)
 	return toolCall
 }
 
