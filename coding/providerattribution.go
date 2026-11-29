@@ -70,7 +70,9 @@ func (r *RuntimeCredentials) Read(ctx context.Context, providerID string) (*ai.C
 	r.mu.RLock()
 	override, ok := r.overrides[providerID]
 	r.mu.RUnlock()
-	if ok {
+	// Upstream tests the override for truthiness (`override ? ... : store.read`),
+	// so an empty runtime key falls through to the stored credential.
+	if ok && override != "" {
 		return &ai.Credential{Type: ai.CredentialAPIKey, APIKey: &ai.ApiKeyCredential{Key: override}}, nil
 	}
 	return r.store.Read(ctx, providerID)

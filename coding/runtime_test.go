@@ -416,6 +416,15 @@ func TestRuntimeCredentials(t *testing.T) {
 		t.Fatalf("credential = %+v err = %v", credential, err)
 	}
 
+	// core/runtime-credentials.ts read: `override ? {...} : store.read(...)`, so an
+	// empty runtime key defers to the stored credential.
+	overlay.SetRuntimeAPIKey("anthropic", "")
+	credential, err = overlay.Read(ctx, "anthropic")
+	if err != nil || credential == nil || credential.APIKey.Key != "stored" {
+		t.Fatalf("empty override credential = %+v err = %v, want stored", credential, err)
+	}
+	overlay.RemoveRuntimeAPIKey("anthropic")
+
 	// List merges stored metadata with the overrides.
 	entries, err := overlay.List(ctx)
 	if err != nil || len(entries) != 2 {
