@@ -179,22 +179,30 @@ func builtinAPIStreams() map[Api]ProviderStreams {
 // clobbering entries an earlier registration installed (upstream
 // registerBuiltInApiProviders).
 func RegisterBuiltInAPIProviders() {
+	apiProviderMu.Lock()
+	defer apiProviderMu.Unlock()
+	registerBuiltInAPIProvidersLocked()
+}
+
+// registerBuiltInAPIProvidersLocked fills the built-ins that are absent. The
+// check and the store share one critical section, so a provider a concurrent
+// caller registered between them is never replaced.
+func registerBuiltInAPIProvidersLocked() {
 	for api, streams := range builtinAPIStreams() {
-		apiProviderMu.RLock()
-		_, exists := apiProviderRegistry[api]
-		apiProviderMu.RUnlock()
-		if !exists {
-			RegisterAPIProvider(api, streams, "")
+		if _, exists := apiProviderRegistry[api]; !exists {
+			apiProviderRegistry[api] = registeredAPIProvider{streams: registerAPIStreams(api, streams)}
 		}
 	}
 }
 
-// ResetAPIProviders clears the registry and re-registers the built-ins.
+// ResetAPIProviders clears the registry and re-registers the built-ins. The
+// swap is one critical section: a stream starting during a reload never sees
+// an empty registry and fails with no provider.
 func ResetAPIProviders() {
 	apiProviderMu.Lock()
+	defer apiProviderMu.Unlock()
 	apiProviderRegistry = map[Api]registeredAPIProvider{}
-	apiProviderMu.Unlock()
-	RegisterBuiltInAPIProviders()
+	registerBuiltInAPIProvidersLocked()
 }
 
 func init() {

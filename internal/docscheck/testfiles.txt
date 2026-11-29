@@ -40,6 +40,7 @@ ai/anthropic_threads_test.go
 ai/anthropic_wire_golden_test.go
 ai/anthropic_wire_order_test.go
 ai/anthropic_wire_test.go
+ai/apiregistry_test.go
 ai/assistant_retry_test.go
 ai/auth_test.go
 ai/authstore_queue_test.go
