@@ -331,6 +331,11 @@ func longestCommonPrefix(a string, b string) string {
 	for index < len(a) && index < len(b) && a[index] == b[index] {
 		index++
 	}
+	// The reference compares UTF-16 units, so a shared prefix never ends inside
+	// a character; back off the bytes of a half-matched multibyte rune.
+	for index > 0 && ((index < len(a) && !utf8.RuneStart(a[index])) || (index < len(b) && !utf8.RuneStart(b[index]))) {
+		index--
+	}
 	return a[:index]
 }
 
@@ -341,6 +346,11 @@ func longestCommonSuffix(a string, b string) string {
 	count := 0
 	for count < len(a) && count < len(b) && a[len(a)-(count+1)] == b[len(b)-(count+1)] {
 		count++
+	}
+	// Likewise a shared suffix starts on a character boundary in both strings:
+	// U+3000 and U+2000 share their last two bytes but are different characters.
+	for count > 0 && (!utf8.RuneStart(a[len(a)-count]) || !utf8.RuneStart(b[len(b)-count])) {
+		count--
 	}
 	return a[len(a)-count:]
 }

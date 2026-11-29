@@ -179,3 +179,34 @@ func TestDiffWordsRandomCorpus(t *testing.T) {
 		}
 	}
 }
+
+// A whitespace run shared by the removed and added text is trimmed by
+// character, never by byte. pi v1.7.0 components/diff.ts (jsdiff 8.0.4
+// diffWords compares UTF-16 units, so U+3000 and U+2000 share no suffix and
+// U+2000 and U+2001 share no prefix); expected values come from running
+// jsdiff on these inputs in Node.
+func TestDiffWordsKeepsMultibyteWhitespaceWhole(t *testing.T) {
+	for _, tc := range []struct {
+		name, old, new string
+		want           []DiffChange
+	}{
+		{"suffix bytes shared", "x foo　y", "x bar y", []DiffChange{
+			{Value: "x "}, {Value: "foo　", Removed: true}, {Value: "bar ", Added: true}, {Value: "y"},
+		}},
+		{"prefix bytes shared", "x foo y", "x bar y", []DiffChange{
+			{Value: "x "}, {Value: "foo ", Removed: true}, {Value: "bar ", Added: true}, {Value: "y"},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := DiffWords(tc.old, tc.new)
+			if len(got) != len(tc.want) {
+				t.Fatalf("DiffWords = %+v, want %+v", got, tc.want)
+			}
+			for i := range got {
+				if got[i].Value != tc.want[i].Value || got[i].Added != tc.want[i].Added || got[i].Removed != tc.want[i].Removed {
+					t.Fatalf("DiffWords = %+v, want %+v", got, tc.want)
+				}
+			}
+		})
+	}
+}
