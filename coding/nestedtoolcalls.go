@@ -22,10 +22,6 @@ var NestedCallLimits = struct {
 	MaxErrorChars           int
 }{MaxCalls: 256, MaxArgumentBytesPerCall: 8 * 1024, MaxArgumentBytesTotal: 32 * 1024, MaxErrorChars: 500}
 
-// Calls becomes nestedCalls; nil when no nested call was made.
-
-// Usage is the summed usage of the nested results, added to the message's.
-
 // NestedCallRecorder collects the nested calls of one model-issued tool call,
 // including calls made by nested tools.
 type NestedCallRecorder struct {
