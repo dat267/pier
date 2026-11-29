@@ -124,6 +124,13 @@ func skipEscapeSequence(text string, start int) int {
 		}
 		return position
 	}
+	// A two-byte escape (ESC c, ESC 7). A multi-byte character after ESC goes
+	// with it whole, so no stray continuation bytes are left behind.
+	if text[next] >= utf8.RuneSelf {
+		if _, size := utf8.DecodeRuneInString(text[next:]); size > 1 {
+			return next + size
+		}
+	}
 	return next + 1
 }
 

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"testing"
+	"unicode/utf8"
 )
 
 func TestSanitizeUntrustedTextRemovesTerminalControls(t *testing.T) {
@@ -73,6 +74,18 @@ func TestStreamingSanitizerMatchesFullSanitize(t *testing.T) {
 		want := SanitizeUntrustedText(text)
 		if got != want {
 			t.Fatalf("Sanitize(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
+// An ESC followed by a multi-byte character drops the whole character with the
+// escape, not just its lead byte: the stray continuation bytes would be invalid
+// UTF-8 that the renderer later turns into U+FFFD (D342).
+func TestSanitizeUntrustedTextEscapeBeforeMultibyteStaysValidUTF8(t *testing.T) {
+	for _, text := range []string{"a\x1b\u00e9b", "\x1b\u65e5\u672c", "x\x1b\U0001f600y"} {
+		got := SanitizeUntrustedText(text)
+		if !utf8.ValidString(got) {
+			t.Errorf("SanitizeUntrustedText(%q) = %q, invalid UTF-8", text, got)
 		}
 	}
 }
