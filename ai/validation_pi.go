@@ -1298,14 +1298,16 @@ func validTime(value string) bool {
 	return ((total%1440)+1440)%1440 == 1439
 }
 
+// piURITemplateRE is the RFC 6570 template grammar, compiled once.
+var piURITemplateRE = regexp.MustCompile(`^(?:(?:[^\x00-\x20"<>%\\^` + "`" + `{|}\x7f]|%[0-9a-f]{2})|\{[+#./;?&=,!@|]?(?:[a-z0-9_]|%[0-9a-f]{2})+(?:\.(?:[a-z0-9_]|%[0-9a-f]{2})+)*(?::[1-9]\d{0,3}|\*)?(?:,(?:[a-z0-9_]|%[0-9a-f]{2})+(?:\.(?:[a-z0-9_]|%[0-9a-f]{2})+)*(?::[1-9]\d{0,3}|\*)?)*\})*$`)
+
 func validURITemplate(value string) bool {
 	for i := range len(value) {
 		if value[i] <= 0x20 || value[i] == 0x7f || value[i] == '"' || value[i] == '<' || value[i] == '>' || value[i] == '\\' || value[i] == '^' || value[i] == '`' || value[i] == '|' {
 			return false
 		}
 	}
-	re := regexp.MustCompile(`^(?:(?:[^\x00-\x20"<>%\\^` + "`" + `{|}\x7f]|%[0-9a-f]{2})|\{[+#./;?&=,!@|]?(?:[a-z0-9_]|%[0-9a-f]{2})+(?:\.(?:[a-z0-9_]|%[0-9a-f]{2})+)*(?::[1-9]\d{0,3}|\*)?(?:,(?:[a-z0-9_]|%[0-9a-f]{2})+(?:\.(?:[a-z0-9_]|%[0-9a-f]{2})+)*(?::[1-9]\d{0,3}|\*)?)*\})*$`)
-	return re.MatchString(value)
+	return piURITemplateRE.MatchString(value)
 }
 
 func isHex(c byte) bool {
