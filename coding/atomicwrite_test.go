@@ -159,3 +159,31 @@ func TestAtomicReplaceKeepsTheRequestedMode(t *testing.T) {
 		}
 	}
 }
+
+// Upstream core/private-file.ts publishes with writeFileSync, which writes
+// through a symlink and leaves it in place (a dotfiles-managed settings.json).
+// The atomic replace must update the link's target, not swap the link for a
+// regular file (D454).
+func TestAtomicReplaceWritesThroughASymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "real", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "settings.json")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := ReplaceFileAtomically(link, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("link was replaced by %v (err %v), want it kept", info, err)
+	}
+	if got, _ := os.ReadFile(target); string(got) != "new" {
+		t.Fatalf("target = %q, want new", got)
+	}
+}

@@ -7289,13 +7289,18 @@ now fails the write instead of falling back to truncating the target. Failing
 loudly keeps the old data; the alternative is the data loss this row exists to
 prevent.
 
+A symlinked target is written through, as `writeFileSync` does: the rename
+replaces the file the link points to and the link stays, so a dotfiles-managed
+`settings.json` keeps working.
+
 `Test:` `TestSessionRewriteKeepsThePreviousFileOnFailure`,
 `TestPrivateFileWriteKeepsThePreviousContentOnFailure`,
 `TestExportWritePublishesAtomically`,
 `TestAuthWriteKeepsThePreviousFileOnFailure`,
 `TestProjectSettingsWriteKeepsThePreviousFileOnFailure`,
 `TestKeybindingMigrationKeepsTheFileOnFailure`,
-`TestAtomicReplaceKeepsTheRequestedMode`.
+`TestAtomicReplaceKeepsTheRequestedMode`,
+`TestAtomicReplaceWritesThroughASymlink`.
 
 ### D455
 

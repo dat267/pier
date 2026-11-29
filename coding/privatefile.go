@@ -83,6 +83,7 @@ func WritePrivateFileStream(path string, write func(io.Writer) error) error {
 // replaceFileAtomicallyWith is replaceFileAtomically for content produced by a
 // callback, so the bytes go from the producer to the temp file.
 func replaceFileAtomicallyWith(path string, mode os.FileMode, write func(io.Writer) error) error {
+	path = resolveWriteTarget(path)
 	dir := filepath.Dir(path)
 	var temp *os.File
 	var err error
@@ -119,4 +120,27 @@ func replaceFileAtomicallyWith(path string, mode os.FileMode, write func(io.Writ
 		return err
 	}
 	return nil
+}
+
+// resolveWriteTarget follows a symlink at path so the rename replaces the file
+// it points to rather than the link itself. Upstream's writeFileSync writes
+// through a link and leaves it in place, which dotfile managers rely on for
+// settings.json and mcp.json. A dangling link resolves one hop, so the write
+// creates the missing target; any other failure keeps the path as given.
+func resolveWriteTarget(path string) string {
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return path
+	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	link, err := os.Readlink(path)
+	if err != nil {
+		return path
+	}
+	if !filepath.IsAbs(link) {
+		link = filepath.Join(filepath.Dir(path), link)
+	}
+	return link
 }
