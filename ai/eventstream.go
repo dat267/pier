@@ -173,13 +173,21 @@ func (s *EventStream[T, R]) Next(ctx context.Context) (T, bool) {
 			return res.value, true
 		case <-ctx.Done():
 			s.mu.Lock()
+			removed := false
 			for i, w := range s.waiting {
 				if w == ch {
 					s.waiting = append(s.waiting[:i], s.waiting[i+1:]...)
+					removed = true
 					break
 				}
 			}
 			s.mu.Unlock()
+			if !removed {
+				// Push or End already answered this waiter: return that event
+				// instead of dropping it, as nextWithin does.
+				res := <-ch
+				return res.value, !res.done
+			}
 			var zero T
 			return zero, false
 		}

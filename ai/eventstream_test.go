@@ -348,3 +348,36 @@ func TestConcurrentTerminalPushAdmitsOneEvent(t *testing.T) {
 		}
 	})
 }
+
+// TestEventStreamNextKeepsAnEventPushedAsTheWaitIsCancelled pins that Next never
+// drops an event Push already handed to its waiter when the context is
+// cancelled at the same moment: the event comes back from Next or stays
+// drainable, like nextWithin. Upstream's async iterator keeps a pushed event
+// queued across an abandoned next() (packages/ai/src/utils/event-stream.ts).
+func TestEventStreamNextKeepsAnEventPushedAsTheWaitIsCancelled(t *testing.T) {
+	lost := 0
+	for range 100000 {
+		stream := NewEventStream[int, int](func(int) bool { return false }, func(int) int { return 0 })
+		ctx, cancel := context.WithCancel(context.Background())
+		got := 0
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, ok := stream.Next(ctx); ok {
+				got++
+			}
+		}()
+		go cancel()
+		stream.Push(1)
+		wg.Wait()
+		stream.End(nil)
+		got += len(stream.Events(context.Background()))
+		if got != 1 {
+			lost++
+		}
+	}
+	if lost != 0 {
+		t.Fatalf("lost the pushed event in %d of 100000 races", lost)
+	}
+}
