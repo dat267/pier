@@ -584,3 +584,20 @@ func TestBedrockOptionsKeepTheOtherMembersOnAWrongTypedOne(t *testing.T) {
 		t.Fatalf("well-formed decode changed: %+v", options)
 	}
 }
+
+// @smithy/signature-v4 getCanonicalPath (uriEscapePath, the non-S3 default)
+// URI-encodes the path as sent a second time and normalizes its segments, so a
+// Bedrock model id such as "anthropic.claude-v1:0" (sent as %3A) signs as %253A.
+func TestSigV4CanonicalPathIsDoubleEncoded(t *testing.T) {
+	for path, want := range map[string]string{
+		"":  "/",
+		"/": "/",
+		"/model/anthropic.claude-v1%3A0/converse-stream":                              "/model/anthropic.claude-v1%253A0/converse-stream",
+		"/model/arn%3Aaws%3Abedrock%3Aus-east-1%3A1%3Ainference-profile%2Fx/converse": "/model/arn%253Aaws%253Abedrock%253Aus-east-1%253A1%253Ainference-profile%252Fx/converse",
+		"/a//b/./c/../d/": "/a/b/d/",
+	} {
+		if got := canonicalAWSPath(path); got != want {
+			t.Errorf("canonicalAWSPath(%q) = %q, want %q", path, got, want)
+		}
+	}
+}

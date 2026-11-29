@@ -88,7 +88,7 @@ func SignAWSRequest(request *http.Request, body []byte, credentials AWSCredentia
 	}
 	signedHeaders := strings.Join(names, ";")
 
-	canonicalURI := cmp.Or(request.URL.EscapedPath(), "/")
+	canonicalURI := canonicalAWSPath(request.URL.EscapedPath())
 	canonicalQuery := canonicalizeAWSQuery(request.URL)
 
 	canonicalRequest := strings.Join([]string{
@@ -123,6 +123,33 @@ func SignAWSRequest(request *http.Request, body []byte, credentials AWSCredentia
 		StringToSign:  stringToSign,
 		Signature:     signature,
 	}, nil
+}
+
+// canonicalAWSPath is the canonical URI of a non-S3 service: the path as sent
+// is normalized (empty and "." segments dropped, ".." pops one) and then
+// URI-encoded a second time, so a "%3A" in a Bedrock model id signs as "%253A"
+// (@smithy/signature-v4 getCanonicalPath with uriEscapePath).
+func canonicalAWSPath(path string) string {
+	var segments []string
+	for segment := range strings.SplitSeq(path, "/") {
+		switch segment {
+		case "", ".":
+		case "..":
+			if len(segments) > 0 {
+				segments = segments[:len(segments)-1]
+			}
+		default:
+			segments = append(segments, awsURIEncode(segment))
+		}
+	}
+	canonical := strings.Join(segments, "/")
+	if strings.HasPrefix(path, "/") {
+		canonical = "/" + canonical
+	}
+	if len(segments) > 0 && strings.HasSuffix(path, "/") {
+		canonical += "/"
+	}
+	return cmp.Or(canonical, "/")
 }
 
 // canonicalAWSHeaderValue trims a header value and collapses each run of
