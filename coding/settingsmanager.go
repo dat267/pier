@@ -616,12 +616,37 @@ func (s *FileSettingsStorage) WithLock(scope SettingsScope, fn func(current *str
 	var dirErr error
 	if scope == SettingsScopeGlobal {
 		dirErr = ensurePrivateDirectory(filepath.Dir(path))
+	} else if !PathExists(filepath.Dir(path)) {
+		// D283 (amended): a missing project config directory is not created for a
+		// read, so opening a workspace leaves no .pi/ behind. The settings file
+		// cannot exist either, so a callback with nothing to write needs no lock.
+		next := fn(nil)
+		if next == nil {
+			return nil
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
+			return err
+		}
+		// A writer that created the file in between wins the lock first: its
+		// content is the current state, so the callback runs again on it.
+		return lockedSettingsUpdate(scope, path, func(current *string) *string {
+			if current == nil {
+				return next
+			}
+			return fn(current)
+		})
 	} else {
 		dirErr = os.MkdirAll(filepath.Dir(path), 0o777)
 	}
 	if dirErr != nil {
 		return dirErr
 	}
+	return lockedSettingsUpdate(scope, path, fn)
+}
+
+// lockedSettingsUpdate locks one settings file, reads it, and writes what fn
+// returns (nothing when fn returns nil).
+func lockedSettingsUpdate(scope SettingsScope, path string, fn func(current *string) *string) error {
 	lock, err := acquireLockWithRetry(path)
 	if err != nil {
 		return err

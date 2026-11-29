@@ -175,14 +175,11 @@ func TestSettingsProjectDirectoryCreation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// D283: lock-before-read creates the parent but not the settings file.
-	// Upstream core/settings-manager.ts avoids both on read-only loads.
+	// D283 (amended): a read leaves a missing project config directory alone,
+	// as upstream core/settings-manager.ts withLock does; only a write creates it.
 	manager := NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{})
-	if !PathExists(projectConfigDir) {
-		t.Fatal("reading project settings must create the parent for locking")
-	}
-	if PathExists(filepath.Join(projectConfigDir, "settings.json")) {
-		t.Fatal("reading project settings must not create the settings file")
+	if PathExists(projectConfigDir) {
+		t.Fatal("reading project settings must not create the config directory")
 	}
 	if theme := manager.GetTheme(); theme == nil || *theme != "dark" {
 		t.Fatalf("theme = %v", theme)

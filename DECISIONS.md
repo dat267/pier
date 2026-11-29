@@ -3140,12 +3140,15 @@ is absent. Two concurrent Go callers can both read absence and overwrite one
 another's first update; JavaScript's synchronous callbacks cannot overlap in
 one process.
 
-Pier creates the parent directory and acquires the existing file lock before
-reading, for both existing and missing settings files. Read-only loads therefore
-create missing settings directories (but never a settings file), and may report
-parent-directory or lock failures. This avoids replaying callbacks or adding a
+Pier acquires the existing file lock before reading, for both existing and
+missing settings files, and may report lock failures. This avoids adding a
 second locking protocol and serializes first writers across storage instances
-and processes.
+and processes. The global directory is created first (D300). A missing PROJECT
+config directory is not created for a read: the callback runs on an absent file
+without a lock, and only a callback that returns content creates the directory
+and takes the lock, as upstream does, so opening a workspace leaves no `.pi/`
+behind. If another writer created the file in between, the callback runs again
+on its content under the lock, so a first write is still never lost.
 
 Tests: `TestFileSettingsStorageConcurrentFirstWrites`,
 `TestSettingsProjectDirectoryCreation`.
