@@ -447,7 +447,7 @@ var modelNumberFields = []string{
 // the int64 bounds so the standard decoder can read it. It reports false when
 // there is nothing to change, leaving the caller's original error in place.
 func saturateModelNumbers(data []byte) ([]byte, bool) {
-	if bytes.TrimSpace(data) == nil || len(bytes.TrimSpace(data)) == 0 || bytes.TrimSpace(data)[0] != '{' {
+	if trimmed := bytes.TrimSpace(data); len(trimmed) == 0 || trimmed[0] != '{' {
 		return nil, false
 	}
 	changed := false
