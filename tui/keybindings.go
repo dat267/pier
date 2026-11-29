@@ -377,18 +377,22 @@ func GetKeybindings() *KeybindingsManager {
 		return manager
 	}
 	manager := NewKeybindingsManager(TUIKeybindings, nil)
-	globalKeybindingsState.keybindings.Store(manager)
-	return manager
+	// Concurrent first callers must agree on one manager, so a later
+	// SetUserBindings is not applied to an instance another caller dropped.
+	if globalKeybindingsState.keybindings.CompareAndSwap(nil, manager) {
+		return manager
+	}
+	return globalKeybindingsState.keybindings.Load()
+}
+
+func isSelectPageKey(kb *KeybindingsManager, data string) bool {
+	return kb.Matches(data, "tui.select.pageUp") || kb.Matches(data, "tui.select.pageDown")
 }
 
 // SelectPageIndex returns the selection index after a page key, moved by
 // pageSize and clamped to 0..itemCount-1. ok is false when data is not a page
 // key, and the index is 0 for a page key on an empty list, so callers must
 // check itemCount first (pi v1.5.0 keybindings.ts getSelectPageIndex).
-func isSelectPageKey(kb *KeybindingsManager, data string) bool {
-	return kb.Matches(data, "tui.select.pageUp") || kb.Matches(data, "tui.select.pageDown")
-}
-
 func SelectPageIndex(kb *KeybindingsManager, data string, selectedIndex, itemCount, pageSize int) (int, bool) {
 	var direction int
 	if kb.Matches(data, "tui.select.pageUp") {

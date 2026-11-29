@@ -5,6 +5,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -174,5 +175,35 @@ func TestGetUserBindingsKeepsAnExplicitEmptyList(t *testing.T) {
 	}
 	if len(got) != 0 {
 		t.Fatalf("got %#v", got)
+	}
+}
+
+// TestGetKeybindingsConcurrentFirstUseSharesOneManager pins that callers racing
+// on the first GetKeybindings all receive the one installed manager. Upstream's
+// getKeybindings (packages/tui/src/keybindings.ts) is synchronous, so first use
+// cannot interleave there.
+func TestGetKeybindingsConcurrentFirstUseSharesOneManager(t *testing.T) {
+	previous := globalKeybindingsState.keybindings.Load()
+	t.Cleanup(func() { SetKeybindings(previous) })
+	for range 200 {
+		SetKeybindings(nil)
+		results := make([]*KeybindingsManager, 16)
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for index := range results {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				results[index] = GetKeybindings()
+			}()
+		}
+		close(start)
+		wg.Wait()
+		for _, manager := range results {
+			if manager != results[0] || manager != GetKeybindings() {
+				t.Fatal("concurrent first GetKeybindings returned different managers")
+			}
+		}
 	}
 }
