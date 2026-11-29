@@ -141,6 +141,14 @@ func TestScheduleWakeupClampsDelay(t *testing.T) {
 		t.Fatalf("delay = %v, want the ceiling %v", got, loopWakeupMaxDelay)
 	}
 
+	// A delay past the int64 nanosecond range still clamps to the ceiling; the
+	// float-to-Duration conversion alone wraps negative and fell to the floor.
+	// The clamp is a local safety bound with no upstream counterpart.
+	callLoopTool(t, tools, "schedule_wakeup", `{"delay_seconds":1e12,"prompt":"/loop check"}`)
+	if got != loopWakeupMaxDelay {
+		t.Fatalf("huge delay = %v, want the ceiling %v", got, loopWakeupMaxDelay)
+	}
+
 	// A wakeup with no prompt is refused.
 	if _, isError := callLoopTool(t, tools, "schedule_wakeup", `{"delay_seconds":120}`); !isError {
 		t.Fatal("a wakeup with no prompt was accepted")

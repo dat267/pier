@@ -152,13 +152,10 @@ func scheduleWakeupTool(opts LoopToolOptions) agent.AgentTool {
 			if prompt == "" {
 				return loopTextResult("Pass the loop input via prompt, or stop set to true to end the loop.", true), nil
 			}
-			delay := time.Duration(input.DelaySeconds * float64(time.Second))
-			if delay < loopWakeupMinDelay {
-				delay = loopWakeupMinDelay
-			}
-			if delay > loopWakeupMaxDelay {
-				delay = loopWakeupMaxDelay
-			}
+			// Clamp in seconds before converting: a float past the int64
+			// nanosecond range wraps negative in the Duration conversion.
+			seconds := min(max(input.DelaySeconds, loopWakeupMinDelay.Seconds()), loopWakeupMaxDelay.Seconds())
+			delay := time.Duration(seconds * float64(time.Second))
 			if opts.OnWakeup != nil {
 				opts.OnWakeup(delay, prompt)
 			} else if opts.Scheduler != nil {
