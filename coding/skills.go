@@ -768,8 +768,7 @@ func scanSkillTree(rootDir string, source string) map[string]*skillScanDir {
 	return scans
 }
 
-// skillEntryType follows symlinks like upstream's statSync checks. Broken links
-// are skipped.
+// skillIgnoreRule is one parsed ignore-file line.
 type skillIgnoreRule struct {
 	pattern       *regexp.Regexp
 	negated       bool
@@ -1113,6 +1112,8 @@ func relativeSkillPath(root, path string) string {
 	return strings.ReplaceAll(relative, string(os.PathSeparator), "/")
 }
 
+// skillEntryType follows symlinks like upstream's statSync checks. Broken links
+// are skipped.
 func skillEntryType(entry os.DirEntry, fullPath string) (isFile, isDirectory bool) {
 	if entry.Type()&os.ModeSymlink != 0 {
 		info, err := os.Stat(fullPath)
