@@ -361,3 +361,26 @@ func TestPromptInstallsTheSystemPromptSections(t *testing.T) {
 		t.Fatalf("tools after the loadout = %d; want 2 (the loadout must not strip them)", len(tools))
 	}
 }
+
+// TestBuildSystemPromptNamesTheFirstInvalidSectionInOrder pins D301: with several
+// invalid custom section names the error names the first in section order (the
+// caller's CustomSectionOrder, then sorted), not a random map key. Upstream
+// (packages/coding-agent/src/core/system-prompt.ts) validates in object order.
+func TestBuildSystemPromptNamesTheFirstInvalidSectionInOrder(t *testing.T) {
+	sections := map[string]string{"Bad_B": "x", "Bad_A": "y", "Bad_C": "z"}
+	cases := []struct {
+		order []string
+		want  string
+	}{
+		{nil, "Bad_A"},
+		{[]string{"Bad_C", "Bad_B"}, "Bad_C"},
+	}
+	for _, c := range cases {
+		for range 30 {
+			_, _, err := buildSystemPromptSections(BuildSystemPromptOptions{Sections: sections, CustomSectionOrder: c.order})
+			if err == nil || !strings.HasSuffix(err.Error(), ": "+c.want) {
+				t.Fatalf("order %v: err = %v, want section %s", c.order, err, c.want)
+			}
+		}
+	}
+}

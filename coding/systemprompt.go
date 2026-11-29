@@ -190,7 +190,9 @@ func buildSystemPromptSections(input BuildSystemPromptOptions) (SystemPromptSect
 	contextFiles := input.ContextFiles
 	skills := input.Skills
 
-	for name := range customSections {
+	// D301: validate in the section order, so the error names the same
+	// section on every run instead of whichever Go's map yields first.
+	for _, name := range orderedCustomSectionNames(customSections, input.CustomSectionOrder) {
 		if !systemPromptSectionName.MatchString(name) || name == "preamble" {
 			return nil, nil, fmt.Errorf("Invalid system prompt section name: %s", name)
 		}
@@ -294,13 +296,7 @@ func orderedCustomSectionNames(sections map[string]string, customOrder []string)
 	return append(out, custom...)
 }
 
-func sortNames(names []string) {
-	for i := 1; i < len(names); i++ {
-		for j := i; j > 0 && names[j] < names[j-1]; j-- {
-			names[j], names[j-1] = names[j-1], names[j]
-		}
-	}
-}
+func sortNames(names []string) { slices.Sort(names) }
 
 // BuildSystemPromptState returns the complete prompt state: a forced prompt
 // is opaque (content only, no sections); otherwise the structured sections
