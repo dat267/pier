@@ -88,7 +88,11 @@ func LoadContextFileFromDir(dir string) *ContextFile {
 // caller can surface it without writing through a live TUI frame. A Stat
 // failure stays silent: a missing candidate is the normal case, and the
 // reference does not warn for one either (existsSync gates its warning).
-func loadContextFileFromDirWithDiagnostics(dir string) (*ContextFile, *ResourceDiagnostic) {
+// Like the reference's loop, an unreadable candidate does not end the search:
+// the next candidate (CLAUDE.md after an unreadable AGENTS.md) still loads, and
+// every failure is reported.
+func loadContextFileFromDirWithDiagnostics(dir string) (*ContextFile, []ResourceDiagnostic) {
+	var diagnostics []ResourceDiagnostic
 	for _, filename := range contextFileCandidates {
 		filePath := filepath.Join(dir, filename)
 		info, err := os.Stat(filePath)
@@ -100,11 +104,12 @@ func loadContextFileFromDirWithDiagnostics(dir string) (*ContextFile, *ResourceD
 		}
 		content, err := os.ReadFile(filePath)
 		if err != nil {
-			return nil, &ResourceDiagnostic{Type: "warning", Message: err.Error(), Path: filePath}
+			diagnostics = append(diagnostics, ResourceDiagnostic{Type: "warning", Message: err.Error(), Path: filePath})
+			continue
 		}
-		return &ContextFile{Path: filePath, Content: StripBom(DecodeUTF8WithReplacement(content))}, nil
+		return &ContextFile{Path: filePath, Content: StripBom(DecodeUTF8WithReplacement(content))}, diagnostics
 	}
-	return nil, nil
+	return nil, diagnostics
 }
 
 // FindShadowedContextFile returns the main repository's context file that a
@@ -162,11 +167,11 @@ func LoadProjectContextFilesWithDiagnostics(cwd, agentDir string) ([]ContextFile
 	var diagnostics []ResourceDiagnostic
 	seenPaths := map[string]bool{}
 
-	if globalContext, diagnostic := loadContextFileFromDirWithDiagnostics(resolvedAgentDir); globalContext != nil {
+	globalContext, globalDiagnostics := loadContextFileFromDirWithDiagnostics(resolvedAgentDir)
+	diagnostics = append(diagnostics, globalDiagnostics...)
+	if globalContext != nil {
 		contextFiles = append(contextFiles, *globalContext)
 		seenPaths[globalContext.Path] = true
-	} else if diagnostic != nil {
-		diagnostics = append(diagnostics, *diagnostic)
 	}
 
 	var ancestorContextFiles []ContextFile
@@ -174,10 +179,8 @@ func LoadProjectContextFilesWithDiagnostics(cwd, agentDir string) ([]ContextFile
 	currentDir := resolvedCwd
 
 	for {
-		contextFile, diagnostic := loadContextFileFromDirWithDiagnostics(currentDir)
-		if diagnostic != nil {
-			diagnostics = append(diagnostics, *diagnostic)
-		}
+		contextFile, dirDiagnostics := loadContextFileFromDirWithDiagnostics(currentDir)
+		diagnostics = append(diagnostics, dirDiagnostics...)
 		// Compare the directory's real path, not the file's: a worktree
 		// AGENTS.md that symlinks to the main repo's file resolves to the
 		// shadowed path itself.

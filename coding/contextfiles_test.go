@@ -476,6 +476,22 @@ func TestLoadProjectContextFilesWithDiagnosticsReportsAnUnreadableFile(t *testin
 		t.Fatal("diagnostic carries no message")
 	}
 
+	// The reference's loop (resource-loader.ts:215-232) warns and moves on, so an
+	// unreadable AGENTS.md does not hide a readable CLAUDE.md beside it.
+	if err := os.WriteFile(filepath.Join(cwd, "CLAUDE.md"), []byte("fallback"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files, diagnostics = LoadProjectContextFilesWithDiagnostics(cwd, agentDir)
+	if len(files) != 1 || files[0].Content != "fallback" {
+		t.Fatalf("files = %v, want the CLAUDE.md fallback", files)
+	}
+	if len(diagnostics) != 1 || diagnostics[0].Path != unreadable {
+		t.Fatalf("diagnostics = %v, want the AGENTS.md warning", diagnostics)
+	}
+	if err := os.Remove(filepath.Join(cwd, "CLAUDE.md")); err != nil {
+		t.Fatal(err)
+	}
+
 	// A directory with no context file at all reports nothing.
 	empty := filepath.Join(dir, "empty")
 	if err := os.MkdirAll(empty, 0o755); err != nil {
