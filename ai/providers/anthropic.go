@@ -72,7 +72,33 @@ func AnthropicAPIKeyAuth() *ai.ApiKeyAuth {
 					return &ai.AuthResult{Auth: ai.ModelAuth{APIKey: apiKey}, Source: envVar}, nil
 				}
 			}
-			return nil, nil
+
+			// Workload identity federation (upstream anthropicApiKeyAuth): last in
+			// line so keys and ANTHROPIC_AUTH_TOKEN keep winning, as in the SDK.
+			// The ids are provider config rather than auth, so they travel in Env.
+			federation := ai.ProviderEnv{}
+			for _, envVar := range []string{
+				ai.AnthropicFederationRuleIDEnv, ai.AnthropicOrganizationIDEnv, ai.AnthropicIdentityTokenFileEnv,
+			} {
+				value, ok := input.Ctx.Env(envVar)
+				if err := ctxErrOf(input.Ctx2); err != nil {
+					return nil, err
+				}
+				if !ok {
+					return nil, nil
+				}
+				federation[envVar] = value
+			}
+			for _, envVar := range []string{ai.AnthropicServiceAccountIDEnv, ai.AnthropicWorkspaceIDEnv} {
+				value, ok := input.Ctx.Env(envVar)
+				if err := ctxErrOf(input.Ctx2); err != nil {
+					return nil, err
+				}
+				if ok {
+					federation[envVar] = value
+				}
+			}
+			return &ai.AuthResult{Env: federation, Source: "workload identity federation"}, nil
 		},
 	}
 }

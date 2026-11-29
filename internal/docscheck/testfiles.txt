@@ -157,6 +157,7 @@ ai/pi_messages_wire_order_test.go
 ai/provider_payload_replacements_test.go
 ai/provider_timeout_separation_test.go
 ai/provider_usage_arithmetic_test.go
+ai/providers/anthropic_test.go
 ai/providers/azure_payload_parity_test.go
 ai/providers/azure_test.go
 ai/providers/cloudflare_classifier_test.go
