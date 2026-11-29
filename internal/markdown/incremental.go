@@ -193,7 +193,7 @@ func blockExtendable(b *Block, src string) bool {
 	case BlockCode:
 		return codeBlockOpen(b.Raw)
 	case BlockParagraph:
-		return pendingLatexOpen(b, src) || paragraphLheadingOpen(b, src)
+		return pendingLatexOpen(b, src) || paragraphLheadingOpen(b, src) || paragraphHasPendingLatexLine(b, src)
 	}
 	// A pending display-math opener reaches the end of the source
 	// (markdown.ts tokenizeBlockLatex), so text appended after blank lines can
@@ -238,8 +238,32 @@ func pendingLatexOpen(b *Block, src string) bool {
 	if b.Kind == BlockLatex && !b.Pending {
 		return false
 	}
+	return pendingLatexOpener(src, b.Start, min(b.End, len(src)))
+}
+
+// paragraphHasPendingLatexLine reports a paragraph with a line that opens a
+// pending display-math block, or one directly after it. That block interrupts
+// the paragraph only while the rule still accepts the source to its end, so an
+// append can start or stop it looking like math and move the opener line out of
+// the paragraph, or back into it.
+func paragraphHasPendingLatexLine(b *Block, src string) bool {
+	if b.Kind != BlockParagraph {
+		return false
+	}
 	end := min(b.End, len(src))
-	offset := b.Start
+	for at := b.Start; at <= end && at < len(src); {
+		if pendingLatexOpener(src, at, len(src)) {
+			return true
+		}
+		at = nextLine(src, at).next
+	}
+	return false
+}
+
+// pendingLatexOpener reports an unclosed `$$` or `\[` opener at the start of
+// src[start:end], after at most three spaces.
+func pendingLatexOpener(src string, start, end int) bool {
+	offset := start
 	for spaces := 0; spaces < 3 && offset < end && src[offset] == ' '; spaces++ {
 		offset++
 	}

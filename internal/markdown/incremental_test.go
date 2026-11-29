@@ -247,6 +247,25 @@ func TestIncrementalPendingLatexBlockMatchesFullLex(t *testing.T) {
 	}
 }
 
+// A `$$` line inside or right after a paragraph interrupts it only while the
+// pending display-math rule accepts the source to its end, so one append can
+// fold the line back into the paragraph or push it out of it. The paragraph is
+// unstable until then. Appends jump several bytes at once, as a streamed chunk
+// does. (marked 18 tokenizeBlockLatex / looksLikePendingDollarMath; the
+// incremental pass has no upstream counterpart, so Lex is the oracle.)
+func TestIncrementalParagraphWithPendingLatexLine(t *testing.T) {
+	for _, step := range []struct{ first, whole string }{
+		{"text\n$$\n> q\n", "text\n$$\n> q\n| -"},
+		{"\\]---\n$$\n1. x\n", "\\]---\n$$\n1. x\n```go\n\n["},
+	} {
+		doc := NewDocument()
+		doc.Update(step.first)
+		if got, want := doc.Update(step.whole), Lex(step.whole); !reflect.DeepEqual(got, want) {
+			t.Fatalf("%q then %q:\n got %v\nwant %v", step.first, step.whole, blockKinds(got), blockKinds(want))
+		}
+	}
+}
+
 // A setext underline merges a paragraph with the lines an interrupting block
 // already claimed (block_rest.go lheadingPast, marked 18.0.11's lheading before
 // its paragraph rule), so such a paragraph is not stable until the underline
