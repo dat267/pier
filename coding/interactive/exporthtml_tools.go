@@ -95,8 +95,8 @@ func renderToolHTMLForExport(session *coding.AgentSession, theme *Theme, cwd str
 					sortResult.Content = append(sortResult.Content, ToolResultContent{Type: "image", Data: content.Data, MimeType: content.MimeType})
 				}
 			}
-			collapsed := renderExportResult(definition, sortResult, false, theme, cwd, state[typed.ToolCallID], typed.ToolCallID)
-			expanded := renderExportResult(definition, sortResult, true, theme, cwd, state[typed.ToolCallID], typed.ToolCallID)
+			collapsed := renderExportResult(definition, sortResult, false, theme, cwd, state[typed.ToolCallID], typed.ToolCallID, argsByCall[typed.ToolCallID])
+			expanded := renderExportResult(definition, sortResult, true, theme, cwd, state[typed.ToolCallID], typed.ToolCallID, argsByCall[typed.ToolCallID])
 			result := rendered[typed.ToolCallID]
 			if result == nil {
 				result = &renderedToolHTML{}
@@ -117,9 +117,11 @@ func renderToolHTMLForExport(session *coding.AgentSession, theme *Theme, cwd str
 // renderExportResult renders one result state, returning "" when the renderer
 // fails or the component has no content.
 func renderExportResult(definition *ToolRenderers, result *SortToolResultContent, expanded bool,
-	theme *Theme, cwd string, sharedState any, toolCallID string) string {
+	theme *Theme, cwd string, sharedState any, toolCallID string, args any) string {
+	// Upstream's createRenderContext hands a result the call's recorded args and
+	// the result's error flag (export-html/tool-renderer.ts renderResult).
 	context := &ToolRenderContext{
-		ToolCallID: toolCallID, State: sharedState, Cwd: cwd,
+		Args: args, IsError: result.IsError, ToolCallID: toolCallID, State: sharedState, Cwd: cwd,
 		ExecutionStarted: true, ArgsComplete: true, IsPartial: false,
 		Expanded: expanded, ShowImages: false, OutputPad: 1,
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/dat267/pier/agent"
 	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/coding"
+	"github.com/dat267/pier/tui"
 )
 
 // pi v1.4.0 (4a080252), core/export-html/index.ts exportFromFile applies
@@ -834,5 +835,19 @@ func TestAnsiToHTMLStripsUrlControlsBeforeTrimming(t *testing.T) {
 				t.Fatalf("AnsiToHTML(%q) = %q, want %q", testCase.input, got, testCase.want)
 			}
 		})
+	}
+}
+
+// export-html/tool-renderer.ts createRenderContext gives a result render the
+// call's recorded args and the result's isError; the port dropped both.
+func TestRenderExportResultPassesArgsAndErrorFlag(t *testing.T) {
+	var got *ToolRenderContext
+	definition := &ToolRenderers{RenderResult: func(_ *SortToolResultContent, _ ToolRenderResultOptions, _ *Theme, context *ToolRenderContext) tui.Component {
+		got = context
+		return tui.NewText("x", 0, 0, nil)
+	}}
+	renderExportResult(definition, &SortToolResultContent{IsError: true}, false, nil, "/w", nil, "call-1", "the-args")
+	if got == nil || got.Args != "the-args" || !got.IsError {
+		t.Fatalf("context = %+v, want Args and IsError carried", got)
 	}
 }
