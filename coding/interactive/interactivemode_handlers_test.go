@@ -2,6 +2,7 @@ package interactive
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"strings"
 	"testing"
@@ -20,6 +21,7 @@ type handlerTestSession struct {
 	bashAborts         int
 	abortCalls         int
 	prompts            []string
+	promptErr          error
 	streamingBehaviors []string
 	thinking           ai.ThinkingLevel
 	// abortWaits counts the waits for idle. A test that sees it rise after an
@@ -57,7 +59,7 @@ func (s *handlerTestSession) Prompt(_ context.Context, text string, options *cod
 		behavior = options.StreamingBehavior
 	}
 	s.streamingBehaviors = append(s.streamingBehaviors, behavior)
-	return nil
+	return s.promptErr
 }
 
 func newHandlerTestWiring(t *testing.T) (*KeyWiring, *SubmitWiring, *handlerTestSession, *CustomEditor) {
@@ -343,6 +345,18 @@ func TestSubmitBashAndQueues(t *testing.T) {
 	if session.streamingBehaviors[0] != "steer" {
 		t.Fatalf("behaviors = %v", session.streamingBehaviors)
 	}
+	// A rejected steer is reported, not dropped. Upstream
+	// interactive-mode.ts (v1.7.0) awaits prompt() with no handler (an
+	// unhandled rejection); the port shows the error like the Alt+Enter
+	// follow-up in QueueController.
+	var shown []string
+	submit.ShowError = func(message string) { shown = append(shown, message) }
+	session.promptErr = errors.New("steer rejected")
+	submit.HandleSubmit(context.Background(), "steer again")
+	if len(shown) != 1 || shown[0] != "steer rejected" {
+		t.Fatalf("shown = %v", shown)
+	}
+	session.promptErr = nil
 	session.streaming = false
 
 	// A normal submission calls OnInput and records history.

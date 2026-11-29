@@ -208,6 +208,8 @@ type SubmitWiring struct {
 	ShowStatus func(message string)
 	// ShowWarning reports a warning.
 	ShowWarning func(message string)
+	// ShowError reports an error.
+	ShowError func(message string)
 	// RequestRender requests a render.
 	RequestRender func()
 
@@ -513,7 +515,12 @@ func (w *SubmitWiring) HandleSubmit(ctx context.Context, text string) {
 		if w.scheduled {
 			behavior = "followUp"
 		}
-		_ = w.Session.Prompt(ctx, text, &coding.PromptOptions{StreamingBehavior: behavior})
+		if err := w.Session.Prompt(ctx, text, &coding.PromptOptions{StreamingBehavior: behavior}); err != nil && w.ShowError != nil {
+			// Upstream awaits the prompt without a handler, which surfaces as an
+			// unhandled rejection; the port reports it, as the Alt+Enter
+			// follow-up in QueueController does.
+			w.ShowError(err.Error())
+		}
 		if w.Queue != nil {
 			w.Queue.UpdatePendingMessagesDisplay()
 		}
@@ -654,6 +661,7 @@ func newSubmitWiring(app *App) *SubmitWiring {
 		OnInput:       app.startup.QueueUserInput,
 		ShowStatus:    func(message string) { app.transcript.ShowStatus(message) },
 		ShowWarning:   func(message string) { app.showWarning(message) },
+		ShowError:     func(message string) { app.showError(message) },
 		RequestRender: func() { app.ui.RequestRender(false) },
 		Handlers: SubmitHandlers{
 			ShowSettingsSelector:        app.settingsW.ShowSettingsSelector,
