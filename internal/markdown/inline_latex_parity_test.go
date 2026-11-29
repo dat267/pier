@@ -58,3 +58,15 @@ func TestInlineBackslashLatexMatchesUpstream(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.6.1 markdown.ts (#12389): a "$" before a digit, such as "+$50", is
+// currency, not a pending formula, so the paragraph stays Markdown.
+func TestUnclosedDollarBeforeDigitIsNotPendingMath(t *testing.T) {
+	for _, source := range []string{"costs +$50 \\frac{a}{b} and more", "price $5 + x^2"} {
+		for _, inline := range ParseInline(source) {
+			if inline.Kind == InlineLatex && inline.Pending {
+				t.Errorf("%q produced a pending LaTeX span", source)
+			}
+		}
+	}
+}

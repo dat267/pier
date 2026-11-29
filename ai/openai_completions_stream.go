@@ -367,7 +367,8 @@ func StreamOpenAICompletions(model *Model, context TranscriptContext, options *O
 					return nil, openAIProviderError(hresp)
 				}
 				return hresp, nil
-			}, &ProviderRetryOptions{MaxRetries: options.MaxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs})
+			}, &ProviderRetryOptions{MaxRetries: options.MaxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs,
+				OnErrorResponse: errorResponseReporter(options.OnResponse, model)})
 			return attemptErr
 		}()
 		if requestErr != nil {

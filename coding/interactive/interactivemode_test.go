@@ -191,7 +191,10 @@ func TestFormatResumeCommand(t *testing.T) {
 	if command == "" {
 		t.Fatal("missing command")
 	}
-	want := "pier" + " --session-dir " + QuoteIfNeeded(manager.GetSessionDir()) + " --session " + manager.GetSessionID()
+	// pi v1.7.0 getResumeArgs: a moved agent dir comes first (TestMain points
+	// it at a temp dir), and the default one adds nothing.
+	want := "pier" + " --agent-dir " + QuoteIfNeeded(coding.GetAgentDir()) +
+		" --session-dir " + QuoteIfNeeded(manager.GetSessionDir()) + " --session " + manager.GetSessionID()
 	if command != want {
 		t.Fatalf("command = %q, want %q", command, want)
 	}

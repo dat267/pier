@@ -262,3 +262,28 @@ func TestEditorLowerDividerLabelTakesTheBorderColor(t *testing.T) {
 		t.Fatalf("lower divider = %q, want %q", got, want)
 	}
 }
+
+// pi v1.7.0 custom-editor.ts: the follow-up key (Alt+Enter) applies the selected
+// autocomplete suggestion like Enter instead of queuing the half-typed text.
+func TestCustomEditorFollowUpAppliesTheSelectedSuggestion(t *testing.T) {
+	InitTheme("dark", false)
+	keybindings := NewAppKeybindingsManager(map[string][]string{"app.message.followUp": {"ctrl+y"}}, "")
+	editor := NewCustomEditor(editorTestHost{}, tui.EditorTheme{}, keybindings, CustomEditorOptions{})
+	editor.SetAutocompleteProvider(staticAutocompleteProvider{items: []tui.AutocompleteItem{
+		{Value: "alpha", Label: "alpha"},
+	}})
+	queued := 0
+	editor.OnAction("app.message.followUp", func() { queued++ })
+	editor.HandleInput("@")
+	if !editor.IsShowingAutocomplete() {
+		t.Fatal("autocomplete did not open")
+	}
+	editor.HandleInput("\x19")
+	if queued != 0 || editor.IsShowingAutocomplete() {
+		t.Fatalf("queued=%d showing=%v: the suggestion should be applied, not queued", queued, editor.IsShowingAutocomplete())
+	}
+	editor.HandleInput("\x19")
+	if queued != 1 {
+		t.Fatalf("queued=%d, want the follow-up to run without a menu", queued)
+	}
+}

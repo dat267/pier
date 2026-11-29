@@ -429,3 +429,17 @@ func TestOpenAICompletionsReadsTopLevelReasoningTokens(t *testing.T) {
 		})
 	}
 }
+
+// pi v1.7.0 openai-completions.ts: Ant Ling uses the DeepSeek thinking toggle,
+// and a models.json thinkingFormat "ant-ling" is a deprecated alias for it.
+func TestAntLingThinkingFormatIsDeepSeek(t *testing.T) {
+	model := &Model{ID: "Ling-3.1-flash", Provider: "ant-ling", BaseURL: "https://api.ant-ling.com/v1", API: APIOpenAICompletions}
+	if got := GetOpenAICompletionsCompat(model).ThinkingFormat; got != "deepseek" {
+		t.Fatalf("detected = %q", got)
+	}
+	alias := "ant-ling"
+	model.Compat = &ModelCompat{OpenAICompletions: &OpenAICompletionsCompat{ThinkingFormat: &alias}}
+	if got := GetOpenAICompletionsCompat(model).ThinkingFormat; got != "deepseek" {
+		t.Fatalf("alias = %q", got)
+	}
+}

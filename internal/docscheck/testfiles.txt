@@ -253,6 +253,7 @@ coding/agent_session_test.go
 coding/agent_session_toolimages_test.go
 coding/agent_session_turnmodel_test.go
 coding/agent_session_virtual_test.go
+coding/agentdirarg_test.go
 coding/allocmeasure_test.go
 coding/ansi_split_test.go
 coding/ansi_test.go

@@ -352,3 +352,20 @@ func TestRetryablePhrasingsFromV161(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.7.0 provider-retry.ts onErrorResponse: each attempt that failed with an
+// HTTP status is reported before the retry decision.
+func TestRetryProviderRequestReportsErrorResponses(t *testing.T) {
+	var statuses []int
+	attempts := 0
+	maxRetries := 1
+	_, err := RetryProviderRequest(context.Background(), func() (*http.Response, error) {
+		attempts++
+		return nil, &ProviderError{Status: 503, Message: "overloaded"}
+	}, &ProviderRetryOptions{MaxRetries: &maxRetries, OnErrorResponse: func(response ProviderResponse) {
+		statuses = append(statuses, response.Status)
+	}})
+	if err == nil || attempts != 2 || len(statuses) != 2 || statuses[0] != 503 {
+		t.Fatalf("attempts = %d, statuses = %v, err = %v", attempts, statuses, err)
+	}
+}

@@ -70,6 +70,15 @@ func Execute() {
 	// needs the other goroutines' stacks to be diagnosable at all. This changes
 	// dump verbosity only, never runtime behavior.
 	debug.SetTraceback("all")
+	// --agent-dir is applied first, before anything reads the agent dir, and
+	// before subcommands are recognized so the flag works with them (main.ts,
+	// pi v1.7.0).
+	rest, agentDirErr := coding.ApplyAgentDirArg(os.Args[1:])
+	if agentDirErr != nil {
+		fmt.Fprintln(os.Stderr, coding.FormatCLIError("Error: "+agentDirErr.Error()))
+		os.Exit(1)
+	}
+	os.Args = append([]string{os.Args[0]}, rest...)
 	// Diagnostic color follows the same supports-color decision as the pinned
 	// chalk: stdout's terminal state plus the FORCE_COLOR/CI/TERM fallbacks, so
 	// a redirected or CI run carries no escape codes (coding/clicolor.go).
@@ -431,6 +440,16 @@ func run(appName string, args *coding.Args) error {
 	// readable (the pre-boot install could read neither).
 	applyThemeSources(theme, args, settings, agentDir, runtimeCwd, trusted)
 
+	if headlessMode {
+		// An invalid models.json is a warning, like invalid settings: the runtime
+		// keeps working without the file's models, so a typo no longer shows up
+		// only as `Model "..." not found` (agent-session-services.ts, pi v1.7.0).
+		if modelsJSONError := runtime.GetError(); modelsJSONError != "" {
+			fmt.Fprintln(os.Stderr, coding.FormatCLIDiagnostic(coding.CLIDiagnostic{
+				Type: "warning", Message: "models.json error: " + modelsJSONError,
+			}))
+		}
+	}
 	// Resolve the CLI model/thinking overrides.
 	model, thinking, err := resolveCliModelFlags(args, runtime)
 	if err != nil {

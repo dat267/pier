@@ -931,6 +931,7 @@ func (s *AuthStorage) Modify(ctx context.Context, providerID string, fn func(*ai
 	latestOrder := s.readOrder
 	s.mu.Unlock()
 	var revision *string
+	var written *ai.Credential
 
 	result, err := s.storage.WithLockAsync(ctx, func(content *string) (LockResult, error) {
 		currentData, currentOrder, err := parseAuthStorageData(content)
@@ -954,6 +955,7 @@ func (s *AuthStorage) Modify(ctx context.Context, providerID string, fn func(*ai
 		merged := authStorageData{}
 		maps.Copy(merged, currentData)
 		merged[providerID] = *next
+		written = next
 		latestData = merged
 		latestOrder = appendProviderOrder(currentOrder, providerID)
 		encoded, err := marshalAuthStorageMutation(content, providerID, next)
@@ -967,6 +969,12 @@ func (s *AuthStorage) Modify(ctx context.Context, providerID string, fn func(*ai
 		return nil, err
 	}
 	s.updateReadState(latestData, latestOrder, revision)
+	// Command results are cached for the process. Saving a `!command` key, even
+	// the same one, runs it again, so signing in to a secrets manager and saving
+	// the key again recovers from a failure (auth-storage.ts, pi v1.7.0).
+	if written != nil && written.Type == ai.CredentialAPIKey && written.APIKey != nil && written.APIKey.Key != "" {
+		clearConfigValueCacheEntry(written.APIKey.Key)
+	}
 	credential, _ := result.(*ai.Credential)
 	return credential, nil
 }

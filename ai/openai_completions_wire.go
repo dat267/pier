@@ -100,14 +100,13 @@ func DetectOpenAICompletionsCompat(model *Model) ResolvedOpenAICompletionsCompat
 	}
 	thinkingFormat := "openai"
 	switch {
-	case isDeepSeek:
+	case isDeepSeek, isAntLing:
+		// Ant Ling uses the DeepSeek toggle (openai-completions.ts, pi v1.7.0).
 		thinkingFormat = "deepseek"
 	case isZai:
 		thinkingFormat = "zai"
 	case isTogether:
 		thinkingFormat = "together"
-	case isAntLing:
-		thinkingFormat = "ant-ling"
 	case isOpenRouter:
 		thinkingFormat = "openrouter"
 	}
@@ -179,6 +178,11 @@ func GetOpenAICompletionsCompat(model *Model) ResolvedOpenAICompletionsCompat {
 	out.RequiresReasoningContentOnAssistantMessages = boolOr(c.RequiresReasoningContentOnAssistantMessages, detected.RequiresReasoningContentOnAssistantMessages)
 	if c.ThinkingFormat != nil {
 		out.ThinkingFormat = *c.ThinkingFormat
+		// "ant-ling" is a deprecated alias for "deepseek", so existing
+		// models.json files stay valid.
+		if out.ThinkingFormat == "ant-ling" {
+			out.ThinkingFormat = "deepseek"
+		}
 	}
 	if c.ChatTemplateKwargs != nil {
 		out.ChatTemplateKwargs = c.ChatTemplateKwargs

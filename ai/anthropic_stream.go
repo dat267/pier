@@ -568,7 +568,8 @@ func StreamAnthropic(model *Model, context TranscriptContext, options *Anthropic
 					}
 				}
 				return hresp, nil
-			}, &ProviderRetryOptions{MaxRetries: options.MaxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs})
+			}, &ProviderRetryOptions{MaxRetries: options.MaxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs,
+				OnErrorResponse: errorResponseReporter(options.OnResponse, model)})
 		}
 		// buildAndSend builds one request for buildContext, applies the payload
 		// hook, and sends it with its thread request when the session uses

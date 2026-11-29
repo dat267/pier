@@ -472,6 +472,9 @@ type AuthSelectorProvider struct {
 	AuthType string // "oauth" | "api_key"
 	Method   any
 	Status   *ai.AuthCheck
+	// Unresolved marks a stored credential that does not resolve to a key, for
+	// example a failing `!command` (oauth-selector.ts "unresolved", pi v1.7.0).
+	Unresolved bool
 	// Subscription is nil for the default subscription label, false for an
 	// account without a subscription (pi v1.4.0 oauth-selector.ts).
 	Subscription *bool
@@ -647,6 +650,9 @@ var envVarRegex = regexp.MustCompile(`^[A-Z][A-Z0-9_]*(?:, [A-Z][A-Z0-9_]*)*$`)
 
 func formatAuthSelectorProviderStatus(provider AuthSelectorProvider) string {
 	theme := ActiveTheme()
+	if provider.Unresolved {
+		return theme.Fg("muted", " • ") + theme.Fg("error", "stored key did not resolve")
+	}
 	if provider.Status == nil {
 		return theme.Fg("muted", " • not configured")
 	}

@@ -883,10 +883,15 @@ func (r *ModelRuntime) GetProviderAuthStatus(providerID string) AuthStatus {
 	}
 	r.mu.Lock()
 	stored := r.snapshot.StoredProviders[providerID]
+	storedResolves := r.snapshot.ConfiguredProviders[providerID]
 	check := r.snapshot.Auth[providerID]
 	r.mu.Unlock()
+	// A stored credential owns the provider, so it is configured only when it
+	// resolves: a failing `!command` key leaves it unresolved and requests fail
+	// with it (model-runtime.ts, pi v1.7.0, #12164). The source still says a
+	// stored credential exists, so the UI can tell this from none at all.
 	if stored {
-		return AuthStatus{Configured: true, Source: "stored"}
+		return AuthStatus{Configured: storedResolves, Source: "stored"}
 	}
 	if configured := ConfiguredRequestAuthStatus(r.providerConfig(providerID)); configured != nil {
 		return *configured

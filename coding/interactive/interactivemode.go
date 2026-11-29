@@ -165,6 +165,11 @@ func FormatResumeCommand(manager *coding.SessionManager, appName string, stdoutI
 		appName = coding.AppName
 	}
 	args := []string{appName}
+	// Without --agent-dir the resumed session would read another profile's
+	// settings and credentials (pi v1.7.0 resume command).
+	if !coding.UsesDefaultAgentDir() {
+		args = append(args, "--agent-dir", QuoteIfNeeded(coding.GetAgentDir()))
+	}
 	if !manager.UsesDefaultSessionDir() {
 		args = append(args, "--session-dir", QuoteIfNeeded(manager.GetSessionDir()))
 	}

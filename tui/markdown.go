@@ -666,6 +666,12 @@ var _ Component = (*Markdown)(nil)
 
 // Hyperlink wraps text in an OSC 8 hyperlink.
 func Hyperlink(text string, url string) string {
+	// Wrapping re-opens the link on every line with the full URL, so a
+	// multi-megabyte URL would grow memory quadratically; real links are far
+	// shorter (terminal-image.ts MAX_HYPERLINK_URL_LENGTH, pi v1.6.1, #12416).
+	if ai.JSLength(url) > maxHyperlinkURLLength {
+		return text
+	}
 	// Both OSC 8 sequences always end with ST, like upstream: the link text
 	// is payload and must not change the framing (CR-211).
 	//
@@ -675,6 +681,9 @@ func Hyperlink(text string, url string) string {
 	url = SanitizeUntrustedText(url)
 	return "\x1b]8;;" + url + "\x1b\\" + text + "\x1b]8;;\x1b\\"
 }
+
+// maxHyperlinkURLLength is the longest URL Hyperlink wraps in an OSC 8 sequence.
+const maxHyperlinkURLLength = 8192
 
 // RenderLatexOptions configure the LaTeX renderer.
 type RenderLatexOptions struct {

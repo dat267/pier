@@ -143,6 +143,11 @@ func BuildGoogleParams(model *Model, context TranscriptContext, options *GoogleO
 // GetGoogleBudget resolves the token budget for a level
 // (port of getGoogleBudget).
 func GetGoogleBudget(model *Model, level ResolvedGoogleThinkingLevel, customBudgets *ThinkingBudgets) int {
+	// Budgets stop at high, so xhigh uses the high budget (pi v1.7.0
+	// google-shared.ts getGoogleBudget).
+	if level == ThinkXHigh {
+		level = ThinkHigh
+	}
 	budgetFor := func(level ThinkingLevel) (int, bool) {
 		if customBudgets == nil {
 			return 0, false
@@ -640,7 +645,8 @@ func requestGoogleStream(ctx context.Context, model *Model, body []byte, options
 			}
 		}
 		return hresp, nil
-	}, &ProviderRetryOptions{MaxRetries: options.MaxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs})
+	}, &ProviderRetryOptions{MaxRetries: options.MaxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs,
+		OnErrorResponse: errorResponseReporter(options.OnResponse, model)})
 	if err != nil {
 		return nil, err
 	}

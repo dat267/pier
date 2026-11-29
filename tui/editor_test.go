@@ -708,3 +708,15 @@ func TestWordNavigationNormalizesItsCursor(t *testing.T) {
 		t.Errorf("FindWordBackward(\"🇯🇵 flag\", 1) = %d, want 0", got)
 	}
 }
+
+// pi v1.6.1 editor.ts addToHistory (#12279): a prompt already in history moves to
+// the most recent position instead of repeating.
+func TestEditorAddToHistoryMovesAnExistingPrompt(t *testing.T) {
+	editor := NewEditor(&editorHost{}, editorTestTheme(), EditorOptions{})
+	for _, prompt := range []string{"first", "second", "first"} {
+		editor.AddToHistory(prompt)
+	}
+	if want := []string{"first", "second"}; !slices.Equal(editor.history, want) {
+		t.Fatalf("history = %v, want %v", editor.history, want)
+	}
+}

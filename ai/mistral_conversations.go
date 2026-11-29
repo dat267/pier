@@ -378,7 +378,8 @@ func requestMistralStream(ctx ctxpkg.Context, model *Model, body []byte, options
 			}
 		}
 		return hresp, nil
-	}, &ProviderRetryOptions{MaxRetries: options.MaxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs})
+	}, &ProviderRetryOptions{MaxRetries: options.MaxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs,
+		OnErrorResponse: errorResponseReporter(options.OnResponse, model)})
 	headerMu.Lock()
 	headersReceived = true
 	headerTimer.Stop()

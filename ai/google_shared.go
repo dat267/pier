@@ -24,6 +24,7 @@ const (
 	GoogleThinkingLow         GoogleApiThinkingLevel = "LOW"
 	GoogleThinkingMedium      GoogleApiThinkingLevel = "MEDIUM"
 	GoogleThinkingHigh        GoogleApiThinkingLevel = "HIGH"
+	GoogleThinkingXHigh       GoogleApiThinkingLevel = "XHIGH"
 )
 
 // ResolvedGoogleThinkingLevel is a thinking level supported by Google's
@@ -39,7 +40,7 @@ func ResolveGoogleThinkingLevel(model *Model, level ThinkingLevel) (ResolvedGoog
 		resolved = strings.ToLower(*mapped)
 	}
 	switch resolved {
-	case "minimal", "low", "medium", "high":
+	case "minimal", "low", "medium", "high", "xhigh":
 		return resolved, nil
 	default:
 		return "", fmt.Errorf("Unsupported Google thinking level mapping for %s/%s: %s -> %v",
@@ -74,6 +75,8 @@ func ToGoogleThinkingLevel(level ResolvedGoogleThinkingLevel) GoogleApiThinkingL
 		return GoogleThinkingMedium
 	case "high":
 		return GoogleThinkingHigh
+	case "xhigh":
+		return GoogleThinkingXHigh
 	default:
 		return GoogleThinkingUnspecified
 	}

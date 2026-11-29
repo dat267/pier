@@ -134,17 +134,18 @@ func (w *AuthWiring) GetLoginProviderOptions(authType string) []AuthSelectorProv
 			}
 			status = &ai.AuthCheck{Type: checkType, Source: source}
 		}
+		unresolved := !authStatus.Configured && authStatus.Source == "stored"
 		subscription := provider.Auth.OAuth != nil && provider.Auth.OAuth.IsSubscription
 		if (authType == "" || authType == "oauth") && provider.Auth.OAuth != nil {
 			options = append(options, AuthSelectorProvider{
 				ID: provider.ID, Name: provider.Name, AuthType: "oauth",
-				Method: provider.Auth.OAuth, Status: status, Subscription: &subscription,
+				Method: provider.Auth.OAuth, Status: status, Unresolved: unresolved, Subscription: &subscription,
 			})
 		}
 		if (authType == "" || authType == "api_key") && provider.Auth.APIKey != nil {
 			options = append(options, AuthSelectorProvider{
 				ID: provider.ID, Name: provider.Name, AuthType: "api_key",
-				Method: provider.Auth.APIKey, Status: status, Subscription: &subscription,
+				Method: provider.Auth.APIKey, Status: status, Unresolved: unresolved, Subscription: &subscription,
 			})
 		}
 	}

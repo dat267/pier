@@ -650,3 +650,17 @@ func TestGoogleStrictToolSamplingCompatAndPrefix(t *testing.T) {
 		t.Error("compat true must override the id")
 	}
 }
+
+// pi v1.6.1 google-shared.ts (#12184): xhigh is a Google thinking level, and
+// budget-based models use the high budget for it.
+func TestGoogleXHighThinkingLevel(t *testing.T) {
+	model := &Model{ID: "gemini-4-argon", Provider: "google"}
+	level, err := ResolveGoogleThinkingLevel(model, ThinkXHigh)
+	if err != nil || ToGoogleThinkingLevel(level) != GoogleThinkingXHigh {
+		t.Fatalf("level = %q, err = %v", level, err)
+	}
+	pro := &Model{ID: "gemini-2.5-pro"}
+	if got := GetGoogleBudget(pro, ThinkXHigh, nil); got != 32768 {
+		t.Fatalf("xhigh budget = %d, want the high budget", got)
+	}
+}

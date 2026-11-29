@@ -435,6 +435,16 @@ func reportResponse(onResponse func(ProviderResponse, *Model), response *http.Re
 	}
 }
 
+// errorResponseReporter adapts an OnResponse hook to RetryProviderRequest's
+// per-attempt error reporting, so failed HTTP attempts reach it too
+// (provider-retry.ts onErrorResponse, pi v1.7.0).
+func errorResponseReporter(onResponse func(ProviderResponse, *Model), model *Model) func(ProviderResponse) {
+	if onResponse == nil {
+		return nil
+	}
+	return func(response ProviderResponse) { onResponse(response, model) }
+}
+
 // headersToRecord flattens response headers into the lowercase-keyed record
 // OnResponse receives (port of utils/headers.ts headersToRecord; Fetch joins
 // repeated values with ", ").

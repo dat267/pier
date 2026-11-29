@@ -69,7 +69,9 @@ func SetCellDimensions(dims CellDimensions) {
 
 // AllocateImageID returns a random kitty image id in [1, 0xfffffffe].
 func AllocateImageID() int {
-	return int(rand.Uint32()%0xfffffffe) + 1
+	// In [1, 0x7fffffff]: Konsole parses Kitty graphics keys as signed 32-bit
+	// integers, so larger ids read as 0 (terminal-image.ts, pi v1.7.0, #12548).
+	return int(rand.Uint32()%0x7fffffff) + 1
 }
 
 // KittyEncodeOptions are the optional parameters of EncodeKitty.

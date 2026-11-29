@@ -693,11 +693,6 @@ func BuildOpenAICompletionsParams(model *Model, context TranscriptContext, optio
 				params.ReasoningObj = &OpenAIReasoningParam{Effort: &none}
 			}
 		}
-	} else if compat.ThinkingFormat == "ant-ling" && model.Reasoning && options.ReasoningEffort != "" {
-		effort := resolveLevelMapValue(model, options.ReasoningEffort, false)
-		if effort != nil {
-			params.ReasoningObj = &OpenAIReasoningParam{Effort: effort}
-		}
 	} else if compat.ThinkingFormat == "together" && model.Reasoning {
 		params.ReasoningObj = &OpenAIReasoningParam{Enabled: new(options.ReasoningEffort != "")}
 		if options.ReasoningEffort != "" && compat.SupportsReasoningEffort {

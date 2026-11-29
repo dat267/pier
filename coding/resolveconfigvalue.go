@@ -288,6 +288,14 @@ func ResolveHeadersOrThrow(headers map[string]string, description string, env ma
 	return resolved, nil
 }
 
+// clearConfigValueCacheEntry forgets one config value's cached result, so its
+// next resolution runs the command again.
+func clearConfigValueCacheEntry(config string) {
+	configCommandCacheMu.Lock()
+	delete(configCommandCache, config)
+	configCommandCacheMu.Unlock()
+}
+
 // ClearConfigValueCache drops the cached shell command results (for tests).
 func ClearConfigValueCache() {
 	configCommandCacheMu.Lock()

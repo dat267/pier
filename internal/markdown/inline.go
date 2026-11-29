@@ -348,7 +348,11 @@ func parseInline(src string, state *inlineState) []Inline {
 						i = closeAt + opening
 						continue
 					}
-				} else if looksLikePendingDollarMath(src[i+opening:]) {
+				} else if pending := src[i+opening:]; !startsWithDigit(pending) && !strings.Contains(pending, "\n") &&
+					looksLikePendingDollarMath(pending) {
+					// A closed dollar formula cannot span lines, and "$" before a digit
+					// is usually currency: neither is a formula still streaming, so the
+					// rest of the paragraph stays Markdown (markdown.ts, pi v1.6.1, #12389).
 					flush()
 					out = append(out, Inline{Kind: InlineLatex, Raw: src[i:], Text: src[i+opening:], Pending: true})
 					i = len(src)
@@ -462,6 +466,11 @@ func looksLikeDollarIdentifier(s string) bool {
 		return false
 	}
 	return !isWhitespaceRune(suffix)
+}
+
+// startsWithDigit matches upstream's /^\d/.
+func startsWithDigit(s string) bool {
+	return s != "" && s[0] >= '0' && s[0] <= '9'
 }
 
 // startsWithWord matches upstream's /^[A-Za-z_]/.

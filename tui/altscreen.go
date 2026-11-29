@@ -1432,7 +1432,11 @@ func (s *AltScreen) handleRightClickPasteLocked(event sgrMouseEvent) bool {
 	if s.onRightClickPaste == nil || !isWindows() {
 		return false
 	}
-	if strings.ToLower(os.Getenv("TERM_PROGRAM")) == "vscode" {
+	// These terminals forward the right-click to mouse-tracking apps and also
+	// paste the clipboard themselves, so a synthetic paste would duplicate theirs
+	// (tui-alt-screen.ts, pi v1.6.1, #12406).
+	switch strings.ToLower(os.Getenv("TERM_PROGRAM")) {
+	case "vscode", "tabby":
 		return false
 	}
 	if event.Release || event.Button != 2 {

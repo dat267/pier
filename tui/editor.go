@@ -243,13 +243,46 @@ func (e *Editor) AddToHistory(text string) {
 	if trimmed == "" {
 		return
 	}
-	if len(e.history) > 0 && e.history[0] == trimmed {
-		return
+	// A prompt already in history moves to the most recent position instead of
+	// repeating: callers re-add prompts when re-rendering a session (tree
+	// navigation, fork, resume) (editor.ts addToHistory, pi v1.6.1, #12279).
+	if existing := slices.Index(e.history, trimmed); existing != -1 {
+		e.history = slices.Delete(e.history, existing, existing+1)
 	}
 	e.history = append([]string{trimmed}, e.history...)
 	if len(e.history) > 100 {
 		e.history = e.history[:100]
 	}
+}
+
+// ConfirmAutocomplete applies the selected autocomplete suggestion the way
+// Enter does. It returns "none" when nothing was applied, "applied" when the
+// completion was inserted without submitting, and "submit" when a slash command
+// name was completed and should be submitted (editor.ts confirmAutocomplete,
+// pi v1.7.0).
+func (e *Editor) ConfirmAutocomplete() string {
+	if e.autocompleteState == "" || e.autocompleteList == nil || e.autocompleteProvider == nil {
+		return "none"
+	}
+	selected, ok := e.autocompleteList.GetSelectedItem()
+	if !ok {
+		return "none"
+	}
+	beforeCursor := e.textBeforeCursor()
+	submitsCommand := strings.HasPrefix(e.autocompletePrefix, "/") && e.isInSlashCommandNameContext(beforeCursor)
+	e.pushUndoSnapshot()
+	e.lastAction = ""
+	result := e.autocompleteProvider.ApplyCompletion(
+		e.state.lines, e.state.cursorLine, e.state.cursorCol, autocompleteItemFromSelect(selected), e.autocompletePrefix)
+	e.applyCompletionResultLocked(result)
+	e.cancelAutocompleteLocked()
+	if submitsCommand {
+		return "submit"
+	}
+	if e.OnChange != nil {
+		e.OnChange(e.getTextLocked())
+	}
+	return "applied"
 }
 
 func (e *Editor) isEditorEmpty() bool {

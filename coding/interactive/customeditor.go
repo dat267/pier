@@ -160,9 +160,20 @@ func (c *CustomEditor) HandleInput(data string) {
 		return
 	}
 
+	// Follow-up submit (Alt+Enter) applies the selected autocomplete suggestion
+	// just like Enter does (custom-editor.ts, pi v1.7.0).
+	if handler := c.ActionHandlers["app.message.followUp"]; handler != nil && c.keybindings != nil &&
+		c.keybindings.Matches(data, "app.message.followUp") {
+		if c.Editor.ConfirmAutocomplete() == "applied" {
+			return
+		}
+		handler()
+		return
+	}
+
 	// Iterate in registration order, as the reference iterates its Map.
 	for _, action := range c.actionOrder() {
-		if action == "app.interrupt" || action == "app.exit" {
+		if action == "app.interrupt" || action == "app.exit" || action == "app.message.followUp" {
 			continue
 		}
 		if c.keybindings != nil && c.keybindings.Matches(data, action) {
