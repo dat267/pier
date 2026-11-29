@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"regexp"
@@ -275,7 +276,10 @@ func ResolveHeadersOrThrow(headers map[string]string, description string, env ma
 		return nil, nil
 	}
 	resolved := map[string]string{}
-	for key, value := range headers {
+	// D559: sorted, so which unresolvable header the error names does not
+	// depend on Go's random map order.
+	for _, key := range slices.Sorted(maps.Keys(headers)) {
+		value := headers[key]
 		resolvedValue, err := ResolveConfigValueOrThrow(value, fmt.Sprintf("%s header \"%s\"", description, key), env)
 		if err != nil {
 			return nil, err

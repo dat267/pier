@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D558)
+# Deliberate divergences from pi (D1–D559)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -9746,3 +9746,17 @@ trailing slash reaches the same endpoint. A URL that works upstream (no trailing
 unchanged; only the broken spelling now works.
 
 Test: `TestStreamProxyTrimsTrailingSlashFromProxyURL`.
+
+### D559
+
+**`ResolveHeadersOrThrow` reports the first unresolvable header in key order.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/coding-agent/src/core/resolve-config-value.ts`
+`resolveHeadersOrThrow` walks `Object.entries(headers)`, so the header named by the error is
+the first one in the object's insertion order.
+
+A Go map has no insertion order, and ranging over it named a different header on each run
+when several were unresolvable (and ran command headers in a random order). `ResolveHeadersOrThrow`
+now walks the keys sorted, so the error is stable. With one bad header the message is unchanged.
+
+Test: `TestResolveHeaders`.

@@ -249,6 +249,15 @@ func TestResolveHeaders(t *testing.T) {
 	if resolved, err := ResolveHeadersOrThrow(nil, "Provider", env); err != nil || resolved != nil {
 		t.Fatalf("resolved = %v err = %v", resolved, err)
 	}
+
+	// D559: with several unresolvable headers the error always names the first
+	// in key order, not whichever Go's map iteration yields.
+	for range 50 {
+		_, err := ResolveHeadersOrThrow(map[string]string{"b": "$MISSING_B", "a": "$MISSING_A", "c": "$MISSING_C"}, "Provider", env)
+		if err == nil || !strings.Contains(err.Error(), `Provider header "a"`) {
+			t.Fatalf("err = %v", err)
+		}
+	}
 }
 
 // Reference: pi v1.4.0 utils/identity.ts. WHATWG hostnames are
