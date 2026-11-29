@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"time"
 )
@@ -151,15 +152,7 @@ func printTimingGroup(writer io.Writer, title string, timings []timingEntry) {
 		total += timing.Ms
 	}
 	_, _ = fmt.Fprintf(writer, "  TOTAL: %dms\n", total)
-	_, _ = fmt.Fprintf(writer, "%s\n\n", repeatDash(len(title)+8))
-}
-
-func repeatDash(count int) string {
-	out := make([]byte, count)
-	for index := range out {
-		out[index] = '-'
-	}
-	return string(out)
+	_, _ = fmt.Fprintf(writer, "%s\n\n", strings.Repeat("-", len(title)+8))
 }
 
 // AreExperimentalFeaturesEnabled reports PI_EXPERIMENTAL=1
