@@ -130,7 +130,7 @@ func (b *Box) matchCache(width int, bgSample string, hasBgSample bool) bool {
 	}
 	for i, cached := range cache.childLines {
 		child := b.Children[i]
-		if i >= len(cache.childComponents) || cache.childComponents[i] != child {
+		if i >= len(cache.childComponents) || !sameComponent(cache.childComponents[i], child) {
 			return false
 		}
 		if versioned, ok := child.(renderVersioner); ok {

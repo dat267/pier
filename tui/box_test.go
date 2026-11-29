@@ -144,3 +144,22 @@ func TestBoxStructuralChangeReachesTheAnimatorWalk(t *testing.T) {
 		t.Fatal("the animator added to the Box was not discovered: the cached walk outlived the structural change")
 	}
 }
+
+// A Box holding a slice-backed component (a value type Go cannot compare with ==)
+// must render twice without panicking. matchCache compared the cached child with
+// `!=`, which panics for such a type; the reference compares object identity with
+// `===`, which never throws (packages/tui/src/components/box.ts).
+func TestBoxRendersSliceBackedChildTwice(t *testing.T) {
+	box := NewBox(1, 0, nil)
+	box.AddChild(sliceBackedLines{"a", "b"})
+	first := box.Render(20)
+	second := box.Render(20)
+	if len(first) != 2 || len(second) != 2 {
+		t.Fatalf("lines = %q then %q", first, second)
+	}
+}
+
+type sliceBackedLines []string
+
+func (s sliceBackedLines) Render(int) []string { return []string(s) }
+func (s sliceBackedLines) Invalidate()         {}
