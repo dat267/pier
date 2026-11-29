@@ -255,10 +255,7 @@ func StartOpenRouterCallbackServer(ctx context.Context, callbackPath, verifier s
 			sendHTML(http.StatusNotFound, OAuthErrorHTML("OAuth callback route not found.", ""))
 			return
 		}
-		callback.mu.Lock()
-		alreadyUsed := callback.claimed || callback.settled
-		callback.mu.Unlock()
-		if alreadyUsed {
+		if callback.isUsed() {
 			sendHTML(http.StatusConflict, OAuthErrorHTML("This OAuth callback has already been used.", ""))
 			return
 		}
@@ -274,9 +271,13 @@ func StartOpenRouterCallbackServer(ctx context.Context, callbackPath, verifier s
 			sendHTML(http.StatusBadRequest, OAuthErrorHTML("OpenRouter returned no authorization code.", ""))
 			return
 		}
-		callback.mu.Lock()
-		callback.claimed = true
-		callback.mu.Unlock()
+		// Check and claim in one step: handlers run concurrently, so two
+		// callbacks that both passed the check above must not both exchange
+		// (upstream's single-threaded check and claim cannot interleave).
+		if !callback.claim() {
+			sendHTML(http.StatusConflict, OAuthErrorHTML("This OAuth callback has already been used.", ""))
+			return
+		}
 
 		credential, exchangeErr := ExchangeOpenRouterAuthorizationCode(ctx, code, verifier)
 		if exchangeErr != nil {
@@ -289,7 +290,6 @@ func StartOpenRouterCallbackServer(ctx context.Context, callbackPath, verifier s
 		finish(credential, nil)
 	})
 	callback.server = newOAuthCallbackHTTPServer(mux)
-	go func() { _ = callback.server.Serve(listener) }()
 
 	stop := func() {
 		if ctx == nil {
@@ -307,7 +307,27 @@ func StartOpenRouterCallbackServer(ctx context.Context, callbackPath, verifier s
 	if ctx != nil {
 		callback.stopAbort = context.AfterFunc(ctx, stop)
 	}
+	// Serve only once the timer and abort hook are set: a callback that settles
+	// the login stops them from its own goroutine.
+	go func() { _ = callback.server.Serve(listener) }()
 	return callback, nil
+}
+
+func (s *OpenRouterCallbackServer) isUsed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.claimed || s.settled
+}
+
+// claim reserves the code exchange for one callback.
+func (s *OpenRouterCallbackServer) claim() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.claimed || s.settled {
+		return false
+	}
+	s.claimed = true
+	return true
 }
 
 // CancelWait hands the login over to manual code entry unless a callback

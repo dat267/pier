@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -518,6 +519,47 @@ func TestOpenRouterCallbackSettlesWithoutWaitingForShutdown(t *testing.T) {
 		}
 		if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
 			t.Fatalf("callback took %v to answer and settle, want well under the 1s shutdown timeout", elapsed)
+		}
+	})
+}
+
+// Reference: pi v1.7.0 auth/oauth/callback-server.ts checks `claimed || settled`
+// and sets `claimed = true` with no await between, so concurrent callbacks
+// cannot both run `complete`. Go handlers run concurrently, so the check and
+// the claim must be one step.
+func TestOpenRouterCallbackServerExchangesConcurrentCallbacksOnce(t *testing.T) {
+	var exchanges atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		exchanges.Add(1)
+		time.Sleep(20 * time.Millisecond)
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"key":"sk-once"}`))
+	}))
+	defer server.Close()
+
+	withOpenRouterTokenURL(t, server.URL, func() {
+		callback, err := StartOpenRouterCallbackServer(context.Background(), "/oauth/callback/once", "verifier")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer callback.Close()
+		start := make(chan struct{})
+		var wait sync.WaitGroup
+		for range 16 {
+			wait.Add(1)
+			go func() {
+				defer wait.Done()
+				<-start
+				if response, err := http.Get(callback.CallbackURL + "?code=abc"); err == nil {
+					_, _ = io.Copy(io.Discard, response.Body)
+					_ = response.Body.Close()
+				}
+			}()
+		}
+		close(start)
+		wait.Wait()
+		if got := exchanges.Load(); got != 1 {
+			t.Fatalf("code exchanges = %d, want 1", got)
 		}
 	})
 }
