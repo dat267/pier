@@ -213,6 +213,7 @@ type RadiusCallbackServer struct {
 	unavailable bool
 
 	mu          sync.Mutex
+	claimed     bool
 	settled     bool
 	done        chan struct{}
 	code        string
@@ -254,6 +255,12 @@ func StartRadiusCallbackServer(ctx context.Context, expectedState string, comple
 			sendPage(http.StatusBadRequest, OAuthErrorHTML("OAuth state mismatch.", ""))
 			return
 		}
+		// A repeated or concurrent callback must not run the code exchange
+		// again (pi v1.7.0 auth/oauth/callback-server.ts: claimed || settled).
+		if callback.isClaimedOrSettled() {
+			sendPage(http.StatusConflict, OAuthErrorHTML("This sign-in has already been handled.", ""))
+			return
+		}
 		if oauthError := query.Get("error"); oauthError != "" {
 			description := cmp.Or(query.Get("error_description"), oauthError)
 			sendPage(http.StatusBadRequest, OAuthErrorHTML(description, ""))
@@ -263,6 +270,10 @@ func StartRadiusCallbackServer(ctx context.Context, expectedState string, comple
 		code := query.Get("code")
 		if code == "" {
 			sendPage(http.StatusBadRequest, OAuthErrorHTML("Missing authorization code.", ""))
+			return
+		}
+		if !callback.claim() {
+			sendPage(http.StatusConflict, OAuthErrorHTML("This sign-in has already been handled.", ""))
 			return
 		}
 		var credential *OAuthCredential
@@ -281,6 +292,24 @@ func StartRadiusCallbackServer(ctx context.Context, expectedState string, comple
 	callback.server = newOAuthCallbackHTTPServer(mux)
 	go func() { _ = callback.server.Serve(listener) }()
 	return callback
+}
+
+func (s *RadiusCallbackServer) isClaimedOrSettled() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.claimed || s.settled
+}
+
+// claim reserves the code exchange for one callback; false when another
+// callback already holds it or the wait has settled.
+func (s *RadiusCallbackServer) claim() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.claimed || s.settled {
+		return false
+	}
+	s.claimed = true
+	return true
 }
 
 func (s *RadiusCallbackServer) finish(code string) {

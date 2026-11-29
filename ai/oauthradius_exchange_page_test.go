@@ -83,3 +83,34 @@ func TestRadiusBrowserLoginReportsAFailedExchangeOnTheBrowserPage(t *testing.T) 
 		t.Fatal("the login did not finish")
 	}
 }
+
+// Reference: pi v1.7.0 auth/oauth/callback-server.ts answers a second callback
+// with 409 "This sign-in has already been handled." and never runs `complete`
+// again, so a browser refresh cannot re-exchange the code.
+func TestRadiusCallbackServerExchangesTheCodeOnce(t *testing.T) {
+	useFreeOAuthCallbackPort(t)
+	exchanges := 0
+	server := StartRadiusCallbackServer(context.Background(), "state", func(string) (*OAuthCredential, error) {
+		exchanges++
+		return &OAuthCredential{}, nil
+	})
+	defer server.Close()
+	if server.unavailable {
+		t.Skip("the callback port could not be bound")
+	}
+	callback := radiusRedirectURI() + "?code=the-code&state=state"
+	for i, want := range []int{http.StatusOK, http.StatusConflict} {
+		response, err := http.Get(callback)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, response.Body)
+		_ = response.Body.Close()
+		if response.StatusCode != want {
+			t.Fatalf("callback %d status = %d, want %d", i+1, response.StatusCode, want)
+		}
+	}
+	if exchanges != 1 {
+		t.Fatalf("exchanges = %d, want 1", exchanges)
+	}
+}
