@@ -473,3 +473,31 @@ func TestModelsRefreshConfiguredAuthSkipsUnconfiguredProvider(t *testing.T) {
 		t.Fatal("the network phase ran for an unconfigured provider")
 	}
 }
+
+// Port of packages/ai/src/models.ts login: a credential-store failure after the
+// signal aborted rethrows the abort (catch -> signal.throwIfAborted()), not the
+// wrapped "Credential store modify failed" error.
+func TestModelsLoginStoreFailureAfterCancelReportsAbort(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	models := CreateModels(&CreateModelsOptions{Credentials: cancelThenFailStore{CredentialStore: NewInMemoryCredentialStore(), cancel: cancel}})
+	models.SetProvider(&Provider{
+		ID: "p", Name: "provider",
+		Auth: ProviderAuth{OAuth: &OAuthAuth{
+			Login: func(*AuthInteraction) (*OAuthCredential, error) { return &OAuthCredential{}, nil },
+		}},
+	})
+	_, err := models.Login("p", AuthTypeOAuth, &AuthInteraction{Ctx: ctx})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Login error = %v, want context.Canceled", err)
+	}
+}
+
+type cancelThenFailStore struct {
+	CredentialStore
+	cancel context.CancelFunc
+}
+
+func (s cancelThenFailStore) Modify(context.Context, string, func(*Credential) (*Credential, error)) (*Credential, error) {
+	s.cancel()
+	return nil, errors.New("store down")
+}

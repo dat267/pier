@@ -83,20 +83,39 @@ func (m *Models) Login(providerID string, authType AuthType, interaction *AuthIn
 		mutationDone <- modifyErr
 	}()
 
-	select {
-	case <-started:
+	// A store failure after cancellation reports the abort (upstream's catch
+	// runs signal.throwIfAborted before wrapping).
+	storeFailed := func(err error) error {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		return NewModelsError(ErrCodeAuth, fmt.Sprintf("Credential store modify failed for %s", providerID), err)
+	}
+	waitForWrite := func() (*Credential, error) {
 		// The write is in flight; wait for it (or for the store's own
 		// cancellation) but never report a plain abort from here.
 		if err := <-mutationDone; err != nil {
-			return nil, NewModelsError(ErrCodeAuth, fmt.Sprintf("Credential store modify failed for %s", providerID), err)
+			return nil, storeFailed(err)
 		}
 		return credential, nil
+	}
+
+	select {
+	case <-started:
+		return waitForWrite()
 	case err := <-mutationDone:
 		if err != nil {
-			return nil, NewModelsError(ErrCodeAuth, fmt.Sprintf("Credential store modify failed for %s", providerID), err)
+			return nil, storeFailed(err)
 		}
 		return credential, nil
 	case <-ctx.Done():
+		// select picks randomly among ready cases: a mutation that already began
+		// must settle, not be reported as an abort (upstream's mutationStarted).
+		select {
+		case <-started:
+			return waitForWrite()
+		default:
+		}
 		// Cancellation before the mutation began: abandon the write.
 		go func() {
 			// the receive only waits for the mutation to settle
