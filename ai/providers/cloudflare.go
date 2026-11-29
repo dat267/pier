@@ -174,10 +174,10 @@ func ResolveCloudflareModel(model *ai.Model, env ai.ProviderEnv) *ai.Model {
 	// the URL and sent it to the API.
 	baseURL := model.BaseURL
 	if value, ok := env[CloudflareAccountIDEnv]; ok {
-		baseURL = replaceAllLiteral(baseURL, "{"+CloudflareAccountIDEnv+"}", value)
+		baseURL = strings.ReplaceAll(baseURL, "{"+CloudflareAccountIDEnv+"}", value)
 	}
 	if value, ok := env[CloudflareGatewayIDEnv]; ok {
-		baseURL = replaceAllLiteral(baseURL, "{"+CloudflareGatewayIDEnv+"}", value)
+		baseURL = strings.ReplaceAll(baseURL, "{"+CloudflareGatewayIDEnv+"}", value)
 	}
 	if baseURL == model.BaseURL {
 		return model
@@ -185,23 +185,6 @@ func ResolveCloudflareModel(model *ai.Model, env ai.ProviderEnv) *ai.Model {
 	cloned := *model
 	cloned.BaseURL = baseURL
 	return &cloned
-}
-
-func replaceAllLiteral(input, target, replacement string) string {
-	if target == "" {
-		return input
-	}
-	out := make([]byte, 0, len(input))
-	for index := 0; index < len(input); {
-		if strings.HasPrefix(input[index:], target) {
-			out = append(out, replacement...)
-			index += len(target)
-			continue
-		}
-		out = append(out, input[index])
-		index++
-	}
-	return string(out)
 }
 
 // CloudflareStreams wraps an API implementation so account/gateway placeholders
