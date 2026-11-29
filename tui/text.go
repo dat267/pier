@@ -74,7 +74,6 @@ func NewText(text string, paddingX int, paddingY int, customBgFn func(text strin
 	return &Text{text: text, paddingX: paddingX, paddingY: paddingY, customBgFn: customBgFn}
 }
 
-// SetText updates the text and clears the cache.
 // SetPaddingX changes the horizontal padding in place (upstream setPaddingX).
 func (t *Text) SetPaddingX(paddingX int) {
 	if t.paddingX == paddingX {
@@ -84,6 +83,7 @@ func (t *Text) SetPaddingX(paddingX int) {
 	t.invalidateCache()
 }
 
+// SetText updates the text and clears the cache.
 func (t *Text) SetText(text string) {
 	// Renderers often set the same text on every update; keep the wrapped lines
 	// then (pi v1.5.0 components/text.ts).
