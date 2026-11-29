@@ -43,16 +43,11 @@ func modelConfigNestedObjectKeys(raw json.RawMessage) map[string][]string {
 }
 
 func modelConfigProperty(data []byte, property string) json.RawMessage {
-	keys, values, err := readJSONObjectOrdered(data)
+	_, values, err := readJSONObjectOrdered(data)
 	if err != nil {
 		return nil
 	}
-	for _, key := range keys {
-		if key == property {
-			return values[key]
-		}
-	}
-	return nil
+	return values[property]
 }
 
 func modelConfigRawObjectValues(raw []byte) map[string]json.RawMessage {
