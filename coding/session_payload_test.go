@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dat267/pier/ai"
 )
@@ -202,5 +203,32 @@ func TestSnapshotHydrationCopiesEachLine(t *testing.T) {
 		if !strings.Contains(string(entry.Message), strings.Repeat(string(rune('a'+i%26)), 300+i)) {
 			t.Fatalf("entry %d message lost its content: %s", i, entry.Message)
 		}
+	}
+}
+
+// A session file truncated after it was indexed leaves a line range that ends
+// past EOF. The sequential hydration pass read a short, non-empty chunk, saw
+// the entry still unfilled and re-read the same chunk forever; it must report
+// the failed read instead (D488 pass; no upstream counterpart, the reference
+// reads whole files).
+func TestHydrateEntriesSeqTruncatedFileDoesNotSpin(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.jsonl")
+	line := `{"type":"message","id":"m1","timestamp":"t","message":{"role":"user","content":"` + strings.Repeat("a", 200) + `"}}`
+	if err := os.WriteFile(path, []byte(line[:100]), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entries := []SessionEntry{{ID: "m1", lazy: true, lineOffset: 0, lineLength: int32(len(line))}}
+	reader := newPayloadReader(path)
+	defer reader.close()
+	done := make(chan error, 1)
+	go func() { done <- reader.hydrateEntriesSeq(entries) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("hydrating a truncated line succeeded")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("hydrateEntriesSeq spins on a truncated file")
 	}
 }

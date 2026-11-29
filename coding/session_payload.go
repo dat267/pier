@@ -194,7 +194,10 @@ func (r *payloadReader) hydrateEntriesSeq(entries []SessionEntry) error {
 			chunkStart = w.offset / chunkSize * chunkSize
 			n, readErr := file.ReadAt(chunk, chunkStart)
 			chunkLen = n
-			if readErr != nil && n == 0 {
+			// A short read that still stops before this line's end means the
+			// file shrank after it was indexed; re-reading would loop forever.
+			shortOfLine := readErr != nil && int64(len(chunk)) >= end-chunkStart && int64(n) < end-chunkStart
+			if readErr != nil && (n == 0 || shortOfLine) {
 				return fmt.Errorf("read session entry %s: %w", entries[w.index].ID, readErr)
 			}
 			if int64(len(chunk)) < end-chunkStart {
