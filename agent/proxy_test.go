@@ -529,3 +529,22 @@ func TestProxySendsAnExplicitFalseDisableContinuation(t *testing.T) {
 		t.Fatalf("an omitted value was sent: %s", body)
 	}
 }
+
+// D558: a proxy URL with trailing slashes still reaches /api/stream.
+// proxy.ts builds `${options.proxyUrl}/api/stream`, so "https://host/" would
+// request "//api/stream"; StreamProxy trims the slashes first.
+func TestStreamProxyTrimsTrailingSlashFromProxyURL(t *testing.T) {
+	var path string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		_, _ = io.WriteString(w, "data: {\"type\":\"done\",\"reason\":\"stop\",\"usage\":{}}\n")
+	}))
+	defer server.Close()
+	model := &ai.Model{ID: "m", Provider: "p", API: ai.APIOpenAIResponses}
+	for _, suffix := range []string{"/", "//"} {
+		StreamProxy(model, proxyContext(), ProxyStreamOptions{ProxyURL: server.URL + suffix}).Result(context.Background())
+		if path != "/api/stream" {
+			t.Fatalf("ProxyURL %q requested %q, want /api/stream", suffix, path)
+		}
+	}
+}

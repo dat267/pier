@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D557)
+# Deliberate divergences from pi (D1–D558)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -9723,3 +9723,17 @@ virtual selection and the next request could not be routed again. The persistent
 fields behave as upstream; the request-scoped ones are pier-only.
 
 Test: `TestPrepareRequestRequestScopedModel`.
+
+### D558
+
+**A proxy URL's trailing slashes are trimmed before `/api/stream` is appended.**
+
+Reference: pi v1.6.0 (`faac5858`), `packages/agent/src/proxy.ts` `streamProxy` fetches
+`${options.proxyUrl}/api/stream`, so a configured `https://genai.example.com/` requests
+`https://genai.example.com//api/stream`, which many servers route to a 404.
+
+`StreamProxy` applies `strings.TrimRight(ProxyURL, "/")` first, so a URL with or without a
+trailing slash reaches the same endpoint. A URL that works upstream (no trailing slash) is
+unchanged; only the broken spelling now works.
+
+Test: `TestStreamProxyTrimsTrailingSlashFromProxyURL`.
