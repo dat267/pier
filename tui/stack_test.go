@@ -355,3 +355,15 @@ func TestAllocateStackSizesToleratesMissingIntrinsicSizes(t *testing.T) {
 		t.Fatalf("sizes = %v, want one per entry", got)
 	}
 }
+
+// Removing a child from a Stack must not panic for a slice-backed component (a
+// value type Go cannot compare with ==). The entry scan compared with `==`, which
+// panics for such a type, while Container.RemoveChild already uses sameComponent.
+// The reference compares object identity with `===`, which never throws
+// (packages/tui/src/components/stack.ts).
+func TestStackRemoveChildToleratesSliceBackedComponent(t *testing.T) {
+	stack := NewStack("vertical", nil, StackOptions{})
+	child := sliceBackedLines{"a"}
+	stack.AddChild(child)
+	stack.RemoveChild(child)
+}
