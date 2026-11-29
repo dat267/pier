@@ -23,8 +23,6 @@ type AutocompleteSuggestions struct {
 	Prefix string
 }
 
-// GetArgumentCompletions returns argument completions, or nil.
-
 // CompletionResult is the text state after applying a completion.
 type CompletionResult struct {
 	Lines      []string
@@ -52,7 +50,7 @@ type FileCompletionTrigger interface {
 
 // ---- Text classification from src/utils.ts ----
 
-// cjkPunctuation is the explicit CJK punctuation set from utils.ts.
+// editorCJKPunctuation is the explicit CJK punctuation set from utils.ts.
 var editorCJKPunctuation = map[rune]bool{
 	'，': true, '．': true, '：': true, '；': true, '！': true, '？': true,
 	'（': true, '）': true, '［': true, '］': true, '｛': true, '｝': true,
