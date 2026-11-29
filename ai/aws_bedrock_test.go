@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"hash/crc32"
 	"io"
 	"net/http"
@@ -549,8 +550,12 @@ func TestAWSEventStreamMessageDoesNotPreallocateTheAnnouncedLength(t *testing.T)
 	var before, after runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&before)
-	if _, err := ReadAWSEventStreamMessage(bytes.NewReader(prelude)); err == nil {
-		t.Fatal("a truncated frame must fail")
+	// A stream that ends right after the prelude is a cut-off message. It must
+	// not look like the clean end of stream (bare io.EOF), which the Bedrock
+	// reader accepts as a finished response (AWS SDK event-stream decoding
+	// treats a short frame as an error).
+	if _, err := ReadAWSEventStreamMessage(bytes.NewReader(prelude)); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("a truncated frame must fail with ErrUnexpectedEOF, got %v", err)
 	}
 	runtime.ReadMemStats(&after)
 	if grew := after.TotalAlloc - before.TotalAlloc; grew > 1<<20 {

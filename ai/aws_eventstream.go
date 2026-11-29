@@ -74,7 +74,10 @@ func ReadAWSEventStreamMessage(reader io.Reader) (*AWSEventStreamMessage, error)
 		rest = append(rest, make([]byte, chunk)...)
 		n, err := io.ReadFull(reader, rest[at:])
 		if err != nil {
-			if err == io.ErrUnexpectedEOF {
+			// ReadFull reports a bare io.EOF when the stream ends before any byte of
+			// this chunk; the prelude was already read, so that is a cut-off
+			// message, not the clean end of the stream callers treat io.EOF as.
+			if err == io.EOF {
 				return nil, io.ErrUnexpectedEOF
 			}
 			return nil, err
