@@ -413,7 +413,6 @@ func executeWithBackground(
 			result: createErrorToolResult(finished.err.Error()), isError: true, durationMS: durationMS,
 		}, true
 	case <-timer.C:
-
 	}
 
 	// Outlived the threshold: keep the call running and return a handle.
@@ -452,9 +451,9 @@ func executeWithBackground(
 		// Unregister before signalling completion, so a caller that Wait returns to
 		// never observes the call as still running.
 		policy.registry.unregister(call)
-		if errFromUpdate := updates.close(); errFromUpdate != nil {
-			_ = errFromUpdate
-		}
+		// A listener error has no caller to surface to once the call has
+		// outlived its turn.
+		_ = updates.close()
 		call.once.Do(func() { close(call.finished) })
 	}()
 	registered := policy.registry != nil && policy.registry.register(call)
