@@ -101,10 +101,9 @@ func TestOpenRouterImagesWireMatchesUpstream(t *testing.T) {
 				t.Fatalf("result = %+v", result)
 			}
 			hookModels := map[string]*Model{"onPayload": payloadModel}
+			// pi v1.7.0 also reports failed attempts to onResponse (onErrorResponse).
 			if fixture.Fail == nil {
 				hookModels["onResponse"] = responseModel
-			} else if responseModel != nil {
-				t.Errorf("onResponse ran for a failed request")
 			}
 			for name, hooked := range hookModels {
 				if hooked == nil {
@@ -206,5 +205,27 @@ func TestOpenAIAPIErrorMatchesTheSDKMessage(t *testing.T) {
 				t.Fatalf("message = %q, want %q", message, tc.want)
 			}
 		})
+	}
+}
+
+// pi v1.7.0 openrouter-images.ts: image_config from aspectRatio/size and the
+// formatOpenRouterError wording.
+func TestOpenRouterImagesConfigAndErrorFormat(t *testing.T) {
+	model := ImagesModel{ID: "m"}
+	params := buildOpenRouterImagesParams(&model, ImagesContext{}, &ImagesOptions{AspectRatio: "16:9", Size: "2K"})
+	encoded, _ := MarshalJSON(params)
+	if want := `"image_config":{"aspect_ratio":"16:9","image_size":"2K"}`; !strings.Contains(string(encoded), want) {
+		t.Fatalf("payload %s lacks %s", encoded, want)
+	}
+	encoded, _ = MarshalJSON(buildOpenRouterImagesParams(&model, ImagesContext{}, nil))
+	if strings.Contains(string(encoded), "image_config") {
+		t.Fatalf("payload %s sent image_config without options", encoded)
+	}
+	message := "  boom "
+	if got := (&openRouterChoiceError{Message: &message}).format(); got != "boom" {
+		t.Fatalf("message = %q", got)
+	}
+	if got := (&openRouterChoiceError{Code: []byte("429")}).format(); got != "Provider error (429)" {
+		t.Fatalf("code = %q", got)
 	}
 }

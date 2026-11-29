@@ -429,6 +429,27 @@ type SettingsWarnings struct {
 	AnthropicExtraUsage *bool `json:"anthropicExtraUsage,omitempty"`
 }
 
+// SettingsNotices is upstream's NoticeSettings as stored: one optional toggle
+// per transcript notice (pi v1.6.1 settings-schema.ts NoticeSettingsSchema).
+type SettingsNotices struct {
+	CacheMisses     *bool `json:"cacheMisses,omitempty"`
+	CacheWarming    *bool `json:"cacheWarming,omitempty"`
+	CompactionCosts *bool `json:"compactionCosts,omitempty"`
+	ReasoningDrops  *bool `json:"reasoningDrops,omitempty"`
+}
+
+// NoticeSettings is upstream's Required<NoticeSettings>: every transcript
+// notice with its default (all off) filled in.
+type NoticeSettings struct {
+	CacheMisses     bool `json:"cacheMisses"`
+	CacheWarming    bool `json:"cacheWarming"`
+	CompactionCosts bool `json:"compactionCosts"`
+	ReasoningDrops  bool `json:"reasoningDrops"`
+}
+
+// NoticeKeys lists the transcript notices in their settings order.
+var NoticeKeys = []string{"cacheMisses", "cacheWarming", "compactionCosts", "reasoningDrops"}
+
 // QuietStartupSetting is upstream's QuietStartup: the boolean toggle or the
 // "header" mode that keeps only the startup header. Unknown values read as
 // false so one odd value can never fail the whole settings parse, and the raw
@@ -501,26 +522,24 @@ type Settings struct {
 	DefaultModel         *string `json:"defaultModel,omitempty"`
 	DefaultThinkingLevel *string `json:"defaultThinkingLevel,omitempty"`
 	// ModelThinkingLevels maps "provider/modelId" to a level.
-	ModelThinkingLevels    map[string]string      `json:"modelThinkingLevels,omitempty"`
-	Transport              *string                `json:"transport,omitempty"`
-	SteeringMode           *string                `json:"steeringMode,omitempty"`
-	FollowUpMode           *string                `json:"followUpMode,omitempty"`
-	Theme                  *string                `json:"theme,omitempty"`
-	Compaction             *SettingsCompaction    `json:"compaction,omitempty"`
-	BranchSummary          *SettingsBranchSummary `json:"branchSummary,omitempty"`
-	Retry                  *SettingsRetry         `json:"retry,omitempty"`
-	HideThinkingBlock      *bool                  `json:"hideThinkingBlock,omitempty"`
-	ShowCacheMissNotices   *bool                  `json:"showCacheMissNotices,omitempty"`
-	ExternalEditor         *string                `json:"externalEditor,omitempty"`
-	ShellPath              *string                `json:"shellPath,omitempty"`
-	QuietStartup           *QuietStartupSetting   `json:"quietStartup,omitempty"`
-	DefaultProjectTrust    *string                `json:"defaultProjectTrust,omitempty"`
-	ShellCommandPrefix     *string                `json:"shellCommandPrefix,omitempty"`
-	NpmCommand             []string               `json:"npmCommand,omitempty"`
-	CollapseChangelog      *bool                  `json:"collapseChangelog,omitempty"`
-	EnableInstallTelemetry *bool                  `json:"enableInstallTelemetry,omitempty"`
-	EnableAnalytics        *bool                  `json:"enableAnalytics,omitempty"`
-	TrackingID             *string                `json:"trackingId,omitempty"`
+	ModelThinkingLevels map[string]string      `json:"modelThinkingLevels,omitempty"`
+	Transport           *string                `json:"transport,omitempty"`
+	SteeringMode        *string                `json:"steeringMode,omitempty"`
+	FollowUpMode        *string                `json:"followUpMode,omitempty"`
+	Theme               *string                `json:"theme,omitempty"`
+	Compaction          *SettingsCompaction    `json:"compaction,omitempty"`
+	BranchSummary       *SettingsBranchSummary `json:"branchSummary,omitempty"`
+	Retry               *SettingsRetry         `json:"retry,omitempty"`
+	HideThinkingBlock   *bool                  `json:"hideThinkingBlock,omitempty"`
+	ExternalEditor      *string                `json:"externalEditor,omitempty"`
+	ShellPath           *string                `json:"shellPath,omitempty"`
+	QuietStartup        *QuietStartupSetting   `json:"quietStartup,omitempty"`
+	DefaultProjectTrust *string                `json:"defaultProjectTrust,omitempty"`
+	ShellCommandPrefix  *string                `json:"shellCommandPrefix,omitempty"`
+	NpmCommand          []string               `json:"npmCommand,omitempty"`
+	CollapseChangelog   *bool                  `json:"collapseChangelog,omitempty"`
+	EnableAnalytics     *bool                  `json:"enableAnalytics,omitempty"`
+	TrackingID          *string                `json:"trackingId,omitempty"`
 	// DeviceID is this installation's stable UUID, created on first use for
 	// the agent-host id (Sign in with ChatGPT). Global only, so a committed
 	// project settings file cannot pin every clone to the same id.
@@ -553,6 +572,7 @@ type Settings struct {
 	ShowHardwareCursor         *bool                    `json:"showHardwareCursor,omitempty"`
 	Markdown                   *SettingsMarkdown        `json:"markdown,omitempty"`
 	Warnings                   *SettingsWarnings        `json:"warnings,omitempty"`
+	Notices                    *SettingsNotices         `json:"notices,omitempty"`
 	SessionDir                 *string                  `json:"sessionDir,omitempty"`
 	HTTPProxy                  *string                  `json:"httpProxy,omitempty"`
 	HTTPIdleTimeoutMS          any                      `json:"httpIdleTimeoutMs,omitempty"`
@@ -1077,6 +1097,21 @@ func migrateSettingsMap(settings map[string]any) map[string]any {
 			delete(settings, "websockets")
 		}
 	}
+	// showCacheMissNotices -> notices.*; keys already set in notices win
+	// (settings-manager.ts, pi v1.6.1). The legacy key is dropped even when it
+	// is not a boolean.
+	if shown, ok := settings["showCacheMissNotices"].(bool); ok {
+		notices, _ := settings["notices"].(map[string]any)
+		merged := map[string]any{}
+		for _, key := range NoticeKeys {
+			merged[key] = shown
+		}
+		for key, value := range notices {
+			merged[key] = value
+		}
+		settings["notices"] = merged
+	}
+	delete(settings, "showCacheMissNotices")
 	// legacy skills object -> array
 	if rawSkills, ok := settings["skills"]; ok {
 		if skillsSettings, isObject := rawSkills.(map[string]any); isObject {
@@ -2565,10 +2600,18 @@ func (m *SettingsManager) GetHideThinkingBlock() bool {
 	return settings.HideThinkingBlock != nil && *settings.HideThinkingBlock
 }
 
-// GetShowCacheMissNotices reports whether cache notices are shown.
-func (m *SettingsManager) GetShowCacheMissNotices() bool {
+// GetNotices reports which transcript notices to show, with defaults filled in
+// (upstream getNotices).
+func (m *SettingsManager) GetNotices() NoticeSettings {
 	settings := m.merged.Load()
-	return settings.ShowCacheMissNotices != nil && *settings.ShowCacheMissNotices
+	out := NoticeSettings{}
+	if notices := settings.Notices; notices != nil {
+		out.CacheMisses = notices.CacheMisses != nil && *notices.CacheMisses
+		out.CacheWarming = notices.CacheWarming != nil && *notices.CacheWarming
+		out.CompactionCosts = notices.CompactionCosts != nil && *notices.CompactionCosts
+		out.ReasoningDrops = notices.ReasoningDrops != nil && *notices.ReasoningDrops
+	}
+	return out
 }
 
 // GetExternalEditorCommand resolves the external editor command.
@@ -2600,12 +2643,31 @@ func (m *SettingsManager) SetHideThinkingBlock(hide bool) {
 	})
 }
 
-// SetShowCacheMissNotices stores the cache-notice toggle.
-func (m *SettingsManager) SetShowCacheMissNotices(show bool) {
+// SetNotice shows or hides one transcript notice. It writes only that key, so
+// the other notices keep following their defaults (upstream setNotice). An
+// unknown key is ignored.
+func (m *SettingsManager) SetNotice(key string, shown bool) {
+	if !slices.Contains(NoticeKeys, key) {
+		return
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.setSetting("showCacheMissNotices", "", func(settings *Settings) {
-		settings.ShowCacheMissNotices = &show
+	m.setSetting("notices", key, func(settings *Settings) {
+		notices := SettingsNotices{}
+		if settings.Notices != nil {
+			notices = *settings.Notices
+		}
+		switch key {
+		case "cacheMisses":
+			notices.CacheMisses = &shown
+		case "cacheWarming":
+			notices.CacheWarming = &shown
+		case "compactionCosts":
+			notices.CompactionCosts = &shown
+		case "reasoningDrops":
+			notices.ReasoningDrops = &shown
+		}
+		settings.Notices = &notices
 	})
 }
 
@@ -2718,24 +2780,6 @@ func (m *SettingsManager) SetCollapseChangelog(collapse bool) {
 	m.setSetting("collapseChangelog", "", func(settings *Settings) {
 		settings.CollapseChangelog = &collapse
 	})
-}
-
-// GetEnableInstallTelemetry reports the install telemetry toggle (default true).
-func (m *SettingsManager) GetEnableInstallTelemetry() bool {
-	settings := m.merged.Load()
-	if settings.EnableInstallTelemetry == nil {
-		return true
-	}
-	return *settings.EnableInstallTelemetry
-}
-
-// SetEnableInstallTelemetry stores the install telemetry toggle.
-func (m *SettingsManager) SetEnableInstallTelemetry(enabled bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.globalSettings.EnableInstallTelemetry = &enabled
-	m.markModified("enableInstallTelemetry", "")
-	m.save()
 }
 
 // GetEnableAnalytics reports the analytics opt-in.

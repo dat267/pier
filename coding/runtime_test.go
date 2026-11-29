@@ -264,62 +264,30 @@ func TestProviderAttributionHostIgnoresCase(t *testing.T) {
 	}
 }
 
-// Reference: pi v1.4.0 core/client-identity.ts returns explicit detailed mode,
-// the build version and nullable attribution in that insertion order.
+// Reference: pi v1.7.0 (fb0fe823) core/client-identity.ts returns explicit
+// detailed mode, the build version and PI_ATTRIBUTION in that insertion order,
+// whatever PI_TELEMETRY holds (the telemetry switch was removed).
 func TestClientIdentityJSON(t *testing.T) {
-	settings := NewSettingsManagerFromFiles(t.TempDir(), t.TempDir(), SettingsManagerCreateOptions{})
 	version, err := ai.MarshalJSON(Version)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, telemetry := range []string{"1", "0"} {
+	for _, telemetry := range []string{"1", "0", ""} {
 		t.Setenv("PI_TELEMETRY", telemetry)
-		identity := ClientIdentity(settings)
-		encoded, err := ai.MarshalJSON(identity)
+		encoded, err := ai.MarshalJSON(ClientIdentity())
 		if err != nil {
 			t.Fatal(err)
 		}
-		attribution := `{"name":"pi","url":"https://pi.dev","categories":["cli-agent"]}`
-		if telemetry == "0" {
-			attribution = "null"
-		}
-		want := `{"userAgent":"detailed","version":` + string(version) + `,"attribution":` + attribution + `}`
+		want := `{"userAgent":"detailed","version":` + string(version) +
+			`,"attribution":{"name":"pi","url":"https://pi.dev","categories":["cli-agent"]}}`
 		if string(encoded) != want {
-			t.Fatalf("telemetry %s: identity = %s; want %s", telemetry, encoded, want)
+			t.Fatalf("PI_TELEMETRY=%q: identity = %s; want %s", telemetry, encoded, want)
 		}
-		merged := ai.MergeClientIdentity(&ai.ClientIdentity{Attribution: ai.PIAttribution}, identity)
-		if telemetry == "0" && merged.Attribution != nil {
-			t.Fatal("telemetry-off identity inherited attribution")
-		}
-	}
-}
-
-// Client identity carries the build version and gates attribution on install
-// telemetry (upstream getClientIdentity, v1.4.0 adc5fa9f8).
-func TestClientIdentity(t *testing.T) {
-	settings := NewSettingsManagerFromFiles(t.TempDir(), t.TempDir(), SettingsManagerCreateOptions{})
-	identity := ClientIdentity(settings)
-	if identity.Version != Version || identity.Attribution != ai.PIAttribution {
-		t.Fatalf("identity = %+v", identity)
-	}
-	t.Setenv("PI_TELEMETRY", "0")
-	if identity := ClientIdentity(settings); identity.Version != Version || identity.Attribution != nil {
-		t.Fatalf("telemetry-off identity = %+v", identity)
-	}
-	if !IsInstallTelemetryEnabledWithEnv(settings, "1", true) || IsInstallTelemetryEnabledWithEnv(settings, "0", true) {
-		t.Fatal("env flag")
-	}
-	if IsInstallTelemetryEnabledWithEnv(settings, "no", true) {
-		t.Fatal("no is false")
-	}
-	if !IsInstallTelemetryEnabledWithEnv(settings, "", false) {
-		t.Fatal("an unset PI_TELEMETRY falls back to the settings toggle")
 	}
 }
 
 func TestProviderAttributionHeaders(t *testing.T) {
-	settings := NewSettingsManagerFromFiles(t.TempDir(), t.TempDir(), SettingsManagerCreateOptions{})
-	identity := ClientIdentity(settings)
+	identity := ClientIdentity()
 	openRouter := &ai.Model{Provider: "openrouter", BaseURL: "https://openrouter.ai/api/v1"}
 	headers := ai.AttributionHeaders(openRouter, identity)
 	if headers["HTTP-Referer"] != "https://pi.dev" || headers["X-OpenRouter-Title"] != "pi" ||
@@ -367,20 +335,15 @@ func TestProviderAttributionHeaders(t *testing.T) {
 	}
 	// With attribution off, only the session header remains; requests pass the
 	// resolved identity and session id separately.
-	t.Setenv("PI_TELEMETRY", "0")
-	off := ClientIdentity(settings)
-	if off.Attribution != nil {
-		t.Fatalf("telemetry-off attribution = %+v", off.Attribution)
-	}
+	off := &ai.ClientIdentity{UserAgent: "detailed", Version: Version, VersionSet: true, AttributionSet: true}
 	if headers := ai.AttributionHeaders(openCode, off); headers != nil {
-		t.Fatalf("telemetry-off headers = %v", headers)
+		t.Fatalf("attribution-off headers = %v", headers)
 	}
 	if session := ai.OpenCodeSessionHeaders(openCode, "sess-3"); session["x-opencode-session"] != "sess-3" {
-		t.Fatalf("telemetry-off session = %v", session)
+		t.Fatalf("attribution-off session = %v", session)
 	}
-	t.Setenv("PI_TELEMETRY", "")
 
-	if headers := ai.AttributionHeaders(&ai.Model{Provider: "anthropic"}, ClientIdentity(settings)); headers != nil {
+	if headers := ai.AttributionHeaders(&ai.Model{Provider: "anthropic"}, ClientIdentity()); headers != nil {
 		t.Fatalf("headers = %v", headers)
 	}
 }
@@ -597,25 +560,4 @@ func TestRuntimeCredentialsConcurrentOverrideAccess(t *testing.T) {
 		}
 	}()
 	wait.Wait()
-}
-
-// pi v1.5.2 b4afdddf core/telemetry.ts isInstallTelemetryEnabled treats a set
-// PI_TELEMETRY as authoritative (`telemetryEnv !== undefined ? isTruthyEnvFlag
-// (telemetryEnv) : settingsManager.getEnableInstallTelemetry()`), and
-// isTruthyEnvFlag("") is false. An empty PI_TELEMETRY therefore suppresses
-// attribution even when the settings toggle is on; only an unset variable
-// falls back to the toggle.
-func TestClientIdentityTreatsAnEmptyTelemetryEnvAsOff(t *testing.T) {
-	settings := NewSettingsManagerFromFiles(t.TempDir(), t.TempDir(), SettingsManagerCreateOptions{})
-	if !settings.GetEnableInstallTelemetry() {
-		t.Fatal("the settings default is telemetry on")
-	}
-	t.Setenv("PI_TELEMETRY", "")
-	if identity := ClientIdentity(settings); identity.Attribution != nil {
-		t.Fatalf("empty PI_TELEMETRY still attributed: %+v", identity)
-	}
-	t.Setenv("PI_TELEMETRY", "1")
-	if identity := ClientIdentity(settings); identity.Attribution == nil {
-		t.Fatal("PI_TELEMETRY=1 must attribute")
-	}
 }

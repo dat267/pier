@@ -976,6 +976,9 @@ func rpcBashResultValue(result *BashResult) jsonEventObject {
 	if result.FullOutputPath != "" {
 		value.add("fullOutputPath", result.FullOutputPath)
 	}
+	if result.FullOutputError != "" {
+		value.add("fullOutputError", result.FullOutputError)
+	}
 	return value
 }
 

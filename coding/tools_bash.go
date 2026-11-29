@@ -174,6 +174,9 @@ type OutputSnapshot struct {
 	Content        string
 	Truncation     TruncationResult
 	FullOutputPath string
+	// FullOutputError is why the full output could not be saved to a file, when
+	// it could not (pi v1.7.0 OutputSnapshot.fullOutputFile `failed`).
+	FullOutputError string
 }
 
 // Snapshot renders the current tail truncated to the limits.
@@ -181,10 +184,11 @@ func (o *OutputAccumulator) Snapshot(persistIfTruncated bool) OutputSnapshot {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	// Clipping drops the partial first line of the retained tail. When the tail is
-	// only the end of one over-long line, that is everything, so show the end of
-	// that line instead (output-accumulator.ts snapshot, v1.6.0, #12092).
+	// only the end of one over-long line (plus blank lines), nothing is left, so
+	// keep the end of that line instead (output-accumulator.ts getRetainedText,
+	// v1.7.0, #12092 and #12350).
 	snapshotText := o.getSnapshotText()
-	if snapshotText == "" {
+	if ai.JSTrimIsEmpty(snapshotText) {
 		snapshotText = o.tailText
 	}
 	tailTruncation := TruncateTail(snapshotText, TruncationOptions{MaxLines: int64(o.maxLines), MaxBytes: o.maxBytes})
@@ -210,9 +214,13 @@ func (o *OutputAccumulator) Snapshot(persistIfTruncated bool) OutputSnapshot {
 	if persistIfTruncated && truncation.Truncated {
 		_ = o.ensureTempFileLocked()
 	}
-	return OutputSnapshot{
+	snapshot := OutputSnapshot{
 		Content: truncation.Content, Truncation: truncation, FullOutputPath: o.tempFilePath,
 	}
+	if o.spillErr != nil {
+		snapshot.FullOutputError = o.spillErr.Error()
+	}
+	return snapshot
 }
 
 // CloseTempFile closes the persisted temp file.
@@ -516,6 +524,20 @@ type BashToolOptions struct {
 type BashToolDetails struct {
 	Truncation     *TruncationResult `json:"truncation,omitempty"`
 	FullOutputPath *string           `json:"fullOutputPath,omitempty"`
+	// FullOutputError is why the full output could not be saved, when it could not.
+	FullOutputError *string `json:"fullOutputError,omitempty"`
+}
+
+// outputFileDetails names where a snapshot's full output went: its file, or why
+// it could not be saved (bash.ts outputFileDetails, pi v1.7.0).
+func outputFileDetails(snapshot OutputSnapshot) (path, failure *string) {
+	if snapshot.FullOutputPath != "" {
+		return &snapshot.FullOutputPath, nil
+	}
+	if snapshot.FullOutputError != "" {
+		return nil, &snapshot.FullOutputError
+	}
+	return nil, nil
 }
 
 // BashToolDescription renders the shell tool description.
@@ -658,6 +680,8 @@ func CreateShellTool(cwd string, config ShellToolConfig, options *BashToolOption
 				}
 				if snapshot.FullOutputPath != "" {
 					details["fullOutputPath"] = snapshot.FullOutputPath
+				} else if snapshot.FullOutputError != "" {
+					details["fullOutputError"] = snapshot.FullOutputError
 				}
 				enc, _ := ai.MarshalJSON(details)
 				onUpdate(agent.AgentToolResult{
@@ -828,20 +852,24 @@ func CreateShellTool(cwd string, config ShellToolConfig, options *BashToolOption
 				text := cmp.Or(snapshot.Content, emptyText)
 				var details *BashToolDetails
 				if truncation.Truncated {
-					fullPath := snapshot.FullOutputPath
-					details = &BashToolDetails{Truncation: &truncation, FullOutputPath: &fullPath}
+					fullPath, fullFailure := outputFileDetails(snapshot)
+					details = &BashToolDetails{Truncation: &truncation, FullOutputPath: fullPath, FullOutputError: fullFailure}
+					fullOutput := "Full output: " + snapshot.FullOutputPath
+					if snapshot.FullOutputError != "" {
+						fullOutput = "Could not save the full output: " + snapshot.FullOutputError
+					}
 					startLine := truncation.TotalLines - truncation.OutputLines + 1
 					endLine := truncation.TotalLines
 					if truncation.LastLinePartial {
 						lastLineSize := FormatSize(int64(output.GetLastLineBytes()))
-						text += fmt.Sprintf("\n\n[Showing last %s of line %d (line is %s). Full output: %s]",
-							FormatSize(int64(truncation.OutputBytes)), endLine, lastLineSize, snapshot.FullOutputPath)
+						text += fmt.Sprintf("\n\n[Showing last %s of line %d (line is %s). %s]",
+							FormatSize(int64(truncation.OutputBytes)), startLine, lastLineSize, fullOutput)
 					} else if truncation.TruncatedBy == TruncatedByLines {
-						text += fmt.Sprintf("\n\n[Showing lines %d-%d of %d. Full output: %s]",
-							startLine, endLine, truncation.TotalLines, snapshot.FullOutputPath)
+						text += fmt.Sprintf("\n\n[Showing lines %d-%d of %d. %s]",
+							startLine, endLine, truncation.TotalLines, fullOutput)
 					} else {
-						text += fmt.Sprintf("\n\n[Showing lines %d-%d of %d (%s limit). Full output: %s]",
-							startLine, endLine, truncation.TotalLines, FormatSize(DefaultMaxBytes), snapshot.FullOutputPath)
+						text += fmt.Sprintf("\n\n[Showing lines %d-%d of %d (%s limit). %s]",
+							startLine, endLine, truncation.TotalLines, FormatSize(DefaultMaxBytes), fullOutput)
 					}
 				}
 				return text, details

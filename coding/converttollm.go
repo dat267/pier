@@ -25,13 +25,16 @@ const (
 // field order). exitCode is omitted when the command never exited (cancelled),
 // fullOutputPath when empty, and excludeFromContext when false.
 type bashExecutionPayload struct {
-	Role               string  `json:"role"`
-	Command            string  `json:"command"`
-	Output             string  `json:"output"`
-	ExitCode           *int    `json:"exitCode,omitempty"`
-	Cancelled          bool    `json:"cancelled"`
-	Truncated          bool    `json:"truncated"`
-	FullOutputPath     *string `json:"fullOutputPath,omitempty"`
+	Role           string  `json:"role"`
+	Command        string  `json:"command"`
+	Output         string  `json:"output"`
+	ExitCode       *int    `json:"exitCode,omitempty"`
+	Cancelled      bool    `json:"cancelled"`
+	Truncated      bool    `json:"truncated"`
+	FullOutputPath *string `json:"fullOutputPath,omitempty"`
+	// FullOutputError is why the full output could not be saved (pi v1.7.0
+	// messages.ts fullOutputError).
+	FullOutputError    *string `json:"fullOutputError,omitempty"`
 	Timestamp          int64   `json:"timestamp"`
 	ExcludeFromContext bool    `json:"excludeFromContext,omitempty"`
 	// DurationMS is port-only (D249): upstream's bashExecution payload has no
@@ -41,6 +44,16 @@ type bashExecutionPayload struct {
 
 // CreateBashExecutionMessage builds the `!` bash-execution message.
 func CreateBashExecutionMessage(command, output string, exitCode *int, cancelled, truncated bool, fullOutputPath string, excludeFromContext bool, timestamp int64, durationMS *int64) *ai.CustomMessage {
+	return createBashExecutionMessageWithError(command, output, exitCode, cancelled, truncated, fullOutputPath, "", excludeFromContext, timestamp, durationMS)
+}
+
+// createBashExecutionMessageWithError also records why the full output could
+// not be saved (pi v1.7.0 recordBashResult's fullOutputError).
+func createBashExecutionMessageWithError(command, output string, exitCode *int, cancelled, truncated bool, fullOutputPath, fullOutputError string, excludeFromContext bool, timestamp int64, durationMS *int64) *ai.CustomMessage {
+	var fullError *string
+	if fullOutputError != "" {
+		fullError = &fullOutputError
+	}
 	if timestamp == 0 {
 		timestamp = time.Now().UnixMilli()
 	}
@@ -51,7 +64,7 @@ func CreateBashExecutionMessage(command, output string, exitCode *int, cancelled
 	raw, _ := ai.MarshalJSON(bashExecutionPayload{
 		Role: RoleBashExecution, Command: command, Output: output,
 		ExitCode: exitCode, Cancelled: cancelled, Truncated: truncated,
-		FullOutputPath: fullPath, Timestamp: timestamp,
+		FullOutputPath: fullPath, FullOutputError: fullError, Timestamp: timestamp,
 		ExcludeFromContext: excludeFromContext, DurationMS: durationMS,
 	})
 	return &ai.CustomMessage{Role: RoleBashExecution, Content: raw, Timestamp: timestamp}
@@ -65,6 +78,7 @@ type BashExecutionFields struct {
 	Cancelled          bool    `json:"cancelled"`
 	Truncated          bool    `json:"truncated"`
 	FullOutputPath     *string `json:"fullOutputPath"`
+	FullOutputError    *string `json:"fullOutputError"`
 	ExcludeFromContext bool    `json:"excludeFromContext"`
 	DurationMS         *int64  `json:"durationMs"`
 }
@@ -88,10 +102,23 @@ func BashExecutionToText(msg *BashExecutionFields) string {
 	} else if msg.ExitCode != nil && *msg.ExitCode != 0 {
 		fmt.Fprintf(&text, "\n\nCommand exited with code %d", *msg.ExitCode)
 	}
-	if msg.Truncated && msg.FullOutputPath != nil {
-		fmt.Fprintf(&text, "\n\n[Output truncated. Full output: %s]", *msg.FullOutputPath)
+	if msg.Truncated {
+		fmt.Fprintf(&text, "\n\n[%s]", BashTruncationNote(msg.FullOutputPath, msg.FullOutputError))
 	}
 	return text.String()
+}
+
+// BashTruncationNote says what a truncated bash execution knows about its full
+// output: where it is, or why it could not be saved (messages.ts
+// bashTruncationNote, pi v1.7.0).
+func BashTruncationNote(fullOutputPath, fullOutputError *string) string {
+	if fullOutputPath != nil && *fullOutputPath != "" {
+		return "Output truncated. Full output: " + *fullOutputPath
+	}
+	if fullOutputError != nil && *fullOutputError != "" {
+		return "Output truncated. Could not save the full output: " + *fullOutputError
+	}
+	return "Output truncated"
 }
 
 // customMessageFields decodes a custom message.

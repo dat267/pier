@@ -40,7 +40,9 @@ func TestImageCatalog(t *testing.T) {
 		t.Fatalf("catalog error: %v", err)
 	}
 	providers := GetBuiltinImageProviders()
-	if len(providers) != 1 || providers[0] != "openrouter" {
+	// pi v1.7.0 lists Radius image models (pi-image API) in the catalog too; pier
+	// ships no pi-image implementation (codemode is out of scope).
+	if len(providers) != 2 || providers[0] != "openrouter" || providers[1] != "radius" {
 		t.Fatalf("providers = %#v", providers)
 	}
 	models := GetBuiltinImageModels("openrouter")

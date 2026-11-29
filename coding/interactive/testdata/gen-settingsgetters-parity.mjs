@@ -11,8 +11,8 @@ const c = corpus("settingsgetters");
 delete process.env.VISUAL;
 delete process.env.EDITOR;
 const getters = [
-	"getHideThinkingBlock", "getShowCacheMissNotices", "getCollapseChangelog", "getEnableAnalytics",
-	"getTrackingId", "getEnableInstallTelemetry", "getEnableSkillCommands", "getNpmCommand", "getShellPath",
+	"getHideThinkingBlock", "getNotices", "getCollapseChangelog", "getEnableAnalytics",
+	"getTrackingId", "getEnableSkillCommands", "getNpmCommand", "getShellPath",
 	"getShellCommandPrefix", "getDefaultProjectTrust", "getThemeSetting", "getTheme", "getDefaultProvider",
 	"getDefaultModel", "getDefaultThinkingLevel", "getSteeringMode", "getFollowUpMode", "getTransport",
 	"getCompactionEnabled", "getBranchSummarySkipPrompt", "getRetryEnabled", "getCacheWarmingMode",

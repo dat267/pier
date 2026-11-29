@@ -50,7 +50,7 @@ func ResolveGoogleThinkingLevel(model *Model, level ThinkingLevel) (ResolvedGoog
 var (
 	googleThinkingLevelPattern = regexp.MustCompile(`gemini-(?:3(?:\.\d+)?-(?:pro|flash)|(?:[4-9]|[1-9]\d))`)
 	gemmaThinkingPattern       = regexp.MustCompile(`gemma-?4`)
-	geminiMajorVersionPattern  = regexp.MustCompile(`^gemini(?:-live)?-(\d+)`)
+	geminiMajorVersionPattern  = regexp.MustCompile(`gemini(?:-live)?-(\d+)`)
 )
 
 // UsesGoogleThinkingLevel reports whether the model uses Gemini's discrete
@@ -602,10 +602,13 @@ type GoogleFunctionDeclaration struct {
 	ParametersJSONSchema json.RawMessage `json:"parametersJsonSchema,omitempty"`
 }
 
-// SupportsGoogleStrictToolSampling: Gemini 3+ enforces required parameters in
+// SupportsGoogleStrictToolSampling: Gemini 3+ (or compat.supportsStrictMode) enforces required parameters in
 // validated tool-calling modes.
-func SupportsGoogleStrictToolSampling(modelID string) bool {
-	major, matched := getGeminiMajorVersion(modelID)
+func SupportsGoogleStrictToolSampling(model *Model) bool {
+	if model.Compat != nil && model.Compat.Google != nil && model.Compat.Google.SupportsStrictMode != nil {
+		return *model.Compat.Google.SupportsStrictMode
+	}
+	major, matched := getGeminiMajorVersion(model.ID)
 	return matched && major >= 3
 }
 

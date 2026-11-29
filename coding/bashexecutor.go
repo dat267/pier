@@ -65,6 +65,10 @@ type BashResult struct {
 	Truncated bool
 	// FullOutputPath is the temp file holding the full output, when written.
 	FullOutputPath string
+	// FullOutputError is why the full output could not be saved to a temp file,
+	// set only when the output was truncated and saving failed (pi v1.7.0
+	// BashResult.fullOutputError).
+	FullOutputError string
 	// DurationMS is the execution time. Port-only: the transcript shows it as
 	// "Took" and the bash message persists it (D249).
 	DurationMS *int64
@@ -98,6 +102,7 @@ func ExecuteBashWithOperations(ctx context.Context, command, cwd string, operati
 	var tempFilePath string
 	var tempFile *os.File
 	var tempErr error
+	acceptingOutput := true
 	pendingAnsi := ""
 	decoder := utf8TextDecoder{atStart: true, stripBOM: true}
 	// flushedChunks counts the leading outputChunks already written to the temp
@@ -224,6 +229,12 @@ func ExecuteBashWithOperations(ctx context.Context, command, cwd string, operati
 
 	onData := func(data []byte) {
 		mu.Lock()
+		// Output after the command ended (from processes it left running) is not
+		// part of its result (bash-executor.ts acceptingOutput, pi v1.7.0).
+		if !acceptingOutput {
+			mu.Unlock()
+			return
+		}
 		rawBytes += len(data)
 		complete, pending := splitIncompleteAnsiSuffix(pendingAnsi + string(data))
 		pendingAnsi = pending
@@ -276,17 +287,27 @@ func ExecuteBashWithOperations(ctx context.Context, command, cwd string, operati
 		if cancelled {
 			code = nil
 		}
-		return BashResult{
+		result := BashResult{
 			Output:         output,
 			ExitCode:       code,
 			Cancelled:      cancelled,
 			Truncated:      discardedOutput || truncation.Truncated,
 			FullOutputPath: tempFilePath,
 		}
+		// A failed file is dropped: the result keeps the in-memory tail without a
+		// path. The file opens on raw bytes, so it can fail for output that turns
+		// out not to be truncated; nothing is missing then.
+		if result.Truncated && tempFilePath == "" && tempErr != nil {
+			result.FullOutputError = tempErr.Error()
+		}
+		return result
 	}
 
 	execOptions := BashExecOptions{OnData: onData, Signal: options.Signal}
 	code, err := operations.Exec(ctx, command, cwd, execOptions)
+	mu.Lock()
+	acceptingOutput = false
+	mu.Unlock()
 	cancelled := signalClosed(options.Signal)
 	if err != nil && !cancelled {
 		finishTempFile()

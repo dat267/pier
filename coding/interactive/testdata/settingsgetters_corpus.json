@@ -12,7 +12,6 @@
 				"collapseChangelog": false,
 				"enableAnalytics": true,
 				"trackingId": "abc-123",
-				"enableInstallTelemetry": false,
 				"enableSkillCommands": false,
 				"npmCommand": [
 					"npm",

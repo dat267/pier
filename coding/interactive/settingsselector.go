@@ -86,9 +86,7 @@ type SettingsConfig struct {
 	AvailableThemes            []string
 	HideThinkingBlock          bool
 	MermaidRenderingMode       MermaidRenderingMode
-	ShowCacheMissNotices       bool
 	CollapseChangelog          bool
-	EnableInstallTelemetry     bool
 	DoubleEscapeAction         string
 	TreeFilterMode             string
 	ShowHardwareCursor         bool
@@ -105,6 +103,7 @@ type SettingsConfig struct {
 	FullscreenCopyOnSelect     bool
 	FullscreenWheelScrollLines tui.WheelScrollLines
 	Warnings                   WarningSettings
+	Notices                    coding.NoticeSettings
 }
 
 // SettingsCallbacks receive the settings changes.
@@ -126,9 +125,7 @@ type SettingsCallbacks struct {
 	OnThemePreview                     func(string)
 	OnHideThinkingBlockChange          func(bool)
 	OnMermaidRenderingModeChange       func(MermaidRenderingMode)
-	OnShowCacheMissNoticesChange       func(bool)
 	OnCollapseChangelogChange          func(bool)
-	OnEnableInstallTelemetryChange     func(bool)
 	OnDoubleEscapeActionChange         func(string)
 	OnTreeFilterModeChange             func(string)
 	OnShowHardwareCursorChange         func(bool)
@@ -145,41 +142,59 @@ type SettingsCallbacks struct {
 	OnFullscreenCopyOnSelectChange     func(bool)
 	OnFullscreenWheelScrollLinesChange func(tui.WheelScrollLines)
 	OnWarningsChange                   func(WarningSettings)
+	OnNoticeChange                     func(key string, shown bool)
 	OnCancel                           func()
 }
 
-// warningSettingsSubmenu edits the warning toggles.
-type warningSettingsSubmenu struct {
+// toggleSetting is one true/false row of a toggle submenu.
+type toggleSetting struct {
+	key         string
+	label       string
+	description string
+}
+
+var warningToggles = []toggleSetting{{
+	key:         "anthropicExtraUsage",
+	label:       "Anthropic extra usage",
+	description: "Warn when Anthropic subscription auth may use paid extra usage",
+}}
+
+var noticeToggles = []toggleSetting{
+	{"cacheMisses", "Cache misses", "Show a notice when a response re-bills a significant part of the prompt cache"},
+	{"cacheWarming", "Cache warming", "Show the cost of cache warming requests"},
+	{"compactionCosts", "Compaction costs", "Show the cost of compactions and branch summaries"},
+	{"reasoningDrops", "Reasoning drops", "Show a notice when a provider drops reasoning items from a request"},
+}
+
+// toggleSettingsSubmenu edits true/false settings stored together in one
+// settings object, such as warnings and notices (upstream
+// ToggleSettingsSubmenu, pi v1.7.0). Item ids are the toggle keys.
+type toggleSettingsSubmenu struct {
 	*tui.Container
 
 	settingsList *tui.SettingsList
-	state        WarningSettings
 }
 
-func newWarningSettingsSubmenu(warnings WarningSettings, onChange func(WarningSettings), onCancel func()) *warningSettingsSubmenu {
-	submenu := &warningSettingsSubmenu{Container: &tui.Container{}, state: warnings}
-	enabled := warnings.AnthropicExtraUsage == nil || *warnings.AnthropicExtraUsage
-	items := []tui.SettingItem{{
-		ID:           "anthropic-extra-usage",
-		Label:        "Anthropic extra usage",
-		Description:  "Warn when Anthropic subscription auth may use paid extra usage",
-		CurrentValue: boolStr(enabled),
-		Values:       []string{"true", "false"},
-	}}
+func newToggleSettingsSubmenu(toggles []toggleSetting, values map[string]bool, onChange func(key string, value bool), onCancel func()) *toggleSettingsSubmenu {
+	submenu := &toggleSettingsSubmenu{Container: &tui.Container{}}
+	items := make([]tui.SettingItem, 0, len(toggles))
+	for _, toggle := range toggles {
+		items = append(items, tui.SettingItem{
+			ID:           toggle.key,
+			Label:        toggle.label,
+			Description:  toggle.description,
+			CurrentValue: boolStr(values[toggle.key]),
+			Values:       []string{"true", "false"},
+		})
+	}
 	submenu.settingsList = tui.NewSettingsList(items, min(len(items), 10), GetSettingsListTheme(),
-		func(id string, newValue string) {
-			if id != "anthropic-extra-usage" {
-				return
-			}
-			value := newValue == "true"
-			submenu.state = WarningSettings{AnthropicExtraUsage: &value}
-			onChange(submenu.state)
-		}, onCancel, tui.SettingsListOptions{})
+		func(id string, newValue string) { onChange(id, newValue == "true") },
+		onCancel, tui.SettingsListOptions{})
 	submenu.AddChild(submenu.settingsList)
 	return submenu
 }
 
-func (s *warningSettingsSubmenu) HandleInput(data string) { s.settingsList.HandleInput(data) }
+func (s *toggleSettingsSubmenu) HandleInput(data string) { s.settingsList.HandleInput(data) }
 
 const clearOverrideValue = "__clear__"
 
@@ -521,6 +536,7 @@ func NewSettingsSelectorComponent(config SettingsConfig, callbacks SettingsCallb
 	followUpKey := KeyDisplayText("app.message.followUp")
 	cycleThinkingKey := KeyDisplayText("app.thinking.cycle")
 	currentWarnings := config.Warnings
+	currentNotices := config.Notices
 	currentModelThinkingLevels := map[string]string{}
 	maps.Copy(currentModelThinkingLevels, config.ModelThinkingLevels)
 	defaultModelByValue := map[string]*ai.Model{}
@@ -600,13 +616,6 @@ func NewSettingsSelectorComponent(config SettingsConfig, callbacks SettingsCallb
 			Values:       []string{"off", "final", "streaming"},
 		},
 		{
-			ID:           "cache-miss-notices",
-			Label:        "Cache miss notices",
-			Description:  "Show transcript notices for cache costs and provider recovery diagnostics",
-			CurrentValue: boolStr(config.ShowCacheMissNotices),
-			Values:       []string{"true", "false"},
-		},
-		{
 			ID:           "collapse-changelog",
 			Label:        "Collapse changelog",
 			Description:  "Show condensed changelog after updates",
@@ -619,13 +628,6 @@ func NewSettingsSelectorComponent(config SettingsConfig, callbacks SettingsCallb
 			Description:  "Disable verbose printing at startup (header: keep only the startup header)",
 			CurrentValue: coding.QuietStartupValueString(config.QuietStartup),
 			Values:       []string{"true", "header", "false"},
-		},
-		{
-			ID:           "install-telemetry",
-			Label:        "Install telemetry",
-			Description:  "Send an anonymous version/update ping after changelog-detected updates",
-			CurrentValue: boolStr(config.EnableInstallTelemetry),
-			Values:       []string{"true", "false"},
 		},
 		{
 			ID:    "default-project-trust",
@@ -657,10 +659,41 @@ func NewSettingsSelectorComponent(config SettingsConfig, callbacks SettingsCallb
 			Description:  "Enable or disable individual warnings",
 			CurrentValue: "configure",
 			Submenu: func(currentValue string, done func(tui.SubmenuResult)) tui.Component {
-				return newWarningSettingsSubmenu(currentWarnings, func(warnings WarningSettings) {
-					currentWarnings = warnings
+				values := map[string]bool{"anthropicExtraUsage": currentWarnings.AnthropicExtraUsage == nil || *currentWarnings.AnthropicExtraUsage}
+				return newToggleSettingsSubmenu(warningToggles, values, func(key string, value bool) {
+					if key != "anthropicExtraUsage" {
+						return
+					}
+					currentWarnings = WarningSettings{AnthropicExtraUsage: &value}
 					if callbacks.OnWarningsChange != nil {
-						callbacks.OnWarningsChange(warnings)
+						callbacks.OnWarningsChange(currentWarnings)
+					}
+				}, func() { done(tui.SubmenuResult{}) })
+			},
+		},
+		{
+			ID:           "notices",
+			Label:        "Notices",
+			Description:  "Notices about cache misses, cache warming, compaction costs and dropped reasoning",
+			CurrentValue: "configure",
+			Submenu: func(currentValue string, done func(tui.SubmenuResult)) tui.Component {
+				values := map[string]bool{
+					"cacheMisses": currentNotices.CacheMisses, "cacheWarming": currentNotices.CacheWarming,
+					"compactionCosts": currentNotices.CompactionCosts, "reasoningDrops": currentNotices.ReasoningDrops,
+				}
+				return newToggleSettingsSubmenu(noticeToggles, values, func(key string, shown bool) {
+					switch key {
+					case "cacheMisses":
+						currentNotices.CacheMisses = shown
+					case "cacheWarming":
+						currentNotices.CacheWarming = shown
+					case "compactionCosts":
+						currentNotices.CompactionCosts = shown
+					case "reasoningDrops":
+						currentNotices.ReasoningDrops = shown
+					}
+					if callbacks.OnNoticeChange != nil {
+						callbacks.OnNoticeChange(key, shown)
 					}
 				}, func() { done(tui.SubmenuResult{}) })
 			},
@@ -804,7 +837,7 @@ func NewSettingsSelectorComponent(config SettingsConfig, callbacks SettingsCallb
 		{
 			ID:           "fullscreen-copy-on-select",
 			Label:        "Fullscreen copy on select",
-			Description:  "Automatically copy selected text in fullscreen mode; disable to copy selections with Ctrl+X",
+			Description:  "Automatically copy selected text in fullscreen mode; disable to copy selections with " + KeyDisplayText("app.message.copy"),
 			CurrentValue: boolStr(config.FullscreenCopyOnSelect),
 			Values:       []string{"true", "false"},
 		},
@@ -1018,16 +1051,12 @@ func applySettingChange(id string, newValue string, callbacks SettingsCallbacks)
 		if callbacks.OnMermaidRenderingModeChange != nil {
 			callbacks.OnMermaidRenderingModeChange(newValue)
 		}
-	case "cache-miss-notices":
-		call(callbacks.OnShowCacheMissNoticesChange)
 	case "collapse-changelog":
 		call(callbacks.OnCollapseChangelogChange)
 	case "quiet-startup":
 		if callbacks.OnQuietStartupChange != nil {
 			callbacks.OnQuietStartupChange(coding.QuietStartupFromString(newValue))
 		}
-	case "install-telemetry":
-		call(callbacks.OnEnableInstallTelemetryChange)
 	case "default-project-trust":
 		if value, ok := defaultProjectTrustByLabel(newValue); ok && callbacks.OnDefaultProjectTrustChange != nil {
 			callbacks.OnDefaultProjectTrustChange(value)

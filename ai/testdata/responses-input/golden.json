@@ -50,7 +50,7 @@
         "timestamp": 3
       }
     ],
-    "input": "[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"look up\"}]},{\"type\":\"function_call\",\"id\":\"fc_1\",\"call_id\":\"call_1\",\"name\":\"lookup\",\"arguments\":\"{\\\"z\\\":\\\"value\\\",\\\"a\\\":1}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"found\"}]"
+    "input": "[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"look up\"}]},{\"type\":\"function_call\",\"id\":\"fc_1\",\"call_id\":\"call_1\",\"name\":\"lookup\",\"status\":\"completed\",\"arguments\":\"{\\\"z\\\":\\\"value\\\",\\\"a\\\":1}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"found\"}]"
   },
   {
     "name": "retained-item-id-with-namespace",
@@ -104,7 +104,7 @@
         "timestamp": 3
       }
     ],
-    "input": "[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"look up\"}]},{\"type\":\"function_call\",\"id\":\"fc_1\",\"call_id\":\"call_1\",\"name\":\"lookup\",\"arguments\":\"{\\\"z\\\":\\\"value\\\",\\\"a\\\":1}\",\"namespace\":\"tools\"},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"found\"}]"
+    "input": "[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"look up\"}]},{\"type\":\"function_call\",\"id\":\"fc_1\",\"call_id\":\"call_1\",\"name\":\"lookup\",\"status\":\"completed\",\"namespace\":\"tools\",\"arguments\":\"{\\\"z\\\":\\\"value\\\",\\\"a\\\":1}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"found\"}]"
   },
   {
     "name": "different-model-omits-item-id",
@@ -157,7 +157,7 @@
         "timestamp": 3
       }
     ],
-    "input": "[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"look up\"}]},{\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"lookup\",\"arguments\":\"{\\\"z\\\":\\\"value\\\",\\\"a\\\":1}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"found\"}]"
+    "input": "[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"look up\"}]},{\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"lookup\",\"status\":\"completed\",\"arguments\":\"{\\\"z\\\":\\\"value\\\",\\\"a\\\":1}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"found\"}]"
   },
   {
     "name": "no-item-id",
@@ -210,7 +210,7 @@
         "timestamp": 3
       }
     ],
-    "input": "[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"look up\"}]},{\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"lookup\",\"arguments\":\"{\\\"z\\\":\\\"value\\\",\\\"a\\\":1}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"found\"}]"
+    "input": "[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"look up\"}]},{\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"lookup\",\"status\":\"completed\",\"arguments\":\"{\\\"z\\\":\\\"value\\\",\\\"a\\\":1}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"found\"}]"
   },
   {
     "name": "foreign-item-id",
@@ -263,7 +263,7 @@
         "timestamp": 3
       }
     ],
-    "input": "[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"look up\"}]},{\"type\":\"function_call\",\"id\":\"fc_lxmq3j1alksqn\",\"call_id\":\"call_1\",\"name\":\"lookup\",\"arguments\":\"{\\\"z\\\":\\\"value\\\",\\\"a\\\":1}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"found\"}]"
+    "input": "[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"look up\"}]},{\"type\":\"function_call\",\"id\":\"fc_lxmq3j1alksqn\",\"call_id\":\"call_1\",\"name\":\"lookup\",\"status\":\"completed\",\"arguments\":\"{\\\"z\\\":\\\"value\\\",\\\"a\\\":1}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"found\"}]"
   },
   {
     "name": "foreign-multi-pipe-item-id",
@@ -316,7 +316,7 @@
         "timestamp": 3
       }
     ],
-    "input": "[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"look up\"}]},{\"type\":\"function_call\",\"id\":\"fc_1sal5aajni0yr\",\"call_id\":\"call_1\",\"name\":\"lookup\",\"arguments\":\"{\\\"z\\\":\\\"value\\\",\\\"a\\\":1}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"found\"}]"
+    "input": "[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"look up\"}]},{\"type\":\"function_call\",\"id\":\"fc_1sal5aajni0yr\",\"call_id\":\"call_1\",\"name\":\"lookup\",\"status\":\"completed\",\"arguments\":\"{\\\"z\\\":\\\"value\\\",\\\"a\\\":1}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"found\"}]"
   },
   {
     "name": "same-model-multi-pipe-item-id",
@@ -369,7 +369,7 @@
         "timestamp": 3
       }
     ],
-    "input": "[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"look up\"}]},{\"type\":\"function_call\",\"id\":\"fc_a\",\"call_id\":\"call_1\",\"name\":\"lookup\",\"arguments\":\"{\\\"z\\\":\\\"value\\\",\\\"a\\\":1}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"found\"}]"
+    "input": "[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"look up\"}]},{\"type\":\"function_call\",\"id\":\"fc_a\",\"call_id\":\"call_1\",\"name\":\"lookup\",\"status\":\"completed\",\"arguments\":\"{\\\"z\\\":\\\"value\\\",\\\"a\\\":1}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"found\"}]"
   },
   {
     "name": "empty-transcript",

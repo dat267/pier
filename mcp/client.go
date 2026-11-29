@@ -628,7 +628,7 @@ func (c *Client) handleMessage(message Message) {
 func (c *Client) handleResponse(message *protocol.JsonRpcResponse) {
 	// client.ts looks the response up by its exact id; truncating a fractional
 	// number would resolve the integer request it rounds down to.
-	id, integral := integralRequestID(message.ID)
+	id, integral := integralRequestID(protocol.NormalizeOwnRequestID(message.ID))
 	c.mu.Lock()
 	var entry *pendingRequest
 	if integral {

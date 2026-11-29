@@ -576,7 +576,7 @@
             "output": 0,
             "totalTokens": 0
           },
-          "errorMessage": "Google stream ended without a finish reason"
+          "errorMessage": "Google stream ended without a finish reason after receiving 1 chunk"
         }
       }
     ]

@@ -763,22 +763,23 @@ func convertResponsesAssistantMessage(model *Model, m *AssistantMessage, msgInde
 				}
 				item = map[string]any{
 					"type": "custom_tool_call", "call_id": callID, "name": b.Name,
-					"input": input,
+					"status": "completed", "input": input,
 				}
-				keys = []string{"type", "id", "call_id", "name", "input"}
+				// A replayed call states it completed (openai-responses-shared.ts,
+				// pi v1.7.0).
+				keys = []string{"type", "id", "call_id", "name", "status", "namespace", "input"}
 			} else {
 				item = map[string]any{
 					"type": "function_call", "call_id": callID, "name": b.Name,
-					"arguments": string(mustMarshalJSON(b.Arguments)),
+					"status": "completed", "arguments": string(mustMarshalJSON(b.Arguments)),
 				}
-				keys = []string{"type", "id", "call_id", "name", "arguments"}
+				keys = []string{"type", "id", "call_id", "name", "status", "namespace", "arguments"}
 			}
 			if itemID != "" {
 				item["id"] = itemID
 			}
 			if isSameModel && b.Namespace != nil {
 				item["namespace"] = *b.Namespace
-				keys = append(keys, "namespace")
 			}
 			output = append(output, orderKeys(item, keys...))
 		}

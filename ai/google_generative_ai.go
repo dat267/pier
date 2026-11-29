@@ -85,7 +85,7 @@ func BuildGoogleParams(model *Model, context TranscriptContext, options *GoogleO
 		return nil, errors.New("Request aborted")
 	}
 
-	supportsStrictMode := SupportsGoogleStrictToolSampling(model.ID)
+	supportsStrictMode := SupportsGoogleStrictToolSampling(model)
 	functionCallingMode := ""
 	if len(currentTools) > 0 {
 		functionCallingMode = ResolveGoogleFunctionCallingMode(currentTools, options.ToolChoice, supportsStrictMode)
@@ -211,6 +211,14 @@ type googleChunk struct {
 		} `json:"content"`
 		FinishReason string `json:"finishReason"`
 	} `json:"candidates"`
+	PromptFeedback *struct {
+		BlockReason        string `json:"blockReason"`
+		BlockReasonMessage string `json:"blockReasonMessage"`
+		SafetyRatings      []struct {
+			Category    string `json:"category"`
+			Probability string `json:"probability"`
+		} `json:"safetyRatings"`
+	} `json:"promptFeedback"`
 	UsageMetadata *struct {
 		PromptTokenCount        *int64 `json:"promptTokenCount"`
 		CandidatesTokenCount    *int64 `json:"candidatesTokenCount"`
@@ -238,6 +246,28 @@ type googleStreamConfig struct {
 	// noFinishReasonMessage is reported when the stream ends without a finish
 	// reason.
 	noFinishReasonMessage string
+	// providerName prefixes a prompt-block error ("Google", "Google Vertex").
+	providerName string
+}
+
+// googlePromptBlockError formats prompt-block metadata returned instead of
+// response candidates (google-shared.ts formatGooglePromptBlockError, pi v1.7.0).
+func googlePromptBlockError(providerName, reason, message string, ratings []string) string {
+	if reason == "" {
+		reason = "unknown reason"
+	}
+	details := []string{providerName + " prompt blocked: " + reason}
+	if message != "" {
+		details = append(details, message)
+	}
+	if len(ratings) > 0 {
+		label := "Safety rating"
+		if len(ratings) != 1 {
+			label += "s"
+		}
+		details = append(details, label+": "+strings.Join(ratings, ", "))
+	}
+	return strings.Join(details, ". ")
 }
 
 var googleGenerativeAIConfig = &googleStreamConfig{
@@ -250,6 +280,7 @@ var googleGenerativeAIConfig = &googleStreamConfig{
 	},
 	request:               requestGoogleStream,
 	noFinishReasonMessage: "Google stream ended without a finish reason",
+	providerName:          "Google",
 }
 
 // streamGoogle runs one Google streaming request through the shared loop.
@@ -347,9 +378,26 @@ func streamGoogle(model *Model, context TranscriptContext, options *GoogleOption
 			}
 		}
 
+		receivedChunkCount := 0
+		promptBlockError := ""
 		iterErr := iterateGoogleChunks(ctx, resp.Body, func(chunk *googleChunk) error {
 			if options.OnProviderStreamEvent != nil {
 				options.OnProviderStreamEvent(chunk.Raw, model)
+			}
+			receivedChunkCount++
+			if feedback := chunk.PromptFeedback; feedback != nil && feedback.BlockReason != "" && promptBlockError == "" {
+				ratings := make([]string, 0, len(feedback.SafetyRatings))
+				for _, rating := range feedback.SafetyRatings {
+					if rating.Category == "" {
+						continue
+					}
+					entry := rating.Category
+					if rating.Probability != "" {
+						entry += " (" + rating.Probability + ")"
+					}
+					ratings = append(ratings, entry)
+				}
+				promptBlockError = googlePromptBlockError(config.providerName, feedback.BlockReason, feedback.BlockReasonMessage, ratings)
 			}
 			// Upstream output.responseId ||= chunk.responseId.
 			if output.ResponseID == nil || *output.ResponseID == "" {
@@ -490,7 +538,15 @@ func streamGoogle(model *Model, context TranscriptContext, options *GoogleOption
 			return
 		}
 		if output.StopReason == StopPending {
-			fail(errors.New(config.noFinishReasonMessage))
+			if promptBlockError != "" {
+				fail(errors.New(promptBlockError))
+				return
+			}
+			chunkLabel := "chunks"
+			if receivedChunkCount == 1 {
+				chunkLabel = "chunk"
+			}
+			fail(fmt.Errorf("%s after receiving %d %s", config.noFinishReasonMessage, receivedChunkCount, chunkLabel))
 			return
 		}
 		if output.StopReason == StopAborted || output.StopReason == StopError {

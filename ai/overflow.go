@@ -37,12 +37,19 @@ func compileOverflowPattern(pattern string) *regexp.Regexp {
 	return regexp.MustCompile(out.String())
 }
 
+// requestTooLargePattern is upstream's /(?<![a-z0-9_])request_too_large(?![a-z0-9_])/i.
+// RE2 has no lookaround, so the boundaries are consumed.
+func requestTooLargePattern() *regexp.Regexp {
+	core := compileOverflowPattern(`request_too_large`).String()
+	return regexp.MustCompile(`(?:^|[^A-Za-z0-9_])` + core + `(?:[^A-Za-z0-9_]|$)`)
+}
+
 // overflowPatterns match error messages returned when the input exceeds the
 // model's context window.
 var overflowPatterns = []*regexp.Regexp{
 	compileOverflowPattern(`(?i)prompt (?:is )?too long`),                                                                     // Anthropic and z.ai token overflow
 	compileOverflowPattern(`(?i)prompt exceeds max length`),                                                                   // z.ai CN endpoint token overflow (3dd803d7e)
-	compileOverflowPattern(`(?i)request_too_large`),                                                                           // Anthropic request byte-size overflow (HTTP 413)
+	requestTooLargePattern(),                                                                                                  // Anthropic request byte-size error code, not a longer identifier (pi v1.6.1)
 	compileOverflowPattern(`(?i)input is too long for requested model`),                                                       // Amazon Bedrock
 	compileOverflowPattern(`(?i)exceeds the context window`),                                                                  // OpenAI (Completions & Responses API)
 	compileOverflowPattern(`(?i)exceeds (?:the )?(?:model'?s )?maximum context length(?: of [0-9,]+ tokens?|\s*\([0-9,]+\))`), // OpenAI-compatible proxies (LiteLLM)

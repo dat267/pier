@@ -1094,10 +1094,9 @@ func TestMachineAndIdentitySettingsStayGlobal(t *testing.T) {
 	manager.SetShellPath(&shell)
 	manager.SetDefaultModel("a-model")
 	manager.SetEnableAnalytics(true)
-	manager.SetEnableInstallTelemetry(true)
 
 	project := readSettingsFile(t, projectPath)
-	for _, field := range []string{"shellPath", "defaultModel", "enableAnalytics", "enableInstallTelemetry"} {
+	for _, field := range []string{"shellPath", "defaultModel", "enableAnalytics"} {
 		if project[field] != nil {
 			t.Fatalf("the workspace file gained %q: %#v", field, project)
 		}
@@ -1105,5 +1104,37 @@ func TestMachineAndIdentitySettingsStayGlobal(t *testing.T) {
 	global := readSettingsFile(t, globalPath)
 	if global["shellPath"] != shell || global["defaultModel"] != "a-model" {
 		t.Fatalf("global settings = %#v", global)
+	}
+}
+
+// pi v1.6.1 settings-manager.ts migrates showCacheMissNotices into notices.*
+// (keys already set in notices win), drops the legacy key, and setNotice writes
+// only the key it changes.
+func TestSettingsNoticesMigrationAndSetNotice(t *testing.T) {
+	agentDir, projectDir := settingsDirs(t)
+	globalPath := filepath.Join(agentDir, "settings.json")
+	writeFileMkdir(t, globalPath, `{"showCacheMissNotices":true,"notices":{"cacheWarming":false}}`)
+
+	manager := NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{})
+	want := NoticeSettings{CacheMisses: true, CompactionCosts: true, ReasoningDrops: true}
+	if got := manager.GetNotices(); got != want {
+		t.Fatalf("GetNotices = %+v, want %+v", got, want)
+	}
+
+	manager.SetNotice("reasoningDrops", false)
+	global := readSettingsFile(t, globalPath)
+	if _, legacy := global["showCacheMissNotices"]; legacy {
+		t.Fatalf("legacy key survived a save: %#v", global)
+	}
+	notices, _ := global["notices"].(map[string]any)
+	if notices["reasoningDrops"] != false || notices["cacheMisses"] != true {
+		t.Fatalf("notices = %#v", notices)
+	}
+
+	// An unknown key is ignored, and a fresh manager defaults every notice off.
+	manager.SetNotice("nope", true)
+	fresh := NewSettingsManagerFromFiles(t.TempDir(), t.TempDir(), SettingsManagerCreateOptions{})
+	if got := fresh.GetNotices(); got != (NoticeSettings{}) {
+		t.Fatalf("default notices = %+v", got)
 	}
 }

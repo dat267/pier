@@ -88,7 +88,7 @@
         "timestamp": 3
       }
     ],
-    "payload": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"system\",\"content\":\"sys\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"an expression\"}]},{\"type\":\"custom_tool_call\",\"id\":\"ctc_1\",\"call_id\":\"call_1\",\"name\":\"expression\",\"input\":\"x + 1\"},{\"type\":\"custom_tool_call_output\",\"call_id\":\"call_1\",\"output\":\"2\"}],\"stream\":true,\"store\":false,\"tools\":[{\"type\":\"custom\",\"name\":\"expression\",\"description\":\"Expression\",\"format\":{\"type\":\"grammar\",\"syntax\":\"regex\",\"definition\":\".+\"}}]}"
+    "payload": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"system\",\"content\":\"sys\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"an expression\"}]},{\"type\":\"custom_tool_call\",\"id\":\"ctc_1\",\"call_id\":\"call_1\",\"name\":\"expression\",\"status\":\"completed\",\"input\":\"x + 1\"},{\"type\":\"custom_tool_call_output\",\"call_id\":\"call_1\",\"output\":\"2\"}],\"stream\":true,\"store\":false,\"tools\":[{\"type\":\"custom\",\"name\":\"expression\",\"description\":\"Expression\",\"format\":{\"type\":\"grammar\",\"syntax\":\"regex\",\"definition\":\".+\"}}]}"
   },
   {
     "name": "openai-responses-empty-property",
@@ -179,7 +179,7 @@
         "timestamp": 3
       }
     ],
-    "payload": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"system\",\"content\":\"sys\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"an expression\"}]},{\"type\":\"custom_tool_call\",\"id\":\"ctc_1\",\"call_id\":\"call_1\",\"name\":\"expression\",\"input\":\"x + 1\"},{\"type\":\"custom_tool_call_output\",\"call_id\":\"call_1\",\"output\":\"2\"}],\"stream\":true,\"store\":false,\"tools\":[{\"type\":\"custom\",\"name\":\"expression\",\"description\":\"Expression\",\"format\":{\"type\":\"grammar\",\"syntax\":\"regex\",\"definition\":\".+\"}}]}"
+    "payload": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"system\",\"content\":\"sys\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"an expression\"}]},{\"type\":\"custom_tool_call\",\"id\":\"ctc_1\",\"call_id\":\"call_1\",\"name\":\"expression\",\"status\":\"completed\",\"input\":\"x + 1\"},{\"type\":\"custom_tool_call_output\",\"call_id\":\"call_1\",\"output\":\"2\"}],\"stream\":true,\"store\":false,\"tools\":[{\"type\":\"custom\",\"name\":\"expression\",\"description\":\"Expression\",\"format\":{\"type\":\"grammar\",\"syntax\":\"regex\",\"definition\":\".+\"}}]}"
   },
   {
     "name": "openai-completions-payload",
@@ -452,7 +452,7 @@
         "timestamp": 3
       }
     ],
-    "payload": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"system\",\"content\":\"sys\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"an expression\"}]},{\"type\":\"custom_tool_call\",\"call_id\":\"call_1\",\"name\":\"expression\",\"input\":\"x + 1\"},{\"type\":\"custom_tool_call_output\",\"call_id\":\"call_1\",\"output\":\"2\"}],\"stream\":true,\"store\":false,\"tools\":[{\"type\":\"custom\",\"name\":\"expression\",\"description\":\"Expression\",\"format\":{\"type\":\"grammar\",\"syntax\":\"regex\",\"definition\":\".+\"}}]}"
+    "payload": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"system\",\"content\":\"sys\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"an expression\"}]},{\"type\":\"custom_tool_call\",\"call_id\":\"call_1\",\"name\":\"expression\",\"status\":\"completed\",\"input\":\"x + 1\"},{\"type\":\"custom_tool_call_output\",\"call_id\":\"call_1\",\"output\":\"2\"}],\"stream\":true,\"store\":false,\"tools\":[{\"type\":\"custom\",\"name\":\"expression\",\"description\":\"Expression\",\"format\":{\"type\":\"grammar\",\"syntax\":\"regex\",\"definition\":\".+\"}}]}"
   },
   {
     "name": "openai-responses-extra-segment",
@@ -543,7 +543,7 @@
         "timestamp": 3
       }
     ],
-    "payload": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"system\",\"content\":\"sys\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"an expression\"}]},{\"type\":\"custom_tool_call\",\"id\":\"ctc_1\",\"call_id\":\"call_1\",\"name\":\"expression\",\"input\":\"x + 1\"},{\"type\":\"custom_tool_call_output\",\"call_id\":\"call_1\",\"output\":\"2\"}],\"stream\":true,\"store\":false,\"tools\":[{\"type\":\"custom\",\"name\":\"expression\",\"description\":\"Expression\",\"format\":{\"type\":\"grammar\",\"syntax\":\"regex\",\"definition\":\".+\"}}]}"
+    "payload": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"system\",\"content\":\"sys\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"an expression\"}]},{\"type\":\"custom_tool_call\",\"id\":\"ctc_1\",\"call_id\":\"call_1\",\"name\":\"expression\",\"status\":\"completed\",\"input\":\"x + 1\"},{\"type\":\"custom_tool_call_output\",\"call_id\":\"call_1\",\"output\":\"2\"}],\"stream\":true,\"store\":false,\"tools\":[{\"type\":\"custom\",\"name\":\"expression\",\"description\":\"Expression\",\"format\":{\"type\":\"grammar\",\"syntax\":\"regex\",\"definition\":\".+\"}}]}"
   },
   {
     "name": "openai-responses-no-item-id",
@@ -634,7 +634,7 @@
         "timestamp": 3
       }
     ],
-    "payload": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"system\",\"content\":\"sys\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"an expression\"}]},{\"type\":\"custom_tool_call\",\"call_id\":\"call_1\",\"name\":\"expression\",\"input\":\"x + 1\"},{\"type\":\"custom_tool_call_output\",\"call_id\":\"call_1\",\"output\":\"2\"}],\"stream\":true,\"store\":false,\"tools\":[{\"type\":\"custom\",\"name\":\"expression\",\"description\":\"Expression\",\"format\":{\"type\":\"grammar\",\"syntax\":\"regex\",\"definition\":\".+\"}}]}"
+    "payload": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"system\",\"content\":\"sys\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"an expression\"}]},{\"type\":\"custom_tool_call\",\"call_id\":\"call_1\",\"name\":\"expression\",\"status\":\"completed\",\"input\":\"x + 1\"},{\"type\":\"custom_tool_call_output\",\"call_id\":\"call_1\",\"output\":\"2\"}],\"stream\":true,\"store\":false,\"tools\":[{\"type\":\"custom\",\"name\":\"expression\",\"description\":\"Expression\",\"format\":{\"type\":\"grammar\",\"syntax\":\"regex\",\"definition\":\".+\"}}]}"
   },
   {
     "name": "openai-completions-pipe-id",

@@ -176,6 +176,11 @@ func RetryProviderRequest(ctx context.Context, request func() (*http.Response, e
 		if ctxErr(ctx) != nil {
 			return nil, ctxErr(ctx)
 		}
+		// Report each failed attempt that carried an HTTP status before the retry
+		// decision (provider-retry.ts onErrorResponse, pi v1.7.0).
+		if providerErr, ok := err.(*ProviderError); ok && providerErr.Status > 0 && options != nil && options.OnErrorResponse != nil {
+			options.OnErrorResponse(ProviderResponse{Status: providerErr.Status, Headers: headersToRecord(providerErr.Headers)})
+		}
 		if retriesRemaining <= 0 || !isRetryableProviderError(err) {
 			return nil, err
 		}
@@ -199,6 +204,9 @@ func RetryProviderRequest(ctx context.Context, request func() (*http.Response, e
 type ProviderRetryOptions struct {
 	MaxRetries      *int
 	MaxRetryDelayMS *int
+	// OnErrorResponse is called for each attempt that failed with an HTTP
+	// status, before the retry decision.
+	OnErrorResponse func(ProviderResponse)
 }
 
 func (o *ProviderRetryOptions) maxRetryDelayOrNil() *int {
@@ -420,14 +428,23 @@ var nonRetryableProviderLimitErrorPattern = buildProviderErrorPattern([]string{
 
 // Retryable provider/transport errors.
 var retryableProviderErrorPattern = buildProviderErrorPattern([]string{
-	`overloaded`, `server_busy`, `servers are currently busy`, `currently experiencing high demand`, `model is at capacity`, `rate.?limit`, `too many requests`,
+	`overloaded`, `server_busy`, `servers are currently busy`, `currently experiencing high demand`, `model is at capacity`,
+	// A request that waited too long in the provider's queue (retry.ts, v1.6.1).
+	`admission ceiling`,
+	`rate.?limit`,
+	// OpenAI 429 `slow_down` (Codex) and Alibaba Qwen throttle wording (#12240).
+	`rate increased too quickly`, `too many requests`,
 	// A status code only when it stands alone: digits inside a request id or a
 	// byte count are not a status code (upstream v1.4.0 6e491cfa9, #11057).
 	// Upstream writes this with a lookbehind; RE2 has none, so the boundary is
 	// matched by consuming it.
-	`(?:^|[^a-z0-9])(?:429|500|502|503|504|520|524)(?:[^a-z0-9]|$)`,
-	`service.?(?:is.?)?(?:temporarily.?)?unavailable`, `server.?error`, `internal.?error`,
-	`provider.?returned.?(?:an.?)?error`, `exceeded request buffer limit while retrying upstream`,
+	`(?:^|[^a-z0-9])(?:429|500|502|503|504|520|524|525)(?:[^a-z0-9]|$)`,
+	`service.?(?:is.?)?(?:temporarily.?)?unavailable`,
+	// Gateway wording; "temporarily" is required (retry.ts, v1.6.1, #12227).
+	`provider.?(?:is.?)?temporarily.?unavailable`, `server.?error`, `internal.?error`,
+	`provider.?returned.?(?:an.?)?error`,
+	// Anthropic's internal error event (retry.ts, v1.6.1).
+	`"type"\s*:\s*"api_error"`, `exceeded request buffer limit while retrying upstream`,
 	`unable to forward upstream`,
 	// Other gateway upstream failures relayed as `response.failed` error codes
 	// (upstream v1.4.0 698a2d23b, #10920).
@@ -458,6 +475,13 @@ var retryableProviderErrorPattern = buildProviderErrorPattern([]string{
 	`websocket.?closed`, `websocket.?error`,
 	`ended without`, `stream ended before message_stop`,
 	`stream ended before a terminal response event`, `http2 request did not get a response`,
+	// OpenRouter/Mistral `finish_reason: "error"` and OpenRouter wrappers (retry.ts, v1.6.1).
+	`provider finish_reason: error`, `provider stopped with: error`,
+	`returned an empty response`, `stopped before completing the response`,
+	// Gateway mid-stream failures relayed as SSE `event: error` frames (#12227).
+	`ended the response before it was complete`, `connection to the provider was reset`,
+	`reported a failure while generating the response`,
+	`repeat the request later`,
 	// Codex CLI mid-stream disconnect relayed by proxies that wrap the Codex CLI,
 	// e.g. "stream closed before response.completed" (upstream v1.4.0 29057ece3).
 	`stream disconnected before completion`,

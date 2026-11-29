@@ -147,11 +147,10 @@ func TestSettingsConfigAssembly(t *testing.T) {
 	settings.SetHideThinkingBlock(true)
 	settings.SetMermaidRenderingMode("off")
 	settings.SetCollapseChangelog(true)
-	settings.SetEnableInstallTelemetry(true)
 	settings.SetDoubleEscapeAction("fork")
 	settings.SetTreeFilterMode("no-tools")
 	settings.SetShowHardwareCursor(true)
-	settings.SetShowCacheMissNotices(true)
+	settings.SetNotice("cacheWarming", true)
 	settings.SetDefaultProjectTrust("always")
 	settings.SetEditorPaddingX(2)
 	settings.SetOutputPad(1)
@@ -188,11 +187,11 @@ func TestSettingsConfigAssembly(t *testing.T) {
 		{"hideThinkingBlock", config.HideThinkingBlock, true},
 		{"mermaidRenderingMode", config.MermaidRenderingMode, "off"},
 		{"collapseChangelog", config.CollapseChangelog, true},
-		{"enableInstallTelemetry", config.EnableInstallTelemetry, true},
 		{"doubleEscapeAction", config.DoubleEscapeAction, "fork"},
 		{"treeFilterMode", config.TreeFilterMode, "no-tools"},
 		{"showHardwareCursor", config.ShowHardwareCursor, true},
-		{"showCacheMissNotices", config.ShowCacheMissNotices, true},
+		{"notices.cacheWarming", config.Notices.CacheWarming, true},
+		{"notices.cacheMisses", config.Notices.CacheMisses, false},
 		{"defaultProjectTrust", config.DefaultProjectTrust, "always"},
 		{"editorPaddingX", config.EditorPaddingX, 2},
 		{"outputPad", config.OutputPad, 1},
@@ -313,9 +312,9 @@ func TestSettingsCallbacks(t *testing.T) {
 	if !hideThinking || !settings.GetHideThinkingBlock() || len(thinkingVisible) != 1 {
 		t.Fatal("hide thinking not applied")
 	}
-	callbacks.OnShowCacheMissNoticesChange(true)
-	if !settings.GetShowCacheMissNotices() || rebuilt != 1 {
-		t.Fatal("cache miss notices not applied")
+	callbacks.OnNoticeChange("cacheMisses", true)
+	if !settings.GetNotices().CacheMisses || rebuilt != 1 {
+		t.Fatal("cache miss notice not applied")
 	}
 	callbacks.OnEditorPaddingXChange(3)
 	if settings.GetEditorPaddingX() != 3 {

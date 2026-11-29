@@ -398,6 +398,9 @@ func ConvertBedrockMessages(context TranscriptContext, model *Model, cacheRetent
 						},
 					})
 				case ThinkingContent:
+					if model.Compat != nil && model.Compat.Bedrock != nil && model.Compat.Bedrock.SupportsReasoningReplay != nil && !*model.Compat.Bedrock.SupportsReasoningReplay {
+						continue
+					}
 					// Encrypted reasoning replays as redactedContent.
 					if inner.Redacted {
 						if redacted := decodeBedrockRedactedContent(inner.ThinkingSignature); redacted != nil {
@@ -616,7 +619,34 @@ func buildBedrockOpenAIReasoningFields(model *Model, level ThinkingLevel) map[st
 // BuildBedrockAdditionalModelRequestFields renders the thinking fields
 // (upstream buildAdditionalModelRequestFields).
 func BuildBedrockAdditionalModelRequestFields(model *Model, options *BedrockOptions) map[string]any {
-	if options == nil || options.Reasoning == "" || !model.Reasoning {
+	if !model.Reasoning {
+		return nil
+	}
+	reasoning := ThinkingLevel("")
+	if options != nil {
+		reasoning = options.Reasoning
+	}
+	isOpenAIGPT := false
+	for _, candidate := range GetModelMatchCandidates(model.ID, model.Name) {
+		if strings.Contains(candidate, "gpt-") {
+			isOpenAIGPT = true
+		}
+	}
+	if !IsAnthropicClaudeModel(model) && !isOpenAIGPT {
+		// Other families (Kimi K3, GLM 5.3) take a flat reasoning_effort. Converse
+		// forwards it without validating it, so send only values the model's
+		// thinkingLevelMap lists. Off is sent too: without a value, models such as
+		// Kimi K3.1 reason at max (bedrock-converse-stream.ts, pi v1.7.0).
+		level := reasoning
+		if level == "" {
+			level = ThinkOff
+		}
+		if effort, ok := model.ThinkingLevelMap[level]; ok && effort != nil {
+			return map[string]any{"reasoning_effort": *effort}
+		}
+		return nil
+	}
+	if reasoning == "" {
 		return nil
 	}
 	if fields := buildBedrockOpenAIReasoningFields(model, options.Reasoning); fields != nil {

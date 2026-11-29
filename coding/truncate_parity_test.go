@@ -302,3 +302,15 @@ func TestSliceHeadKeepsWholeCharactersAndScansOnlyThePrefix(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.6.1 truncate.ts (#12350): when the last line over the byte limit is
+// followed only by blank lines, the end of that line is kept so the output is
+// not just the blank lines. Expected values come from running the pinned
+// truncateTail on the same input.
+func TestTruncateTailKeepsTheEndOfAnOverLongLineBeforeBlankLines(t *testing.T) {
+	result := TruncateTail("a long line of text here\n\n", TruncationOptions{MaxBytes: 10})
+	if result.Content != "text here\n" || !result.Truncated || result.TruncatedBy != TruncatedByBytes ||
+		!result.LastLinePartial || result.OutputLines != 2 || result.OutputBytes != 10 {
+		t.Fatalf("result = %+v", result)
+	}
+}

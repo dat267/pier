@@ -1364,7 +1364,18 @@ func CalculateCost(model *Model, usage *Usage) UsageCost {
 	}
 	shortWrite := usage.CacheWrite - longWrite
 	usage.Cost.Input = (rates.Input / 1000000) * float64(usage.Input)
-	usage.Cost.Output = (rates.Output / 1000000) * float64(usage.Output)
+	// Image models price image tokens at ImageOutput and the rest of output at
+	// Output. Without the provider's split, all output counts as image tokens:
+	// the image price never undercharges (models.ts calculateCost, pi v1.7.0).
+	imageRate, imageTokens := 0.0, int64(0)
+	if model.Cost.ImageOutput != nil {
+		imageRate = *model.Cost.ImageOutput
+		imageTokens = usage.Output
+		if usage.ImageOutput != nil {
+			imageTokens = min(usage.Output, *usage.ImageOutput)
+		}
+	}
+	usage.Cost.Output = (rates.Output*float64(usage.Output-imageTokens) + imageRate*float64(imageTokens)) / 1000000
 	usage.Cost.CacheRead = (rates.CacheRead / 1000000) * float64(usage.CacheRead)
 	usage.Cost.CacheWrite = (rates.CacheWrite*float64(shortWrite) + rates.Input*2*float64(longWrite)) / 1000000
 	usage.Cost.Total = usage.Cost.Input + usage.Cost.Output + usage.Cost.CacheRead + usage.Cost.CacheWrite

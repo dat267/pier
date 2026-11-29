@@ -159,11 +159,9 @@ func (w *SettingsWiring) BuildSettingsConfig() SettingsConfig {
 		HideThinkingBlock:          settings.GetHideThinkingBlock(),
 		MermaidRenderingMode:       settings.GetMermaidRenderingMode(),
 		CollapseChangelog:          settings.GetCollapseChangelog(),
-		EnableInstallTelemetry:     settings.GetEnableInstallTelemetry(),
 		DoubleEscapeAction:         settings.GetDoubleEscapeAction(),
 		TreeFilterMode:             settings.GetTreeFilterMode(),
 		ShowHardwareCursor:         settings.GetShowHardwareCursor(),
-		ShowCacheMissNotices:       settings.GetShowCacheMissNotices(),
 		DefaultProjectTrust:        settings.GetDefaultProjectTrust(),
 		EditorPaddingX:             settings.GetEditorPaddingX(),
 		OutputPad:                  settings.GetOutputPad(),
@@ -177,6 +175,7 @@ func (w *SettingsWiring) BuildSettingsConfig() SettingsConfig {
 		FullscreenCopyOnSelect:     settings.GetFullscreenCopyOnSelect(),
 		FullscreenWheelScrollLines: settings.GetFullscreenWheelScrollLines(),
 		Warnings:                   warningSettingsFromCoding(settings.GetWarnings()),
+		Notices:                    settings.GetNotices(),
 	}
 	if value := settings.GetDefaultThinkingLevel(); value != nil && *value != "" {
 		config.ThinkingLevel = *value
@@ -310,18 +309,19 @@ func (w *SettingsWiring) BuildSettingsCallbacks(done func(), refresh func()) Set
 			}
 			w.requestRender()
 		},
-		OnShowCacheMissNoticesChange: func(shown bool) {
-			settings.SetShowCacheMissNotices(shown)
+		// Cache miss, cache warming and compaction notices are derived when the
+		// transcript renders, so a change rebuilds it.
+		OnNoticeChange: func(key string, shown bool) {
+			settings.SetNotice(key, shown)
 			if w.RebuildChatFromMessages != nil {
 				w.RebuildChatFromMessages()
 			}
 		},
-		OnCollapseChangelogChange:      func(collapsed bool) { settings.SetCollapseChangelog(collapsed) },
-		OnEnableInstallTelemetryChange: func(enabled bool) { settings.SetEnableInstallTelemetry(enabled) },
-		OnQuietStartupChange:           func(value coding.QuietStartupSetting) { settings.SetQuietStartup(value) },
-		OnDefaultProjectTrustChange:    func(trust string) { settings.SetDefaultProjectTrust(trust) },
-		OnDoubleEscapeActionChange:     func(action string) { settings.SetDoubleEscapeAction(action) },
-		OnTreeFilterModeChange:         func(mode string) { settings.SetTreeFilterMode(mode) },
+		OnCollapseChangelogChange:   func(collapsed bool) { settings.SetCollapseChangelog(collapsed) },
+		OnQuietStartupChange:        func(value coding.QuietStartupSetting) { settings.SetQuietStartup(value) },
+		OnDefaultProjectTrustChange: func(trust string) { settings.SetDefaultProjectTrust(trust) },
+		OnDoubleEscapeActionChange:  func(action string) { settings.SetDoubleEscapeAction(action) },
+		OnTreeFilterModeChange:      func(mode string) { settings.SetTreeFilterMode(mode) },
 		OnShowHardwareCursorChange: func(enabled bool) {
 			settings.SetShowHardwareCursor(enabled)
 			w.applyShowHardwareCursor(enabled)

@@ -317,6 +317,10 @@ func customMessageChars(message *ai.CustomMessage) int {
 	case RoleBashExecution:
 		var fields BashExecutionFields
 		if json.Unmarshal(message.Content, &fields) == nil {
+			// !! output is excluded from the LLM context (compaction.ts, pi v1.7.0).
+			if fields.ExcludeFromContext {
+				return 0
+			}
 			return ai.JSLength(fields.Command) + ai.JSLength(fields.Output)
 		}
 	case RoleBranchSummary, RoleCompactionSummary:

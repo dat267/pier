@@ -114,6 +114,7 @@ func StreamGoogleVertex(model *Model, context TranscriptContext, options *Google
 			return retryVertexRequest(requestCtx, model, requestURL, body, options, token)
 		},
 		noFinishReasonMessage: "Google Vertex stream ended without a finish reason",
+		providerName:          "Google Vertex",
 	}
 	return streamGoogle(model, context, googleOptions, config)
 }

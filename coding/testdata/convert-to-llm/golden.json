@@ -204,7 +204,7 @@
       {
         "content": [
           {
-            "text": "Ran `yes`\n```\nline\n\n```",
+            "text": "Ran `yes`\n```\nline\n\n```\n\n[Output truncated]",
             "type": "text"
           }
         ],

@@ -106,6 +106,10 @@ func TestBashExecutorDropsAFailedSpill(t *testing.T) {
 	if !result.Truncated {
 		t.Errorf("the output crossed the limit, so it must still report truncation")
 	}
+	// pi v1.7.0 bash-executor.ts reports why the file is missing.
+	if result.FullOutputError != "no space left on device" {
+		t.Errorf("FullOutputError = %q, want the write failure", result.FullOutputError)
+	}
 	entries, err := os.ReadDir(tempDir)
 	if err != nil {
 		t.Fatal(err)

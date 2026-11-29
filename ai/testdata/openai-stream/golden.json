@@ -341,8 +341,8 @@
               "cacheRead": 3.75e-7,
               "cacheWrite": 0,
               "input": 0.00001,
-              "output": 0.00007000000000000001,
-              "total": 0.000080375,
+              "output": 0.00007,
+              "total": 0.00008037499999999999,
               "totalFromProvider": false
             },
             "input": 8,

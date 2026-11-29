@@ -712,12 +712,12 @@ func (l *SessionList) Render(width int) []string {
 			if l.showCwd {
 				emptyMessage = "  No named sessions found. Press " + toggleKey + " to show all."
 			} else {
-				emptyMessage = "  No named sessions in current folder. Press " + toggleKey + " to show all, or Tab to view all."
+				emptyMessage = "  No named sessions in current folder. Press " + toggleKey + " to show all, or " + KeyText("tui.input.tab") + " to view all."
 			}
 		case l.showCwd:
 			emptyMessage = "  No sessions found"
 		default:
-			emptyMessage = "  No sessions in current folder. Press Tab to view all."
+			emptyMessage = "  No sessions in current folder. Press " + KeyText("tui.input.tab") + " to view all."
 		}
 		lines = append(lines, theme.Fg("muted", tui.TruncateToWidth(emptyMessage, width, "…", false)))
 		return lines
@@ -1229,7 +1229,7 @@ func (c *SessionSelectorComponent) enterRenameMode(sessionPath string, currentNa
 	panel.AddChild(c.renameInput)
 	panel.AddChild(tui.NewSpacer(1))
 	panel.AddChild(tui.NewText(theme.Fg("muted",
-		KeyText("tui.select.confirm")+" to save · "+KeyText("tui.select.cancel")+" to cancel"), 1, 0, nil))
+		KeyText("tui.input.submit")+" to save · "+KeyText("tui.select.cancel")+" to cancel"), 1, 0, nil))
 
 	c.buildBaseLayout(panel, false)
 	c.requestRenderNow()

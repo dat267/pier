@@ -81,6 +81,10 @@ func (c *ToolExecutionComponent) captureBuiltinResult(theme *Theme, context *Too
 					path := *details.FullOutputPath
 					copied.FullOutputPath = &path
 				}
+				if details.FullOutputError != nil {
+					failure := *details.FullOutputError
+					copied.FullOutputError = &failure
+				}
 				result.Details = &copied
 			}
 		}

@@ -73,7 +73,7 @@ func TestTrustOverrideDisablesImplicitReloadTrust(t *testing.T) {
 // a message in between starts a fresh line.
 func TestCacheWarmingNoticeTotalsConsecutiveWarms(t *testing.T) {
 	renderer, settings := newTranscriptTestRenderer(t, false)
-	settings.SetShowCacheMissNotices(true)
+	setAllNotices(settings, true)
 	warm := func(total float64, note string) *coding.SessionEntry {
 		entry := &coding.SessionEntry{Type: "usage", Kind: "cache_warm", Usage: &ai.Usage{Cost: ai.UsageCost{Total: total}}}
 		if note != "" {

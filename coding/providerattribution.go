@@ -3,7 +3,6 @@ package coding
 import (
 	"context"
 	"maps"
-	"os"
 	"strings"
 	"sync"
 
@@ -14,35 +13,14 @@ import (
 // this file resolves the coding identity that request options carry.
 
 // ClientIdentity resolves how session requests identify pi: a detailed user
-// agent with the build version, attributing requests to pi while install
-// telemetry is enabled (upstream getClientIdentity, v1.4.0 adc5fa9f8). A nil
-// attribution sends no attribution headers.
-func ClientIdentity(settingsManager *SettingsManager) *ai.ClientIdentity {
-	identity := &ai.ClientIdentity{UserAgent: "detailed", Version: Version, VersionSet: true, AttributionSet: true}
-	if IsInstallTelemetryEnabled(settingsManager) {
-		identity.Attribution = ai.PIAttribution
+// agent with the build version, attributing requests to pi as a CLI agent
+// (upstream getClientIdentity, v1.7.0 fb0fe823: install telemetry and its
+// PI_TELEMETRY switch are gone, so the attribution is unconditional).
+func ClientIdentity() *ai.ClientIdentity {
+	return &ai.ClientIdentity{
+		UserAgent: "detailed", Version: Version, VersionSet: true,
+		Attribution: ai.PIAttribution, AttributionSet: true,
 	}
-	return identity
-}
-
-// IsInstallTelemetryEnabled reports whether install telemetry is on: a set
-// PI_TELEMETRY environment variable wins over the settings toggle, including an
-// empty value, which is false (upstream distinguishes undefined from "").
-func IsInstallTelemetryEnabled(settingsManager *SettingsManager) bool {
-	value, set := os.LookupEnv("PI_TELEMETRY")
-	return IsInstallTelemetryEnabledWithEnv(settingsManager, value, set)
-}
-
-// IsInstallTelemetryEnabledWithEnv is IsInstallTelemetryEnabled with an
-// explicit PI_TELEMETRY value and whether the variable is set.
-func IsInstallTelemetryEnabledWithEnv(settingsManager *SettingsManager, telemetryEnv string, telemetryEnvSet bool) bool {
-	if telemetryEnvSet {
-		return IsTruthyEnvFlag(telemetryEnv)
-	}
-	if settingsManager == nil {
-		return true
-	}
-	return settingsManager.GetEnableInstallTelemetry()
 }
 
 // RuntimeCredentials overlays non-persistent runtime API keys on a credential

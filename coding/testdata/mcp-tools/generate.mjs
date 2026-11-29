@@ -28,9 +28,15 @@ registerHooks({ resolve(specifier, context, next) {
 const { createMcpToolName } = await import(
 	pathToFileURL(join(root, "packages/mcp/src/naming.ts")).href,
 );
-const { toModelContent } = await import(
-	pathToFileURL(join(root, "packages/coding-agent/src/extensions/mcp/tools.ts")).href,
+// toModelContent moved into the mcp package as toMcpModelContent in v1.7.0.
+const { toMcpModelContent } = await import(
+	pathToFileURL(join(root, "packages/mcp/src/model-content.ts")).href,
 );
+const toModelContent = (server, blocks, { saveOutput, readableResources }) =>
+	toMcpModelContent(server, { content: blocks }, {
+		saveOutput,
+		...(readableResources ? { readResourceTool: "read_mcp_resource" } : {}),
+	});
 
 const nameCases = [
 	["plain", "srv", "tool", false],

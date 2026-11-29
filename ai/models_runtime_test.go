@@ -390,3 +390,21 @@ func TestModelsGetProvidersSortedByID(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.7.0 models.ts calculateCost prices image output tokens at
+// cost.imageOutput; without the provider's split all output is image tokens.
+func TestCalculateCostImageOutput(t *testing.T) {
+	rate := 30.0
+	model := &Model{Cost: ModelCost{ModelCostRates: ModelCostRates{Output: 10, ImageOutput: &rate}}}
+	usage := &Usage{Output: 1000}
+	CalculateCost(model, usage)
+	if usage.Cost.Output != 0.03 {
+		t.Fatalf("unsplit output cost = %v, want 0.03", usage.Cost.Output)
+	}
+	image := int64(400)
+	usage = &Usage{Output: 1000, ImageOutput: &image}
+	CalculateCost(model, usage)
+	if want := (10.0*600 + 30.0*400) / 1000000; usage.Cost.Output != want {
+		t.Fatalf("split output cost = %v, want %v", usage.Cost.Output, want)
+	}
+}

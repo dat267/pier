@@ -249,3 +249,21 @@ func TestDecodeMessageAcceptsAFractionalErrorCode(t *testing.T) {
 		t.Fatalf("code = %v, want 1 (truncated)", response.Error.Code)
 	}
 }
+
+// pi v1.7.0 packages/mcp protocol/jsonrpc.ts normalizeOwnRequestId.
+func TestNormalizeOwnRequestID(t *testing.T) {
+	for _, tc := range []struct {
+		in   JsonRpcId
+		want JsonRpcId
+	}{
+		{StringId("1"), NumberId(1)},
+		{StringId("0"), NumberId(0)},
+		{StringId("01"), StringId("01")},
+		{StringId("a"), StringId("a")},
+		{NumberId(7), NumberId(7)},
+	} {
+		if got := NormalizeOwnRequestID(tc.in); got != tc.want {
+			t.Errorf("NormalizeOwnRequestID(%v) = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+}

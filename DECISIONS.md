@@ -39,8 +39,8 @@ User-visible notices name only supported work. The reload notice omits
 The package-update card and `pi config` resource-manager TUI are removed: both
 require installed package resources. The latter was 1,315 lines reachable only
 from its golden test. The extension selector's tools-expanded hook is absent.
-No install-telemetry ping is sent because there is no backend; fresh-install
-version recording remains for the changelog. The first-run setup dialog is
+No install-telemetry ping is sent because there is no backend (pi v1.7.0 removed
+it too); fresh-install version recording remains for the changelog. The first-run setup dialog is
 unreachable rather than unported: `shouldRunFirstTimeSetup` requires
 `isOfficialDistribution`, which compares the package name to
 `@earendil-works/pi-coding-agent`, and no pier build carries that identity, so
@@ -7254,6 +7254,12 @@ empty file offered as the full one.
 `Test:` `TestOutputAccumulatorDropsAFailedSpill` (buffered backlog and streamed
 chunk) and `TestBashExecutorDropsAFailedSpill`.
 
+Amended for pi v1.7.0 (`fb0fe823`): upstream now also drops a failed file and
+reports `fullOutputError` (`bash-executor.ts`, `output-accumulator.ts`
+`fullOutputFile`), which pier surfaces in the bash footer, details, RPC result,
+recorded message and renderers. The drop itself remains pier's earlier
+behavior; `TestBashExecutorDropsAFailedSpill` also pins the reported reason.
+
 ### D454
 
 **A rewritten file is published by a rename.** `trust.json`, `mcp.json`,
@@ -8257,11 +8263,11 @@ keeps its other keys.
 Settings that describe the machine, the user or a privacy choice stay global even
 when a workspace file exists: `shellPath`, `shellCommandPrefix`, `npmCommand`, the
 default provider and model, the per-model thinking levels, `enabledModels`,
-`defaultProjectTrust`, `enableInstallTelemetry`, `enableAnalytics`,
+`defaultProjectTrust`, `enableAnalytics`,
 `lastChangelogVersion` and the package, extension, skill, prompt and theme path
 lists (which have their own `SetProject*` writers for the workspace half). A
 repository must not be able to choose the shell pier runs, the model it defaults
-to, or whether this user sends telemetry.
+to, or whether this user opts in to analytics.
 
 With the goal feature off there is no controller, so `/goal` says "The goal
 feature is off. Turn it on in /features." instead of clearing the editor and

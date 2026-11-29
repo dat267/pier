@@ -100,8 +100,8 @@ func (s *AgentSession) RecordBashResult(command string, result BashResult, exclu
 // passes the command's start, so the transcript can anchor the frame there,
 // D248).
 func (s *AgentSession) recordBashResultAt(command string, result BashResult, excludeFromContext bool, at int64) {
-	message := CreateBashExecutionMessage(command, result.Output, result.ExitCode,
-		result.Cancelled, result.Truncated, result.FullOutputPath, excludeFromContext, at, result.DurationMS)
+	message := createBashExecutionMessageWithError(command, result.Output, result.ExitCode,
+		result.Cancelled, result.Truncated, result.FullOutputPath, result.FullOutputError, excludeFromContext, at, result.DurationMS)
 
 	// D438: decide and append under the lock that installs a run, so a run cannot
 	// start between "idle" and the append, and two appends land in the same

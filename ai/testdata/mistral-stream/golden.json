@@ -802,8 +802,8 @@
               "cacheRead": 0.0000049999999999999996,
               "cacheWrite": 0,
               "input": 0.000039999999999999996,
-              "output": 0.000042000000000000004,
-              "total": 0.000087,
+              "output": 0.000042,
+              "total": 0.00008699999999999999,
               "totalFromProvider": false
             },
             "input": 20,
@@ -1100,7 +1100,7 @@
             "totalTokens": 0
           },
           "rawStopReason": "error",
-          "errorMessage": "Provider stopped with: error (server error)"
+          "errorMessage": "Provider stopped with: error"
         }
       }
     ]

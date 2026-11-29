@@ -361,6 +361,8 @@ func (r *TranscriptRenderer) AddMessageToChat(message ai.Message, populateHistor
 			details := &coding.BashToolDetails{}
 			if fields.FullOutputPath != nil && *fields.FullOutputPath != "" {
 				details.FullOutputPath = fields.FullOutputPath
+			} else if fields.FullOutputError != nil && *fields.FullOutputError != "" {
+				details.FullOutputError = fields.FullOutputError
 			}
 			isError := fields.Cancelled || (fields.ExitCode != nil && *fields.ExitCode != 0)
 			component.UpdateResult(&SortToolResultContent{
@@ -700,7 +702,7 @@ func (r *TranscriptRenderer) renderSessionItems(items []RenderSessionItem, updat
 	renderedPendingTools := map[string]*ToolExecutionComponent{}
 
 	var cacheMisses map[*ai.AssistantMessage]coding.CacheMiss
-	if r.Settings != nil && r.Settings.GetShowCacheMissNotices() && r.SessionInfo != nil && r.Session != nil {
+	if r.Settings != nil && r.Settings.GetNotices().CacheMisses && r.SessionInfo != nil && r.Session != nil {
 		cacheMisses = map[*ai.AssistantMessage]coding.CacheMiss{}
 		for _, entry := range r.SessionInfo.CollectCacheMisses(r.Session.GetModelPriceSource()) {
 			cacheMisses[entry.Message] = entry.Miss
@@ -956,7 +958,7 @@ type cacheWarmingNotice struct {
 // refreshes land on the trailing line with the cumulative cost (upstream
 // interactive-mode addCacheWarmingUsage).
 func (r *TranscriptRenderer) AddCacheWarmingUsage(entry *coding.SessionEntry) {
-	if r.Settings == nil || !r.Settings.GetShowCacheMissNotices() {
+	if r.Settings == nil || !r.Settings.GetNotices().CacheWarming {
 		return
 	}
 	total := 0.0
@@ -985,7 +987,7 @@ func (r *TranscriptRenderer) AddCacheWarmingUsage(entry *coding.SessionEntry) {
 
 // AddCompactionCostNotice renders a compaction/branch-summary billing notice.
 func (r *TranscriptRenderer) AddCompactionCostNotice(notice CompactionCostNotice) {
-	if r.Settings == nil || !r.Settings.GetShowCacheMissNotices() {
+	if r.Settings == nil || !r.Settings.GetNotices().CompactionCosts {
 		return
 	}
 	totalUsage := notice.Usage
@@ -1077,7 +1079,7 @@ func CountDroppedThinkingBlocks(message *ai.AssistantMessage) int {
 
 // MaybeShowThinkingDropNotice shows a notice when new thinking blocks dropped.
 func (r *TranscriptRenderer) MaybeShowThinkingDropNotice(message *ai.AssistantMessage) {
-	if r.Settings == nil || !r.Settings.GetShowCacheMissNotices() || r.SessionInfo == nil {
+	if r.Settings == nil || !r.Settings.GetNotices().ReasoningDrops || r.SessionInfo == nil {
 		return
 	}
 	droppedCount := CountDroppedThinkingBlocks(message)
@@ -1124,7 +1126,7 @@ func (r *TranscriptRenderer) MaybeShowThinkingDropNotice(message *ai.AssistantMe
 
 // MaybeShowCacheMissNotice shows a notice for a significant cache miss.
 func (r *TranscriptRenderer) MaybeShowCacheMissNotice(message *ai.AssistantMessage) {
-	if r.Settings == nil || !r.Settings.GetShowCacheMissNotices() || r.SessionInfo == nil || r.Session == nil {
+	if r.Settings == nil || !r.Settings.GetNotices().CacheMisses || r.SessionInfo == nil || r.Session == nil {
 		return
 	}
 	miss, ok := r.SessionInfo.CacheMissFor(message, r.Session.GetModelPriceSource())

@@ -818,7 +818,7 @@ func (t *StreamableHttpTransport) consumeResponseStream(body io.ReadCloser, requ
 	cursor := &streamCursor{}
 	var answered bool
 	onMessage := func(message Message) {
-		if response, ok := message.(*protocol.JsonRpcResponse); ok && response.ID.String() == requestID.String() {
+		if response, ok := message.(*protocol.JsonRpcResponse); ok && protocol.NormalizeOwnRequestID(response.ID).String() == requestID.String() {
 			answered = true
 		}
 	}

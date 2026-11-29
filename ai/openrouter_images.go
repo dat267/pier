@@ -47,7 +47,7 @@ func (OpenRouterImages) GenerateImages(model *ImagesModel, context ImagesContext
 		ID: model.ID, Name: model.Name, API: model.API, Provider: model.Provider, BaseURL: model.BaseURL,
 		Input: model.Input, Cost: model.Cost, Headers: model.Headers,
 	}
-	var params any = buildOpenRouterImagesParams(model, context)
+	var params any = buildOpenRouterImagesParams(model, context, options)
 	if options.OnPayload != nil {
 		payload := mustMarshalJSON(params)
 		if next := options.OnPayload(payload, hookModel); next != nil {
@@ -91,7 +91,12 @@ func (OpenRouterImages) GenerateImages(model *ImagesModel, context ImagesContext
 			return nil, openAIProviderError(hresp)
 		}
 		return hresp, nil
-	}, &ProviderRetryOptions{MaxRetries: options.MaxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs})
+	}, &ProviderRetryOptions{MaxRetries: options.MaxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs,
+		OnErrorResponse: func(errorResponse ProviderResponse) {
+			if options.OnResponse != nil {
+				options.OnResponse(errorResponse, hookModel)
+			}
+		}})
 	if err != nil {
 		if options.Ctx != nil && options.Ctx.Err() != nil {
 			output.StopReason = ImagesStopAborted
@@ -118,9 +123,13 @@ func (OpenRouterImages) GenerateImages(model *ImagesModel, context ImagesContext
 		// ID is read raw so an absent id leaves ResponseID unset: upstream
 		// assigns imageResponse.id, which is undefined when the key is missing
 		// and an empty string when it is present but empty.
-		ID      json.RawMessage `json:"id"`
+		ID      json.RawMessage        `json:"id"`
+		Error   *openRouterChoiceError `json:"error"`
 		Choices []struct {
-			Message struct {
+			Error              *openRouterChoiceError `json:"error"`
+			FinishReason       *string                `json:"finish_reason"`
+			NativeFinishReason json.RawMessage        `json:"native_finish_reason"`
+			Message            struct {
 				Content json.RawMessage `json:"content"`
 				Images  []struct {
 					ImageURL json.RawMessage `json:"image_url"`
@@ -148,8 +157,36 @@ func (OpenRouterImages) GenerateImages(model *ImagesModel, context ImagesContext
 			output.Usage = &computed
 		}
 	}
-	if len(payload.Choices) > 0 {
+	if len(payload.Choices) == 0 {
+		message := "Provider returned no choices"
+		if formatted := payload.Error.format(); formatted != "" {
+			message = formatted
+		}
+		output.StopReason = ImagesStopError
+		output.ErrorMessage = &message
+		return output
+	}
+	{
 		choice := payload.Choices[0]
+		choiceError := choice.Error.format()
+		if choiceError == "" {
+			choiceError = payload.Error.format()
+		}
+		if choiceError != "" {
+			output.StopReason = ImagesStopError
+			output.ErrorMessage = &choiceError
+			return output
+		}
+		if finish := choice.FinishReason; finish != nil && *finish != "" && *finish != "stop" && *finish != "end" {
+			message := "Provider finish_reason: " + *finish
+			var native string
+			if json.Unmarshal(choice.NativeFinishReason, &native) == nil && native != "" && native != *finish {
+				message += " (native_finish_reason: " + native + ")"
+			}
+			output.StopReason = ImagesStopError
+			output.ErrorMessage = &message
+			return output
+		}
 		var text string
 		if err := json.Unmarshal(choice.Message.Content, &text); err == nil && text != "" {
 			output.Output = append(output.Output, TextContent{Text: text})
@@ -186,6 +223,41 @@ type openRouterImagesParams struct {
 	Messages   []openRouterImagesMessage `json:"messages"`
 	Stream     bool                      `json:"stream"`
 	Modalities []string                  `json:"modalities"`
+	// ImageConfig is sent only when an aspect ratio or size was requested.
+	ImageConfig *openRouterImageConfig `json:"image_config,omitempty"`
+}
+
+type openRouterImageConfig struct {
+	AspectRatio string `json:"aspect_ratio,omitempty"`
+	ImageSize   string `json:"image_size,omitempty"`
+}
+
+// openRouterChoiceError is an error object OpenRouter puts on a response or choice.
+type openRouterChoiceError struct {
+	Message *string         `json:"message"`
+	Code    json.RawMessage `json:"code"`
+}
+
+// format mirrors formatOpenRouterError in openrouter-images.ts (pi v1.7.0).
+func (e *openRouterChoiceError) format() string {
+	if e == nil {
+		return ""
+	}
+	if e.Message != nil && JSTrim(*e.Message) != "" {
+		return JSTrim(*e.Message)
+	}
+	code := JSTrim(string(e.Code))
+	if code == "" || code == "null" {
+		return ""
+	}
+	var text string
+	if json.Unmarshal(e.Code, &text) == nil {
+		code = JSTrim(text)
+	}
+	if code == "" {
+		return ""
+	}
+	return "Provider error (" + code + ")"
 }
 
 type openRouterImagesMessage struct {
@@ -275,7 +347,7 @@ func apiErrorMessagePart(raw json.RawMessage) string {
 }
 
 // buildOpenRouterImagesParams renders the chat completions payload.
-func buildOpenRouterImagesParams(model *ImagesModel, context ImagesContext) openRouterImagesParams {
+func buildOpenRouterImagesParams(model *ImagesModel, context ImagesContext, options *ImagesOptions) openRouterImagesParams {
 	content := make([]any, 0, len(context.Input))
 	for _, item := range context.Input {
 		switch typed := item.(type) {
@@ -292,12 +364,16 @@ func buildOpenRouterImagesParams(model *ImagesModel, context ImagesContext) open
 	if slices.Contains(model.Output, "text") {
 		modalities = []string{"image", "text"}
 	}
-	return openRouterImagesParams{
+	params := openRouterImagesParams{
 		Model:      model.ID,
 		Messages:   []openRouterImagesMessage{{Role: "user", Content: content}},
 		Stream:     false,
 		Modalities: modalities,
 	}
+	if options != nil && (options.AspectRatio != "" || options.Size != "") {
+		params.ImageConfig = &openRouterImageConfig{AspectRatio: options.AspectRatio, ImageSize: options.Size}
+	}
+	return params
 }
 
 // openRouterImagesUsage is the usage block of an OpenRouter images response.
@@ -308,6 +384,11 @@ type openRouterImagesUsage struct {
 		CachedTokens     *float64 `json:"cached_tokens"`
 		CacheWriteTokens *float64 `json:"cache_write_tokens"`
 	} `json:"prompt_tokens_details"`
+	CompletionTokensDetails *struct {
+		ReasoningTokens *float64 `json:"reasoning_tokens"`
+		ImageTokens     *float64 `json:"image_tokens"`
+	} `json:"completion_tokens_details"`
+	OpenRouterUsageAccounting
 }
 
 // parseOpenRouterImagesUsage derives usage and cost (upstream parseUsage).
@@ -333,17 +414,22 @@ func parseOpenRouterImagesUsage(raw openRouterImagesUsage, model *ImagesModel) U
 		Input: inputTokens, Output: outputTokens,
 		CacheRead: cacheRead, CacheWrite: cacheWrite,
 		TotalTokens: jsnum.ToInt64(float64(inputTokens) + float64(outputTokens) + float64(cacheRead) + float64(cacheWrite)),
-		Cost: UsageCost{
-			Input:      model.Cost.Input / 1000000 * float64(inputTokens),
-			Output:     model.Cost.Output / 1000000 * float64(outputTokens),
-			CacheRead:  model.Cost.CacheRead / 1000000 * float64(cacheRead),
-			CacheWrite: model.Cost.CacheWrite / 1000000 * float64(cacheWrite),
-			// The image API reports no provider-billed total (pi v1.5.0
-			// openrouter-images.ts).
-			TotalFromProvider: boolPtrFalse(),
-		},
 	}
-	usage.Cost.Total = usage.Cost.Input + usage.Cost.Output + usage.Cost.CacheRead + usage.Cost.CacheWrite
+	// completion_tokens already includes reasoning_tokens.
+	reasoning := int64(0)
+	if details := raw.CompletionTokensDetails; details != nil {
+		if details.ReasoningTokens != nil {
+			reasoning = jsnum.ToInt64(*details.ReasoningTokens)
+		}
+		// Absent, not 0, when OpenRouter omits the split: 0 would claim no image tokens.
+		if details.ImageTokens != nil {
+			imageOutput := jsnum.ToInt64(*details.ImageTokens)
+			usage.ImageOutput = &imageOutput
+		}
+	}
+	usage.Reasoning = &reasoning
+	CalculateCost(&Model{Cost: model.Cost}, &usage)
+	ApplyOpenRouterReportedCost(&usage, raw.OpenRouterUsageAccounting)
 	return usage
 }
 

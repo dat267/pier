@@ -225,7 +225,10 @@ type Usage struct {
 	CacheWrite1h *int64 `json:"cacheWrite1h,omitempty"`
 	// Reasoning is the reasoning/thinking token count when the provider
 	// reports it. A subset of Output. Nil when the provider doesn't.
-	Reasoning   *int64    `json:"reasoning,omitempty"`
+	Reasoning *int64 `json:"reasoning,omitempty"`
+	// ImageOutput is the image output token count when the provider reports
+	// it. A subset of Output (pi v1.7.0 types.ts Usage.imageOutput).
+	ImageOutput *int64    `json:"imageOutput,omitempty"`
 	TotalTokens int64     `json:"totalTokens"`
 	Cost        UsageCost `json:"cost"`
 }

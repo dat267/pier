@@ -133,7 +133,7 @@ func copyCommandsFor(goos string, getenv func(string) string) [][]string {
 		commands = append(commands, []string{"termux-clipboard-set"})
 	}
 	if getenv("WAYLAND_DISPLAY") != "" {
-		commands = append(commands, []string{"wl-copy"})
+		commands = append(commands, []string{"wl-copy", "-t", "text/plain"})
 	}
 	if getenv("DISPLAY") != "" {
 		commands = append(commands, []string{"xclip", "-selection", "clipboard"}, []string{"xsel", "--clipboard", "--input"})

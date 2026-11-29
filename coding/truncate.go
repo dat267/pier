@@ -296,10 +296,18 @@ func TruncateTail(content string, options TruncationOptions) TruncationResult {
 		}
 		if outputBytesCount+lineBytes > maxBytes {
 			truncatedBy = TruncatedByBytes
-			if len(reversed) == 0 {
-				truncatedLine := truncateStringToBytesFromEnd(lines[i], maxBytes)
+			// Edge case: if this line exceeds the limit and nothing or only blank
+			// lines come after it, take the end of the line (partial) so the output
+			// is not just the blank lines (truncate.ts, pi v1.6.1 #12350).
+			remainingBytes := maxBytes - outputBytesCount
+			if len(reversed) > 0 {
+				remainingBytes--
+			}
+			if len(reversed) == 0 ||
+				(!ai.JSTrimIsEmpty(lines[i]) && allBlankLines(reversed) && remainingBytes > 0) {
+				truncatedLine := truncateStringToBytesFromEnd(lines[i], remainingBytes)
 				reversed = append(reversed, truncatedLine)
-				outputBytesCount = len(truncatedLine)
+				outputBytesCount += lineBytes - len(lines[i]) + len(truncatedLine)
 				lastLinePartial = true
 			}
 			break
@@ -323,6 +331,16 @@ func TruncateTail(content string, options TruncationOptions) TruncationResult {
 		LastLinePartial: lastLinePartial,
 		MaxLines:        maxLines, MaxBytes: maxBytes,
 	}
+}
+
+// allBlankLines reports whether every line is empty after JavaScript's trim.
+func allBlankLines(lines []string) bool {
+	for _, line := range lines {
+		if !ai.JSTrimIsEmpty(line) {
+			return false
+		}
+	}
+	return true
 }
 
 // truncateStringToBytesFromEnd truncates to a byte limit from the end,

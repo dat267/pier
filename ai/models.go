@@ -20,6 +20,9 @@ type ModelCostRates struct {
 	Output     float64 `json:"output"`
 	CacheRead  float64 `json:"cacheRead"`
 	CacheWrite float64 `json:"cacheWrite"`
+	// ImageOutput prices image output tokens for image models; nil prices them
+	// at Output (pi v1.7.0 models.ts calculateCost).
+	ImageOutput *float64 `json:"imageOutput,omitempty"`
 }
 
 // ModelCostTier is a request-wide pricing tier. The highest matching input
@@ -123,6 +126,18 @@ type AnthropicMessagesCompat struct {
 // BedrockCompat holds compatibility settings for Amazon Bedrock models.
 type BedrockCompat struct {
 	SupportsStrictMode *bool `json:"supportsStrictMode,omitempty"`
+	// SupportsReasoningReplay is false for models that fail when earlier
+	// reasoning is sent back (Kimi K3); the reasoning is then dropped from
+	// replayed assistant messages (compat-schema.ts, pi v1.7.0).
+	SupportsReasoningReplay *bool `json:"supportsReasoningReplay,omitempty"`
+}
+
+// GoogleCompat holds compatibility settings for the Google Generative AI and
+// Vertex APIs (pi v1.6.1 compat-schema.ts GoogleCompat).
+type GoogleCompat struct {
+	// SupportsStrictMode overrides the model ID detection of Gemini 3+ strict
+	// tools, e.g. for Gemini models served under IDs without the version.
+	SupportsStrictMode *bool `json:"supportsStrictMode,omitempty"`
 }
 
 // MistralConversationsCompat holds compatibility settings for the Mistral
@@ -172,6 +187,7 @@ type ModelCompat struct {
 	OpenAIResponses      *OpenAIResponsesCompat
 	AnthropicMessages    *AnthropicMessagesCompat
 	Bedrock              *BedrockCompat
+	Google               *GoogleCompat
 	MistralConversations *MistralConversationsCompat
 	SystemOne            *SystemOneCompat
 }
@@ -186,6 +202,8 @@ func (c ModelCompat) MarshalJSON() ([]byte, error) {
 		return json.Marshal(c.AnthropicMessages)
 	case c.Bedrock != nil:
 		return json.Marshal(c.Bedrock)
+	case c.Google != nil:
+		return json.Marshal(c.Google)
 	case c.MistralConversations != nil:
 		return json.Marshal(c.MistralConversations)
 	case c.SystemOne != nil:
@@ -220,6 +238,9 @@ func DecodeModelCompat(api Api, data []byte) (*ModelCompat, error) {
 	case APIBedrockConverse:
 		c.Bedrock = new(BedrockCompat)
 		err = json.Unmarshal(data, c.Bedrock)
+	case APIGoogleGenerativeAI, APIGoogleVertex:
+		c.Google = new(GoogleCompat)
+		err = json.Unmarshal(data, c.Google)
 	case APITypeSafeSystemOne, APICloudflareWorkersAISystemOne:
 		c.SystemOne = new(SystemOneCompat)
 		err = json.Unmarshal(data, c.SystemOne)

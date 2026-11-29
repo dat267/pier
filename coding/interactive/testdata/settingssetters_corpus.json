@@ -161,17 +161,7 @@
 			"ops": [
 				[
 					"global",
-					"showCacheMissNotices",
-					true
-				],
-				[
-					"global",
 					"collapseChangelog",
-					false
-				],
-				[
-					"global",
-					"enableInstallTelemetry",
 					false
 				],
 				[

@@ -62,6 +62,11 @@ type ImagesOptions struct {
 	StreamOptions
 	// Metadata is optional request metadata; providers extract what they use.
 	Metadata map[string]any
+	// AspectRatio is the desired aspect ratio, e.g. "16:9". Sent to the
+	// provider unchanged (pi v1.7.0 ImagesOptions.aspectRatio).
+	AspectRatio string
+	// Size is the desired resolution, e.g. "2K". Sent unchanged.
+	Size string
 }
 
 // imagesTextOutput and imagesImageOutput mirror the blocks openrouter-images.ts

@@ -205,10 +205,10 @@
       }
     ],
     "options": {},
-    "payload": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"go\"}]},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"calling\",\"annotations\":[]}],\"status\":\"completed\",\"id\":\"msg_pi_1\"},{\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"lookup\",\"arguments\":\"{\\\"q\\\":\\\"x\\\"}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"result\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"next\"}]}],\"stream\":true,\"store\":false,\"reasoning\":{\"effort\":\"none\"}}",
+    "payload": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"go\"}]},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"calling\",\"annotations\":[]}],\"status\":\"completed\",\"id\":\"msg_pi_1\"},{\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"lookup\",\"status\":\"completed\",\"arguments\":\"{\\\"q\\\":\\\"x\\\"}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"result\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"next\"}]}],\"stream\":true,\"store\":false,\"reasoning\":{\"effort\":\"none\"}}",
     "path": "/openai/v1/responses",
     "apiVersion": "v1",
-    "body": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"go\"}]},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"calling\",\"annotations\":[]}],\"status\":\"completed\",\"id\":\"msg_pi_1\"},{\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"lookup\",\"arguments\":\"{\\\"q\\\":\\\"x\\\"}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"result\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"next\"}]}],\"stream\":true,\"store\":false,\"reasoning\":{\"effort\":\"none\"}}"
+    "body": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"go\"}]},{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"calling\",\"annotations\":[]}],\"status\":\"completed\",\"id\":\"msg_pi_1\"},{\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"lookup\",\"status\":\"completed\",\"arguments\":\"{\\\"q\\\":\\\"x\\\"}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_1\",\"output\":\"result\"},{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"next\"}]}],\"stream\":true,\"store\":false,\"reasoning\":{\"effort\":\"none\"}}"
   },
   {
     "name": "parallel-tools-key-order",
@@ -279,10 +279,10 @@
       }
     ],
     "options": {},
-    "payload": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"both\"}]},{\"type\":\"function_call\",\"call_id\":\"call_a\",\"name\":\"lookup\",\"arguments\":\"{\\\"zeta\\\":1,\\\"alpha\\\":[null,true,false,1.5,\\\"x\\\"],\\\"mid\\\":{\\\"nested\\\":[],\\\"ключ\\\":\\\"välue\\\"},\\\"path\\\":\\\"a\\\"}\"},{\"type\":\"function_call\",\"call_id\":\"call_b\",\"name\":\"lookup\",\"arguments\":\"{}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_a\",\"output\":\"A\"},{\"type\":\"function_call_output\",\"call_id\":\"call_b\",\"output\":\"B\"}],\"stream\":true,\"store\":false,\"reasoning\":{\"effort\":\"none\"}}",
+    "payload": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"both\"}]},{\"type\":\"function_call\",\"call_id\":\"call_a\",\"name\":\"lookup\",\"status\":\"completed\",\"arguments\":\"{\\\"zeta\\\":1,\\\"alpha\\\":[null,true,false,1.5,\\\"x\\\"],\\\"mid\\\":{\\\"nested\\\":[],\\\"ключ\\\":\\\"välue\\\"},\\\"path\\\":\\\"a\\\"}\"},{\"type\":\"function_call\",\"call_id\":\"call_b\",\"name\":\"lookup\",\"status\":\"completed\",\"arguments\":\"{}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_a\",\"output\":\"A\"},{\"type\":\"function_call_output\",\"call_id\":\"call_b\",\"output\":\"B\"}],\"stream\":true,\"store\":false,\"reasoning\":{\"effort\":\"none\"}}",
     "path": "/openai/v1/responses",
     "apiVersion": "v1",
-    "body": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"both\"}]},{\"type\":\"function_call\",\"call_id\":\"call_a\",\"name\":\"lookup\",\"arguments\":\"{\\\"zeta\\\":1,\\\"alpha\\\":[null,true,false,1.5,\\\"x\\\"],\\\"mid\\\":{\\\"nested\\\":[],\\\"ключ\\\":\\\"välue\\\"},\\\"path\\\":\\\"a\\\"}\"},{\"type\":\"function_call\",\"call_id\":\"call_b\",\"name\":\"lookup\",\"arguments\":\"{}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_a\",\"output\":\"A\"},{\"type\":\"function_call_output\",\"call_id\":\"call_b\",\"output\":\"B\"}],\"stream\":true,\"store\":false,\"reasoning\":{\"effort\":\"none\"}}"
+    "body": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"both\"}]},{\"type\":\"function_call\",\"call_id\":\"call_a\",\"name\":\"lookup\",\"status\":\"completed\",\"arguments\":\"{\\\"zeta\\\":1,\\\"alpha\\\":[null,true,false,1.5,\\\"x\\\"],\\\"mid\\\":{\\\"nested\\\":[],\\\"ключ\\\":\\\"välue\\\"},\\\"path\\\":\\\"a\\\"}\"},{\"type\":\"function_call\",\"call_id\":\"call_b\",\"name\":\"lookup\",\"status\":\"completed\",\"arguments\":\"{}\"},{\"type\":\"function_call_output\",\"call_id\":\"call_a\",\"output\":\"A\"},{\"type\":\"function_call_output\",\"call_id\":\"call_b\",\"output\":\"B\"}],\"stream\":true,\"store\":false,\"reasoning\":{\"effort\":\"none\"}}"
   },
   {
     "name": "two-system-and-images",
@@ -529,9 +529,9 @@
       }
     ],
     "options": {},
-    "payload": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"go\"}]},{\"type\":\"function_call\",\"id\":\"fc_777pr21ebxqvc\",\"call_id\":\"call\",\"name\":\"lookup\",\"arguments\":\"{\\\"q\\\":\\\"x\\\"}\"},{\"type\":\"function_call_output\",\"call_id\":\"call\",\"output\":\"ok\"}],\"stream\":true,\"store\":false,\"reasoning\":{\"effort\":\"none\"}}",
+    "payload": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"go\"}]},{\"type\":\"function_call\",\"id\":\"fc_777pr21ebxqvc\",\"call_id\":\"call\",\"name\":\"lookup\",\"status\":\"completed\",\"arguments\":\"{\\\"q\\\":\\\"x\\\"}\"},{\"type\":\"function_call_output\",\"call_id\":\"call\",\"output\":\"ok\"}],\"stream\":true,\"store\":false,\"reasoning\":{\"effort\":\"none\"}}",
     "path": "/openai/v1/responses",
     "apiVersion": "v1",
-    "body": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"go\"}]},{\"type\":\"function_call\",\"id\":\"fc_777pr21ebxqvc\",\"call_id\":\"call\",\"name\":\"lookup\",\"arguments\":\"{\\\"q\\\":\\\"x\\\"}\"},{\"type\":\"function_call_output\",\"call_id\":\"call\",\"output\":\"ok\"}],\"stream\":true,\"store\":false,\"reasoning\":{\"effort\":\"none\"}}"
+    "body": "{\"model\":\"gpt-5\",\"input\":[{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"go\"}]},{\"type\":\"function_call\",\"id\":\"fc_777pr21ebxqvc\",\"call_id\":\"call\",\"name\":\"lookup\",\"status\":\"completed\",\"arguments\":\"{\\\"q\\\":\\\"x\\\"}\"},{\"type\":\"function_call_output\",\"call_id\":\"call\",\"output\":\"ok\"}],\"stream\":true,\"store\":false,\"reasoning\":{\"effort\":\"none\"}}"
   }
 ]

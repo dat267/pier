@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"regexp"
 	"strconv"
 )
 
@@ -71,6 +72,20 @@ func formatJSONNumber(n float64) string {
 		return "null"
 	}
 	return string(enc)
+}
+
+var ownRequestIDPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)$`)
+
+// NormalizeOwnRequestID maps a canonical integer string to the number. The
+// client's request ids and progress tokens are integers, and some servers echo
+// them back as strings ("1" for 1) (jsonrpc.ts normalizeOwnRequestId, pi v1.7.0).
+func NormalizeOwnRequestID(id JsonRpcId) JsonRpcId {
+	if id.IsStr && ownRequestIDPattern.MatchString(id.Str) {
+		if n, err := strconv.ParseFloat(id.Str, 64); err == nil {
+			return NumberId(n)
+		}
+	}
+	return id
 }
 
 // JsonRpcRequest is a request expecting a response (upstream

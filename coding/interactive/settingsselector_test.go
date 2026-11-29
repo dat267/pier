@@ -49,9 +49,8 @@ type settingsConfigJSON struct {
 	TerminalTheme              *string                     `json:"terminalTheme"`
 	HideThinkingBlock          *bool                       `json:"hideThinkingBlock"`
 	MermaidRenderingMode       *string                     `json:"mermaidRenderingMode"`
-	ShowCacheMissNotices       *bool                       `json:"showCacheMissNotices"`
+	Notices                    *coding.NoticeSettings      `json:"notices"`
 	CollapseChangelog          *bool                       `json:"collapseChangelog"`
-	EnableInstallTelemetry     *bool                       `json:"enableInstallTelemetry"`
 	DoubleEscapeAction         *string                     `json:"doubleEscapeAction"`
 	TreeFilterMode             *string                     `json:"treeFilterMode"`
 	ShowHardwareCursor         *bool                       `json:"showHardwareCursor"`
@@ -98,7 +97,7 @@ func baseSettingsConfig(t *testing.T) SettingsConfig {
 		TerminalTheme:              TerminalThemeDark,
 		AvailableThemes:            AvailableThemes(),
 		MermaidRenderingMode:       "final",
-		ShowCacheMissNotices:       true,
+		Notices:                    coding.NoticeSettings{CacheMisses: true},
 		CollapseChangelog:          true,
 		DoubleEscapeAction:         "tree",
 		TreeFilterMode:             "default",
@@ -164,9 +163,10 @@ func applySettingsJSON(t *testing.T, config *SettingsConfig, raw json.RawMessage
 	}
 	setBool(&config.HideThinkingBlock, parsed.HideThinkingBlock)
 	setString(&config.MermaidRenderingMode, parsed.MermaidRenderingMode)
-	setBool(&config.ShowCacheMissNotices, parsed.ShowCacheMissNotices)
+	if parsed.Notices != nil {
+		config.Notices = *parsed.Notices
+	}
 	setBool(&config.CollapseChangelog, parsed.CollapseChangelog)
-	setBool(&config.EnableInstallTelemetry, parsed.EnableInstallTelemetry)
 	setString(&config.DoubleEscapeAction, parsed.DoubleEscapeAction)
 	setString(&config.TreeFilterMode, parsed.TreeFilterMode)
 	setBool(&config.ShowHardwareCursor, parsed.ShowHardwareCursor)
@@ -231,13 +231,13 @@ func recordingCallbacks(events *[]string) SettingsCallbacks {
 		OnModelThinkingLevelRemove: func(provider string, modelID string) {
 			*events = append(*events, "onModelThinkingLevelRemove:[\""+provider+"\",\""+modelID+"\"]")
 		},
-		OnThemeChange:                  record("onThemeChange"),
-		OnThemePreview:                 record("onThemePreview"),
-		OnHideThinkingBlockChange:      recordBool("onHideThinkingBlockChange"),
-		OnMermaidRenderingModeChange:   record("onMermaidRenderingModeChange"),
-		OnShowCacheMissNoticesChange:   recordBool("onShowCacheMissNoticesChange"),
+		OnThemeChange:                record("onThemeChange"),
+		OnThemePreview:               record("onThemePreview"),
+		OnHideThinkingBlockChange:    recordBool("onHideThinkingBlockChange"),
+		OnMermaidRenderingModeChange: record("onMermaidRenderingModeChange"),
+		// The reference records only the first argument, the key.
+		OnNoticeChange:                 func(key string, _ bool) { record("onNoticeChange")(key) },
 		OnCollapseChangelogChange:      recordBool("onCollapseChangelogChange"),
-		OnEnableInstallTelemetryChange: recordBool("onEnableInstallTelemetryChange"),
 		OnDoubleEscapeActionChange:     record("onDoubleEscapeActionChange"),
 		OnTreeFilterModeChange:         record("onTreeFilterModeChange"),
 		OnShowHardwareCursorChange:     recordBool("onShowHardwareCursorChange"),
@@ -492,26 +492,32 @@ func TestWarningSettingsSubmenuToggles(t *testing.T) {
 	SetStyleColorsEnabled(true)
 	InitTheme("dark", false)
 
-	var changes []WarningSettings
-	submenu := newWarningSettingsSubmenu(WarningSettings{}, func(warnings WarningSettings) {
-		changes = append(changes, warnings)
+	type change struct {
+		key   string
+		value bool
+	}
+	var changes []change
+	submenu := newToggleSettingsSubmenu(warningToggles, map[string]bool{"anthropicExtraUsage": true}, func(key string, value bool) {
+		changes = append(changes, change{key, value})
 	}, func() {})
-	// Enter cycles the value (true -> false -> true).
+	// Enter cycles the value (true -> false -> true); item ids are the toggle
+	// keys (pi v1.7.0 ToggleSettingsSubmenu).
 	submenu.HandleInput("\r")
 	submenu.HandleInput("\r")
-	if len(changes) != 2 {
+	if len(changes) != 2 || changes[0] != (change{"anthropicExtraUsage", false}) || changes[1] != (change{"anthropicExtraUsage", true}) {
 		t.Fatalf("changes = %+v", changes)
-	}
-	first := changes[0]
-	if first.AnthropicExtraUsage == nil || *first.AnthropicExtraUsage {
-		t.Fatalf("first change = %+v", first)
-	}
-	last := changes[len(changes)-1]
-	if last.AnthropicExtraUsage == nil || !*last.AnthropicExtraUsage {
-		t.Fatalf("last change = %+v", last)
 	}
 	if !strings.Contains(strings.Join(submenu.Render(60), "\n"), "Anthropic extra usage") {
 		t.Fatal("render missing label")
+	}
+
+	// The notices submenu lists its four toggles in settings order.
+	notices := newToggleSettingsSubmenu(noticeToggles, map[string]bool{}, func(string, bool) {}, func() {})
+	rendered := strings.Join(notices.Render(100), "\n")
+	for _, label := range []string{"Cache misses", "Cache warming", "Compaction costs", "Reasoning drops"} {
+		if !strings.Contains(rendered, label) {
+			t.Fatalf("notices submenu missing %q:\n%s", label, rendered)
+		}
 	}
 }
 

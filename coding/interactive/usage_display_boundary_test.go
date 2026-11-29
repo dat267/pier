@@ -38,7 +38,7 @@ func TestFormatThousandsHandlesMinInt64(t *testing.T) {
 
 func TestCompactionCostNoticeSaturatesHugeUsage(t *testing.T) {
 	renderer, settings := newTranscriptTestRenderer(t, true)
-	settings.SetShowCacheMissNotices(true)
+	setAllNotices(settings, true)
 	maxInt64 := int64(^uint64(0) >> 1)
 	renderer.AddCompactionCostNotice(CompactionCostNotice{Kind: "compaction", Usage: ai.Usage{
 		Input: maxInt64, Output: maxInt64, CacheRead: maxInt64, CacheWrite: maxInt64,

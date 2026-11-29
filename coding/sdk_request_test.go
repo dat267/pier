@@ -132,17 +132,6 @@ func TestCreateAgentSessionBlockImagesKeepsMessageFields(t *testing.T) {
 }
 
 func TestCreateAgentSessionRequestOptions(t *testing.T) {
-	// A set PI_TELEMETRY wins over the settings toggle, so unset it to exercise
-	// the toggle the second prompt flips (upstream core/telemetry.ts).
-	previousTelemetry, hadTelemetry := os.LookupEnv("PI_TELEMETRY")
-	if err := os.Unsetenv("PI_TELEMETRY"); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if hadTelemetry {
-			_ = os.Setenv("PI_TELEMETRY", previousTelemetry)
-		}
-	})
 	tempAgentDir(t)
 	runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{
 		AuthPath:        filepath.Join(GetAgentDir(), "auth.json"),
@@ -215,17 +204,10 @@ func TestCreateAgentSessionRequestOptions(t *testing.T) {
 	if captured.SessionID == "" {
 		t.Fatal("session id missing")
 	}
-	// v1.4.0 core/client-identity.ts and core/sdk.ts: the identity carries
-	// the build version and reads the telemetry setting on every request.
+	// v1.7.0 core/client-identity.ts and core/sdk.ts: the identity carries
+	// the build version and the unconditional pi attribution.
 	if captured.Identity == nil || captured.Identity.Version != Version || captured.Identity.Attribution != ai.PIAttribution {
 		t.Fatalf("identity = %+v", captured.Identity)
-	}
-	settings.SetEnableInstallTelemetry(false)
-	if err := session.Session.Prompt(ctxpkg.Background(), "again", nil); err != nil {
-		t.Fatal(err)
-	}
-	if captured.Identity == nil || captured.Identity.Version != Version || captured.Identity.Attribution != nil {
-		t.Fatalf("telemetry-off identity = %+v", captured.Identity)
 	}
 	// No attribution headers are injected into caller headers. Provider
 	// defaults now come from identity, so null caller overrides survive.

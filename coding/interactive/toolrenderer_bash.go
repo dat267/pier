@@ -73,7 +73,7 @@ func rebuildBashResult(result *SortToolResultContent, options ToolRenderResultOp
 	children := make([]tui.Component, 0, 3)
 	output := strings.TrimSpace(GetTextOutput(result, showImages))
 	var truncation *coding.TruncationResult
-	var fullOutputPath string
+	var fullOutputPath, fullOutputError string
 	if details := toolDetailsFrom[coding.BashToolDetails](result.Details); details != nil {
 		if details.Truncation != nil {
 			truncation = details.Truncation
@@ -81,11 +81,20 @@ func rebuildBashResult(result *SortToolResultContent, options ToolRenderResultOp
 		if details.FullOutputPath != nil {
 			fullOutputPath = *details.FullOutputPath
 		}
+		if details.FullOutputError != nil {
+			fullOutputError = *details.FullOutputError
+		}
 	}
-	if !options.IsPartial && truncation != nil && truncation.Truncated && fullOutputPath != "" &&
+	// The model's footer names the file or why it could not be saved; the warning
+	// below says the same (renderers/bash.ts, pi v1.7.0).
+	footerMarker := fullOutputPath
+	if footerMarker == "" {
+		footerMarker = fullOutputError
+	}
+	if !options.IsPartial && truncation != nil && truncation.Truncated && footerMarker != "" &&
 		strings.HasSuffix(output, "]") {
 		if footerStart := strings.LastIndex(output, "\n\n["); footerStart != -1 &&
-			strings.Contains(output[footerStart:], fullOutputPath) {
+			strings.Contains(output[footerStart:], footerMarker) {
 			output = strings.TrimRight(output[:footerStart], " \t\n")
 		}
 	}
@@ -98,10 +107,12 @@ func rebuildBashResult(result *SortToolResultContent, options ToolRenderResultOp
 			children = append(children, &bashPreviewComponent{output: output, state: state, theme: theme})
 		}
 	}
-	if (truncation != nil && truncation.Truncated) || fullOutputPath != "" {
+	if (truncation != nil && truncation.Truncated) || fullOutputPath != "" || fullOutputError != "" {
 		warnings := make([]string, 0, 2)
 		if fullOutputPath != "" {
 			warnings = append(warnings, "Full output: "+fullOutputPath)
+		} else if fullOutputError != "" {
+			warnings = append(warnings, "Could not save the full output: "+fullOutputError)
 		}
 		if truncation != nil && truncation.Truncated {
 			if truncation.TruncatedBy == "lines" {

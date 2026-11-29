@@ -512,7 +512,7 @@ func TestMistralStopReasonMapping(t *testing.T) {
 		{"length", StopLength, ""},
 		{"model_length", StopLength, ""},
 		{"tool_calls", StopToolUse, ""},
-		{"error", StopError, "Provider stopped with: error (server error)"},
+		{"error", StopError, "Provider stopped with: error"},
 		{"mystery", StopError, "Provider stopped with: mystery"},
 	}
 	for _, testCase := range cases {
@@ -524,11 +524,11 @@ func TestMistralStopReasonMapping(t *testing.T) {
 }
 
 // Mistral ends a transient server failure with finish_reason "error", and the
-// sender retries on the "server error" wording; an unmapped reason stays fatal
-// (upstream #10487).
+// sender retries it through the shared "provider stopped with: error" pattern
+// (pi v1.7.0 utils/retry.ts, #10487); an unmapped reason stays fatal.
 func TestMistralFinishReasonErrorIsRetryable(t *testing.T) {
 	reason, message := mapMistralStopReason("error")
-	if reason != StopError || message != "Provider stopped with: error (server error)" {
+	if reason != StopError || message != "Provider stopped with: error" {
 		t.Fatalf("error: %v %q", reason, message)
 	}
 	retryable := &AssistantMessage{StopReason: reason, ErrorMessage: &message}

@@ -736,6 +736,9 @@ func newSubmitWiring(app *App) *SubmitWiring {
 					if result.FullOutputPath != "" {
 						path := result.FullOutputPath
 						details.FullOutputPath = &path
+					} else if result.FullOutputError != "" {
+						failure := result.FullOutputError
+						details.FullOutputError = &failure
 					}
 					isError := result.Cancelled || (result.ExitCode != nil && *result.ExitCode != 0)
 					app.ui.Post(func() {

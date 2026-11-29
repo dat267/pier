@@ -3,6 +3,7 @@ package tui
 import (
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // Port of src/components/settings-list.ts: a settings list with optional
@@ -446,9 +447,13 @@ func (s *SettingsList) applyFilter(query string) {
 
 func (s *SettingsList) addHintLine(lines *[]string, width int) {
 	*lines = append(*lines, "")
-	hint := "  Enter/Space to change · Esc to cancel"
+	// pi v1.7.0 settings-list.ts names the configured confirm and cancel keys.
+	kb := GetKeybindings()
+	confirm := strings.Join(append(kb.GetKeys("tui.select.confirm"), "space"), "/")
+	keysHint := confirm + " to change · " + strings.Join(kb.GetKeys("tui.select.cancel"), "/") + " to cancel"
+	hint := "  " + keysHint
 	if s.searchEnabled {
-		hint = "  Type to search · Enter/Space to change · Esc to cancel"
+		hint = "  Type to search · " + keysHint
 	}
 
 	*lines = append(*lines, TruncateToWidth(s.theme.Hint(hint), width, "...", false))

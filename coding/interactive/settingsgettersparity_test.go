@@ -46,8 +46,8 @@ func TestSettingsGettersUpstreamParity(t *testing.T) {
 	// The reference names each getter getX; the port exports GetX, and the
 	// two-result HTTP timeout getter is read separately below.
 	getters := []string{
-		"HideThinkingBlock", "ShowCacheMissNotices", "CollapseChangelog", "EnableAnalytics",
-		"TrackingID", "EnableInstallTelemetry", "EnableSkillCommands", "NpmCommand", "ShellPath",
+		"HideThinkingBlock", "Notices", "CollapseChangelog", "EnableAnalytics",
+		"TrackingID", "EnableSkillCommands", "NpmCommand", "ShellPath",
 		"ShellCommandPrefix", "DefaultProjectTrust", "ThemeSetting", "Theme", "DefaultProvider",
 		"DefaultModel", "DefaultThinkingLevel", "SteeringMode", "FollowUpMode", "Transport",
 		"CompactionEnabled", "BranchSummarySkipPrompt", "RetryEnabled", "CacheWarmingMode",

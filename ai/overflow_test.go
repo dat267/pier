@@ -377,3 +377,18 @@ func TestContextOverflowMatchesUpstream(t *testing.T) {
 		})
 	}
 }
+
+// pi v1.6.1 utils/overflow.ts matches request_too_large only as a whole
+// identifier (#12343).
+func TestRequestTooLargeNeedsIdentifierBoundaries(t *testing.T) {
+	for text, want := range map[string]bool{
+		`{"type":"request_too_large"}`: true,
+		"request_too_large":            true,
+		"plugin_request_too_large":     false,
+		"request_too_large_x":          false,
+	} {
+		if got := IsContextOverflow(&AssistantMessage{StopReason: StopError, ErrorMessage: &text}, 0); got != want {
+			t.Errorf("%q overflow = %v, want %v", text, got, want)
+		}
+	}
+}

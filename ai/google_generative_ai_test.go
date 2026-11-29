@@ -73,7 +73,7 @@ func TestGoogleThinkingLevelHelpers(t *testing.T) {
 		t.Fatal("tool call id requirements")
 	}
 	// Strict sampling only on Gemini 3+.
-	if !SupportsGoogleStrictToolSampling("gemini-3.1-pro-preview") || SupportsGoogleStrictToolSampling("gemini-2.5-flash") {
+	if !SupportsGoogleStrictToolSampling(&Model{ID: "gemini-3.1-pro-preview"}) || SupportsGoogleStrictToolSampling(&Model{ID: "gemini-2.5-flash"}) {
 		t.Fatal("strict sampling gate")
 	}
 }
@@ -615,11 +615,38 @@ func TestGoogleMultimodalResponseDistinguishesVersionZero(t *testing.T) {
 		if major, matched := getGeminiMajorVersion(id); !matched || major < 3 {
 			t.Errorf("%s: major = %d matched = %v, want a parsed version 3 or above", id, major, matched)
 		}
-		if !SupportsGoogleStrictToolSampling(id) {
+		if !SupportsGoogleStrictToolSampling(&Model{ID: id}) {
 			t.Errorf("%s parses to a version 3 or above, so strict tool sampling is supported", id)
 		}
 		if !supportsMultimodalFunctionResponse(id) {
 			t.Errorf("%s parses to a version 3 or above, so the reference reports multimodal support", id)
 		}
+	}
+}
+
+// pi v1.7.0 google-shared.ts formatGooglePromptBlockError.
+func TestGooglePromptBlockErrorFormat(t *testing.T) {
+	got := googlePromptBlockError("Google", "SAFETY", "Blocked for safety", []string{"HARM_CATEGORY_X (HIGH)"})
+	want := "Google prompt blocked: SAFETY. Blocked for safety. Safety rating: HARM_CATEGORY_X (HIGH)"
+	if got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if got := googlePromptBlockError("Google Vertex", "", "", []string{"a", "b"}); got != "Google Vertex prompt blocked: unknown reason. Safety ratings: a, b" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// pi v1.6.1 google-shared.ts: a prefixed Gemini id still counts as Gemini 3+,
+// and compat.supportsStrictMode overrides the id detection (#12321).
+func TestGoogleStrictToolSamplingCompatAndPrefix(t *testing.T) {
+	if !SupportsGoogleStrictToolSampling(&Model{ID: "vendor-gemini-4-argon"}) {
+		t.Error("a prefixed Gemini 4 id must support strict tools")
+	}
+	off, on := false, true
+	if SupportsGoogleStrictToolSampling(&Model{ID: "gemini-3-pro", Compat: &ModelCompat{Google: &GoogleCompat{SupportsStrictMode: &off}}}) {
+		t.Error("compat false must override the id")
+	}
+	if !SupportsGoogleStrictToolSampling(&Model{ID: "custom", Compat: &ModelCompat{Google: &GoogleCompat{SupportsStrictMode: &on}}}) {
+		t.Error("compat true must override the id")
 	}
 }

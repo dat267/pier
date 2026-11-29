@@ -457,7 +457,7 @@ func CreateAgentSession(ctx context.Context, options *CreateAgentSessionOptions)
 			connect := int(connectTimeout)
 			merged.WebsocketConnectTimeoutMs = &connect
 		}
-		merged.Identity = ClientIdentity(settingsManager)
+		merged.Identity = ClientIdentity()
 		return &merged
 	}
 

@@ -8,7 +8,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { stripTypeScriptTypes } from "node:module";
-import { finished } from "node:stream/promises";
 import { createHash } from "node:crypto";
 
 const root = resolve(process.argv[2] ?? "./pi");
@@ -37,19 +36,13 @@ process.env.TMPDIR = directory;
 const output = [];
 try {
 	for (const test of cases) {
-		const streams = [];
-		const execute = instantiate((...args) => {
-			const opened = createOutputFileStream(...args);
-			streams.push(opened.stream);
-			return opened;
-		}, splitIncompleteAnsiSuffix, stripAnsi, sanitizeBinaryOutput, DEFAULT_MAX_BYTES, truncateTail);
+		const execute = instantiate(createOutputFileStream, splitIncompleteAnsiSuffix, stripAnsi, sanitizeBinaryOutput, DEFAULT_MAX_BYTES, truncateTail);
 		const result = await execute("fixture", directory, {
 			exec: async (_command, _cwd, options) => {
 				for (const chunk of test.chunks) options.onData(Buffer.from(chunk.text.repeat(chunk.repeat ?? 1)));
 				return { exitCode: 0 };
 			},
 		});
-		await Promise.all(streams.map((stream) => finished(stream)));
 		const expected = {
 			outputSHA256: sha256(result.output), outputBytes: Buffer.byteLength(result.output),
 			truncated: result.truncated, cancelled: result.cancelled, exitCode: result.exitCode,

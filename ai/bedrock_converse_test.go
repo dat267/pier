@@ -570,3 +570,19 @@ func TestBedrockLoginNotifiesBeforeAWSMethods(t *testing.T) {
 		})
 	}
 }
+
+// pi v1.7.0 bedrock-converse-stream.ts: families other than Claude and GPT send
+// the thinkingLevelMap value as a flat reasoning_effort, including for off.
+func TestBedrockFlatReasoningEffortForOtherFamilies(t *testing.T) {
+	high, off := "high", "none"
+	model := &Model{ID: "us.moonshotai.kimi-k3", Name: "Kimi K3", Reasoning: true,
+		ThinkingLevelMap: map[ThinkingLevel]*string{ThinkHigh: &high, ThinkOff: &off}}
+	got := BuildBedrockAdditionalModelRequestFields(model, &BedrockOptions{Reasoning: ThinkHigh})
+	if got["reasoning_effort"] != "high" {
+		t.Fatalf("high = %v", got)
+	}
+	got = BuildBedrockAdditionalModelRequestFields(model, &BedrockOptions{})
+	if got["reasoning_effort"] != "none" {
+		t.Fatalf("off = %v", got)
+	}
+}

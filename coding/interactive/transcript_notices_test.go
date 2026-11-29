@@ -12,6 +12,14 @@ import (
 	"github.com/dat267/pier/tui"
 )
 
+// setAllNotices turns every transcript notice on or off (pi v1.7.0 splits the
+// old showCacheMissNotices toggle into one setting per notice).
+func setAllNotices(settings *coding.SettingsManager, shown bool) {
+	for _, key := range coding.NoticeKeys {
+		settings.SetNotice(key, shown)
+	}
+}
+
 func newTranscriptTestRenderer(t *testing.T, showCacheMiss bool) (*TranscriptRenderer, *coding.SettingsManager) {
 	t.Helper()
 	SetCustomThemesDir(t.TempDir())
@@ -21,7 +29,7 @@ func newTranscriptTestRenderer(t *testing.T, showCacheMiss bool) (*TranscriptRen
 	InitTheme("dark", false)
 
 	settings := coding.NewInMemorySettingsManager(nil, coding.SettingsManagerCreateOptions{})
-	settings.SetShowCacheMissNotices(showCacheMiss)
+	setAllNotices(settings, showCacheMiss)
 	renderer := NewTranscriptRenderer(&tui.Container{}, nil, settings, nil, nil)
 	return renderer, settings
 }
@@ -46,7 +54,7 @@ func TestTranscriptNotices(t *testing.T) {
 	if len(renderer.Chat.Children) != 0 {
 		t.Fatal("notice rendered while disabled")
 	}
-	settings.SetShowCacheMissNotices(true)
+	setAllNotices(settings, true)
 
 	// Below both thresholds: nothing.
 	renderer.AddCacheMissNotice(coding.CacheMiss{MissedTokens: 100, MissedCost: 0.001})
@@ -116,7 +124,7 @@ func TestTranscriptNotices(t *testing.T) {
 // TestTranscriptThinkingDropNotice covers the dropped-thinking diagnostics.
 func TestTranscriptThinkingDropNotice(t *testing.T) {
 	renderer, settings := newTranscriptTestRenderer(t, false)
-	settings.SetShowCacheMissNotices(true)
+	setAllNotices(settings, true)
 
 	diagnostic := func(count int) ai.AssistantMessageDiagnostic {
 		transformations := make([]map[string]any, 0, count)
@@ -167,7 +175,7 @@ func TestTranscriptThinkingDropNotice(t *testing.T) {
 // terminal answers; pier baked the pending palette and stayed uncolored.
 func TestTranscriptNoticesRepaintAfterSystemThemeColorsArrive(t *testing.T) {
 	renderer, settings := newTranscriptTestRenderer(t, false)
-	settings.SetShowCacheMissNotices(true)
+	setAllNotices(settings, true)
 	t.Cleanup(func() {
 		SetSystemTerminalColors(tui.TerminalColors{})
 		InitTheme("dark", false)
@@ -241,7 +249,7 @@ func TestTranscriptNoticesRepaintAfterSystemThemeColorsArrive(t *testing.T) {
 // TestTranscriptRenderSessionEntries covers the entry projection.
 func TestTranscriptRenderSessionEntries(t *testing.T) {
 	renderer, settings := newTranscriptTestRenderer(t, false)
-	settings.SetShowCacheMissNotices(true)
+	setAllNotices(settings, true)
 
 	usage := ai.Usage{Input: 10, Output: 5, Cost: ai.UsageCost{Total: 0.5}}
 	entries := []coding.SessionEntry{

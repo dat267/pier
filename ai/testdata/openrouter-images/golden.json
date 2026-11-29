@@ -36,7 +36,7 @@
     "path": "/api/v1/chat/completions",
     "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a cat\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,QUJD\"}}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
     "responded": true,
-    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"r\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}"
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"r\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}"
   },
   {
     "name": "multi-image",
@@ -80,7 +80,7 @@
     "path": "/api/v1/chat/completions",
     "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"two pictures\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,QUJD\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jpeg;base64,REVG\"}}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
     "responded": true,
-    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"r\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}"
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"r\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}"
   },
   {
     "name": "image-only",
@@ -115,7 +115,7 @@
     "path": "/api/v1/chat/completions",
     "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,QUJD\"}}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
     "responded": true,
-    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"r\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}"
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"r\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}"
   },
   {
     "name": "text-only",
@@ -149,7 +149,7 @@
     "path": "/api/v1/chat/completions",
     "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"no picture\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
     "responded": true,
-    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"r\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}"
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"r\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}"
   },
   {
     "name": "unicode-text",
@@ -188,7 +188,7 @@
     "path": "/api/v1/chat/completions",
     "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"emoji 😀🚀 astral 𝒜 cjk 日本語 \\\"quoted\\\" \\\\backslash\\nsecond line\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,QUJD\"}}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
     "responded": true,
-    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"r\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}"
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"r\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}"
   },
   {
     "name": "payload-replacement",
@@ -227,7 +227,7 @@
     "path": "/api/v1/chat/completions",
     "body": "{\"model\":\"replacement\",\"messages\":[{\"role\":\"user\",\"content\":\"changed\"}],\"stream\":false,\"modalities\":[\"image\"],\"metadata\":{\"z\":\"1\",\"a\":\"2\"},\"custom\":{\"z\":1,\"a\":2}}",
     "responded": true,
-    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"r\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}",
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"r\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}",
     "replacement": {
       "model": "replacement",
       "messages": [
@@ -286,7 +286,7 @@
     ],
     "path": "/api/v1/chat/completions",
     "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a cat\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,QUJD\"}}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
-    "responded": false,
+    "responded": true,
     "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"401: {\\\"message\\\":\\\"no key\\\"}\"}",
     "fail": {
       "status": 401,
@@ -329,7 +329,7 @@
     ],
     "path": "/api/v1/chat/completions",
     "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a cat\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,QUJD\"}}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
-    "responded": false,
+    "responded": true,
     "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"403 nope\"}",
     "fail": {
       "status": 403,
@@ -372,7 +372,7 @@
     ],
     "path": "/api/v1/chat/completions",
     "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a cat\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,QUJD\"}}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
-    "responded": false,
+    "responded": true,
     "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"400 status code (no body)\"}",
     "fail": {
       "status": 400,
@@ -416,7 +416,7 @@
     "path": "/api/v1/chat/completions",
     "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a cat\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,QUJD\"}}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
     "responded": true,
-    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}",
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}",
     "response": {
       "choices": [
         {
@@ -474,7 +474,7 @@
     "path": "/api/v1/chat/completions",
     "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a cat\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,QUJD\"}}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
     "responded": true,
-    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}",
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}",
     "response": {
       "id": "",
       "choices": [

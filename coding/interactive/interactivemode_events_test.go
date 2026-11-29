@@ -255,7 +255,7 @@ func TestEventDispatcherToolExecution(t *testing.T) {
 // TestEventDispatcherEntryAppended covers the entry_appended routing.
 func TestEventDispatcherEntryAppended(t *testing.T) {
 	dispatcher, _, transcript, _ := newEventTestDispatcher(t)
-	dispatcher.Settings.SetShowCacheMissNotices(true)
+	setAllNotices(dispatcher.Settings, true)
 
 	// A custom entry without a renderer is skipped.
 	dispatcher.HandleEvent(&coding.SessionEvent{
@@ -407,7 +407,7 @@ func TestEventDispatcherCompaction(t *testing.T) {
 	borderUpdates := 0
 	dispatcher.Transcript.UpdateEditorBorderColor = func() { borderUpdates++ }
 
-	dispatcher.Settings.SetShowCacheMissNotices(true)
+	setAllNotices(dispatcher.Settings, true)
 	// D406: the end event reports the run's measured duration.
 	dispatcher.compactionStartedAt = time.Now().Add(-6*time.Minute - 18*time.Second)
 	usage := ai.Usage{Input: 100, Cost: ai.UsageCost{Total: 0.5}}

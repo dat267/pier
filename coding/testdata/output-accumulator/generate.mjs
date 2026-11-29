@@ -8,7 +8,6 @@ import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { finished } from "node:stream/promises";
 import { createHash } from "node:crypto";
 import { stripTypeScriptTypes } from "node:module";
 
@@ -62,12 +61,7 @@ process.env.TMPDIR = directory;
 const output = [];
 try {
 	for (const test of cases) {
-		const streams = [];
-		const Accumulator = build((...args) => {
-			const opened = createOutputFileStream(...args);
-			streams.push(opened.stream);
-			return opened;
-		});
+		const Accumulator = build(createOutputFileStream);
 		const accumulator = new Accumulator(test.options ?? {});
 		for (const chunk of test.chunks) {
 			accumulator.append(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
@@ -75,7 +69,6 @@ try {
 		accumulator.finish();
 		const snapshot = accumulator.snapshot({ persistIfTruncated: true });
 		await accumulator.closeTempFile();
-		await Promise.all(streams.map((stream) => finished(stream)));
 		const expected = {
 			contentSHA256: sha256(snapshot.content),
 			contentBytes: Buffer.byteLength(snapshot.content),
@@ -86,9 +79,9 @@ try {
 			outputLines: snapshot.truncation.outputLines,
 			outputBytes: snapshot.truncation.outputBytes,
 			lastLinePartial: snapshot.truncation.lastLinePartial ?? false,
-			fullOutputPath: snapshot.fullOutputPath ? "present" : "",
+			fullOutputPath: snapshot.fullOutputFile?.kind === "saved" ? "present" : "",
 		};
-		if (snapshot.fullOutputPath) expected.fileSHA256 = sha256(readFileSync(snapshot.fullOutputPath));
+		if (snapshot.fullOutputFile?.kind === "saved") expected.fileSHA256 = sha256(readFileSync(snapshot.fullOutputFile.path));
 		output.push({ ...test, expected });
 	}
 } finally {

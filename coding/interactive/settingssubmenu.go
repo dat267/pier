@@ -71,9 +71,11 @@ func NewSelectSubmenu(title string, description string, options []tui.SelectItem
 	component.AddChild(component.selectList)
 
 	component.AddChild(tui.NewSpacer(1))
-	hint := "  Enter to select · Esc to go back"
+	// pi v1.7.0 settings-submenu.ts names the configured keys.
+	keysHint := KeyText("tui.select.confirm") + " to select · " + KeyText("tui.select.cancel") + " to go back"
+	hint := "  " + keysHint
 	if submenuOptions.Searchable {
-		hint = "  Type to filter · Enter to select · Esc to go back"
+		hint = "  Type to filter · " + keysHint
 	}
 	component.AddChild(tui.NewText(theme.Fg("dim", hint), 0, 0, nil))
 	return component

@@ -331,3 +331,24 @@ func TestRetryableProviderErrorMatchesConnectionClosed(t *testing.T) {
 		t.Fatalf("%q is not retryable", message)
 	}
 }
+
+// pi v1.6.1 utils/retry.ts added these retryable phrasings (#12240, #12227,
+// #10487) and Cloudflare's 525.
+func TestRetryablePhrasingsFromV161(t *testing.T) {
+	for _, text := range []string{
+		"waited 73.4s in queue, reaching this model's admission ceiling of 60s",
+		"rate increased too quickly",
+		"The provider is temporarily unavailable. Retry shortly.",
+		`{"type":"error","error":{"type":"api_error","message":"x"}}`,
+		"Provider finish_reason: error",
+		"Provider returned an empty response",
+		"The provider ended the response before it was complete.",
+		"Unable to process request. Repeat the request later.",
+		"HTTP 525",
+	} {
+		message := text
+		if !IsRetryableAssistantError(&AssistantMessage{StopReason: StopError, ErrorMessage: &message}) {
+			t.Errorf("%q was not retryable", text)
+		}
+	}
+}
