@@ -33,3 +33,18 @@ after the run has already returned; `TestPrintModeRepeatedSignalSkipsTheDrain`
 in `coding/printmode_signal_test.go` covers the signal path but not a failing
 flush. Fix sketch: have `drain` record the failure in a local read only on the
 `<-finished` branch.
+
+## coding/interactive/catalogrefresh.go: a joiner can inherit a cancellation it did not ask for
+
+`releaseWaiter` drops the waiter count with `waiters.Add(-1)`, and only later
+sets `canceled` and calls `active.cancel()`. A caller in `join` that runs
+between those two steps does `waiters.Add(1)`, sees `canceled` still false in
+its re-validation and returns the entry. The last releaser then cancels the
+shared refresh, so the live joiner receives `context canceled` from a refresh it
+still wanted. Not reproduced: the window is a few instructions and needs gap
+injection between the decrement and the compare-and-swap. Fix sketch: make the
+last-waiter decision and the `canceled` flag one atomic step (for example a
+CAS on a packed waiter count, or a small mutex held by `join`'s claim and
+`releaseWaiter`); setting `canceled` first and then rechecking the count would
+leave a published but cancelled entry that makes `join` spin, so it needs the
+unpublish in the same step.
