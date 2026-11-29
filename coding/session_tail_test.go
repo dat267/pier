@@ -278,3 +278,32 @@ func TestTailSessionDropsGoalEntriesWithoutTheirCreate(t *testing.T) {
 		t.Fatalf("tail kept goal entries without their create: %v", goalEntries)
 	}
 }
+
+// walkCompactionWindow starts replaying at the entry carrying the compaction's
+// firstKeptEntryId. When that entry is a system message the tail window does not
+// replay it, so the compaction must be re-pointed at the first entry the window
+// keeps, or the tailed session loses everything between the compaction's cut
+// and the compaction (pi core/session-manager.ts buildSessionContext).
+func TestTailSessionFirstKeptSystemMessageKeepsTheWindow(t *testing.T) {
+	persist := true
+	source := NewSessionManager(t.TempDir(), &SessionManagerOptions{Persist: &persist})
+	model := &ai.Model{ID: "m", Provider: "test", ContextWindow: 1000}
+	source.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "cold"}, Timestamp: 1})
+	system := source.AppendMessage(&ai.SystemMessage{Content: ai.StringOrBlocks{Text: "note"}, Timestamp: 2})
+	source.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "kept q"}, Timestamp: 3})
+	source.AppendMessage(&ai.AssistantMessage{
+		API: ai.APIOpenAICompletions, Provider: model.Provider, Model: model.ID,
+		Content: ai.ContentList{ai.TextContent{Text: "kept a"}}, StopReason: ai.StopStop, Timestamp: 4,
+	})
+	source.AppendCompaction("summary", system, 10, nil, false, nil)
+	source.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "live"}, Timestamp: 5})
+	want := projectionFingerprint(t, source)
+
+	tailed, err := TailSession(source, model, ai.ThinkHigh, source.GetCwd(), source.GetSessionDir(), source.SessionDirManaged(), nil)
+	if err != nil {
+		t.Fatalf("tail: %v", err)
+	}
+	if got := projectionFingerprint(t, tailed); got != want {
+		t.Fatalf("tail projection differs from the source:\n got %q\nwant %q", got, want)
+	}
+}

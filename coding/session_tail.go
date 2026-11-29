@@ -160,6 +160,14 @@ func tailWindow(branch []SessionEntry) []SessionEntry {
 		// at itself); a window without it replays as the compaction alone. The
 		// retained line carries the old target too, so rewrite it the same way.
 		kept.setFirstKeptEntryID(kept.ID)
+	} else if len(window) > 0 && window[0].ID != compaction.FirstKeptEntryID {
+		// The first kept entry was a system message, which the window does not
+		// replay. walkCompactionWindow starts at the entry that carries this ID,
+		// so with it gone nothing before the compaction would replay: point the
+		// compaction at the first entry the window does keep.
+		kept.setFirstKeptEntryID(window[0].ID)
+	} else if len(window) == 0 {
+		kept.setFirstKeptEntryID(kept.ID)
 	}
 	window = append(window, kept)
 	window = append(window, branch[compactionIndex+1:]...)
