@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/dat267/pier/internal/jsnum"
@@ -295,35 +296,9 @@ func renderOAuthPage(title, heading, message, details string) string {
 </html>`
 }
 
-func escapeOAuthHTML(value string) string {
-	replacer := []struct{ from, to string }{
-		{"&", "&amp;"}, {"<", "&lt;"}, {">", "&gt;"}, {"\"", "&quot;"}, {"'", "&#39;"},
-	}
-	out := value
-	for _, entry := range replacer {
-		out = replaceAll(out, entry.from, entry.to)
-	}
-	return out
-}
+var oauthHTMLEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "\"", "&quot;", "'", "&#39;")
 
-// replaceAll is a small local helper (strings.ReplaceAll without the import
-// cycle risk in this file's scope).
-func replaceAll(input, from, to string) string {
-	if from == "" {
-		return input
-	}
-	var builder []byte
-	for index := 0; index < len(input); {
-		if index+len(from) <= len(input) && input[index:index+len(from)] == from {
-			builder = append(builder, to...)
-			index += len(from)
-			continue
-		}
-		builder = append(builder, input[index])
-		index++
-	}
-	return string(builder)
-}
+func escapeOAuthHTML(value string) string { return oauthHTMLEscaper.Replace(value) }
 
 // randomValue returns 32 random bytes as unpadded base64url, matching
 // randomBytes(32).toString("base64url") (upstream randomValue, the ChatGPT
