@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -145,13 +146,9 @@ func (c *Credential) MarshalJSON() ([]byte, error) {
 	}
 }
 
-func sortStrings(s []string) {
-	for i := 1; i < len(s); i++ {
-		for j := i; j > 0 && s[j] < s[j-1]; j-- {
-			s[j], s[j-1] = s[j-1], s[j]
-		}
-	}
-}
+// sortStrings orders s by byte value, as the hand-written insertion sort it
+// replaces did.
+func sortStrings(s []string) { slices.Sort(s) }
 
 func (c *Credential) UnmarshalJSON(data []byte) error {
 	var probe struct {
