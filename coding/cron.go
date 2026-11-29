@@ -211,8 +211,12 @@ func (c CronSchedule) next(from time.Time, oneShot bool, limit int) (time.Time, 
 				// Advance by a real hour, not by rebuilding the wall clock: in a
 				// DST spring-forward gap the skipped hour does not exist, so
 				// time.Date normalises 02:00 back to 01:00 and the cursor would
-				// never move, burning the whole search and reporting no match.
-				cursor = cursor.Truncate(time.Hour).Add(time.Hour)
+				// never move, burning the whole search and reporting no match. Go to
+				// the next LOCAL hour: Truncate(time.Hour) rounds in UTC, so in a
+				// zone with a 30 or 45 minute offset it landed at :30/:45 and a
+				// schedule such as `0 9 * * *` never matched (cursor is whole
+				// minutes, so the minutes left in the hour are exact).
+				cursor = cursor.Add(time.Duration(60-cursor.Minute()) * time.Minute)
 				continue
 			}
 			if !containsInt(c.minute, cursor.Minute()) {

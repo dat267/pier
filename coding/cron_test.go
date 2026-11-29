@@ -225,3 +225,27 @@ func TestCronFindsNextFireAcrossDSTGap(t *testing.T) {
 		t.Fatalf("next = %s, want the job to move past the gap", got)
 	}
 }
+
+// A schedule must find its next fire in a zone whose offset is not a whole hour.
+// The hour jump used Truncate(time.Hour), which rounds in UTC, so in India (+5:30)
+// or Nepal (+5:45) the cursor landed at :30/:45 past the hour and `0 9 * * *` never
+// matched. utils/cron.ts steps a minute at a time, so it finds 09:00 local.
+func TestCronFindsNextFireInHalfHourOffsetZones(t *testing.T) {
+	for _, name := range []string{"Asia/Kolkata", "Asia/Kathmandu"} {
+		zone, err := time.LoadLocation(name)
+		if err != nil {
+			t.Skipf("no time zone data: %v", err)
+		}
+		schedule, ok := ParseCron("0 9 * * *")
+		if !ok {
+			t.Fatal("ParseCron rejected 0 9 * * *")
+		}
+		next, ok := schedule.NextCronTime(time.Date(2026, time.June, 1, 0, 10, 0, 0, zone))
+		if !ok {
+			t.Fatalf("%s: a daily 09:00 schedule found no next fire", name)
+		}
+		if got := next.Format("2006-01-02 15:04"); got != "2026-06-01 09:00" {
+			t.Fatalf("%s: next = %s, want 2026-06-01 09:00", name, got)
+		}
+	}
+}
