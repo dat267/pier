@@ -23,7 +23,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"path/filepath"
 	goruntime "runtime"
 	"runtime/debug"
@@ -719,25 +718,6 @@ func run(appName string, args *coding.Args) error {
 		// startup, the way upstream passes its startup diagnostics in.
 		StartupDiagnostics: startupDiagnostics,
 		Exit:               os.Exit,
-		RegisterSignal: func(sig os.Signal, handler func()) func() {
-			channel := make(chan os.Signal, 1)
-			signal.Notify(channel, sig)
-			done := make(chan struct{})
-			go func() {
-				for {
-					select {
-					case <-done:
-						return
-					case <-channel:
-						handler()
-					}
-				}
-			}()
-			return func() {
-				signal.Stop(channel)
-				close(done)
-			}
-		},
 	})
 	coding.Time("newApp", coding.TimingMain)
 	coding.PrintTimings()
