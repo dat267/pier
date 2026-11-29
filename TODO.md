@@ -19,3 +19,17 @@ update, then the full text):
 A fix needs the earliest pending-latex block clamped into FirstUnstable without
 a per-update rescan of every block (track it on the Document), so it is not a
 one-run change.
+
+## coding/printmode.go: exitCode written by the drain goroutine after a repeated signal
+
+`RunPrintMode`'s deferred shutdown runs `drain()` in a goroutine and stops
+waiting for it when `cancelDrain` closes (a second signal). `drain` assigns the
+named result `exitCode = 1` when `FlushWrites` fails, while the deferred function
+goes on to write `exitCode = signalCode` and then returns. If the drain finishes
+late with a write error, both goroutines write `exitCode` with no ordering (a data
+race under `-race`, and the late `1` can land after the return value is read).
+Not reproduced: it needs a second signal and a session whose `FlushWrites` fails
+after the run has already returned; `TestPrintModeRepeatedSignalSkipsTheDrain`
+in `coding/printmode_signal_test.go` covers the signal path but not a failing
+flush. Fix sketch: have `drain` record the failure in a local read only on the
+`<-finished` branch.
