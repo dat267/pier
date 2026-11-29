@@ -108,7 +108,7 @@ const (
 	AlignRight
 )
 
-// alignmentName returns the golden's alignment string, or "" for none.
+// name returns the golden's alignment string, or "" for none.
 func (a Align) name() string {
 	switch a {
 	case AlignLeft:
