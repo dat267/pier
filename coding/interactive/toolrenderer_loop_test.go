@@ -126,6 +126,15 @@ func TestLoopToolRenderers(t *testing.T) {
 	if got := renderCall("schedule_wakeup", wakeup, theme); !strings.Contains(got, "4 minutes") {
 		t.Errorf("schedule_wakeup does not show the delay:\n%s", got)
 	}
+	// A delay too large for time.Duration must show its real size, not the
+	// wrapped nanosecond count (the tool clamps it; the frame shows what was asked).
+	huge, err := json.Marshal(map[string]any{"delay_seconds": 1e12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := renderCall("schedule_wakeup", huge, theme); !strings.Contains(got, "16666666666 minutes") {
+		t.Errorf("an enormous delay rendered wrongly:\n%s", got)
+	}
 	stop, err := json.Marshal(map[string]any{"stop": true})
 	if err != nil {
 		t.Fatal(err)

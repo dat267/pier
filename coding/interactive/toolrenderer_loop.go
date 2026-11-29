@@ -6,9 +6,9 @@ package interactive
 // call means: the schedule, and the prompt it will run.
 
 import (
+	"math"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/dat267/pier/coding"
 	"github.com/dat267/pier/tui"
@@ -115,7 +115,7 @@ var scheduleWakeupRenderers = ToolRenderers{
 		}
 		delay := ""
 		if seconds, ok := argsMap["delay_seconds"].(float64); ok && seconds > 0 {
-			delay = humanDelay(time.Duration(seconds) * time.Second)
+			delay = humanDelay(seconds)
 		}
 		text.SetText(title + " " + theme.Fg("toolOutput", delay))
 		return text
@@ -159,24 +159,27 @@ func singleLine(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
 
-// humanDelay renders a wakeup delay.
-func humanDelay(delay time.Duration) string {
+// humanDelay renders a wakeup delay given in seconds. It works on the float
+// rather than a time.Duration, whose nanosecond count wraps for a delay past
+// about 292 years.
+func humanDelay(seconds float64) string {
+	whole := math.Floor(seconds)
 	switch {
-	case delay >= time.Hour && delay%time.Hour == 0:
-		return plural(int(delay/time.Hour), "hour")
-	case delay >= time.Minute:
-		return plural(int(delay/time.Minute), "minute")
+	case whole >= 3600 && math.Mod(whole, 3600) == 0:
+		return plural(whole/3600, "hour")
+	case whole >= 60:
+		return plural(math.Floor(whole/60), "minute")
 	default:
-		return plural(int(delay/time.Second), "second")
+		return plural(whole, "second")
 	}
 }
 
 // plural renders "<n> <unit>", with an s for anything but one.
-func plural(count int, unit string) string {
+func plural(count float64, unit string) string {
 	if count == 1 {
 		return "1 " + unit
 	}
-	return strconv.Itoa(count) + " " + unit + "s"
+	return strconv.FormatFloat(count, 'f', -1, 64) + " " + unit + "s"
 }
 
 // renderPlainResult is a result frame for a tool whose result is one sentence: the
