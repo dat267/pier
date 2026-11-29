@@ -113,6 +113,24 @@ func TestFormatProgramStatusKeepsRunesWhole(t *testing.T) {
 	}
 }
 
+// Invalid UTF-8 reads as U+FFFD per byte, as a JavaScript string would hold it
+// (program-status.ts truncateUtf8 counts Buffer.byteLength of each char): the
+// limit then counts and cuts whole replacement characters instead of bytes.
+func TestFormatProgramStatusReplacesInvalidBytesBeforeTruncating(t *testing.T) {
+	status := FormatProgramStatus(ProgramStatus{State: ProgramStatusError, Message: strings.Repeat("\xff", 1500)})
+	_, after, ok := strings.Cut(status, "msg=")
+	if !ok {
+		t.Fatal("no message")
+	}
+	decoded, err := base64.StdEncoding.DecodeString(strings.TrimSuffix(after, "\x1b\\"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Repeat("\ufffd", 682); string(decoded) != want {
+		t.Fatalf("decoded %d bytes, want %d whole replacement characters", len(decoded), len(want))
+	}
+}
+
 // The reply to ProgramStatusQuery is the query body itself, with either terminator.
 func TestIsProgramStatusReply(t *testing.T) {
 	cases := []struct {

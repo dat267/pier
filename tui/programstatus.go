@@ -92,8 +92,11 @@ func FormatProgramStatus(status ProgramStatus) string {
 	if status.State == ProgramStatusBlocked && status.Kind != "" {
 		pairs = append(pairs, "kind="+status.Kind)
 	}
+	// A Go string may hold invalid UTF-8, which a JavaScript string cannot: each
+	// bad byte becomes U+FFFD (strings.Map) so the byte limit counts what is sent.
+	text := strings.Map(func(r rune) rune { return r }, status.Message)
 	message := truncateUTF8Bytes(ai.JSTrim(
-		programStatusControlCharacters.ReplaceAllString(status.Message, " ")), programStatusMaxMessageBytes)
+		programStatusControlCharacters.ReplaceAllString(text, " ")), programStatusMaxMessageBytes)
 	if message != "" {
 		pairs = append(pairs, "msg="+base64.StdEncoding.EncodeToString([]byte(message)))
 	}
