@@ -18,18 +18,11 @@ import (
 	"golang.org/x/term"
 )
 
-// regexCache caches the small set of input-handling patterns compiled by
-// compileRegex.
-var regexCache sync.Map
-
-func compileRegex(pattern string) *regexp.Regexp {
-	if cached, ok := regexCache.Load(pattern); ok {
-		return cached.(*regexp.Regexp)
-	}
-	compiled := regexp.MustCompile(pattern)
-	regexCache.Store(pattern, compiled)
-	return compiled
-}
+var (
+	negotiationKittyFlagsRE = regexp.MustCompile(`^\x1b\[\?(\d+)u$`)
+	negotiationDeviceAttrRE = regexp.MustCompile(`^\x1b\[\?[\d;]*c$`)
+	negotiationPrefixRE     = regexp.MustCompile(`^\x1b\[\?[\d;]*$`)
+)
 
 // Port of src/terminal.ts: the Terminal interface implementation over
 // os.Stdin/os.Stdout, the Kitty keyboard protocol negotiation with the
@@ -78,17 +71,17 @@ type KeyboardProtocolNegotiationSequence struct {
 
 // ParseKeyboardProtocolNegotiationSequence parses a negotiation response.
 func ParseKeyboardProtocolNegotiationSequence(sequence string) *KeyboardProtocolNegotiationSequence {
-	if flags, ok := matchRegexPrefix(sequence, `^\x1b\[\?(\d+)u$`); ok {
+	if flags, ok := kittyFlagsOf(sequence); ok {
 		return &KeyboardProtocolNegotiationSequence{Kind: NegotiationKittyFlags, Flags: flags}
 	}
-	if matchesRegex(sequence, `^\x1b\[\?[\d;]*c$`) {
+	if negotiationDeviceAttrRE.MatchString(sequence) {
 		return &KeyboardProtocolNegotiationSequence{Kind: NegotiationDeviceAttributes}
 	}
 	return nil
 }
 
 func isKeyboardProtocolNegotiationSequencePrefix(sequence string) bool {
-	return sequence == "\x1b[" || matchesRegex(sequence, `^\x1b\[\?[\d;]*$`)
+	return sequence == "\x1b[" || negotiationPrefixRE.MatchString(sequence)
 }
 
 // IsAppleTerminalSession reports whether the terminal is Apple Terminal on
@@ -1374,14 +1367,9 @@ func (t *ProcessTerminal) flushDeferredHintsLocked() {
 	}
 }
 
-// ---- regex helpers ----
-
-func matchesRegex(s string, pattern string) bool {
-	return compileRegex(pattern).MatchString(s)
-}
-
-func matchRegexPrefix(s string, pattern string) (int, bool) {
-	matches := compileRegex(pattern).FindStringSubmatch(s)
+// kittyFlagsOf extracts the flags of a Kitty keyboard-flags response.
+func kittyFlagsOf(sequence string) (int, bool) {
+	matches := negotiationKittyFlagsRE.FindStringSubmatch(sequence)
 	if matches == nil {
 		return 0, false
 	}
