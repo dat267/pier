@@ -43,7 +43,10 @@ func parseSystemOneResponse(data []byte, transport systemOneTransport) (*ordered
 	if hasState {
 		state = rawJavaScriptStateText(stateRaw)
 	}
-	if state != "Completed" {
+	// The reference compares with `!==`, so only the JSON string "Completed"
+	// passes: an array whose String() is "Completed" does not.
+	var stateString string
+	if json.Unmarshal(stateRaw, &stateString) != nil || stateString != "Completed" {
 		return nil, fmt.Errorf("%s run did not complete (state: %s)", transport.label, state)
 	}
 	nestedRaw, ok := result.raw("result")

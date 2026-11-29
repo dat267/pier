@@ -32,6 +32,9 @@ func TestCloudflareSystemOneStateRendersLikeJavaScript(t *testing.T) {
 		{"object", `{"a":1}`, "state: [object Object]"},
 		{"array", `["x","y"]`, "state: x,y"},
 		{"empty array", `[]`, "state: "},
+		// `result.state !== "Completed"` is a strict comparison: an array whose
+		// String() is "Completed" is still not the string.
+		{"array that stringifies as Completed", `["Completed"]`, "state: Completed"},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
