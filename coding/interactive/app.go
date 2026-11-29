@@ -955,11 +955,7 @@ func (a *App) restoreTerminalOnExit() {
 	}()
 }
 
-// runGuarded converts a panic escaping the owner loop into the handled crash
-// upstream's process uncaughtException handler produces: the terminal is
-// restored, the crash recorded and the process exits 1. Without it a panic
-// would kill the process with the terminal still in raw mode on the alternate
-// screen.
+// panicStackError carries the stack of a recovered panic to the crash report.
 type panicStackError struct {
 	err   error
 	stack string
@@ -969,6 +965,11 @@ func (e *panicStackError) Error() string      { return e.err.Error() }
 func (e *panicStackError) Unwrap() error      { return e.err }
 func (e *panicStackError) StackTrace() string { return e.stack }
 
+// runGuarded converts a panic escaping the owner loop into the handled crash
+// upstream's process uncaughtException handler produces: the terminal is
+// restored, the crash recorded and the process exits 1. Without it a panic
+// would kill the process with the terminal still in raw mode on the alternate
+// screen.
 func (a *App) runGuarded(body func()) {
 	defer func() {
 		recovered := recover()
