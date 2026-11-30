@@ -36,12 +36,32 @@ type activeCatalogRefresh struct {
 	done   chan struct{}
 
 	// Stage 4 gap: no mutex. The outcome is published atomically, waiters and
-	// the canceled flag are atomics, and the coordinator's map is republished
+	// settled are atomics, and the coordinator's map is republished
 	// copy-on-write.
-	outcome  atomic.Pointer[refreshOutcome]
-	waiters  atomic.Int64
-	canceled atomic.Bool
-	settled  atomic.Bool
+	//
+	// waiters holds the waiter count, or abandoned once the last waiter gave up.
+	// Count and cancellation share one word so a joiner's claim and the last
+	// releaser's cancel cannot interleave: whichever compare-and-swap lands
+	// first wins, and a joiner never inherits a cancellation it did not ask for.
+	outcome atomic.Pointer[refreshOutcome]
+	waiters atomic.Int64
+	settled atomic.Bool
+}
+
+// abandoned is the waiters value of a refresh its last waiter cancelled.
+const abandoned = -1
+
+// claim adds a waiter unless the refresh was abandoned.
+func (a *activeCatalogRefresh) claim() bool {
+	for {
+		count := a.waiters.Load()
+		if count == abandoned {
+			return false
+		}
+		if a.waiters.CompareAndSwap(count, count+1) {
+			return true
+		}
+	}
 }
 
 // ModelCatalogRefreshCoordinator deduplicates concurrent refreshes per
@@ -141,24 +161,23 @@ func (c *ModelCatalogRefreshCoordinator) Refresh(ctx context.Context, runtime Mo
 func (c *ModelCatalogRefreshCoordinator) join(runtime ModelCatalogRuntime) *activeCatalogRefresh {
 	for {
 		current := c.loadActive()[runtime]
-		if current != nil && !current.canceled.Load() && !current.settled.Load() {
-			current.waiters.Add(1)
+		if current != nil && !current.settled.Load() && current.claim() {
 			// Re-validate: a concurrent caller may have replaced the entry
 			// between the load and the claim.
-			if c.loadActive()[runtime] == current && !current.canceled.Load() && !current.settled.Load() {
+			if c.loadActive()[runtime] == current && !current.settled.Load() {
 				return current
 			}
-			current.waiters.Add(-1)
+			c.releaseWaiter(runtime, current)
 			continue
 		}
 		refreshContext, cancel := context.WithCancel(context.Background())
 		created := &activeCatalogRefresh{cancel: cancel, done: make(chan struct{})}
+		created.waiters.Store(1)
 		if !c.publishIfAbsent(runtime, created) {
 			// Another caller published first: join theirs on the next pass.
 			cancel()
 			continue
 		}
-		created.waiters.Add(1)
 		go c.run(refreshContext, runtime, created)
 		return created
 	}
@@ -191,11 +210,12 @@ func (c *ModelCatalogRefreshCoordinator) releaseWaiter(runtime ModelCatalogRunti
 		return
 	}
 	// The last waiter gave up: cancel the shared operation and let a later
-	// caller start fresh. done is closed by run.
+	// caller start fresh. done is closed by run. The swap fails when a joiner
+	// claimed the entry after the decrement, and then the refresh lives on.
 	if active.settled.Load() {
 		return
 	}
-	if active.canceled.CompareAndSwap(false, true) {
+	if active.waiters.CompareAndSwap(0, abandoned) {
 		c.unpublish(runtime, active)
 		active.cancel()
 	}

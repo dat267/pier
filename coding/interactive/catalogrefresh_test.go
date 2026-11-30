@@ -205,3 +205,35 @@ func TestCatalogRefreshCancellation(t *testing.T) {
 }
 
 // ---- Theme controller ----
+
+// A joiner that claims the entry between the last releaser's decrement and its
+// cancel keeps the refresh alive; an abandoned entry refuses claims. Upstream's
+// model-catalog-refresh.ts is single-threaded, so the window is a port-only
+// concern: the waiter count and the cancellation are one atomic word.
+func TestCatalogRefreshJoinerBetweenReleaseAndCancel(t *testing.T) {
+	coordinator := &ModelCatalogRefreshCoordinator{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	entry := &activeCatalogRefresh{cancel: cancel, done: make(chan struct{})}
+	entry.waiters.Store(1)
+
+	// The releaser's decrement lands, then a joiner claims before the swap.
+	entry.waiters.Add(-1)
+	if !entry.claim() {
+		t.Fatal("claim on a live entry failed")
+	}
+	if entry.waiters.CompareAndSwap(0, abandoned) {
+		t.Fatal("the releaser cancelled an entry a joiner had claimed")
+	}
+	if ctx.Err() != nil {
+		t.Fatal("the shared refresh was cancelled under a live joiner")
+	}
+
+	coordinator.releaseWaiter(nil, entry)
+	if ctx.Err() == nil {
+		t.Fatal("the last release did not cancel")
+	}
+	if entry.claim() {
+		t.Fatal("claim on an abandoned entry succeeded")
+	}
+}
