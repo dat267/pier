@@ -88,6 +88,13 @@ func TestOAuthIssuerMismatchErrorQuotesLikeJSON(t *testing.T) {
 			want: "OAuth issuer mismatch: expected \"a\u2028<b>\", received none",
 		},
 		{
+			// errors.ts formats an undefined `expected` as none: flow.go raises this
+			// with no authorization server metadata, where Expected is empty.
+			name: "no metadata",
+			err:  &OAuthIssuerMismatchError{Received: new("https://evil.example")},
+			want: `OAuth issuer mismatch: expected none, received "https://evil.example"`,
+		},
+		{
 			name: "explicit message wins",
 			err:  &OAuthIssuerMismatchError{Expected: "a", Msg: "custom"},
 			want: "custom",

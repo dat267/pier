@@ -35,11 +35,17 @@ func (e *OAuthIssuerMismatchError) Error() string {
 	// The issuers are quoted like the reference's JSON.stringify (errors.ts:20),
 	// so a quote, backslash or control character from the server cannot break up
 	// the message.
+	// An undefined `expected` (no authorization server metadata) prints as none;
+	// Go has no undefined, and an empty issuer cannot name a server.
+	expected := "none"
+	if e.Expected != "" {
+		expected = ai.QuoteJSON(e.Expected)
+	}
 	received := "none"
 	if e.Received != nil {
 		received = ai.QuoteJSON(*e.Received)
 	}
-	return fmt.Sprintf("OAuth issuer mismatch: expected %s, received %s", ai.QuoteJSON(e.Expected), received)
+	return fmt.Sprintf("OAuth issuer mismatch: expected %s, received %s", expected, received)
 }
 
 // OAuthInsecureEndpointError refuses to send credentials over plain HTTP
