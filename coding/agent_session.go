@@ -1148,19 +1148,15 @@ func adaptStreamFn(streamFn agent.StreamFn) StreamFnFn {
 // estimate covers every projected message, including tool results appended
 // after the last provider usage, not only the usage of the last assistant.
 func (s *AgentSession) maybeAutoCompact(ctx context.Context) error {
-	settings, enabled := s.compactionSettings()
-	if !enabled {
-		return nil
-	}
 	model := s.Model()
 	// A virtual selection is routed per request, so it has no single context window
-	// to compact against; the reference skips it by name rather than relying on a
-	// zero window, which a virtual definition may set.
-	if model == nil || IsVirtualModel(model) || model.ContextWindow <= 0 {
+	// to compact against; prepareVirtualRequest checks it against the routed model.
+	// The reference skips it by name rather than relying on a zero window, which a
+	// virtual definition may set.
+	if model == nil || IsVirtualModel(model) {
 		return nil
 	}
-	contextTokens := int64(s.Sessions.ProjectedContextEstimate().Tokens)
-	if ShouldCompact(contextTokens, model.ContextWindow, settings) {
+	if s.exceedsCompactionThreshold(model) {
 		_, err := s.RunAutoCompaction(ctx, CompactionThreshold, false)
 		return err
 	}

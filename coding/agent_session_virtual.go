@@ -65,11 +65,35 @@ func (s *AgentSession) prepareVirtualRequest(ctx context.Context, request *agent
 			}
 		}
 	}
-	return &agent.AgentRequestUpdate{
+	update := &agent.AgentRequestUpdate{
 		RequestModel:            route.Model,
 		RequestThinkingLevel:    route.ThinkingLevel,
 		HasRequestThinkingLevel: true,
-	}, nil
+	}
+	// The route stands: the router already decided this request. A virtual
+	// selection has no window of its own, so the threshold is checked here
+	// against the model the request is routed to (agent-session.ts v1.7.0
+	// _installAgentRequestProjection, _exceedsCompactionThreshold(route.model)),
+	// and the request goes out over the compacted context.
+	if s.exceedsCompactionThreshold(route.Model) {
+		if _, err := s.RunAutoCompaction(ctx, CompactionThreshold, false); err != nil {
+			return nil, err
+		}
+		rebuilt := request.Context
+		rebuilt.Messages = s.Agent.State().Messages
+		update.Context = &rebuilt
+	}
+	return update, nil
+}
+
+// exceedsCompactionThreshold reports whether the projected context crosses the
+// compaction threshold of model (upstream _exceedsCompactionThreshold).
+func (s *AgentSession) exceedsCompactionThreshold(model *ai.Model) bool {
+	settings, enabled := s.compactionSettings()
+	if !enabled || model == nil || model.ContextWindow <= 0 {
+		return false
+	}
+	return ShouldCompact(int64(s.Sessions.ProjectedContextEstimate().Tokens), model.ContextWindow, settings)
 }
 
 // hasUserTurnAfterLastAssistant reports whether the conversation's last turn

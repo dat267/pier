@@ -19,18 +19,3 @@ update, then the full text):
 A fix needs the earliest pending-latex block clamped into FirstUnstable without
 a per-update rescan of every block (track it on the Document), so it is not a
 one-run change.
-
-## coding/agent_session_virtual.go: a virtual selection never auto-compacts on the threshold
-
-Upstream `prepareRequest` (agent-session.ts, after `resolveModel`) runs
-`_exceedsCompactionThreshold(route.model, projection)` against the routed
-physical model and, when crossed, calls `_runAutoCompaction("threshold", false)`
-and re-prepares the context. `prepareVirtualRequest` has no such step, and
-`maybeAutoCompact` returns early for `IsVirtualModel(model)`, so under a virtual
-selection nothing compacts on the threshold; only overflow recovery after the
-provider rejects a request can shrink the context. Found by reading, not
-reproduced: it needs a router fixture and a context near the routed model's
-window. Fix sketch: after `ResolveVirtualModel`, test `ShouldCompact` against
-`route.Model.ContextWindow`, run the compaction, and return an update that
-carries the rebuilt context (the `AgentRequestUpdate` would need a context
-field, which is why this is not a one-file change).

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/dat267/pier/agent"
@@ -166,5 +167,71 @@ func TestVirtualRouteFailureDoesNotOutliveItsRequest(t *testing.T) {
 	}
 	if len(reasons) != 2 || reasons[1] != "user" {
 		t.Fatalf("router reasons = %v, want the consumed failure to leave a user request", reasons)
+	}
+}
+
+// pi v1.7.0 (fb0fe823) core/agent-session.ts _installAgentRequestProjection: a
+// virtual selection has no window of its own, so the threshold is checked
+// against the model the request is routed to and the request goes out over the
+// compacted context.
+func TestVirtualSelectionCompactsOnTheRoutedModelThreshold(t *testing.T) {
+	tempAgentDir(t)
+	runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{
+		AuthPath:        filepath.Join(GetAgentDir(), "auth.json"),
+		ModelsPath:      filepath.Join(GetAgentDir(), "models.json"),
+		Credentials:     newMemoryCredentialStore(),
+		RefreshOnCreate: new(false),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	physical := runtime.GetModels("anthropic")[0]
+	if err := runtime.SetRuntimeAPIKey(ctx, physical.Provider, "synthetic-key"); err != nil {
+		t.Fatal(err)
+	}
+	definition := VirtualModelDefinition{
+		Provider: "anthropic", ID: "compact-router", Name: "Compact router",
+		ThinkingLevels: []string{"off"},
+		Route: func(ModelRouteRequest) (ModelRoute, error) {
+			return ModelRoute{Model: &ai.Model{Provider: physical.Provider, ID: physical.ID}, ThinkingLevel: "off"}, nil
+		},
+	}
+	if err := runtime.RegisterVirtualModel(definition); err != nil {
+		t.Fatal(err)
+	}
+	virtual := runtime.GetModel("anthropic", "compact-router")
+
+	var runs atomic.Int64
+	session, err := NewAgentSession(&SessionConfig{
+		Cwd: t.TempDir(), Model: virtual,
+		StreamFn: summarizingStreamFn(t, &runs, "summary text that is long enough to pass the usability check"),
+		// The routed model's window less ten tokens: any history crosses it.
+		Settings: SessionSettings{Compaction: CompactionSettings{
+			Enabled: true, ReserveTokens: physical.ContextWindow - 10, KeepRecentTokens: 1,
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Dispose()
+	session.control = &AgentSessionControl{ModelRuntime: runtime, autoCompaction: true}
+	seedBranch(t, session)
+	before := session.Agent.State().Messages
+
+	update, err := session.prepareVirtualRequest(ctx, &agent.PrepareRequestContext{
+		Context: agent.AgentContext{Messages: before}, Model: virtual, ThinkingLevel: ai.ThinkOff,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runs.Load() == 0 {
+		t.Fatal("no threshold compaction ran for a virtual selection routed to a window the context crossed")
+	}
+	if update == nil || update.Context == nil || len(update.Context.Messages) >= len(before) {
+		t.Fatalf("update = %+v, want the request context rebuilt over the compacted history", update)
+	}
+	if update.RequestModel == nil || update.RequestModel.ID != physical.ID {
+		t.Fatalf("request model = %+v, want the routed physical model", update.RequestModel)
 	}
 }
