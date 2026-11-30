@@ -14,6 +14,9 @@ import (
 // waiting for a callback that never comes.
 const sessionFileWorkKey = "session-file"
 
+// errSessionFileWorkStopped reports work a stopped queue rejected.
+var errSessionFileWorkStopped = errors.New("session work was rejected: the work queue is stopped")
+
 // runSessionFileWork runs session-file work (a file parse, a fork write, an
 // import copy) off the owner loop and delivers the result to it.
 //
@@ -25,9 +28,6 @@ const sessionFileWorkKey = "session-file"
 //
 // A nil queue or nil post keeps the work synchronous, which is the path tests
 // and embedders without a loop use.
-// errSessionFileWorkStopped reports work a stopped queue rejected.
-var errSessionFileWorkStopped = errors.New("session work was rejected: the work queue is stopped")
-
 func runSessionFileWork[T any](queue *offloop.Queue, post func(func()), key string, work func(context.Context) (T, error), done func(T, error)) {
 	if queue == nil || post == nil {
 		value, err := work(context.Background())
