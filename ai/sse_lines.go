@@ -6,9 +6,8 @@ import (
 	"io"
 )
 
-// newSSELineSplitter recognizes the CR, LF and CRLF boundaries accepted by the
-// reference's SSE decoders. A CR completes a line immediately; a following LF
-// is consumed as its continuation even when it arrives in the next read.
+// newSSEScanner scans body line by line with the splitter below, within
+// sseMaxLineBytes per line.
 func newSSEScanner(body io.Reader) *bufio.Scanner {
 	scanner := bufio.NewScanner(body)
 	scanner.Split(newSSELineSplitter())
@@ -26,6 +25,9 @@ func newSSEScanner(body io.Reader) *bufio.Scanner {
 // the doubling peak near 207 MiB. D510 records the measurement and the rejected cap.
 const sseMaxLineBytes = 64 << 20
 
+// newSSELineSplitter recognizes the CR, LF and CRLF boundaries accepted by the
+// reference's SSE decoders. A CR completes a line immediately; a following LF
+// is consumed as its continuation even when it arrives in the next read.
 func newSSELineSplitter() bufio.SplitFunc {
 	skipLF := false
 	return func(data []byte, atEOF bool) (advance int, token []byte, err error) {
