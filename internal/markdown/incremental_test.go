@@ -355,3 +355,23 @@ func TestDocumentUpdateFromAnEmptyLexDoesNotPanic(t *testing.T) {
 		t.Fatalf("incremental %+v != fresh %+v", blocks[0], fresh[0])
 	}
 }
+
+// A pending display-math opener reaches the end of the source (markdown.ts
+// tokenizeBlockLatex), so one separated from the tail by a stable block (a
+// heading, html) still swallows or releases everything after it as the source
+// grows, and an opener whose own closer cannot end the block (`$$$$` has an
+// empty body) stays open. Document.Update must re-lex from it; Lex is the oracle
+// (the incremental pass has no upstream counterpart).
+func TestIncrementalPendingLatexAcrossStableBlocks(t *testing.T) {
+	for _, step := range []struct{ first, whole string }{
+		{"$$\n# h\ntext \n", "$$\n# h\ntext \n\n\n["},
+		{"<!--\n- a\n-->\n$$$$\n\n", "<!--\n- a\n-->\n$$$$\n\n\n-"},
+		{"$$$$\n\n|", "$$$$\n\n|> q"},
+	} {
+		doc := NewDocument()
+		doc.Update(step.first)
+		if got, want := doc.Update(step.whole), Lex(step.whole); !reflect.DeepEqual(got, want) {
+			t.Fatalf("%q then %q:\n got %v\nwant %v", step.first, step.whole, blockKinds(got), blockKinds(want))
+		}
+	}
+}

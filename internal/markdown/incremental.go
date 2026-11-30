@@ -13,6 +13,10 @@ type Document struct {
 	src    string
 	blocks []*Block
 	defs   []Definition
+	// pending is one more than the index of the earliest block a pending
+	// display-math rule can still absorb (pendingLatexOpen), or 0 for none. It
+	// is kept so an update does not rescan every block for it; see FirstUnstable.
+	pending int
 }
 
 // NewDocument creates an empty document.
@@ -30,6 +34,7 @@ func (d *Document) Update(src string) []*Block {
 	if !strings.HasPrefix(src, d.src) || d.blocks == nil {
 		d.src = src
 		d.blocks, d.defs = LexDefinitions(src, 0, nil)
+		d.pending = earliestPending(d.blocks, 0, src)
 		return d.blocks
 	}
 	if src == d.src {
@@ -41,9 +46,10 @@ func (d *Document) Update(src string) []*Block {
 		// clamps to 0, which would index an empty slice.
 		d.src = src
 		d.blocks, d.defs = LexDefinitions(src, 0, nil)
+		d.pending = earliestPending(d.blocks, 0, src)
 		return d.blocks
 	}
-	start := FirstUnstable(d.blocks, d.src)
+	start := firstUnstable(d.blocks, d.src, d.pending-1)
 	offset := d.blocks[start].Start
 	reused := append([]*Block(nil), d.blocks[:start]...)
 	tail, defs := LexDefinitions(src, offset, DefinitionsBefore(d.defs, offset))
@@ -56,7 +62,21 @@ func (d *Document) Update(src string) []*Block {
 	}
 	d.src = src
 	d.blocks = append(reused, tail...)
+	// start is at or before the old earliest pending block, so the reused
+	// prefix holds none and only the re-lexed tail can.
+	d.pending = earliestPending(d.blocks, start, src)
 	return d.blocks
+}
+
+// earliestPending returns one more than the index of the first block at or
+// after from that pendingLatexOpen accepts, or 0 when there is none.
+func earliestPending(blocks []*Block, from int, src string) int {
+	for i := from; i < len(blocks); i++ {
+		if pendingLatexOpen(blocks[i], src) {
+			return i + 1
+		}
+	}
+	return 0
 }
 
 // FirstUnstable returns the index of the first block an append to src can still
@@ -67,9 +87,21 @@ func (d *Document) Update(src string) []*Block {
 // It is the incremental contract shared by Document.Update and callers that
 // re-lex only a tail (see LexFrom).
 func FirstUnstable(blocks []*Block, src string) int {
+	return firstUnstable(blocks, src, earliestPending(blocks, 0, src)-1)
+}
+
+// firstUnstable is FirstUnstable given the index of the earliest block a
+// pending display-math rule can absorb, or -1 for none. That rule reaches the
+// end of the source, so such a block can absorb or release everything after it
+// however many stable blocks (a heading, html, code) separate it from the tail;
+// Document tracks the index instead of rescanning every block per update.
+func firstUnstable(blocks []*Block, src string, pendingAt int) int {
 	start := len(blocks) - 1
 	for start > 0 && (blockExtendable(blocks[start-1], src) || blockMidLine(blocks[start], src)) {
 		start--
+	}
+	if pendingAt >= 0 && pendingAt < start {
+		return pendingAt
 	}
 	return max(start, 0)
 }
@@ -238,7 +270,12 @@ func pendingLatexOpen(b *Block, src string) bool {
 	if b.Kind == BlockLatex && !b.Pending {
 		return false
 	}
-	return pendingLatexOpener(src, b.Start, min(b.End, len(src)))
+	// A block that starts with an opener was not a closed block when it was
+	// lexed (`$$$$` has an empty body, `$$x$$ y` closes mid-line), but a later
+	// line can still supply a valid closer, so a closer inside the block does
+	// not make it stable.
+	opener, _ := latexOpenerAt(src, b.Start, min(b.End, len(src)))
+	return opener != ""
 }
 
 // paragraphHasPendingLatexLine reports a paragraph with a line that opens a
@@ -263,23 +300,28 @@ func paragraphHasPendingLatexLine(b *Block, src string) bool {
 // pendingLatexOpener reports an unclosed `$$` or `\[` opener at the start of
 // src[start:end], after at most three spaces.
 func pendingLatexOpener(src string, start, end int) bool {
+	opener, after := latexOpenerAt(src, start, end)
+	return opener != "" && !strings.Contains(src[after:end], opener)
+}
+
+// latexOpenerAt returns the `$$` or `\[` opener at the start of src[start:end],
+// after at most three spaces, and the offset just past it; the opener is ""
+// when there is none.
+func latexOpenerAt(src string, start, end int) (opener string, after int) {
 	offset := start
 	for spaces := 0; spaces < 3 && offset < end && src[offset] == ' '; spaces++ {
 		offset++
 	}
 	if offset+1 >= end {
-		return false
+		return "", 0
 	}
-	var opener string
 	switch {
 	case src[offset] == '$' && src[offset+1] == '$':
-		opener = "$$"
+		return "$$", offset + 2
 	case src[offset] == '\\' && src[offset+1] == '[':
-		opener = "\\["
-	default:
-		return false
+		return "\\[", offset + 2
 	}
-	return !strings.Contains(src[offset+len(opener):end], opener)
+	return "", 0
 }
 
 // codeBlockOpen reports an indented or unclosed fenced code block (one a later
