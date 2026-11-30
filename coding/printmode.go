@@ -148,6 +148,10 @@ func RunPrintMode(session *AgentSession, sessions *SessionManager, options Print
 		// Do not exit from a signal goroutine: cancellation must reap tool children
 		// and finish event producers before accepted saves and output are drained.
 		// A repeated signal closes cancelDrain and cuts that work short.
+		// drainFailed is written by the drain goroutine and read only after
+		// <-finished: a drain cut short by cancelDrain may still be running when
+		// this function returns, so it must not touch the named result.
+		var drainFailed bool
 		drain := func() {
 			session.Abort(context.Background())
 			if unsubscribe != nil {
@@ -159,9 +163,7 @@ func RunPrintMode(session *AgentSession, sessions *SessionManager, options Print
 			for _, failure := range sessions.DrainWriteErrors() {
 				fmt.Fprintln(os.Stderr, failure.String())
 			}
-			if writeErr != nil {
-				exitCode = 1
-			}
+			drainFailed = writeErr != nil
 		}
 		finished := make(chan struct{})
 		go func() {
@@ -170,6 +172,9 @@ func RunPrintMode(session *AgentSession, sessions *SessionManager, options Print
 		}()
 		select {
 		case <-finished:
+			if drainFailed {
+				exitCode = 1
+			}
 		case <-cancelDrain:
 		}
 		close(drainDone)
