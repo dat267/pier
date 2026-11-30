@@ -66,10 +66,20 @@ func ApplyHTTPProxySettings(httpProxy string) {
 	if proxy == "" {
 		return
 	}
-	if _, present := os.LookupEnv("HTTP_PROXY"); !present {
-		_ = os.Setenv("HTTP_PROXY", proxy)
+	seedProxyEnv("HTTP_PROXY", "http_proxy", proxy)
+	seedProxyEnv("HTTPS_PROXY", "https_proxy", proxy)
+}
+
+// seedProxyEnv writes the configured proxy into upper unless either spelling is
+// already set. Upstream's resolver reads the lowercase name first, so a set
+// lowercase variable wins there; Go reads the uppercase name first, so writing
+// upper over a lowercase value would let the setting beat the user's environment.
+func seedProxyEnv(upper, lower, proxy string) {
+	if _, present := os.LookupEnv(upper); present {
+		return
 	}
-	if _, present := os.LookupEnv("HTTPS_PROXY"); !present {
-		_ = os.Setenv("HTTPS_PROXY", proxy)
+	if _, present := os.LookupEnv(lower); present {
+		return
 	}
+	_ = os.Setenv(upper, proxy)
 }

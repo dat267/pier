@@ -503,6 +503,31 @@ func TestApplyHTTPProxySettingsKeepsPresentEmptyVariables(t *testing.T) {
 	}
 }
 
+// ai/utils/node-http-proxy.ts getProxyEnv reads the lowercase variable before
+// the uppercase one, so a user's http_proxy beats the configured setting that
+// applyHttpProxySettings writes into HTTP_PROXY. Go's resolver prefers the
+// uppercase name, so the port must not write HTTP_PROXY over a lowercase value.
+func TestApplyHTTPProxySettingsKeepsLowercaseEnvironment(t *testing.T) {
+	t.Setenv("http_proxy", "http://env.example.com:3128")
+	t.Setenv("https_proxy", "http://env.example.com:3128")
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY"} {
+		previous, had := os.LookupEnv(name)
+		_ = os.Unsetenv(name)
+		defer func() {
+			if had {
+				_ = os.Setenv(name, previous)
+			}
+		}()
+	}
+
+	ApplyHTTPProxySettings("http://settings.example.com:8080")
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY"} {
+		if value, present := os.LookupEnv(name); present {
+			t.Fatalf("%s = %q, want the lowercase environment left in charge", name, value)
+		}
+	}
+}
+
 // D374: upstream f9a26365 packages/coding-agent/src/utils/version-check.ts
 // compares package versions. Our justfile instead stamps git describe --dirty:
 // at an exact tag Git emits <tag>-dirty, without a distance/hash suffix.
