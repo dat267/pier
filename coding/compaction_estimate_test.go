@@ -135,6 +135,35 @@ func TestCombineUsage(t *testing.T) {
 	}
 }
 
+// pi v1.7.0 (fb0fe823) core/usage-totals.ts combineUsage: the sum keeps
+// `imageOutput` when either side reports it (`first.imageOutput ??
+// second.imageOutput`), the same rule as cacheWrite1h and reasoning. Pier
+// summed the other optional splits and dropped this one, so a compaction or
+// nested-call total lost the image output tokens of an image model's turn.
+func TestCombineUsageKeepsImageOutput(t *testing.T) {
+	first, second := int64(5), int64(7)
+	combined := CombineUsage(
+		ai.Usage{Output: 10, ImageOutput: &first},
+		ai.Usage{Output: 20, ImageOutput: &second},
+	)
+	if combined.ImageOutput == nil {
+		t.Fatalf("imageOutput dropped: %+v", combined)
+	}
+	if *combined.ImageOutput != 12 {
+		t.Fatalf("imageOutput = %d, want 12", *combined.ImageOutput)
+	}
+
+	// Only one side reporting keeps that side's count; neither keeps it absent.
+	oneSided := CombineUsage(ai.Usage{Output: 10}, ai.Usage{Output: 20, ImageOutput: &second})
+	if oneSided.ImageOutput == nil || *oneSided.ImageOutput != 7 {
+		t.Fatalf("one-sided imageOutput = %v, want 7", oneSided.ImageOutput)
+	}
+	absent := CombineUsage(ai.Usage{Output: 10}, ai.Usage{Output: 20})
+	if absent.ImageOutput != nil {
+		t.Fatalf("absent imageOutput = %v, want nil", *absent.ImageOutput)
+	}
+}
+
 // Upstream adds JSON.stringify(arguments).length, a UTF-16 code-unit count, so
 // multi-byte tool arguments must not inflate the compaction estimate the way a
 // byte count would.

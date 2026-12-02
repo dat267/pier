@@ -1085,6 +1085,17 @@ func CombineUsage(first, second ai.Usage) ai.Usage {
 		}
 		out.Reasoning = &v
 	}
+	// The image output split follows the same rule (pi v1.7.0 usage-totals.ts).
+	if first.ImageOutput != nil || second.ImageOutput != nil {
+		v := int64(0)
+		if first.ImageOutput != nil {
+			v = addUsageTokens(v, *first.ImageOutput)
+		}
+		if second.ImageOutput != nil {
+			v = addUsageTokens(v, *second.ImageOutput)
+		}
+		out.ImageOutput = &v
+	}
 	return out
 }
 

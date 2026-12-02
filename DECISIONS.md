@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D592)
+# Deliberate divergences from pi (D1–D593)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10694,3 +10694,21 @@ offset/limit)]` notice and records no location. Pier always set the member.
 Tests: `TestLimitMcpContentWithoutASaverAddsNoNotice`,
 `TestLimitMcpContentOmitsAnEmptySavedPath`,
 `TestMcpBinaryResourceWithoutASaverIsOmitted`.
+
+### D593
+
+**A combined usage keeps the image output split.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/coding-agent/src/core/usage-totals.ts`
+`combineUsage` sums `imageOutput` when either side reports it, the same
+`first.x !== undefined || second.x !== undefined` rule it applies to
+`cacheWrite1h` and `reasoning`.
+
+Pier's `CombineUsage` summed those two splits and dropped `imageOutput`, so a
+compaction summary's usage, a nested-call total, or an escalated turn lost the
+image output tokens an image model reported. The count is a subset of `output`,
+so the visible totals stayed right and only the split vanished, which is why the
+existing tests did not see it. The field is carried through with the same
+"either side reports it" rule.
+
+Tests: `TestCombineUsageKeepsImageOutput`.
