@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D570)
+# Deliberate divergences from pi (D1–D571)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10146,3 +10146,34 @@ Tests: `TestLoopSchedulerFinishAfterTheRunningIteration`,
 `TestLoopCommandListsAndStopsJobs`, `TestLoopStopAllCountsInWords`,
 `TestLoopStopTakesSeveralIds`, `TestLoopCommandArgumentCompletions`,
 `TestLoopUsageNamesTheSubcommands`.
+
+### D571
+
+**A session runs one loop, so the scheduler holds a single slot.**
+
+No upstream counterpart: `/loop` is pier-only.
+
+Two loops competing for one agent is not a state the user asked for and not one
+they can see: the divider counts them, but a run from each interleaves in the
+same transcript with no way to tell which prompt produced which turn. The
+scheduler held a `[]*LoopJob` with an id per job, a 50-job cap, `Remove(id)`,
+`RemoveAll`, per-job `Postpone`, a `wakeupID` for the self-paced entry, and a
+`pendingRemoval` map keyed by id. All of that exists only to tell jobs apart, so
+with one loop it is gone: `LoopScheduler` holds `*LoopJob`, and the API is
+`Add`/`SetSelfPaced`/`Job`/`Clear`/`Finish`/`EndRun`/`Postpone(delay)` with no
+ids anywhere. `Count()` still reports 0 or 1 for the divider, and
+`loopJobID` is deleted with the cap and `errLoopCapReached`.
+
+The two entry points differ on purpose. `Add`, the interval form, refuses while
+a loop is armed (`errLoopActive`), because a second timed schedule is a mistake
+worth reporting. `SetSelfPaced`, the `/loop <prompt>` form, replaces the armed
+loop, because typing a new prompt means that prompt. `/loop finish` takes no
+ids, so the completion menu offers no ids either, and text after `finish` is a
+prompt.
+
+Tests: `TestLoopSchedulerRemove`, `TestLoopSchedulerCap`,
+`TestLoopSchedulerFinishAfterTheRunningIteration`,
+`TestLoopCommandListsAndStopsJobs`, `TestLoopStopAllCountsInWords`,
+`TestLoopStopTakesSeveralIds`, `TestLoopListKeepsEachJobOnOneRow`,
+`TestLoopCommandArgumentCompletions`,
+`TestSessionReplacementDropsScheduledLoops`.

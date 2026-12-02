@@ -289,7 +289,7 @@ func (a *App) teardownCurrentSession() {
 	// dropped here, which every replacement (new, resume, fork, import) passes
 	// through; otherwise they would fire into a session that never asked.
 	if a.loopScheduler != nil {
-		a.loopScheduler.RemoveAll()
+		a.loopScheduler.Clear()
 	}
 	// The working period and the indicator that showed it belonged to the
 	// session going away: drop both, so nothing works, spins or adds the old

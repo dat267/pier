@@ -4,7 +4,6 @@ import (
 	"context"
 	"maps"
 	"os/exec"
-	"slices"
 	"strings"
 	"sync"
 
@@ -626,34 +625,14 @@ func ResolveAutocompleteFdPath() string {
 	return ""
 }
 
-// loopArgumentCompletions completes /loop's subcommands and, after "finish ",
-// the id of each scheduled job (D537). What is already typed in full is not
-// offered again, so Enter runs it instead of applying a no-op completion.
+// loopArgumentCompletions completes /loop's subcommands (D537). What is already
+// typed in full is not offered again, so Enter runs it instead of applying a
+// no-op completion. There are no ids to complete: a session runs one loop.
 func (w *AutocompleteWiring) loopArgumentCompletions(prefix string) ([]tui.AutocompleteItem, bool) {
-	if rest, ok := strings.CutPrefix(prefix, "finish "); ok {
-		// finish takes several ids: complete the word being typed, keep the ids
-		// before it, and do not offer one already named.
-		named := strings.Fields(rest)
-		typed := ""
-		if len(named) > 0 && !strings.HasSuffix(rest, " ") {
-			typed, named = named[len(named)-1], named[:len(named)-1]
-		}
-		lead := strings.Join(append([]string{"finish"}, named...), " ") + " "
-		var items []tui.AutocompleteItem
-		if w.LoopJobs != nil {
-			for _, job := range w.LoopJobs() {
-				if strings.HasPrefix(job.ID, typed) && job.ID != typed && !slices.Contains(named, job.ID) {
-					items = append(items, tui.AutocompleteItem{Value: lead + job.ID, Label: job.ID,
-						Description: job.HumanSchedule + ": " + loopPromptSummary(job.Prompt)})
-				}
-			}
-		}
-		return items, true
-	}
 	var items []tui.AutocompleteItem
 	for _, sub := range []struct{ value, description string }{
-		{"list", "Show the scheduled loops"},
-		{"finish", "Let the running iteration end, then stop every loop or one by id"},
+		{"list", "Show the loop"},
+		{"finish", "Let the running iteration end, then stop"},
 	} {
 		// A subcommand typed in full gets no menu, so Enter runs it: in an
 		// argument menu Enter only applies the completion (upstream editor.ts).
@@ -675,12 +654,5 @@ func newAutocompleteWiring(app *App) *AutocompleteWiring {
 		Editor:         app.defaultEditor,
 		FdPath:         ResolveAutocompleteFdPath(),
 		LoginProviders: func() []AuthSelectorProvider { return app.auth.GetLoginProviderOptions("") },
-		Skills:         app.skillCommands,
-		// Read per completion: jobs come and go, and /new swaps none of this.
-		LoopJobs: func() []coding.LoopJob {
-			if app.loopScheduler == nil {
-				return nil
-			}
-			return app.loopScheduler.Jobs()
-		}}
+		Skills:         app.skillCommands}
 }

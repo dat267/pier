@@ -26,12 +26,12 @@ func TestLoopCommandArmsCronJob(t *testing.T) {
 	if failure != "" {
 		t.Fatalf("unexpected error: %s", failure)
 	}
-	jobs := scheduler.Jobs()
-	if len(jobs) != 1 {
-		t.Fatalf("jobs = %d, want 1", len(jobs))
+	job, armed := scheduler.Job()
+	if !armed {
+		t.Fatal("the loop was not armed")
 	}
-	if jobs[0].Prompt != "check the deploy" || jobs[0].Interval != 5*time.Minute {
-		t.Fatalf("job = %+v", jobs[0])
+	if job.Prompt != "check the deploy" || job.Interval != 5*time.Minute {
+		t.Fatalf("loop = %+v", job)
 	}
 	if status == "" {
 		t.Fatal("no status was shown")
@@ -54,11 +54,11 @@ func TestLoopCommandSelfPacedRunsNow(t *testing.T) {
 	if len(submitted) != 1 || submitted[0] != coding.LoopSelfPacedPrompt("check the deploy") {
 		t.Fatalf("submitted = %q, want the noted prompt run once", submitted)
 	}
-	// The loop arms its own job so it re-arms itself until it is stopped (D568):
+	// The loop arms its own job so it re-arms itself until it is finished (D568):
 	// the first run goes through the prompt seam, and the job carries the next.
-	jobs := scheduler.Jobs()
-	if len(jobs) != 1 || !jobs[0].SelfPaced {
-		t.Fatalf("jobs = %+v, want one self-paced job", jobs)
+	job, armed := scheduler.Job()
+	if !armed || !job.SelfPaced {
+		t.Fatalf("loop = %+v (%v), want the self-paced loop armed", job, armed)
 	}
 }
 
@@ -85,12 +85,12 @@ func TestLoopCommandSelfPacedRunsOnceThenReArms(t *testing.T) {
 	if len(submitted) != 1 {
 		t.Fatalf("submitted %d prompts, want the first run once", len(submitted))
 	}
-	jobs := scheduler.Jobs()
-	if len(jobs) != 1 || !jobs[0].SelfPaced {
-		t.Fatalf("jobs = %+v, want one self-paced job", jobs)
+	job, armed := scheduler.Job()
+	if !armed || !job.SelfPaced {
+		t.Fatalf("loop = %+v (%v), want the self-paced loop armed", job, armed)
 	}
 	// The armed job is the next run, not a duplicate of the first.
-	if got := jobs[0].NextFire.Sub(now); got != coding.LoopDefaultWakeupDelay {
+	if got := job.NextFire.Sub(now); got != coding.LoopDefaultWakeupDelay {
 		t.Fatalf("next run in %v, want %v", got, coding.LoopDefaultWakeupDelay)
 	}
 	// A zero-delay job would fire on the very next scheduler pass, which is the
@@ -124,8 +124,8 @@ func TestLoopCommandRejectsBadInput(t *testing.T) {
 	if failure == "" {
 		t.Fatal("a sub-minute interval was accepted")
 	}
-	if jobs := scheduler.Jobs(); len(jobs) != 0 {
-		t.Fatalf("a refused /loop scheduled %d jobs", len(jobs))
+	if job, armed := scheduler.Job(); armed {
+		t.Fatalf("a refused /loop started a loop: %+v", job)
 	}
 }
 
@@ -152,16 +152,16 @@ func TestLoopCommandReportsDisabledFeature(t *testing.T) {
 		if len(submitted) != 0 {
 			t.Fatalf("a disabled feature ran %v", submitted)
 		}
-		if jobs := scheduler.Jobs(); len(jobs) != 0 {
-			t.Fatalf("a disabled feature scheduled %d jobs", len(jobs))
+		if job, armed := scheduler.Job(); armed {
+			t.Fatalf("a disabled feature started a loop: %+v", job)
 		}
 	}
 }
 
-// D-row loop: the user can see and end what /loop scheduled without asking the
-// agent. `/loop list` names every job, `/loop finish <id>` ends one and
-// `/loop finish` ends all; a prompt that only starts with those words is still a
-// prompt. A job that never fired has no iteration to finish, so it goes at once.
+// D-row loop: the user can see and end the loop without asking the agent.
+// `/loop list` names it and `/loop finish` ends it; a prompt that only starts
+// with those words is still a prompt. A loop that never fired has no iteration to
+// finish, so it goes at once.
 func TestLoopCommandListsAndStopsJobs(t *testing.T) {
 	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
 	scheduler := coding.NewLoopScheduler(func() time.Time { return clock }, nil)
@@ -176,41 +176,47 @@ func TestLoopCommandListsAndStopsJobs(t *testing.T) {
 	}
 
 	wiring.HandleLoopCommand("list")
-	if status != "No loops scheduled." {
+	if status != "No loop is running." {
 		t.Fatalf("empty list status = %q", status)
 	}
 	wiring.HandleLoopCommand("5m check the deploy")
-	wiring.HandleLoopCommand("1h summarize the logs")
-	jobs := scheduler.Jobs()
-	if len(jobs) != 2 {
-		t.Fatalf("jobs = %d, want 2", len(jobs))
+	if failure != "" {
+		t.Fatalf("unexpected error: %s", failure)
 	}
+	// One loop runs at a time, so a second schedule is refused rather than
+	// replacing the one the user already has going.
+	failure = ""
+	wiring.HandleLoopCommand("1h summarize the logs")
+	if failure == "" {
+		t.Fatal("a second loop was accepted while one was running")
+	}
+	if job, armed := scheduler.Job(); !armed || job.Prompt != "check the deploy" {
+		t.Fatalf("loop = %+v (%v), want the first one still armed", job, armed)
+	}
+
 	wiring.HandleLoopCommand("list")
-	for _, want := range []string{jobs[0].ID, "check the deploy", jobs[0].HumanSchedule, jobs[1].ID, "summarize the logs"} {
+	for _, want := range []string{"check the deploy", "Every 5 minutes"} {
 		if !strings.Contains(status, want) {
 			t.Fatalf("list lacks %q:\n%s", want, status)
 		}
 	}
 
-	wiring.HandleLoopCommand("finish nope")
-	if failure == "" || len(scheduler.Jobs()) != 2 {
-		t.Fatalf("an unknown id must be reported and end nothing (error %q)", failure)
+	// It has not fired, so it has no iteration to finish and ends at once.
+	wiring.HandleLoopCommand("finish")
+	if status != "The loop ended." {
+		t.Fatalf("finishing an unfired loop said %q", status)
 	}
-	failure = ""
-	// Neither job has fired, so neither has an iteration to finish: both go at
-	// once, and the status says ended rather than naming a run.
-	wiring.HandleLoopCommand("finish " + jobs[0].ID)
-	if left := scheduler.Jobs(); len(left) != 1 || left[0].ID != jobs[1].ID {
-		t.Fatalf("finish %s left %+v", jobs[0].ID, left)
-	}
-	if status != "Loop "+jobs[0].ID+" ended." {
-		t.Fatalf("finishing an unfired job said %q", status)
+	if job, armed := scheduler.Job(); armed {
+		t.Fatalf("the loop survived finish: %+v", job)
 	}
 	wiring.HandleLoopCommand("finish")
-	if left := scheduler.Jobs(); len(left) != 0 || status != "1 loop ended." {
-		t.Fatalf("finish all left %d jobs, status %q", len(left), status)
+	if status != "No loop is running." {
+		t.Fatalf("finishing with no loop said %q", status)
 	}
 
+	// "list" is only a command on its own: with text after it, it is a prompt. A
+	// self-paced /loop replaces the loop the user had going, so one still runs.
+	failure = ""
 	wiring.HandleLoopCommand("list the open files")
 	if len(submitted) != 1 || submitted[0] != coding.LoopSelfPacedPrompt("list the open files") || failure != "" {
 		t.Fatalf("a prompt starting with list must run as a prompt: %v (error %q)", submitted, failure)
@@ -233,13 +239,15 @@ func TestLoopCommandUsesTheTypedInterval(t *testing.T) {
 		"90m slow":            90 * time.Minute,
 		"1d water the plants": 24 * time.Hour,
 	} {
+		// One loop at a time, so each case starts from an empty slot.
+		scheduler.Clear()
 		wiring.HandleLoopCommand(input)
-		jobs := scheduler.Jobs()
-		if len(jobs) == 0 {
+		job, armed := scheduler.Job()
+		if !armed {
 			t.Fatalf("%q scheduled nothing", input)
 		}
-		if got := jobs[len(jobs)-1].Interval; got != want {
-			t.Fatalf("%q scheduled every %v, want %v", input, got, want)
+		if job.Interval != want {
+			t.Fatalf("%q repeats every %v, want %v", input, job.Interval, want)
 		}
 		if !strings.Contains(status, "Every") {
 			t.Fatalf("%q: status %q does not name the schedule", input, status)
@@ -257,32 +265,33 @@ func TestLoopListNamesTheDayOfALaterRun(t *testing.T) {
 	var status string
 	wiring := &CommandWiring{LoopScheduler: scheduler, OnLoopPrompt: func(string) {},
 		ShowStatus: func(message string) { status = message }, ShowError: func(string) {}}
-	wiring.HandleLoopCommand("5m check the deploy")
-	wiring.HandleLoopCommand("1d water the plants")
-	wiring.HandleLoopCommand("7d send the report")
-	// A whole-day loop steps by exactly that many days.
-	for _, job := range scheduler.Jobs() {
-		want, known := map[string]time.Duration{"water the plants": 24 * time.Hour, "send the report": 7 * 24 * time.Hour}[job.Prompt]
-		if known && job.Interval != want {
-			t.Fatalf("%q steps by %v, want %v", job.Prompt, job.Interval, want)
+	// One loop runs at a time, so each schedule is listed on its own.
+	for _, tc := range []struct{ input, want string }{
+		{"5m check the deploy", "next 10:05 AM: check the deploy"},
+		{"1d water the plants", "next tomorrow 10:00 AM: water the plants"},
+		{"7d send the report", "next Wed Dec 2 10:00 AM: send the report"},
+	} {
+		scheduler.Clear()
+		wiring.HandleLoopCommand(tc.input)
+		wiring.HandleLoopCommand("list")
+		if !strings.Contains(status, tc.want) {
+			t.Fatalf("list of %q lacks %q:\n%s", tc.input, tc.want, status)
 		}
 	}
-	// A job the agent scheduled can run days away.
+	// A loop the agent started can run days away.
+	scheduler.Clear()
 	if _, err := scheduler.Add(30*24*time.Hour, "pay the rent", 0); err != nil {
 		t.Fatal(err)
 	}
 	wiring.HandleLoopCommand("list")
-	// Intervals now fire from "now", so each next run is that far ahead.
-	for _, want := range []string{"next 10:05 AM  check the deploy", "next tomorrow 10:00 AM  water the plants", "next Wed Dec 2 10:00 AM  send the report", "next Fri Dec 25 10:00 AM  pay the rent"} {
-		if !strings.Contains(status, want) {
-			t.Fatalf("list lacks %q:\n%s", want, status)
-		}
+	if want := "next Fri Dec 25 10:00 AM: pay the rent"; !strings.Contains(status, want) {
+		t.Fatalf("list lacks %q:\n%s", want, status)
 	}
 }
 
-// D537: a job the agent scheduled can carry a multi-line prompt. Each job is one
-// row of /loop list, so the row shows the prompt's first line and marks the rest,
-// instead of spilling the prompt's later lines under it as if they were rows.
+// D537: a loop can carry a multi-line prompt. The listing is one row, so the row
+// shows the prompt's first line and marks the rest, instead of spilling the
+// prompt's later lines under it as if they were more loops.
 func TestLoopListKeepsEachJobOnOneRow(t *testing.T) {
 	scheduler := coding.NewLoopScheduler(func() time.Time { return time.Date(2026, time.November, 25, 10, 0, 0, 0, time.Local) }, nil)
 	defer scheduler.Stop()
@@ -292,22 +301,21 @@ func TestLoopListKeepsEachJobOnOneRow(t *testing.T) {
 	if _, err := scheduler.Add(5*time.Minute, "Check the deploy.\n\n1. Read the logs\n2. Report failures", 0); err != nil {
 		t.Fatal(err)
 	}
-	wiring.HandleLoopCommand("5m tidy up")
-	// A self-paced wakeup lists its prompt, not the note the model reads.
-	if _, err := scheduler.SetWakeup(time.Minute, coding.LoopSelfPacedPrompt("watch the queue")); err != nil {
+	wiring.HandleLoopCommand("list")
+	if lines := strings.Split(strings.TrimRight(status, "\n"), "\n"); len(lines) != 1 {
+		t.Fatalf("one loop took %d lines:\n%s", len(lines), status)
+	}
+	if !strings.HasSuffix(status, ": Check the deploy. …") {
+		t.Fatalf("the multi-line prompt's row = %q", status)
+	}
+	// A self-paced loop lists its prompt, not the note the model reads.
+	scheduler.Clear()
+	if _, err := scheduler.SetSelfPaced(time.Minute, coding.LoopSelfPacedPrompt("watch the queue")); err != nil {
 		t.Fatal(err)
 	}
 	wiring.HandleLoopCommand("list")
-	lines := strings.Split(status, "\n")
-	if !strings.HasSuffix(lines[len(lines)-1], "  watch the queue") {
-		t.Fatalf("the wakeup's row = %q", lines[len(lines)-1])
-	}
-	lines = lines[:len(lines)-1]
-	if len(lines) != 3 {
-		t.Fatalf("two jobs took %d lines:\n%s", len(lines), status)
-	}
-	if !strings.HasSuffix(lines[1], "Check the deploy. …") {
-		t.Fatalf("the multi-line job's row = %q", lines[1])
+	if !strings.HasSuffix(status, ": watch the queue") {
+		t.Fatalf("the self-paced row = %q", status)
 	}
 }
 
@@ -329,15 +337,15 @@ func TestLoopCommandSaysWhenTheFirstRunWaits(t *testing.T) {
 	}
 	for _, busy := range []func(){func() { session.streaming = true }, func() { session.compacting = true }} {
 		session.streaming, session.compacting, submitted = false, false, nil
-		scheduler.RemoveAll()
+		scheduler.Clear()
 		busy()
 		wiring.HandleLoopCommand("check the deploy")
 		if len(submitted) != 0 {
 			t.Fatalf("a busy start submitted %q into the message queue", submitted)
 		}
-		jobs := scheduler.Jobs()
-		if len(jobs) != 1 || !jobs[0].SelfPaced || jobs[0].Prompt != coding.LoopSelfPacedPrompt("check the deploy") {
-			t.Fatalf("a busy start scheduled %+v, want one wakeup for the noted prompt", jobs)
+		job, armed := scheduler.Job()
+		if !armed || !job.SelfPaced || job.Prompt != coding.LoopSelfPacedPrompt("check the deploy") {
+			t.Fatalf("a busy start armed %+v (%v), want one wait for the noted prompt", job, armed)
 		}
 		if !strings.Contains(status, "once the agent is idle") {
 			t.Fatalf("a busy start said %q", status)
@@ -345,7 +353,7 @@ func TestLoopCommandSaysWhenTheFirstRunWaits(t *testing.T) {
 		// Its /loop list row says when it runs, not "Once, in 0 seconds".
 		wiring.HandleLoopCommand("list")
 		// No clock either: it runs when the agent is idle, not at a time.
-		if !strings.Contains(status, "Once, when the agent is idle  check the deploy") || strings.Contains(status, "0 seconds") {
+		if !strings.Contains(status, "Once, when the agent is idle: check the deploy") || strings.Contains(status, "0 seconds") {
 			t.Fatalf("a busy start listed as %q", status)
 		}
 	}
@@ -372,7 +380,7 @@ func TestLoopFireWaitsForAnIdleAgent(t *testing.T) {
 		var submitted, retried []string
 		deliverLoopFire(tc.job, tc.busy,
 			func(prompt string) { submitted = append(submitted, prompt) },
-			func(job coding.LoopJob) { retried = append(retried, job.Prompt) })
+			func() { retried = append(retried, tc.job.Prompt) })
 		if !slices.Equal(submitted, tc.submitted) || !slices.Equal(retried, tc.retried) {
 			t.Fatalf("job %+v busy %v: submitted %q retried %q, want %q and %q",
 				tc.job, tc.busy, submitted, retried, tc.submitted, tc.retried)
@@ -394,83 +402,72 @@ func TestLoopFinishLetsTheFirstSelfPacedRunEnd(t *testing.T) {
 
 	wiring.HandleLoopCommand("check the deploy")
 	if len(submitted) != 1 || scheduler.Count() != 1 {
-		t.Fatalf("the first run was not submitted, or no job was armed: %v, %d jobs", submitted, scheduler.Count())
+		t.Fatalf("the first run was not submitted, or no loop was armed: %v, %d", submitted, scheduler.Count())
 	}
 	wiring.HandleLoopCommand("finish")
-	if status != "1 loop finishes its run, then stops." {
+	if status != "The loop finishes its run, then stops." {
 		t.Fatalf("finish said %q, want it to wait for the running iteration", status)
 	}
-	if jobs := scheduler.Jobs(); len(jobs) != 1 || !jobs[0].Finishing {
-		t.Fatalf("jobs after finish = %+v, want the finishing loop still listed", jobs)
+	if job, armed := scheduler.Job(); !armed || !job.Finishing {
+		t.Fatalf("loop after finish = %+v (%v), want it still armed while finishing", job, armed)
 	}
 	// The run ends, and with it the loop.
 	scheduler.EndRun()
-	if got := scheduler.Jobs(); len(got) != 0 {
-		t.Fatalf("jobs after the run settled = %+v", got)
+	if job, armed := scheduler.Job(); armed {
+		t.Fatalf("loop after the run settled = %+v", job)
 	}
 }
 
-// D537: /loop finish with no id names what it ended in plain words: one loop is
-// "1 loop", and nothing scheduled says so instead of "0 loops".
+// D537: /loop finish names what it ended in plain words, and with no loop it says
+// so instead of "0 loops".
 func TestLoopStopAllCountsInWords(t *testing.T) {
 	scheduler := coding.NewLoopScheduler(nil, nil)
 	defer scheduler.Stop()
 	var status string
 	wiring := &CommandWiring{LoopScheduler: scheduler,
 		ShowStatus: func(message string) { status = message }, ShowError: func(message string) { status = message }}
-	for _, tc := range []struct {
-		jobs int
-		want string
-	}{
-		{0, "No loops scheduled."},
-		{1, "1 loop ended."},
-		{2, "2 loops ended."},
-	} {
-		for range tc.jobs {
-			if _, err := scheduler.Add(5*time.Minute, "poll", 0); err != nil {
-				t.Fatal(err)
-			}
-		}
-		wiring.HandleLoopCommand("finish")
-		if status != tc.want || scheduler.Count() != 0 {
-			t.Fatalf("%d job(s): /loop finish said %q, left %d", tc.jobs, status, scheduler.Count())
-		}
+	wiring.HandleLoopCommand("finish")
+	if status != "No loop is running." {
+		t.Fatalf("finishing with no loop said %q", status)
+	}
+	if _, err := scheduler.Add(5*time.Minute, "poll", 0); err != nil {
+		t.Fatal(err)
+	}
+	wiring.HandleLoopCommand("finish")
+	if status != "The loop ended." || scheduler.Count() != 0 {
+		t.Fatalf("finish said %q, left %d", status, scheduler.Count())
 	}
 }
 
-// D537: /loop finish takes several ids. "/loop finish 1 2" used to fall through
-// to the prompt path and start a self-paced loop told to "finish 1 2"; an
-// unknown id among them is named without undoing the ones that were ended.
+// D537: "/loop finish 1 2" used to fall through to the prompt path and start a
+// self-paced loop told to "finish 1 2". There are no ids now, so anything after
+// finish is a prompt and starts a loop that runs it.
 func TestLoopStopTakesSeveralIds(t *testing.T) {
 	scheduler := coding.NewLoopScheduler(nil, nil)
 	defer scheduler.Stop()
-	for range 3 {
-		if _, err := scheduler.Add(5*time.Minute, "poll", 0); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var status, errText string
+	var errText string
 	var submitted []string
 	wiring := &CommandWiring{LoopScheduler: scheduler, Session: &commandTestSession{},
 		OnLoopPrompt: func(prompt string) { submitted = append(submitted, prompt) },
-		ShowStatus:   func(message string) { status = message }, ShowError: func(message string) { errText = message }}
+		ShowStatus:   func(string) {}, ShowError: func(message string) { errText = message }}
+	if _, err := scheduler.Add(5*time.Minute, "poll", 0); err != nil {
+		t.Fatal(err)
+	}
+	// Text after finish is a prompt, and a self-paced /loop replaces the loop the
+	// user had going: there is still exactly one.
 	wiring.HandleLoopCommand("finish 1 2")
-	if len(submitted) != 0 {
-		t.Fatalf("/loop finish 1 2 started a loop: %q", submitted)
+	if errText != "" || len(submitted) != 1 {
+		t.Fatalf("finish-shaped text: error %q, submitted %q", errText, submitted)
 	}
-	if status != "Loops 1 and 2 ended." || scheduler.Count() != 1 {
-		t.Fatalf("status %q, %d left", status, scheduler.Count())
+	if job, armed := scheduler.Job(); !armed || !job.SelfPaced {
+		t.Fatalf("loop = %+v (%v), want the one self-paced loop", job, armed)
 	}
-	// A prompt that starts with "finish" names no job, so it still runs, and the
-	// self-paced loop it starts arms its own job (D568).
+	// With no loop armed it starts one that runs the prompt.
+	scheduler.Clear()
+	submitted, errText = nil, ""
 	wiring.HandleLoopCommand("finish the deploy checks")
-	if len(submitted) != 1 || scheduler.Count() != 2 {
-		t.Fatalf("a stop-shaped prompt submitted %q, %d left", submitted, scheduler.Count())
-	}
-	wiring.HandleLoopCommand("finish 3 9")
-	// The self-paced job is still armed, so one job remains.
-	if scheduler.Count() != 1 || errText != "No loop 9. /loop list shows the scheduled ones." || status != "Loop 3 ended." {
-		t.Fatalf("status %q, error %q, %d left", status, errText, scheduler.Count())
+	if len(submitted) != 1 || errText != "" {
+		t.Fatalf("a finish-shaped prompt submitted %q (error %q)", submitted, errText)
 	}
 }
 
@@ -483,7 +480,7 @@ func TestLoopUsageNamesTheSubcommands(t *testing.T) {
 	defer wiring.LoopScheduler.Stop()
 	for _, args := range []string{"", "   ", "5m"} {
 		wiring.HandleLoopCommand(args)
-		if errText != "Usage: /loop [interval] <prompt>, /loop list, or /loop finish [id…]" {
+		if errText != "Usage: /loop [interval] <prompt>, /loop list, or /loop finish" {
 			t.Fatalf("/loop %q said %q", args, errText)
 		}
 	}

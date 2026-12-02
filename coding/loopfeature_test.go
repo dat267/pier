@@ -66,8 +66,8 @@ func TestLoopFeatureToggleEnablesAndDisables(t *testing.T) {
 	if active("loop") {
 		t.Fatal("loop stayed in the active set")
 	}
-	if jobs := scheduler.Jobs(); len(jobs) != 0 {
-		t.Fatalf("jobs = %d after disabling the feature, want none", len(jobs))
+	if _, armed := scheduler.Job(); armed {
+		t.Fatal("a loop stayed armed after disabling the feature")
 	}
 
 	session.SetLoopFeatureEnabled(true)
@@ -118,11 +118,6 @@ func TestAdoptLoopSchedulerRewiresRegisteredTools(t *testing.T) {
 	defer session.Dispose()
 
 	session.AdoptLoopScheduler(second, LoopRecurringMaxAge)
-	// A job on the scheduler the session now holds.
-	job, err := second.Add(time.Minute, "tick", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	// The registered tool must write to the adopted scheduler: a call through the
 	// session schedules there and nowhere else.
@@ -130,16 +125,12 @@ func TestAdoptLoopSchedulerRewiresRegisteredTools(t *testing.T) {
 	if !strings.Contains(scheduled, "Every 5 minutes") {
 		t.Fatalf("the loop tool did not schedule through the session:\n%s", scheduled)
 	}
-	if got := second.Jobs(); len(got) != 2 {
-		t.Fatalf("the adopted scheduler has %d jobs, want the old one plus the new one", len(got))
+	if job, armed := second.Job(); !armed || job.Prompt != "poll" {
+		t.Fatalf("the adopted scheduler holds %+v (%v), want the loop the tool started", job, armed)
 	}
-	if got := first.Jobs(); len(got) != 0 {
-		t.Fatalf("the replaced scheduler still has %d jobs", len(got))
+	if _, armed := first.Job(); armed {
+		t.Fatal("the replaced scheduler holds a loop")
 	}
-	if _, err := second.Add(time.Minute, "tick", 0); err != nil {
-		t.Fatal(err)
-	}
-	second.Remove(job.ID)
 }
 
 // callToolByName runs one registered tool and returns its text.
@@ -173,8 +164,7 @@ func TestAdoptLoopSchedulerDrainsTheOutgoingOne(t *testing.T) {
 	defer first.Stop()
 	second := NewLoopScheduler(nil, nil)
 	defer second.Stop()
-	stale, err := first.Add(time.Minute, "stale", 0)
-	if err != nil {
+	if _, err := first.Add(time.Minute, "stale", 0); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 
@@ -192,8 +182,8 @@ func TestAdoptLoopSchedulerDrainsTheOutgoingOne(t *testing.T) {
 
 	session.AdoptLoopScheduler(second, LoopRecurringMaxAge)
 	// The outgoing scheduler holds nothing, so no orphaned timer keeps firing.
-	if got := len(first.Jobs()); got != 0 {
-		t.Fatalf("adopting left %d jobs on the outgoing scheduler", got)
+	if _, armed := first.Job(); armed {
+		t.Fatal("adopting left a loop on the outgoing scheduler")
 	}
 	// And the tool acts on the new one: a call through the session schedules
 	// there, not on the scheduler it replaced.
@@ -201,12 +191,10 @@ func TestAdoptLoopSchedulerDrainsTheOutgoingOne(t *testing.T) {
 	if !strings.Contains(scheduled, "Every 5 minutes") {
 		t.Fatalf("the loop tool did not schedule on the adopted scheduler: %q", scheduled)
 	}
-	if got := len(second.Jobs()); got != 1 {
-		t.Fatalf("the live scheduler has %d jobs, want the one just scheduled", got)
+	if job, armed := second.Job(); !armed || job.Prompt != "live" {
+		t.Fatalf("the live scheduler holds %+v (%v), want the loop just started", job, armed)
 	}
-	if got := len(first.Jobs()); got != 0 {
-		t.Fatalf("the outgoing scheduler gained %d jobs", got)
+	if _, armed := first.Job(); armed {
+		t.Fatal("the outgoing scheduler gained a loop")
 	}
-	_ = stale
-	_ = stale
 }

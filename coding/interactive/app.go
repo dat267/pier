@@ -320,7 +320,7 @@ func NewApp(options AppOptions) *App {
 			busy := app.session.AgentSession != nil && (app.session.IsStreaming() || app.session.IsCompacting())
 			deliverLoopFire(job, busy,
 				func(prompt string) { app.submit.HandleScheduledSubmit(context.Background(), prompt) },
-				func(job coding.LoopJob) { app.loopScheduler.Postpone(job, loopBusyRetry) })
+				func() { app.loopScheduler.Postpone(loopBusyRetry) })
 			// A self-paced job re-arms itself; Postpone retries one whose
 			// delivery met a busy agent (D568).
 		})

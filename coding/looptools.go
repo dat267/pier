@@ -132,8 +132,8 @@ func loopEveryAction(opts LoopToolOptions, intervalText, prompt string) agent.Ag
 	if err != nil {
 		return loopTextResult(err.Error(), true)
 	}
-	return loopTextResult(fmt.Sprintf("Scheduled job %s (%s). /loop list shows it and /loop finish ends it.",
-		job.ID, job.HumanSchedule), false)
+	return loopTextResult(fmt.Sprintf("Loop started (%s). /loop list shows it and /loop finish ends it.",
+		job.HumanSchedule), false)
 }
 
 // humanDuration renders a delay the way a person reads it.

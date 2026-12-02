@@ -63,19 +63,19 @@ func TestSelfPacedWakeupReArmsItself(t *testing.T) {
 	})
 	defer scheduler.Stop()
 
-	if _, err := scheduler.SetWakeup(0, LoopSelfPacedPrompt("check the deploy")); err != nil {
-		t.Fatalf("SetWakeup: %v", err)
+	if _, err := scheduler.SetSelfPaced(0, LoopSelfPacedPrompt("check the deploy")); err != nil {
+		t.Fatalf("SetSelfPaced: %v", err)
 	}
-	// The first run fires, and the job stays armed at its interval.
+	// The first run fires, and the loop stays armed at its interval.
 	scheduler.fireDue()
 	if len(fired) != 1 {
 		t.Fatalf("fired = %v, want the first run", fired)
 	}
-	jobs := scheduler.Jobs()
-	if len(jobs) != 1 || !jobs[0].SelfPaced {
-		t.Fatalf("jobs after the first run = %+v, want one self-paced job", jobs)
+	job, armed := scheduler.Job()
+	if !armed || !job.SelfPaced {
+		t.Fatalf("loop after the first run = %+v (%v), want one self-paced loop", job, armed)
 	}
-	if got := jobs[0].NextFire.Sub(now); got != LoopDefaultWakeupDelay {
+	if got := job.NextFire.Sub(now); got != LoopDefaultWakeupDelay {
 		t.Fatalf("next fire = %v ahead, want the %v re-arm floor", got, LoopDefaultWakeupDelay)
 	}
 
@@ -91,15 +91,15 @@ func TestSelfPacedWakeupReArmsItself(t *testing.T) {
 		t.Fatalf("fired = %d runs, want the loop to repeat without a wakeup call", len(fired))
 	}
 
-	// stop clears the loop and nothing re-arms it.
-	scheduler.RemoveAll()
+	// finish clears the loop and nothing re-arms it.
+	scheduler.Clear()
 	clock = now.Add(time.Hour)
 	scheduler.fireDue()
 	if len(fired) != 2 {
-		t.Fatalf("a stopped loop fired: %v", fired)
+		t.Fatalf("a finished loop fired: %v", fired)
 	}
-	if jobs := scheduler.Jobs(); len(jobs) != 0 {
-		t.Fatalf("jobs after stop = %+v", jobs)
+	if job, armed := scheduler.Job(); armed {
+		t.Fatalf("loop after finish = %+v", job)
 	}
 }
 
@@ -116,18 +116,18 @@ func TestSelfPacedWakeupReArmsWithAFloor(t *testing.T) {
 	})
 	defer scheduler.Stop()
 
-	if _, err := scheduler.SetWakeup(0, LoopSelfPacedPrompt("check the deploy")); err != nil {
-		t.Fatalf("SetWakeup: %v", err)
+	if _, err := scheduler.SetSelfPaced(0, LoopSelfPacedPrompt("check the deploy")); err != nil {
+		t.Fatalf("SetSelfPaced: %v", err)
 	}
 	scheduler.fireDue()
 	if len(fired) != 1 {
 		t.Fatalf("fired = %v, want the first run", fired)
 	}
-	jobs := scheduler.Jobs()
-	if len(jobs) != 1 {
-		t.Fatalf("jobs = %+v, want the re-armed loop", jobs)
+	job, armed := scheduler.Job()
+	if !armed {
+		t.Fatal("the loop was not re-armed")
 	}
-	if got := jobs[0].NextFire.Sub(clock); got < LoopDefaultWakeupDelay {
+	if got := job.NextFire.Sub(clock); got < LoopDefaultWakeupDelay {
 		t.Fatalf("re-armed %v ahead, want at least %v", got, LoopDefaultWakeupDelay)
 	}
 	// It must not fire again on the next pass.
@@ -165,7 +165,7 @@ func TestLoopSchedulerAddUsesTheInterval(t *testing.T) {
 		if !job.NextFire.Equal(now.Add(test.interval)) {
 			t.Fatalf("Add(%v) fires at %v, want %v", test.interval, job.NextFire, now.Add(test.interval))
 		}
-		scheduler.RemoveAll()
+		scheduler.Clear()
 	}
 	for _, bad := range []time.Duration{0, -time.Minute, 30 * time.Second} {
 		if _, err := scheduler.Add(bad, "tick", 0); err == nil {
@@ -192,8 +192,8 @@ func TestLoopSchedulerFiresAndDeletes(t *testing.T) {
 	if job.HumanSchedule != "Every 1 minute" {
 		t.Fatalf("human schedule = %q, want the plain phrase", job.HumanSchedule)
 	}
-	if got := scheduler.Jobs(); len(got) != 1 {
-		t.Fatalf("jobs = %d, want 1", len(got))
+	if _, ok := scheduler.Job(); !ok {
+		t.Fatal("the loop was not armed")
 	}
 
 	// Not yet due: the next match is the following minute.
@@ -207,8 +207,8 @@ func TestLoopSchedulerFiresAndDeletes(t *testing.T) {
 	if len(fired) != 1 || fired[0] != "tick" {
 		t.Fatalf("fired = %v, want one tick", fired)
 	}
-	if got := scheduler.Jobs(); len(got) != 1 || !got[0].NextFire.Equal(now.Add(2*time.Minute)) {
-		t.Fatalf("the job did not re-arm: %+v", got)
+	if got, ok := scheduler.Job(); !ok || !got.NextFire.Equal(now.Add(2*time.Minute)) {
+		t.Fatalf("the loop did not re-arm: %+v (%v)", got, ok)
 	}
 }
 
@@ -232,28 +232,33 @@ func TestLoopSchedulerRecurringStays(t *testing.T) {
 	if len(fired) != 2 {
 		t.Fatalf("fired = %v, want two", fired)
 	}
-	if got := scheduler.Jobs(); len(got) != 1 {
-		t.Fatalf("recurring job left %d jobs, want 1", len(got))
+	if _, ok := scheduler.Job(); !ok {
+		t.Fatal("the loop stopped repeating")
 	}
 }
 
-// Remove cancels a job, and an unknown id reports false.
+// One loop runs at a time: a second schedule is refused rather than overwriting
+// the loop the user already has going, and Clear is how it ends.
 func TestLoopSchedulerRemove(t *testing.T) {
 	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, nil)
 	defer scheduler.Stop()
-	job, err := scheduler.Add(24*time.Hour, "morning", 0)
-	if err != nil {
+	if _, err := scheduler.Add(24*time.Hour, "morning", 0); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
-	if !scheduler.Remove(job.ID) {
-		t.Fatal("Remove reported the job missing")
+	if _, err := scheduler.Add(time.Hour, "afternoon", 0); err == nil {
+		t.Fatal("a second loop was accepted while one was running")
 	}
-	if scheduler.Remove(job.ID) {
-		t.Fatal("Remove reported a removed job as present")
+	job, ok := scheduler.Job()
+	if !ok || job.Prompt != "morning" {
+		t.Fatalf("loop = %+v (%v), want the first one still armed", job, ok)
 	}
-	if got := scheduler.Jobs(); len(got) != 0 {
-		t.Fatalf("jobs = %d, want 0", len(got))
+	scheduler.Clear()
+	if _, ok := scheduler.Job(); ok {
+		t.Fatal("Clear left a loop armed")
+	}
+	if _, err := scheduler.Add(time.Hour, "afternoon", 0); err != nil {
+		t.Fatalf("a loop could not start after Clear: %v", err)
 	}
 }
 
@@ -270,20 +275,18 @@ func TestLoopSchedulerFinishAfterTheRunningIteration(t *testing.T) {
 	defer scheduler.Stop()
 
 	// Not yet fired: nothing to finish, so it ends now.
-	pending, err := scheduler.Add(time.Minute, "poll", 0)
-	if err != nil {
+	if _, err := scheduler.Add(time.Minute, "poll", 0); err != nil {
 		t.Fatal(err)
 	}
-	if deferred, ok := scheduler.Finish(pending.ID); !ok || deferred {
-		t.Fatalf("Finish on an unfired job = (%v, %v), want (false, true)", deferred, ok)
+	if deferred, ok := scheduler.Finish(); !ok || deferred {
+		t.Fatalf("Finish on an unfired loop = (%v, %v), want (false, true)", deferred, ok)
 	}
-	if got := scheduler.Jobs(); len(got) != 0 {
-		t.Fatalf("an unfired job survived Finish: %+v", got)
+	if _, armed := scheduler.Job(); armed {
+		t.Fatal("an unfired loop survived Finish")
 	}
 
-	// Fired: the run is in flight, so the job waits for it to settle.
-	running, err := scheduler.Add(time.Minute, "poll", 0)
-	if err != nil {
+	// Fired: the run is in flight, so the loop waits for it to settle.
+	if _, err := scheduler.Add(time.Minute, "poll", 0); err != nil {
 		t.Fatal(err)
 	}
 	clock = now.Add(time.Minute)
@@ -291,12 +294,12 @@ func TestLoopSchedulerFinishAfterTheRunningIteration(t *testing.T) {
 	if len(fired) != 1 {
 		t.Fatalf("fired = %v, want the running iteration", fired)
 	}
-	if deferred, ok := scheduler.Finish(running.ID); !ok || !deferred {
-		t.Fatalf("Finish on a running job = (%v, %v), want (true, true)", deferred, ok)
+	if deferred, ok := scheduler.Finish(); !ok || !deferred {
+		t.Fatalf("Finish on a running loop = (%v, %v), want (true, true)", deferred, ok)
 	}
-	jobs := scheduler.Jobs()
-	if len(jobs) != 1 || !jobs[0].Finishing {
-		t.Fatalf("jobs after Finish = %+v, want the finishing job still listed", jobs)
+	job, armed := scheduler.Job()
+	if !armed || !job.Finishing {
+		t.Fatalf("loop after Finish = %+v (%v), want it still armed while finishing", job, armed)
 	}
 	// The finishing job fires nothing more, even once its interval passes.
 	clock = clock.Add(time.Hour)
@@ -304,13 +307,13 @@ func TestLoopSchedulerFinishAfterTheRunningIteration(t *testing.T) {
 	if len(fired) != 1 {
 		t.Fatalf("a finishing loop fired again: %v", fired)
 	}
-	// The run settles, which is what removes it.
+	// The run settles, which is what ends it.
 	scheduler.EndRun()
-	if got := scheduler.Jobs(); len(got) != 0 {
-		t.Fatalf("jobs after the last run settled = %+v", got)
+	if job, armed := scheduler.Job(); armed {
+		t.Fatalf("loop after the last run settled = %+v", job)
 	}
-	if deferred, ok := scheduler.Finish(running.ID); ok || deferred {
-		t.Fatal("Finish reported a removed job as present")
+	if deferred, ok := scheduler.Finish(); ok || deferred {
+		t.Fatal("Finish reported a cleared loop as present")
 	}
 }
 
@@ -331,18 +334,20 @@ func TestLoopSchedulerRejectsBadSchedules(t *testing.T) {
 	}
 }
 
-// The cap refuses a job past the limit instead of growing without bound.
+// A session runs one loop, so there is no cap to reach: the second attempt is
+// refused by presence, not by a limit of N.
 func TestLoopSchedulerCap(t *testing.T) {
 	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, nil)
 	defer scheduler.Stop()
-	for i := 0; i < loopMaxJobs; i++ {
-		if _, err := scheduler.Add(24*time.Hour, "x", 0); err != nil {
-			t.Fatalf("Add %d: %v", i, err)
-		}
+	if _, err := scheduler.Add(24*time.Hour, "x", 0); err != nil {
+		t.Fatalf("Add: %v", err)
 	}
 	if _, err := scheduler.Add(24*time.Hour, "x", 0); err == nil {
-		t.Fatalf("the %dth job was accepted past a cap of %d", loopMaxJobs+1, loopMaxJobs)
+		t.Fatal("a second loop was accepted; only one runs at a time")
+	}
+	if count := scheduler.Count(); count != 1 {
+		t.Fatalf("count = %d, want 1", count)
 	}
 }
 
@@ -355,8 +360,8 @@ func TestLoopSchedulerStopDropsJobs(t *testing.T) {
 		t.Fatalf("Add: %v", err)
 	}
 	scheduler.Stop()
-	if got := scheduler.Jobs(); len(got) != 0 {
-		t.Fatalf("jobs after Stop = %d, want 0", len(got))
+	if _, armed := scheduler.Job(); armed {
+		t.Fatal("Stop left a loop armed")
 	}
 	if _, err := scheduler.Add(24*time.Hour, "x", 0); err == nil {
 		t.Fatal("Add after Stop was accepted")
@@ -381,8 +386,8 @@ func TestLoopSchedulerMaxAge(t *testing.T) {
 	// Past the maximum age the job is gone rather than rescheduled forever.
 	clock = now.Add(2 * time.Minute)
 	scheduler.fireDue()
-	if got := scheduler.Jobs(); len(got) != 0 {
-		t.Fatalf("jobs = %d after the maximum age, want 0", len(got))
+	if job, armed := scheduler.Job(); armed {
+		t.Fatalf("loop = %+v after the maximum age, want none", job)
 	}
 }
 
@@ -415,9 +420,9 @@ func TestLoopSchedulerPersistsNothing(t *testing.T) {
 	}
 	// What the next process starts with.
 	fresh := NewLoopScheduler(nil, nil)
-	if jobs := fresh.Jobs(); len(jobs) != 0 {
+	if _, armed := fresh.Job(); armed {
 		fresh.Stop()
-		t.Fatalf("a new scheduler found %d jobs, so jobs outlive the process", len(jobs))
+		t.Fatal("a new scheduler found a loop, so loops outlive the process")
 	}
 	fresh.Stop()
 
@@ -455,14 +460,15 @@ func TestLoopSchedulerDayIntervalCrossesMonthEnd(t *testing.T) {
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, func(string) {})
 	defer scheduler.Stop()
 	for _, days := range []int{3, 7} {
-		scheduler.RemoveAll()
+		scheduler.Clear()
 		job, err := scheduler.Add(time.Duration(days)*24*time.Hour, "water the plants", 0)
 		if err != nil {
 			t.Fatalf("Add(%d days): %v", days, err)
 		}
 		var runs []time.Time
 		for range 5 {
-			next := scheduler.Jobs()[0].NextFire
+			armed, _ := scheduler.Job()
+			next := armed.NextFire
 			runs = append(runs, next)
 			clock = next
 			scheduler.fireDue()
@@ -477,53 +483,42 @@ func TestLoopSchedulerDayIntervalCrossesMonthEnd(t *testing.T) {
 	}
 }
 
-// D537: a fire the host could not deliver because the agent was busy goes back
-// under its own id. It does not replace the self-paced wakeup the way SetWakeup
-// would, a job already present is not duplicated, and a postponed wakeup is
-// still the one the loop tool's stop clears.
+// D537: a fire the host could not deliver because the agent was busy goes back,
+// due again shortly. The loop is one job, so Postpone retimes the armed loop
+// rather than adding a copy, and a cleared loop is not revived.
 func TestLoopSchedulerPostpone(t *testing.T) {
 	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
 	var fired []LoopJob
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, nil)
 	defer scheduler.Stop()
 	scheduler.SetFire(func(job LoopJob) { fired = append(fired, job) })
-	once, err := scheduler.Add(2*time.Minute, "one-shot from loop schedule", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wakeup, err := scheduler.SetWakeup(10*time.Minute, "the loop's wakeup")
-	if err != nil {
+	if _, err := scheduler.Add(2*time.Minute, "poll", 0); err != nil {
 		t.Fatal(err)
 	}
 	clock = clock.Add(2 * time.Minute)
 	scheduler.fireDue()
-	if len(fired) != 1 || fired[0].ID != once.ID {
-		t.Fatalf("fired %+v, want the one-shot job", fired)
+	if len(fired) != 1 || fired[0].Prompt != "poll" {
+		t.Fatalf("fired %+v, want the loop's run", fired)
 	}
-	// An interval job stays scheduled after its fire, so Postpone pushes back the
-	// one already there rather than adding a second.
-	if !scheduler.Postpone(fired[0], 5*time.Second) {
-		t.Fatal("Postpone refused the fired job")
+	if !scheduler.Postpone(5 * time.Second) {
+		t.Fatal("Postpone refused the fired loop")
 	}
-	if !scheduler.Postpone(fired[0], 5*time.Second) {
+	if !scheduler.Postpone(5 * time.Second) {
 		t.Fatal("Postpone refused a second push-back")
 	}
-	jobs := scheduler.Jobs()
-	if len(jobs) != 2 || jobs[0].ID != once.ID || !jobs[0].NextFire.Equal(clock.Add(5*time.Second)) {
-		t.Fatalf("jobs after postponing = %+v", jobs)
+	job, armed := scheduler.Job()
+	if !armed || !job.NextFire.Equal(clock.Add(5*time.Second)) {
+		t.Fatalf("loop after postponing = %+v (%v)", job, armed)
 	}
-	_ = wakeup
 	clock = clock.Add(5 * time.Second)
 	scheduler.fireDue()
-	if len(fired) != 2 || fired[1].ID != once.ID {
-		t.Fatalf("the postponed job did not fire again: %+v", fired)
+	if len(fired) != 2 {
+		t.Fatalf("the postponed loop did not fire again: %+v", fired)
 	}
-	// A postponed wakeup keeps its id, so stop still clears it and leaves the
-	// interval job alone.
-	clock = clock.Add(10 * time.Minute)
-	scheduler.fireDue()
-	if !scheduler.Postpone(fired[len(fired)-1], 5*time.Second) || !scheduler.Remove(wakeup.ID) || scheduler.Count() != 1 {
-		t.Fatalf("a postponed wakeup was not cleared by stop: %+v", scheduler.Jobs())
+	// A cleared loop is not revived by a late Postpone.
+	scheduler.Clear()
+	if scheduler.Postpone(5 * time.Second) {
+		t.Fatal("Postpone revived a cleared loop")
 	}
 }
 
@@ -555,11 +550,11 @@ func TestLoopSchedulerSuspendDoesNotReplayMissedFires(t *testing.T) {
 	if wait, ok := scheduler.nextWait(); !ok || wait <= 0 {
 		t.Fatalf("nextWait = %v (ok %v), want a future wait: the job is still due", wait, ok)
 	}
-	jobs := scheduler.Jobs()
-	if len(jobs) != 1 {
-		t.Fatalf("jobs = %d, want 1", len(jobs))
+	job, armed := scheduler.Job()
+	if !armed {
+		t.Fatal("the loop was dropped instead of rescheduled")
 	}
-	if !jobs[0].NextFire.After(clock) {
-		t.Fatalf("NextFire = %v, want after %v", jobs[0].NextFire, clock)
+	if !job.NextFire.After(clock) {
+		t.Fatalf("NextFire = %v, want after %v", job.NextFire, clock)
 	}
 }

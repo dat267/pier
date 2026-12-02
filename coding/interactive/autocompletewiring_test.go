@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -414,17 +413,16 @@ func TestGoalCommandArgumentCompletions(t *testing.T) {
 	}
 }
 
-// D537: /loop completes its subcommands like /goal does, and "stop " completes
-// the id of each scheduled job with its schedule and prompt beside it. A prompt
-// prefix is not completed, since any text other than these shapes is a prompt.
+// D537: /loop completes its subcommands like /goal does. There are no job ids to
+// complete: a session runs one loop. A prompt prefix is not completed, since any
+// text other than these shapes is a prompt.
 func TestLoopCommandArgumentCompletions(t *testing.T) {
 	scheduler := coding.NewLoopScheduler(nil, nil)
 	defer scheduler.Stop()
-	job, err := scheduler.Add(5*time.Minute, "check the deploy", 0)
-	if err != nil {
+	if _, err := scheduler.Add(5*time.Minute, "check the deploy", 0); err != nil {
 		t.Fatal(err)
 	}
-	wiring := &AutocompleteWiring{Session: &autocompleteTestSession{}, LoopJobs: scheduler.Jobs}
+	wiring := &AutocompleteWiring{Session: &autocompleteTestSession{}}
 	provider := wiring.CreateBaseAutocompleteProvider()
 	values := func(line string) []string {
 		suggestions := provider.GetSuggestions(context.Background(), []string{line}, 0, len(line), false)
@@ -443,29 +441,16 @@ func TestLoopCommandArgumentCompletions(t *testing.T) {
 	if got := values("/loop f"); !slices.Equal(got, []string{"finish"}) {
 		t.Fatalf("/loop f = %q, want finish", got)
 	}
-	if got := values("/loop finish "); !slices.Equal(got, []string{"finish " + job.ID}) {
-		t.Fatalf("/loop finish  = %q, want the job id", got)
-	}
-	suggestions := provider.GetSuggestions(context.Background(), []string{"/loop finish "}, 0, 14, false)
-	if description := suggestions.Items[0].Description; !strings.Contains(description, "Every 5 minutes") || !strings.Contains(description, "check the deploy") {
-		t.Fatalf("the job's completion is described as %q", description)
-	}
 	// A subcommand typed in full gets no menu: Enter in an argument menu only
 	// applies the completion (upstream editor.ts), so a menu that offers what is
 	// already typed would make "/loop list" take two Enters.
-	for _, typed := range []string{"/loop list", "/loop finish", "/loop finish " + job.ID} {
+	for _, typed := range []string{"/loop list", "/loop finish"} {
 		if got := values(typed); len(got) != 0 {
 			t.Fatalf("%s = %q, want no menu so Enter runs it", typed, got)
 		}
 	}
-	// finish takes several ids: after one, the menu offers the others, not the
-	// ones already named.
-	second, err := scheduler.Add(10*time.Minute, "summarize the logs", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := values("/loop finish " + job.ID + " "); !slices.Equal(got, []string{"finish " + job.ID + " " + second.ID}) {
-		t.Fatalf("/loop finish %s  = %q, want the other job", job.ID, got)
+	if got := values("/loop finish "); len(got) != 0 {
+		t.Fatalf("/loop finish  = %q, want no id completion: one loop runs at a time", got)
 	}
 	if got := values("/loop check"); len(got) != 0 {
 		t.Fatalf("/loop check = %q, want no completion for a prompt", got)

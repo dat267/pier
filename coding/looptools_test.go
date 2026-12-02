@@ -51,17 +51,16 @@ func TestCronToolsCreateAndDelete(t *testing.T) {
 	if !strings.Contains(text, "Every 5 minutes") {
 		t.Fatalf("result did not report the schedule: %q", text)
 	}
-	jobs := scheduler.Jobs()
-	if len(jobs) != 1 || jobs[0].Prompt != "poll the deploy" {
-		t.Fatalf("jobs = %+v, want one recurring job", jobs)
+	job, armed := scheduler.Job()
+	if !armed || job.Prompt != "poll the deploy" {
+		t.Fatalf("loop = %+v (%v), want the one the tool started", job, armed)
 	}
 
-	// The tool cannot cancel: only /loop stop can, which is Remove.
-	if !scheduler.Remove(jobs[0].ID) {
-		t.Fatal("the scheduled job could not be removed")
-	}
-	if got := scheduler.Jobs(); len(got) != 0 {
-		t.Fatalf("jobs = %d after delete, want 0", len(got))
+	// The tool cannot end it: only /loop finish can, which is Clear once no run
+	// is in flight.
+	scheduler.Clear()
+	if _, armed := scheduler.Job(); armed {
+		t.Fatal("the loop survived Clear")
 	}
 }
 
@@ -105,14 +104,14 @@ func TestCronCreateOneShotAndList(t *testing.T) {
 	// The removed actions have no path left: a call that names one carries no
 	// interval or prompt for it, and the schema offers neither a job id nor a
 	// delay, so it can only fail. Extra fields are ignored, as for every tool.
-	for _, action := range []string{"schedule", "cancel", "list", "pace", "stop"} {
+	for _, action := range []string{"schedule", "cancel", "list", "pace", "stop", "finish"} {
 		params := `{"action":"` + action + `"}`
 		if text, isError := callLoopTool(t, tools, "loop", params); !isError {
 			t.Fatalf("the removed action %q still did something: %q", action, text)
 		}
 	}
-	if jobs := scheduler.Jobs(); len(jobs) != 1 {
-		t.Fatalf("a refused call still scheduled: %+v", jobs)
+	if job, armed := scheduler.Job(); !armed || job.Prompt != "remind me" {
+		t.Fatalf("a refused call changed the loop: %+v (%v)", job, armed)
 	}
 }
 
@@ -153,8 +152,8 @@ func TestScheduleWakeupClampsDelay(t *testing.T) {
 			t.Fatalf("interval %q was accepted: %q", interval, text)
 		}
 	}
-	if jobs := scheduler.Jobs(); len(jobs) != 0 {
-		t.Fatalf("a refused interval scheduled %+v", jobs)
+	if job, armed := scheduler.Job(); armed {
+		t.Fatalf("a refused interval started a loop: %+v", job)
 	}
 
 	// A schedule with no prompt is refused.
@@ -166,15 +165,15 @@ func TestScheduleWakeupClampsDelay(t *testing.T) {
 	if text, isError := callLoopTool(t, tools, "loop", `{"interval":"1m","prompt":"x"}`); isError {
 		t.Fatalf("1m was refused: %s", text)
 	}
-	jobs := scheduler.Jobs()
-	if len(jobs) != 1 || jobs[0].Interval != time.Minute || !jobs[0].NextFire.Equal(clock.Add(time.Minute)) {
-		t.Fatalf("jobs = %+v, want one job every minute", jobs)
+	job, armed := scheduler.Job()
+	if !armed || job.Interval != time.Minute || !job.NextFire.Equal(clock.Add(time.Minute)) {
+		t.Fatalf("loop = %+v (%v), want one every minute", job, armed)
 	}
 }
 
 // D568: the /loop job is armed by /loop and re-arms itself, so the loop tool
 // cannot pace or stop it. A tool call that tries leaves the armed loop alone:
-// only /loop stop clears it.
+// only /loop finish ends it.
 func TestScheduleWakeupChangesTheArmedLoopsInterval(t *testing.T) {
 	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
 	var fired []string
@@ -189,11 +188,13 @@ func TestScheduleWakeupChangesTheArmedLoopsInterval(t *testing.T) {
 	if text, isError := callLoopTool(t, tools, "loop", `{"action":"pace","delay_seconds":120}`); !isError {
 		t.Fatalf("the removed pace action was accepted: %q", text)
 	}
-	if jobs := scheduler.Jobs(); len(jobs) != 1 || jobs[0].SelfPaced {
-		t.Fatalf("a refused pace changed the jobs: %+v", jobs)
+	if job, armed := scheduler.Job(); !armed || job.SelfPaced {
+		t.Fatalf("a refused pace changed the loop: %+v (%v)", job, armed)
 	}
 
-	if _, err := scheduler.SetWakeup(0, LoopSelfPacedPrompt("check the deploy")); err != nil {
+	// One loop runs at a time, so the self-paced form replaces the interval one
+	// rather than running beside it.
+	if _, err := scheduler.SetSelfPaced(0, LoopSelfPacedPrompt("check the deploy")); err != nil {
 		t.Fatal(err)
 	}
 	clock = clock.Add(time.Second)
@@ -202,18 +203,18 @@ func TestScheduleWakeupChangesTheArmedLoopsInterval(t *testing.T) {
 		t.Fatalf("fired = %v, want the first run", fired)
 	}
 	// The job re-armed itself, so a run that never calls the tool still repeats.
-	jobs := scheduler.Jobs()
-	if len(jobs) != 2 || !jobs[1].SelfPaced || !jobs[1].NextFire.Equal(clock.Add(LoopDefaultWakeupDelay)) {
-		t.Fatalf("jobs after the first run = %+v, want the scheduled job and the loop re-armed one floor later", jobs)
+	job, armed := scheduler.Job()
+	if !armed || !job.SelfPaced || !job.NextFire.Equal(clock.Add(LoopDefaultWakeupDelay)) {
+		t.Fatalf("loop after the first run = %+v (%v), want it re-armed one floor later", job, armed)
 	}
 
-	// The user's stop clears the loop and leaves the interval job.
-	if !scheduler.Remove(jobs[1].ID) {
-		t.Fatal("/loop stop could not remove the self-paced loop")
+	// The user's finish clears the loop.
+	if deferred, ok := scheduler.Finish(); !ok || !deferred {
+		t.Fatalf("Finish on the running loop = (%v, %v), want it to wait for the run", deferred, ok)
 	}
-	left := scheduler.Jobs()
-	if len(left) != 1 || left[0].Prompt != "poll the deploy" {
-		t.Fatalf("stop must clear only the loop, left %+v", left)
+	scheduler.EndRun()
+	if job, armed := scheduler.Job(); armed {
+		t.Fatalf("the loop survived finish: %+v", job)
 	}
 }
 
@@ -245,13 +246,13 @@ func TestSelfPacedLoopPromptCarriesTheNote(t *testing.T) {
 	// The armed job holds the prompt, so the note survives every run without the
 	// model passing it back (D568).
 	for _, prompt := range []string{"check the deploy", noted, "/loop check the deploy"} {
-		scheduler.RemoveAll()
+		scheduler.Clear()
 		fired = nil
 		want := noted
 		if strings.HasPrefix(prompt, "/") {
 			want = prompt
 		}
-		if _, err := scheduler.SetWakeup(0, want); err != nil {
+		if _, err := scheduler.SetSelfPaced(0, want); err != nil {
 			t.Fatal(err)
 		}
 		clock = clock.Add(time.Second)
@@ -262,21 +263,21 @@ func TestSelfPacedLoopPromptCarriesTheNote(t *testing.T) {
 	}
 
 	// Only /loop can arm this job: no tool call replaces or clears it.
-	scheduler.RemoveAll()
-	if _, err := scheduler.SetWakeup(0, noted); err != nil {
+	scheduler.Clear()
+	if _, err := scheduler.SetSelfPaced(0, noted); err != nil {
 		t.Fatal(err)
 	}
 	if text, isError := callLoopTool(t, tools, "loop", `{"action":"pace","delay_seconds":60}`); !isError {
 		t.Fatalf("the removed pace action was accepted: %q", text)
 	}
-	if jobs := scheduler.Jobs(); len(jobs) != 1 || jobs[0].Prompt != noted {
-		t.Fatalf("jobs = %+v, want the armed loop unchanged", jobs)
+	if job, armed := scheduler.Job(); !armed || job.Prompt != noted {
+		t.Fatalf("loop = %+v (%v), want the armed loop unchanged", job, armed)
 	}
 }
 
-// D537: listing is the user's /loop list, one row per job; the tool has no list
-// action, so a multi-line prompt can only ever reach the frame through the
-// command's own rendering.
+// D537: listing is the user's /loop list; the tool has no list action, so a
+// multi-line prompt can only ever reach the screen through the command's own
+// rendering, which keeps the loop on one row.
 func TestCronListKeepsEachJobOnOneRow(t *testing.T) {
 	scheduler := NewLoopScheduler(func() time.Time { return time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC) }, nil)
 	defer scheduler.Stop()
@@ -284,16 +285,12 @@ func TestCronListKeepsEachJobOnOneRow(t *testing.T) {
 	if _, isError := callLoopTool(t, tools, "loop", `{"interval":"5m","prompt":"check the deploy\n\n1. read the logs"}`); isError {
 		t.Fatal("loop failed")
 	}
-	if _, err := scheduler.SetWakeup(0, "watch the queue"); err != nil {
-		t.Fatal(err)
-	}
 	if text, isError := callLoopTool(t, tools, "loop", `{"action":"list"}`); !isError {
 		t.Fatalf("the removed list action was accepted: %q", text)
 	}
-	// Both jobs are still one row each in the scheduler's own view.
-	jobs := scheduler.Jobs()
-	if len(jobs) != 2 || strings.Contains(jobs[0].Prompt, "\n\n1. read the logs\n") {
-		t.Fatalf("jobs = %+v", jobs)
+	job, armed := scheduler.Job()
+	if !armed || !strings.Contains(job.Prompt, "\n\n1. read the logs") {
+		t.Fatalf("loop = %+v (%v), want the prompt stored whole", job, armed)
 	}
 }
 

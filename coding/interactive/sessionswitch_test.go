@@ -331,16 +331,13 @@ func TestSessionReplacementRejectsAnAlreadyAdmittedOldListener(t *testing.T) {
 }
 
 // D537: a scheduled loop belongs to the session it was set up in. The scheduler
-// is the app's, so jobs used to survive /new, a resume, a fork or an import and
-// fire their prompts into a conversation that never asked for them. Every
-// replacement goes through teardownCurrentSession, which now drops them.
+// is the app's, so a loop used to survive /new, a resume, a fork or an import and
+// fire its prompt into a conversation that never asked for it. Every replacement
+// goes through teardownCurrentSession, which now drops it.
 func TestSessionReplacementDropsScheduledLoops(t *testing.T) {
 	app, cleanup := newTestApp(t)
 	defer cleanup()
-	if _, err := app.loopScheduler.Add(5*time.Minute, "check the deploy", 0); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := app.loopScheduler.SetWakeup(time.Minute, "watch the queue"); err != nil {
+	if _, err := app.loopScheduler.SetSelfPaced(time.Minute, "watch the queue"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := app.applySessionReplacement(coding.NewSessionManager(t.TempDir(), &coding.SessionManagerOptions{
@@ -348,8 +345,8 @@ func TestSessionReplacementDropsScheduledLoops(t *testing.T) {
 	})); err != nil {
 		t.Fatalf("switch: %v", err)
 	}
-	if jobs := app.loopScheduler.Jobs(); len(jobs) != 0 {
-		t.Fatalf("the new session inherited %d loop(s): %+v", len(jobs), jobs)
+	if job, armed := app.loopScheduler.Job(); armed {
+		t.Fatalf("the new session inherited a loop: %+v", job)
 	}
 	// The scheduler keeps working for the new session.
 	if _, err := app.loopScheduler.Add(5*time.Minute, "new session's loop", 0); err != nil {

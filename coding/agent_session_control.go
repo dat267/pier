@@ -706,12 +706,11 @@ func (s *AgentSession) AdoptLoopScheduler(scheduler *LoopScheduler, maxAge time.
 		return
 	}
 	if s.loopScheduler != nil {
-		s.loopScheduler.RemoveAll()
+		s.loopScheduler.Clear()
 	}
-	// Drain the outgoing scheduler: a job left on it keeps firing on its own timer
-	// with nobody reading it, which is how two live jobs produced duplicate ticks
-	// from one /loop. Its id counter also restarts, so a stale job and a fresh one
-	// can share an id and make a cancel remove the wrong entry.
+	// Drain the outgoing scheduler: a loop left on it keeps firing on its own
+	// timer with nobody reading it, which is how two live loops produced duplicate
+	// ticks from one /loop.
 	s.loopScheduler = scheduler
 	s.loopMaxAge = maxAge
 	// Redefine the tools, not only register them: registerLoopToolsLocked skips a
@@ -764,7 +763,7 @@ func (s *AgentSession) SetLoopFeatureEnabled(enabled bool) bool {
 	s.toolsMu.Lock()
 	defer s.toolsMu.Unlock()
 	if !enabled {
-		s.loopScheduler.RemoveAll()
+		s.loopScheduler.Clear()
 		removed := false
 		s.control.stateMu.Lock()
 		for _, name := range loopToolNames {
