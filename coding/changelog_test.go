@@ -292,6 +292,45 @@ func TestChangelogLinksMatchThePin(t *testing.T) {
 	}
 }
 
+// pi v1.7.0 (fb0fe823) packages/coding-agent/src/utils/changelog.ts resolves a
+// local link with `path.posix.normalize`, which keeps a trailing slash and
+// returns "./" for "/./" and for "/a/../". Go's path.Clean drops the trailing
+// slash and returns "." instead, which resolveChangelogRepositoryPath then
+// rejected as a traversal, so the link was left as typed while the reference
+// pointed it at the repository root. The port restores the trailing slash for
+// every other shape but "." was rejected before that restore could run.
+// Expected values come from normalizeChangelogLinks in the pin.
+func TestNormalizeChangelogLinksNormalizesADotslashTarget(t *testing.T) {
+	const repo = "https://github.com/earendil-works/pi"
+	for _, testCase := range []struct{ target, want string }{
+		{"/./", repo + "/tree/v1.2.3/./"},
+		{"/.//", repo + "/tree/v1.2.3/./"},
+		{"/a/../", repo + "/tree/v1.2.3/./"},
+		{"/a/./", repo + "/tree/v1.2.3/a/"},
+		{"/./a", repo + "/tree/v1.2.3/a"},
+		{"./", repo + "/tree/v1.2.3/packages/coding-agent/"},
+		{"..", repo + "/tree/v1.2.3/packages"},
+		{"/a/..", "/a/.."},
+		{"/../", "/../"},
+		{"//.", "//."},
+		{"../..", "../.."},
+		{"/../a", "/../a"},
+		// path.posix.join keeps a trailing slash on a relative target too, so a
+		// target that escapes the link base and ends with one is the root.
+		{"../../", repo + "/tree/v1.2.3/./"},
+		{"../..//", repo + "/tree/v1.2.3/./"},
+		{".././../", repo + "/tree/v1.2.3/./"},
+		{"../../#f", repo + "/tree/v1.2.3/./#f"},
+		{"/..", "/.."},
+	} {
+		markdown := "[x](" + testCase.target + ")"
+		want := "[x](" + testCase.want + ")"
+		if got := NormalizeChangelogLinks(markdown, "1.2.3"); got != want {
+			t.Errorf("NormalizeChangelogLinks(%q) = %q, want %q", markdown, got, want)
+		}
+	}
+}
+
 // pi v1.5.2 (b4afdddf) packages/coding-agent/src/utils/changelog.ts guards the saved
 // version with `lastVersion.trim()`, whose whitespace set differs from Go's
 // TrimSpace in both directions: JavaScript trims a leading BOM and leaves U+0085

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D597)
+# Deliberate divergences from pi (D1–D598)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10821,3 +10821,37 @@ difference from `strings.TrimSpace` `TestFindMatchingProvidersTrimsLikeJavaScrip
 already pins.
 
 `Test:` `TestFindMatchingProvidersLowersLikeJavaScript`.
+
+### D598
+
+**A changelog link that cleans to a dot still keeps its trailing slash.**
+
+Reference: pi v1.7.0 (`fb0fe823`) `packages/coding-agent/src/utils/changelog.ts`
+resolves a local link target with `path.posix.join` and `path.posix.normalize`.
+Both keep a trailing slash the target ended with, even when the cleaned result is
+the dot directory, and `resolveRepositoryPath` then accepts that result because
+`"./"` is neither `"."` nor `".."`. So `normalizeChangelogLinks("[x](/./)")` is
+`https://github.com/earendil-works/pi/tree/v1.2.3/./` there.
+
+Pier used `path.Clean`, which drops the trailing slash and returns `"."`, and
+`path.Join`, which cleans its result, so every such target was rejected as a
+traversal and left exactly as written:
+
+- `[x](/./)` and `[x](/a/../)` stayed a bare path instead of pointing at the
+  repository root;
+- `[x](../../)` and `[x](.././../)` did the same, because `path.Join` collapsed
+  the `"./"` that `path.posix.join` produces.
+
+An absolute target is now normalized without its leading slashes and keeps the
+trailing slash only when what remains is non-empty and ends with one, which is
+the rule `path.posix.normalize` follows (`"/./"` is `"./"`, while `"/"`,
+`"/a/.."` and `""` are `"."` and stay rejected). A relative target is concatenated
+with the base, cleaned once, and given its slash back when it ended with one.
+
+Verified against `normalizeChangelogLinks` from the pinned `dist`: 33,849 link
+targets (two seeded atom corpora plus every short combination of the
+path-shaping atoms `/ . .. a a/ /. ./`, and a 20,000-case mixed corpus) now match
+byte for byte. The committed `testdata/changelog-links/golden.json` regenerates
+unchanged.
+
+`Test:` `TestNormalizeChangelogLinksNormalizesADotslashTarget`.

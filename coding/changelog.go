@@ -86,16 +86,27 @@ func replaceLegacyRepoPrefix(target string) string {
 func resolveChangelogRepositoryPath(targetPath string) (string, bool) {
 	normalizedTarget := strings.ReplaceAll(targetPath, "\\", "/")
 	var joined string
-	// path.posix.normalize keeps a trailing slash; path.Clean drops it, so
-	// restore it explicitly.
+	// An absolute target is normalized without its leading slashes, and the
+	// trailing slash path.posix.normalize keeps survives only when what remains
+	// is non-empty and ends with one, so "/./" is "./" while "/", "/a/.." and ""
+	// are "." and are rejected below.
 	if strings.HasPrefix(normalizedTarget, "/") {
-		joined = path.Clean(strings.TrimLeft(normalizedTarget, "/"))
+		stripped := strings.TrimLeft(normalizedTarget, "/")
+		joined = path.Clean(stripped)
+		if stripped != "" && strings.HasSuffix(stripped, "/") && !strings.HasSuffix(joined, "/") {
+			joined += "/"
+		}
 	} else {
-		joined = path.Clean(path.Join(changelogLinkBasePath, normalizedTarget))
+		// path.Join cleans its result, which turns "./" into ".", while
+		// path.posix.join keeps a trailing slash the target ends with, even when
+		// the cleaned result is ".": join(base, "../../") is "./" there and "."
+		// here. Concatenate, clean once, then restore the slash.
+		joined = path.Clean(changelogLinkBasePath + "/" + normalizedTarget)
+		if strings.HasSuffix(normalizedTarget, "/") && !strings.HasSuffix(joined, "/") {
+			joined += "/"
+		}
 	}
-	if strings.HasSuffix(normalizedTarget, "/") && joined != "." && !strings.HasSuffix(joined, "/") {
-		joined += "/"
-	}
+
 	if joined == "." || joined == ".." || strings.HasPrefix(joined, "../") {
 		return "", false
 	}
