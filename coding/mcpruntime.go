@@ -774,10 +774,7 @@ func McpDefaultTransport(entry McpServerEntry, cwd string, authProvider mcp.Auth
 		}
 		env[key] = expanded
 	}
-	resolvedCwd := cwd
-	if entry.Config.Cwd != "" {
-		resolvedCwd = filepath.Join(cwd, expandMcpHome(entry.Config.Cwd))
-	}
+	resolvedCwd := resolveMcpCwd(cwd, entry.Config.Cwd)
 	args := make([]string, 0, len(entry.Config.Args))
 	for _, arg := range entry.Config.Args {
 		args = append(args, expandMcpHome(arg))
@@ -789,6 +786,16 @@ func McpDefaultTransport(entry McpServerEntry, cwd string, authProvider mcp.Auth
 		Env:     env,
 		Stderr:  "pipe",
 	}), nil
+}
+
+// resolveMcpCwd resolves a stdio server's working directory like Node's
+// `resolve(cwd, expandHome(config.cwd ?? "."))`: an absolute config cwd is
+// already final and a relative one resolves against the session cwd (D591).
+func resolveMcpCwd(cwd string, configCwd string) string {
+	if configCwd == "" {
+		configCwd = "."
+	}
+	return ResolvePath(expandMcpHome(configCwd), cwd, PathInputOptions{})
 }
 
 // expandMcpHome expands `~` and `~/…` (upstream expandHome).

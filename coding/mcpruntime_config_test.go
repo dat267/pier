@@ -2,11 +2,13 @@ package coding
 
 import (
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
 	"github.com/dat267/pier/ai"
+	"github.com/dat267/pier/mcp"
 )
 
 // Port of the "MCP connections" cases of upstream
@@ -88,4 +90,52 @@ func TestExpandMcpHomeHandlesWindowsSeparator(t *testing.T) {
 	if got, want := expandMcpHomeOn("~/work", home, "windows"), filepath.Join(home, "work"); got != want {
 		t.Fatalf("~/ on windows = %q, want %q", got, want)
 	}
+}
+
+// Reference: pi v1.7.0 (fb0fe823), extensions/mcp/runtime.ts createDefaultTransport
+// builds the stdio server's cwd with `resolve(cwd, expandHome(config.cwd ?? "."))`.
+// Node's path.resolve returns an absolute `config.cwd` unchanged, where
+// filepath.Join keeps the first element: an absolute cwd was joined onto the
+// session cwd, so a server configured to run in "/srv/app" ran in
+// "<cwd>/srv/app" instead (D591). A relative cwd resolves against the session
+// cwd on both sides.
+func TestMcpDefaultTransportResolvesAnAbsoluteCwd(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for _, testCase := range []struct {
+		name   string
+		cwd    string
+		config string
+		want   string
+	}{
+		{"absolute", "/work", "/srv/app", "/srv/app"},
+		{"absolute cleaned", "/work", "/srv/../app", "/app"},
+		{"absolute trailing slash", "/work", "/srv/app/", "/srv/app"},
+		{"relative", "/work", "sub", "/work/sub"},
+		{"dot", "/work", ".", "/work"},
+		{"home", "/work", "~/project", filepath.Join(home, "project")},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			entry := McpServerEntry{Name: "server", Config: &McpServerConfig{Command: "cmd", Cwd: testCase.config}}
+			transport, err := McpDefaultTransport(entry, testCase.cwd, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := stdioCwd(t, transport); got != testCase.want {
+				t.Fatalf("cwd = %q, want %q", got, testCase.want)
+			}
+		})
+	}
+}
+
+// stdioCwd reads the cwd a stdio transport will spawn the server in. The mcp
+// package keeps it in its unexported options, so the test reads it through
+// reflection rather than widening that package's API for one assertion.
+func stdioCwd(t *testing.T, transport mcp.Transport) string {
+	t.Helper()
+	value := reflect.ValueOf(transport)
+	if value.Kind() != reflect.Pointer || value.Elem().Type().Name() != "StdioTransport" {
+		t.Fatalf("transport = %T, want a stdio transport", transport)
+	}
+	return value.Elem().FieldByName("options").FieldByName("Cwd").String()
 }

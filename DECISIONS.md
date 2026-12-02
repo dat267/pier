@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D590)
+# Deliberate divergences from pi (D1–D591)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10646,3 +10646,26 @@ help check, each with its own argument list (`--offline` still dropped, as
 for the credential commands, because those flags are only valid there.
 
 Test: `TestAuthLoginAndLogoutParseTheirOwnFlags`.
+
+### D591
+
+**An MCP stdio server's absolute `cwd` is used as written.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/coding-agent/src/extensions/mcp/runtime.ts`
+`createDefaultTransport` passes `resolve(cwd, expandHome(config.cwd ?? "."))` to
+the stdio transport. Node's `path.resolve` discards its earlier segments once it
+reaches an absolute one, so `cwd: "/srv/app"` runs the server in `/srv/app`
+whatever the session directory is, and a `~/project` cwd runs in
+`<home>/project`.
+
+Pier built the same value with `filepath.Join(cwd, expandMcpHome(config.Cwd))`,
+and `filepath.Join` never discards the first element: a server configured with
+`"cwd": "/srv/app"` was spawned in `<session cwd>/srv/app`, which usually does not
+exist, so the server failed to start with a spawn error naming a path the user
+did not write. A `~/project` cwd had the same shape (`<session cwd>/<home>/project`).
+
+`resolveMcpCwd` resolves the expanded config cwd through `ResolvePath`, which
+returns an absolute input cleaned and resolves a relative one against the
+session cwd. Relative cwds, `.` and an absent cwd are unchanged.
+
+Test: `TestMcpDefaultTransportResolvesAnAbsoluteCwd`.
