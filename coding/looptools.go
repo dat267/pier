@@ -34,7 +34,7 @@ var loopToolGuidelines = map[string][]string{
 		"Pass recurring false for a single later run.",
 	},
 	"schedule_wakeup": {
-		"At the end of each run of a self-paced /loop, call schedule_wakeup with the delay before the next run, or with stop true once nothing is left to do.",
+		"A self-paced /loop re-arms itself, so a run does not need to schedule the next one. Call schedule_wakeup to change how soon the next run starts, or with stop true to end the loop once nothing is left to do.",
 	},
 }
 
@@ -45,10 +45,12 @@ func loopToolDefinition(tool agent.AgentTool) AgentToolDefinition {
 }
 
 // loopSelfPacedNote tells the model a prompt is one run of a self-paced loop
-// (D537). It sees only the prompt, so without it a loop runs once: nothing says
-// schedule_wakeup applies.
-const loopSelfPacedNote = "(This is one run of a self-paced /loop. When it is done, call schedule_wakeup " +
-	"with the delay before the next run and this prompt, or with stop: true once nothing is left to do.)"
+// (D537, D568). It sees only the prompt, so without it nothing says the run
+// repeats or how to end it. The loop re-arms itself, so the note no longer asks
+// for a wakeup every run; it says the loop continues and how to stop.
+const loopSelfPacedNote = "(This is one run of a self-paced /loop. The loop re-arms itself, so it runs again " +
+	"after this turn without any call. Call schedule_wakeup only to change how soon the next run starts, " +
+	"or with stop: true once nothing is left to do.)"
 
 // LoopSelfPacedPrompt appends the self-paced note to prompt, once.
 func LoopSelfPacedPrompt(prompt string) string {
@@ -121,13 +123,13 @@ func scheduleWakeupTool(opts LoopToolOptions) agent.AgentTool {
 	return agent.AgentTool{
 		Name:  "schedule_wakeup",
 		Label: "Schedule Wakeup",
-		Description: "Schedule when to resume work in a self-paced loop, one the user started without an interval. " +
-			"Pass the same loop prompt back via prompt each turn so the next firing repeats the task. " +
-			"To end the loop, call this with stop set to true and no other field.",
+		Description: "Set how soon the next run of a self-paced loop starts, one the user began with /loop. " +
+			"The loop re-arms itself, so a run that ends without calling this still runs again at the current " +
+			"interval. Pass reason to say why. To end the loop, call this with stop set to true.",
 		Parameters: json.RawMessage(`{"type":"object","properties":{` +
 			`"delay_seconds":{"type":"number","description":"Seconds to wait before the next fire. Clamped to [60, 3600]. Ignored when stop is set."},` +
 			`"reason":{"type":"string","description":"One short sentence on why this delay was chosen."},` +
-			`"prompt":{"type":"string","description":"The full loop input to run again, prefixed with /loop so the next firing re-enters the loop."},` +
+			`"prompt":{"type":"string","description":"Optional. The loop prompt is kept from the run that started it; omit this."},` +
 			`"stop":{"type":"boolean","description":"End the loop now. Omit every other field."}` +
 			`},"additionalProperties":false}`),
 		Execute: func(_ context.Context, _ string, params json.RawMessage, _ func(agent.AgentToolResult)) (agent.AgentToolResult, error) {
@@ -148,25 +150,22 @@ func scheduleWakeupTool(opts LoopToolOptions) agent.AgentTool {
 				}
 				return loopTextResult("The loop has ended. No further wakeups will fire.", false), nil
 			}
-			prompt := ai.JSTrim(input.Prompt)
-			if prompt == "" {
-				return loopTextResult("Pass the loop input via prompt, or stop set to true to end the loop.", true), nil
-			}
 			// Clamp in seconds before converting: a float past the int64
 			// nanosecond range wraps negative in the Duration conversion.
 			seconds := min(max(input.DelaySeconds, loopWakeupMinDelay.Seconds()), loopWakeupMaxDelay.Seconds())
 			delay := time.Duration(seconds * float64(time.Second))
 			if opts.OnWakeup != nil {
+				// A test seam still passes the prompt through.
+				prompt := ai.JSTrim(input.Prompt)
+				if prompt == "" {
+					return loopTextResult("Pass the loop input via prompt, or stop set to true to end the loop.", true), nil
+				}
 				opts.OnWakeup(delay, prompt)
 			} else if opts.Scheduler != nil {
-				// The next run is told it is a loop too. A slash command such as
-				// "/loop check" is left whole: its own command handles it.
-				armed := prompt
-				if !strings.HasPrefix(strings.TrimSpace(prompt), "/") {
-					armed = LoopSelfPacedPrompt(prompt)
-				}
-				if _, err := opts.Scheduler.SetWakeup(delay, armed); err != nil {
-					return loopTextResult(err.Error(), true), nil
+				// Only the interval changes: the armed job holds the prompt, so a
+				// new job is not armed here (D568).
+				if !opts.Scheduler.SetWakeupDelay(delay) {
+					return loopTextResult("No self-paced loop is armed. Start one with /loop <prompt>.", true), nil
 				}
 			}
 			return loopTextResult(fmt.Sprintf("The loop resumes in %s.", humanDuration(delay)), false), nil

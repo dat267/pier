@@ -167,11 +167,11 @@ func TestScheduleWakeupClampsDelay(t *testing.T) {
 	}
 }
 
-// D537: a self-paced loop's schedule_wakeup arms a real one-shot job. Nothing
-// wired OnWakeup, so the tool said "The loop resumes in 2 minutes" and armed
-// nothing; and its stop called RemoveAll, wiping the user's /loop 5m jobs too.
-// One wakeup is pending at a time, and stop clears only it.
-func TestScheduleWakeupArmsTheScheduler(t *testing.T) {
+// D568: the /loop job is armed by /loop and re-arms itself, so schedule_wakeup
+// only changes its interval and never adds a job. stop clears only that job, and
+// with no self-paced loop armed the tool reports rather than arming one from its
+// own prompt, which would start a second loop and could re-enter /loop.
+func TestScheduleWakeupChangesTheArmedLoopsInterval(t *testing.T) {
 	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
 	var fired []string
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, func(prompt string) { fired = append(fired, prompt) })
@@ -181,31 +181,40 @@ func TestScheduleWakeupArmsTheScheduler(t *testing.T) {
 		t.Fatal("cron_create failed")
 	}
 
-	if text, isError := callLoopTool(t, tools, "schedule_wakeup", `{"delay_seconds":120,"prompt":"/loop check"}`); isError {
-		t.Fatalf("schedule_wakeup failed: %s", text)
-	}
-	callLoopTool(t, tools, "schedule_wakeup", `{"delay_seconds":180,"prompt":"/loop check"}`)
-	if jobs := scheduler.Jobs(); len(jobs) != 2 {
-		t.Fatalf("jobs = %d, want the cron job and one wakeup", len(jobs))
-	}
-	clock = clock.Add(170 * time.Second)
-	scheduler.fireDue()
-	if len(fired) != 0 {
-		t.Fatalf("the replaced 120s wakeup fired: %v", fired)
-	}
-	clock = clock.Add(20 * time.Second)
-	scheduler.fireDue()
-	if len(fired) != 1 || fired[0] != "/loop check" {
-		t.Fatalf("fired = %v, want the wakeup's prompt once", fired)
+	// Nothing is armed yet: the tool must say so instead of arming a job.
+	if text, isError := callLoopTool(t, tools, "schedule_wakeup", `{"delay_seconds":120}`); !isError {
+		t.Fatalf("schedule_wakeup without an armed loop = %q, want an error", text)
 	}
 
-	callLoopTool(t, tools, "schedule_wakeup", `{"delay_seconds":600,"prompt":"/loop check"}`)
+	if _, err := scheduler.SetWakeup(0, LoopSelfPacedPrompt("check the deploy")); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(time.Second)
+	scheduler.fireDue()
+	if len(fired) != 1 {
+		t.Fatalf("fired = %v, want the first run", fired)
+	}
+	// The job re-armed itself, so a run that never calls the tool still repeats.
+	if jobs := scheduler.Jobs(); len(jobs) != 2 || !jobs[1].SelfPaced {
+		t.Fatalf("jobs after the first run = %+v, want the cron job and the re-armed loop", jobs)
+	}
+
+	if text, isError := callLoopTool(t, tools, "schedule_wakeup", `{"delay_seconds":180}`); isError {
+		t.Fatalf("schedule_wakeup failed: %s", text)
+	}
+	if jobs := scheduler.Jobs(); len(jobs) != 2 {
+		t.Fatalf("jobs = %d, want the cron job and one loop", len(jobs))
+	}
+	if jobs := scheduler.Jobs(); jobs[1].WakeupDelay != 180*time.Second {
+		t.Fatalf("wakeup delay = %v, want 3m", jobs[1].WakeupDelay)
+	}
+
 	if _, isError := callLoopTool(t, tools, "schedule_wakeup", `{"stop":true}`); isError {
 		t.Fatal("stop failed")
 	}
 	jobs := scheduler.Jobs()
 	if len(jobs) != 1 || jobs[0].Prompt != "poll the deploy" {
-		t.Fatalf("stop must clear only the wakeup, left %+v", jobs)
+		t.Fatalf("stop must clear only the loop, left %+v", jobs)
 	}
 }
 
@@ -234,21 +243,35 @@ func TestSelfPacedLoopPromptCarriesTheNote(t *testing.T) {
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, func(prompt string) { fired = append(fired, prompt) })
 	defer scheduler.Stop()
 	tools := LoopTools(LoopToolOptions{Scheduler: scheduler, MaxAge: time.Hour})
+	// The armed job holds the prompt, so the note survives every run without the
+	// model passing it back (D568).
 	for _, prompt := range []string{"check the deploy", noted, "/loop check the deploy"} {
+		scheduler.RemoveAll()
 		fired = nil
-		raw, _ := json.Marshal(prompt)
-		if text, isError := callLoopTool(t, tools, "schedule_wakeup", `{"delay_seconds":60,"prompt":`+string(raw)+`}`); isError {
-			t.Fatalf("schedule_wakeup failed: %s", text)
-		}
-		clock = clock.Add(61 * time.Second)
-		scheduler.fireDue()
 		want := noted
 		if strings.HasPrefix(prompt, "/") {
 			want = prompt
 		}
+		if _, err := scheduler.SetWakeup(0, want); err != nil {
+			t.Fatal(err)
+		}
+		clock = clock.Add(time.Second)
+		scheduler.fireDue()
 		if len(fired) != 1 || fired[0] != want {
 			t.Fatalf("a wakeup for %q fired %q, want %q", prompt, fired, want)
 		}
+	}
+
+	// The tool's prompt field is optional and no longer arms a job.
+	scheduler.RemoveAll()
+	if _, err := scheduler.SetWakeup(0, noted); err != nil {
+		t.Fatal(err)
+	}
+	if text, isError := callLoopTool(t, tools, "schedule_wakeup", `{"delay_seconds":60}`); isError {
+		t.Fatalf("schedule_wakeup failed: %s", text)
+	}
+	if jobs := scheduler.Jobs(); len(jobs) != 1 || jobs[0].Prompt != noted {
+		t.Fatalf("jobs = %+v, want the armed loop unchanged", jobs)
 	}
 }
 
@@ -262,8 +285,8 @@ func TestCronListKeepsEachJobOnOneRow(t *testing.T) {
 	if _, isError := callLoopTool(t, tools, "cron_create", `{"cron":"*/5 * * * *","prompt":"check the deploy\n\n1. read the logs"}`); isError {
 		t.Fatal("cron_create failed")
 	}
-	if _, isError := callLoopTool(t, tools, "schedule_wakeup", `{"delay_seconds":60,"prompt":"watch the queue"}`); isError {
-		t.Fatal("schedule_wakeup failed")
+	if _, err := scheduler.SetWakeup(0, "watch the queue"); err != nil {
+		t.Fatal(err)
 	}
 	text, isError := callLoopTool(t, tools, "cron_list", `{}`)
 	if isError {

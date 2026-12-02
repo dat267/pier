@@ -35,6 +35,12 @@ type LoopJob struct {
 	// by its cron, whose day-of-month step restarts on the 1st and leaves an
 	// uneven gap at each month end. Cron stays the label the tools report.
 	EveryDays int
+	// SelfPaced is a self-paced /loop's wakeup: it re-arms itself at WakeupDelay
+	// when it fires, so the loop runs until something stops it. A run's
+	// schedule_wakeup only changes the interval; stop clears the job (D568).
+	SelfPaced bool
+	// WakeupDelay is the interval a SelfPaced job re-arms at.
+	WakeupDelay time.Duration
 }
 
 // LoopRecurringMaxAge is how long a recurring job lives. The reference expires a
@@ -217,11 +223,39 @@ func (s *LoopScheduler) SetWakeup(delay time.Duration, prompt string) (LoopJob, 
 		HumanSchedule: wakeupSchedule(delay),
 		CreatedAt:     now,
 		NextFire:      now.Add(delay),
+		SelfPaced:     true,
+		WakeupDelay:   delay,
 	}
 	s.jobs = append(s.jobs, job)
 	s.wakeupID = job.ID
 	s.wake()
 	return *job, nil
+}
+
+// SetWakeupDelay changes how soon an armed self-paced loop runs next, keeping its
+// stored prompt. A run's schedule_wakeup goes through this instead of arming a
+// fresh job, because the job it is running holds the prompt the next run needs:
+// arming a new one from a prompt that starts with "/loop" would re-enter the
+// slash command rather than the loop. Reports false when no self-paced loop is
+// armed.
+func (s *LoopScheduler) SetWakeupDelay(delay time.Duration) bool {
+	now := s.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped {
+		return false
+	}
+	for _, job := range s.jobs {
+		if job.ID != s.wakeupID || !job.SelfPaced {
+			continue
+		}
+		job.WakeupDelay = delay
+		job.NextFire = now.Add(delay)
+		job.HumanSchedule = wakeupSchedule(delay)
+		s.wake()
+		return true
+	}
+	return false
 }
 
 // ClearWakeup cancels the pending self-paced wakeup, leaving every other job,
@@ -288,10 +322,10 @@ func (s *LoopScheduler) SetFire(fire func(job LoopJob)) {
 	s.fire = fire
 }
 
-// Postpone puts a fired one-shot job back, due again after delay, under its own
-// id: a fire the host could not deliver yet (the agent was busy, D537) stays
-// scheduled and listed. A job removed in the meantime, or a stopped scheduler,
-// is not revived.
+// Postpone puts a fired job back, due again after delay, under its own id: a fire
+// the host could not deliver yet (the agent was busy, D537) stays scheduled and
+// listed. A self-paced job is still armed after its fire, so it is pushed back in
+// place; one the loop already stopped, or a stopped scheduler, is not revived.
 func (s *LoopScheduler) Postpone(job LoopJob, delay time.Duration) bool {
 	now := s.now()
 	s.mu.Lock()
@@ -301,7 +335,15 @@ func (s *LoopScheduler) Postpone(job LoopJob, delay time.Duration) bool {
 	}
 	for _, existing := range s.jobs {
 		if existing.ID == job.ID {
-			return false
+			// A self-paced job is still armed after it fires, so a busy delivery
+			// retries it in place rather than adding a second copy (D568).
+			if !existing.SelfPaced {
+				return false
+			}
+			now := s.now()
+			existing.NextFire = now.Add(delay)
+			s.wake()
+			return true
 		}
 	}
 	job.NextFire = now.Add(delay)
@@ -419,6 +461,15 @@ func (s *LoopScheduler) fireDue() {
 		}
 		job.LastFiredAt = now
 		due = append(due, *job)
+		// A self-paced /loop re-arms itself at its own interval: the loop must not
+		// depend on the run remembering to schedule the next one, which is what
+		// silently ended the loop whenever a run finished without that call
+		// (D568). stop clears the job instead.
+		if job.SelfPaced {
+			job.NextFire = now.Add(job.WakeupDelay)
+			kept = append(kept, job)
+			continue
+		}
 		// A one-shot job is done after one fire. A recurring job advances to its
 		// next match and ends once that match falls past its maximum age.
 		if !job.Recurring {

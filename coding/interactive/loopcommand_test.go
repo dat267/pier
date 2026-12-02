@@ -54,9 +54,11 @@ func TestLoopCommandSelfPacedRunsNow(t *testing.T) {
 	if len(submitted) != 1 || submitted[0] != coding.LoopSelfPacedPrompt("check the deploy") {
 		t.Fatalf("submitted = %q, want the noted prompt run once", submitted)
 	}
-	// A self-paced loop arms no cron job of its own.
-	if jobs := scheduler.Jobs(); len(jobs) != 0 {
-		t.Fatalf("jobs = %d, want none", len(jobs))
+	// The loop arms its own job so it re-arms itself until it is stopped (D568):
+	// the first run goes through the prompt seam, and the job carries the next.
+	jobs := scheduler.Jobs()
+	if len(jobs) != 1 || !jobs[0].SelfPaced {
+		t.Fatalf("jobs = %+v, want one self-paced job", jobs)
 	}
 }
 
@@ -377,13 +379,15 @@ func TestLoopStopTakesSeveralIds(t *testing.T) {
 	if status != "Loops 1 and 2 stopped." || scheduler.Count() != 1 {
 		t.Fatalf("status %q, %d left", status, scheduler.Count())
 	}
-	// A prompt that starts with "stop" names no job, so it still runs.
+	// A prompt that starts with "stop" names no job, so it still runs, and the
+	// self-paced loop it starts arms its own job (D568).
 	wiring.HandleLoopCommand("stop the deploy checks")
-	if len(submitted) != 1 || scheduler.Count() != 1 {
+	if len(submitted) != 1 || scheduler.Count() != 2 {
 		t.Fatalf("a stop-shaped prompt submitted %q, %d left", submitted, scheduler.Count())
 	}
 	wiring.HandleLoopCommand("stop 3 9")
-	if scheduler.Count() != 0 || errText != "No loop 9. /loop list shows the scheduled ones." || status != "Loop 3 stopped." {
+	// The self-paced job is still armed, so one job remains.
+	if scheduler.Count() != 1 || errText != "No loop 9. /loop list shows the scheduled ones." || status != "Loop 3 stopped." {
 		t.Fatalf("status %q, error %q, %d left", status, errText, scheduler.Count())
 	}
 }

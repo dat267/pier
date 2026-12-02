@@ -49,6 +49,67 @@ func TestParseLoopInput(t *testing.T) {
 	}
 }
 
+// D568: a self-paced /loop must not depend on the run remembering to arm the
+// next one. Before this the wakeup was a plain one-shot: it fired once, left no
+// job behind, and a run that ended without calling schedule_wakeup silently
+// ended the loop, which is indistinguishable from a single /goal prompt. The job
+// now re-arms itself at its own interval, so the loop repeats until stop clears
+// it.
+func TestSelfPacedWakeupReArmsItself(t *testing.T) {
+	now := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
+	clock := now
+	var fired []string
+	scheduler := NewLoopScheduler(func() time.Time { return clock }, func(prompt string) {
+		fired = append(fired, prompt)
+	})
+	defer scheduler.Stop()
+
+	if _, err := scheduler.SetWakeup(0, LoopSelfPacedPrompt("check the deploy")); err != nil {
+		t.Fatalf("SetWakeup: %v", err)
+	}
+	// The first run fires, and the job stays armed at its interval.
+	scheduler.fireDue()
+	if len(fired) != 1 {
+		t.Fatalf("fired = %v, want the first run", fired)
+	}
+	jobs := scheduler.Jobs()
+	if len(jobs) != 1 || !jobs[0].SelfPaced {
+		t.Fatalf("jobs after the first run = %+v, want one self-paced job", jobs)
+	}
+	if !jobs[0].NextFire.Equal(now) {
+		t.Fatalf("next fire = %v, want now for a zero-delay loop", jobs[0].NextFire)
+	}
+
+	// A run that never calls schedule_wakeup still repeats, at the interval the
+	// tool last set.
+	if !scheduler.SetWakeupDelay(2 * time.Minute) {
+		t.Fatal("SetWakeupDelay reported no armed loop")
+	}
+	clock = now.Add(time.Minute)
+	scheduler.fireDue()
+	if len(fired) != 1 {
+		t.Fatalf("fired before the interval elapsed: %v", fired)
+	}
+	clock = now.Add(3 * time.Minute)
+	scheduler.fireDue()
+	if len(fired) != 2 {
+		t.Fatalf("fired = %d runs, want the loop to repeat without a wakeup call", len(fired))
+	}
+
+	// stop clears the loop and nothing re-arms it.
+	if !scheduler.ClearWakeup() {
+		t.Fatal("ClearWakeup reported no loop")
+	}
+	clock = now.Add(time.Hour)
+	scheduler.fireDue()
+	if len(fired) != 2 {
+		t.Fatalf("a stopped loop fired: %v", fired)
+	}
+	if jobs := scheduler.Jobs(); len(jobs) != 0 {
+		t.Fatalf("jobs after stop = %+v", jobs)
+	}
+}
+
 // An interval becomes the cron expression the scheduler arms.
 func TestLoopCronForInterval(t *testing.T) {
 	// D537: an interval snaps to the nearest step that divides its unit, so the

@@ -321,6 +321,8 @@ func NewApp(options AppOptions) *App {
 			deliverLoopFire(job, busy,
 				func(prompt string) { app.submit.HandleScheduledSubmit(context.Background(), prompt) },
 				func(job coding.LoopJob) { app.loopScheduler.Postpone(job, loopBusyRetry) })
+			// A self-paced job re-arms itself; Postpone exists for the one-shot
+			// jobs that do not (D568).
 		})
 	})
 	// Start the timer loop. Without this a job is registered and listed but never

@@ -882,20 +882,33 @@ func (w *CommandWiring) HandleLoopCommand(args string) {
 		// A busy agent's message queue is not the place for it (D537): the
 		// first run waits in the scheduler as a wakeup due now, which fires
 		// once the agent is idle.
-		if w.Session != nil && (w.Session.IsStreaming() || w.Session.IsCompacting()) {
-			scheduler := w.loopScheduler()
-			if scheduler == nil {
-				w.showError("Scheduling is not available in this session.")
-				return
-			}
-			if _, err := scheduler.SetWakeup(0, coding.LoopSelfPacedPrompt(prompt)); err != nil {
-				w.showError(err.Error())
-				return
-			}
-			w.showStatus("Loop scheduled: its first run starts once the agent is idle, and the agent paces the runs after it.")
+		// The loop re-arms itself, so /loop always arms a job, busy or not
+		// (D568). A busy agent's message queue is not the place for it (D537):
+		// the first run waits in the scheduler, due now or after the default
+		// interval, and fires once the agent is idle.
+		scheduler := w.loopScheduler()
+		if scheduler == nil {
+			w.showError("Scheduling is not available in this session.")
 			return
 		}
-		w.runLoopPrompt(coding.LoopSelfPacedPrompt(prompt), "Loop started. The agent paces the next run itself.")
+		busy := w.Session != nil && (w.Session.IsStreaming() || w.Session.IsCompacting())
+		// With an idle agent the fire runs through the prompt seam, which does
+		// not need the scheduler's timer or its delivery hook.
+		withPromptSeam := w.OnLoopPrompt != nil
+		if !busy && withPromptSeam {
+			scheduler.SetWakeup(0, coding.LoopSelfPacedPrompt(prompt))
+			w.runLoopPrompt(coding.LoopSelfPacedPrompt(prompt), "Loop started. It re-arms itself after each run until /loop stop.")
+			return
+		}
+		if _, err := scheduler.SetWakeup(0, coding.LoopSelfPacedPrompt(prompt)); err != nil {
+			w.showError(err.Error())
+			return
+		}
+		if busy {
+			w.showStatus("Loop scheduled: its first run starts once the agent is idle; it re-arms itself after each run until /loop stop.")
+			return
+		}
+		w.showStatus("Loop started. It re-arms itself after each run until /loop stop.")
 		return
 	}
 	cron, used, ok := coding.LoopCronForInterval(interval)

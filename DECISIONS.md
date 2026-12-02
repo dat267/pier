@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D567)
+# Deliberate divergences from pi (D1–D568)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -9157,7 +9157,7 @@ Tests: `TestParseLoopInput`, `TestLoopCronForInterval`,
 `TestHumanCronSchedule`, `TestLoopCommandArmsCronJob`,
 `TestLoopCommandSelfPacedRunsNow`, `TestLoopCommandRejectsBadInput`,
 `TestLoopCommandReportsDisabledFeature`, `TestLoopCommandListsAndStopsJobs`,
-`TestScheduleWakeupArmsTheScheduler`, `TestLoopCommandSaysWhenItRounds`,
+`TestScheduleWakeupChangesTheArmedLoopsInterval`, `TestLoopCommandSaysWhenItRounds`,
 `TestLoopSchedulerPersistsNothing`,
 `TestAppAdoptsLoopSchedulerOnThePrimarySession`,
 `TestAppSkipsLoopToolsWhenTheFeatureIsOff`,
@@ -10014,3 +10014,39 @@ runs when a root count shows nodes are unreachable.
 
 Test: `TestBuildSessionTreeKeepsSessionsInAParentCycle`. The rebuild benchmark is
 unchanged at 1.0/4.1/18.4 ms for 500/2,000/10,000 sessions.
+
+### D568
+
+**A self-paced `/loop` re-arms itself; `schedule_wakeup` only changes the
+interval.**
+
+No upstream counterpart: `/loop`, `schedule_wakeup` and the cron tools are pier's
+own, so this is a design change and not a parity copy.
+
+Before this, a self-paced loop was a single one-shot wakeup. It fired once, the
+scheduler dropped it (`if !job.Recurring { continue }`), and nothing in the
+process could re-arm it: the loop continued only if the run itself called
+`schedule_wakeup` again. A run that finished without that call ended the loop
+silently, with no job, no error and no notice, which made `/loop <prompt>` behave
+like a single `/goal` prompt. That is not a discipline problem to be fixed with
+a stronger prompt note; the mechanism has to carry it.
+
+`SetWakeup` now marks the job `SelfPaced` with its `WakeupDelay`, and `fireDue`
+re-arms such a job at that interval instead of dropping it. A run therefore
+repeats without any tool call, and only `stop` ends the loop.
+
+`schedule_wakeup` follows: it calls `SetWakeupDelay`, which changes the next fire
+on the armed job and keeps its stored prompt, instead of arming a new job from the
+prompt it was passed. The prompt field stays accepted and optional, because a new
+job armed from a `/loop …` prompt would re-enter the slash command rather than
+the loop; the job's own prompt is the already-noted text. With no loop armed the
+tool reports that instead of starting one.
+
+`/loop <prompt>` now always arms the job, idle or busy, so the loop exists from
+the first run; a busy agent's first run waits in the scheduler as before (D537).
+`Postpone`, which exists for a busy delivery, pushes a self-paced job back in
+place rather than reviving a dropped one.
+
+Tests: `TestSelfPacedWakeupReArmsItself`,
+`TestScheduleWakeupChangesTheArmedLoopsInterval`,
+`TestLoopCommandSelfPacedRunsNow`, `TestLoopStopTakesSeveralIds`.
