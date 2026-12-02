@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D563)
+# Deliberate divergences from pi (D1–D564)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -9914,3 +9914,26 @@ one level closer to where the reference's `try` sits.
 
 Test: `TestProcessResponsesStreamFunctionCallAndErrors` (the "custom tool input
 that contradicts the streamed value" subtest).
+
+### D564
+
+**`BuildOpenAICompletionsParams` returns a grammar tool-input failure instead of
+panicking.**
+
+Reference: pi v1.7.0 (`fb0fe823`)
+`packages/ai/src/api/openai-completions.ts`, where `getGrammarToolInput`
+(`constrained-sampling.ts:169`) throws for a custom tool call whose argument is
+not a string, and the call site sits inside the stream's `try`.
+
+The port's converter reports that same failure with `panic(err)`, which the
+stream function recovers, so the streaming path was unaffected. But
+`BuildOpenAICompletionsParams` is a separate exported entry point whose signature
+is `(*OpenAICompletionsParams, error)`: a caller that builds a request body
+without streaming got an unrecovered panic from a transcript it cannot convert,
+where its sibling `ConvertAnthropicMessages` returns an error for the same class
+of failure. The builder now converts through a small wrapper that recovers the
+converter's panic into the error it already promises.
+
+Tests: `TestBuildOpenAICompletionsParamsReportsAGrammarInputError`;
+`TestProcessResponsesStreamFunctionCallAndErrors` still covers the streaming
+path.

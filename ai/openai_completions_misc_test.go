@@ -77,6 +77,27 @@ func TestBuildOpenAICompletionsParamsBasetenOffEffort(t *testing.T) {
 	}
 }
 
+// BuildOpenAICompletionsParams returns an error, so a transcript it cannot
+// convert must reach the caller as that error. The grammar tool-input helper
+// throws in the reference (constrained-sampling.ts getGrammarToolInput), and its
+// throw is caught by the stream's try/catch; the port let the panic through
+// convertMessages, so a caller of the builder got a crash instead of the error
+// the signature promises.
+func TestBuildOpenAICompletionsParamsReportsAGrammarInputError(t *testing.T) {
+	model := &Model{ID: "m", API: APIOpenAICompletions, Provider: "openai", BaseURL: "https://api.openai.com/v1"}
+	context := NormalizeContext(Context{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}},
+		&AssistantMessage{Content: ContentList{
+			ToolCall{ID: "c", Name: "custom_tool", Arguments: json.RawMessage(`{"input":7}`)},
+		}, StopReason: StopToolUse},
+	}})
+	_, err := BuildOpenAICompletionsParams(model, context, &OpenAICompletionsOptions{},
+		nil, CacheRetentionNone, map[string]string{"custom_tool": "input"})
+	if err == nil || !strings.Contains(err.Error(), "requires argument") {
+		t.Fatalf("err = %v, want the grammar tool input error", err)
+	}
+}
+
 // openai-completions.ts applyAnthropicCacheControl: with cacheControlFormat
 // "anthropic" and a retention other than none, the request marks the first
 // system/developer message, the last tool, and the last user/assistant/tool

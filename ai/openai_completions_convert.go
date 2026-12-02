@@ -21,6 +21,29 @@ func completionsToolSupport(compat ResolvedOpenAICompletionsCompat) TranscriptTo
 	return TranscriptToolSupportNone
 }
 
+// convertOpenAICompletionsMessages is ConvertOpenAICompletionsMessages for a
+// caller that can report a failure. The converter reports an unusable grammar
+// tool call with panic(err), the port's stand-in for the reference's throw, so
+// the error is recovered here: BuildOpenAICompletionsParams promises an error
+// and a library caller must not get a crash instead.
+func convertOpenAICompletionsMessages(
+	model *Model,
+	context TranscriptContext,
+	compat ResolvedOpenAICompletionsCompat,
+	options *ConvertCompletionsMessagesOptions,
+) (messages []OpenAIMessage, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			if failure, ok := recovered.(error); ok {
+				err = failure
+			} else {
+				err = JSRecoveredError(recovered)
+			}
+		}
+	}()
+	return ConvertOpenAICompletionsMessages(model, context, compat, options), nil
+}
+
 // ConvertOpenAICompletionsMessages converts a transcript to Chat Completions
 // wire messages (port of convertMessages).
 func ConvertOpenAICompletionsMessages(
@@ -556,9 +579,12 @@ func BuildOpenAICompletionsParams(model *Model, context TranscriptContext, optio
 		grammarToolInputProperties = CreateGrammarToolInputProperties(GetDeclaredTools(context.Messages), compat.SupportsOpenAIGrammarTools)
 	}
 	transcriptTools := ResolveTranscriptTools(context.Messages, completionsToolSupport(*compat))
-	messages := ConvertOpenAICompletionsMessages(model, context, *compat, &ConvertCompletionsMessagesOptions{
+	messages, convertErr := convertOpenAICompletionsMessages(model, context, *compat, &ConvertCompletionsMessagesOptions{
 		GrammarToolInputProperties: grammarToolInputProperties,
 	})
+	if convertErr != nil {
+		return nil, convertErr
+	}
 	cacheControl := getOpenAICompatCacheControl(*compat, cacheRetention)
 
 	params := &OpenAICompletionsParams{
