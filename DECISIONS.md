@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D587)
+# Deliberate divergences from pi (D1–D588)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10552,3 +10552,37 @@ so the marshalled credential has the same members as the reference's (a present
 design, exactly as the reference's does.
 
 Test: `TestAuthStorageDropsAnUnresolvableKey`.
+
+### D588
+
+**A catalog write keeps every sibling entry exactly as parsed.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/coding-agent/src/core/models-store.ts`
+`FileModelsStore` parses the file with `JSON.parse`, changes one provider and
+writes the whole parsed object back with `JSON.stringify`. Every other provider
+therefore survives untouched, including members and entry shapes the TypeScript
+interface does not declare: the interface is a compile-time type, not a decoder.
+
+Pier decoded all entries into the typed `ai.ModelsStoreEntry` and re-encoded
+them, which lost two things. A sibling's unknown member disappeared on the next
+write of any provider (an entry `{"models":[],"futureMember":{...}}` came back as
+`{"models":[]}`), and a sibling the typed decoder rejected (`{"models":"text"}`,
+or a non-object entry) failed the whole parse, so every write and delete returned
+a Go decode error and every read served an empty store.
+
+`storedModelsDoc` now keeps each provider's canonical JSON beside the decoded
+catalogs. A read decodes the entries it can and skips the rest, so a sibling
+that does not fit the struct no longer hides the others; a write replaces one
+provider's bytes, re-orders the new key through `jsnum.ObjectKeyOrder` when it is
+an array index (as assigning it to the parsed object does), and re-indents the
+document. A malformed file and a non-object top level still fail the write
+(D282), the tolerant read still serves an empty store for them, and a legacy
+`"models":null` is still repaired to `[]` on write (D271).
+
+A read still answers from the typed view, so an entry carrying a member the
+struct does not model decodes to that struct without the member, and an entry
+whose `models` is not an array reads as no catalog; the byte the next write
+stores is the file's own.
+
+Test: `TestFileModelsStoreWritePreservesUntouchedEntries`,
+`TestFileModelsStoreReadSkipsAnEntryItCannotType`.

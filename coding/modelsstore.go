@@ -126,71 +126,45 @@ func NewFileModelsStore(path string) *FileModelsStore {
 	return store
 }
 
-// parseStoredModels parses models-store.json, preserving provider order. A
-// malformed file or a non-object top level is an error, like the reference's
-// uncaught JSON.parse; callers must not treat it as an empty store and rewrite
-// the file (D282).
-func parseStoredModels(content *string) (storedModels, []string, error) {
-	data := storedModels{}
-	if content == nil || *content == "" {
-		return data, nil, nil
-	}
-	raw := []byte(StripBom(*content))
-	decoder := json.NewDecoder(strings.NewReader(string(raw)))
-	token, err := decoder.Token()
-	if err != nil {
-		return nil, nil, err
-	}
-	if token != json.Delim('{') {
-		return nil, nil, errors.New("Invalid models store: expected an object")
-	}
-	var order []string
-	for decoder.More() {
-		nameToken, err := decoder.Token()
-		if err != nil {
-			return nil, nil, err
-		}
-		name, ok := nameToken.(string)
-		if !ok {
-			return nil, nil, errors.New("Invalid models store: expected an object key")
-		}
-		var entryRaw json.RawMessage
-		if err := decoder.Decode(&entryRaw); err != nil {
-			return nil, nil, err
-		}
-		var entry ai.ModelsStoreEntry
-		if err := json.Unmarshal(entryRaw, &entry); err != nil {
-			return nil, nil, err
-		}
-		data[name] = &entry
-		order = append(order, name)
-	}
-	if token, err := decoder.Token(); err != nil || token != json.Delim('}') {
-		if err != nil {
-			return nil, nil, err
-		}
-		return nil, nil, errors.New("Invalid models store: expected the object to end")
-	}
-	// JSON.parse rejects trailing content; the decoder stops at the closing brace.
-	if _, err := decoder.Token(); err != io.EOF {
-		return nil, nil, errors.New("Invalid models store: unexpected content after the object")
-	}
-	// The reference re-parses and re-stringifies the file, so JSON.parse's
-	// enumeration order (array-index keys first, in numeric order) is what a
-	// write persists.
-	return data, jsnum.ObjectKeyOrder(order), nil
+// storedModelsDoc is the parsed file: every provider's own JSON, in the order a
+// re-stringify would emit. A read decodes the entries it models and skips the
+// rest; a write replaces one provider's bytes, so a sibling this port cannot
+// type or does not model survives unchanged, as it does through the reference's
+// read-modify-write of the whole parsed object (D588).
+type storedModelsDoc struct {
+	keys []string
+	raw  map[string]json.RawMessage
 }
 
-// marshalStoredModels renders models-store.json like JSON.stringify(data, null, 2).
-func marshalStoredModels(data storedModels, order []string) ([]byte, error) {
-	keys := observedKeyOrder(data, order)
+// entries decodes the catalogs this port models. An entry whose members do not
+// fit (a future shape, or a mistyped one) is absent from the typed view but
+// stays in raw, like the reference keeping the parsed object.
+func (d *storedModelsDoc) entries() storedModels {
+	data := storedModels{}
+	for _, key := range d.keys {
+		var entry ai.ModelsStoreEntry
+		if err := json.Unmarshal(d.raw[key], &entry); err != nil {
+			continue
+		}
+		data[key] = &entry
+	}
+	return data
+}
 
+// marshal renders the document like JSON.stringify(data, null, 2).
+func (d *storedModelsDoc) marshal() ([]byte, error) {
 	var builder strings.Builder
 	builder.WriteString("{")
-	for index, key := range keys {
-		if index > 0 {
+	written := 0
+	for _, key := range d.keys {
+		value, ok := d.raw[key]
+		if !ok {
+			continue
+		}
+		if written > 0 {
 			builder.WriteString(",")
 		}
+		written++
 		builder.WriteString("\n  ")
 		name, err := ai.MarshalJSON(key)
 		if err != nil {
@@ -198,21 +172,132 @@ func marshalStoredModels(data storedModels, order []string) ([]byte, error) {
 		}
 		builder.Write(name)
 		builder.WriteString(": ")
-		encoded, err := ai.MarshalJSON(data[key])
-		if err != nil {
-			return nil, err
-		}
 		var indented bytes.Buffer
-		if err := json.Indent(&indented, encoded, "  ", "  "); err != nil {
+		if err := json.Indent(&indented, value, "  ", "  "); err != nil {
 			return nil, err
 		}
 		builder.Write(indented.Bytes())
 	}
-	if len(keys) > 0 {
+	if len(d.keys) > 0 {
 		builder.WriteString("\n")
 	}
 	builder.WriteString("}")
 	return []byte(builder.String()), nil
+}
+
+// parseStoredModels parses models-store.json, preserving provider order. A
+// malformed file or a non-object top level is an error, like the reference's
+// uncaught JSON.parse; callers must not treat it as an empty store and rewrite
+// the file (D282).
+func parseStoredModels(content *string) (storedModels, []string, error) {
+	doc, err := parseStoredModelsDocument(content)
+	if err != nil {
+		return nil, nil, err
+	}
+	return doc.entries(), doc.keys, nil
+}
+
+// parseStoredModelsDocument parses the file for a read-modify-write.
+func parseStoredModelsDocument(content *string) (*storedModelsDoc, error) {
+	doc := &storedModelsDoc{raw: map[string]json.RawMessage{}}
+	if content == nil || *content == "" {
+		return doc, nil
+	}
+	raw := []byte(StripBom(*content))
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	token, err := decoder.Token()
+	if err != nil {
+		return nil, err
+	}
+	if token != json.Delim('{') {
+		return nil, errors.New("Invalid models store: expected an object")
+	}
+	for decoder.More() {
+		nameToken, err := decoder.Token()
+		if err != nil {
+			return nil, err
+		}
+		name, ok := nameToken.(string)
+		if !ok {
+			return nil, errors.New("Invalid models store: expected an object key")
+		}
+		var entryRaw json.RawMessage
+		if err := decoder.Decode(&entryRaw); err != nil {
+			return nil, err
+		}
+		entryRaw, err = canonicalStoredModelsEntry(entryRaw)
+		if err != nil {
+			return nil, err
+		}
+		if _, seen := doc.raw[name]; !seen {
+			doc.keys = append(doc.keys, name)
+		}
+		doc.raw[name] = entryRaw
+	}
+	if token, err := decoder.Token(); err != nil || token != json.Delim('}') {
+		if err != nil {
+			return nil, err
+		}
+		return nil, errors.New("Invalid models store: expected the object to end")
+	}
+	// JSON.parse rejects trailing content; the decoder stops at the closing brace.
+	if _, err := decoder.Token(); err != io.EOF {
+		return nil, errors.New("Invalid models store: unexpected content after the object")
+	}
+	// The reference re-parses and re-stringifies the file, so JSON.parse's
+	// enumeration order (array-index keys first, in numeric order) is what a
+	// write persists.
+	doc.keys = jsnum.ObjectKeyOrder(doc.keys)
+	return doc, nil
+}
+
+// canonicalStoredModelsEntry renders one provider's entry the way a re-stringify
+// would: canonical JavaScript JSON (which also repairs the legacy "models":null
+// this port wrote once, D271) with every other member kept as parsed, including
+// members no typed catalog models (D588).
+func canonicalStoredModelsEntry(entry json.RawMessage) (json.RawMessage, error) {
+	canonical, err := ai.MarshalJSON(entry)
+	if err != nil {
+		return nil, err
+	}
+	order, values, err := readJSONObjectOrdered(canonical)
+	if err != nil {
+		// Not an object: the reference keeps whatever value was there.
+		return canonical, nil
+	}
+	if models, ok := values["models"]; ok && string(bytes.TrimSpace(models)) == "null" {
+		values["models"] = json.RawMessage("[]")
+		return marshalOrderedObject(order, values), nil
+	}
+	return canonical, nil
+}
+
+// setProvider replaces or inserts one provider's catalog.
+func (d *storedModelsDoc) setProvider(providerID string, entry *ai.ModelsStoreEntry) error {
+	encoded, err := ai.MarshalJSON(cloneModelsStoreEntry(entry))
+	if err != nil {
+		return err
+	}
+	if _, exists := d.raw[providerID]; !exists {
+		// A new array-index name enumerates ahead of the ordinary keys that
+		// came first, exactly as assigning it to the parsed object does.
+		d.keys = jsnum.ObjectKeyOrder(append(d.keys, providerID))
+	}
+	d.raw[providerID] = encoded
+	return nil
+}
+
+// deleteProvider removes one provider's catalog.
+func (d *storedModelsDoc) deleteProvider(providerID string) {
+	delete(d.raw, providerID)
+	keys := make([]string, 0, len(d.keys))
+	for _, key := range d.keys {
+		if key != providerID {
+			keys = append(keys, key)
+		}
+	}
+	d.keys = keys
 }
 
 func (s *FileModelsStore) updateReadState(data storedModels, order []string, revision *string) {
@@ -329,14 +414,16 @@ func (s *FileModelsStore) Write(ctx context.Context, providerID string, entry *a
 	var latest storedModels
 	var latestOrder []string
 	_, err := s.storage.WithLockAsync(ctx, func(content *string) (LockResult, error) {
-		current, order, err := parseStoredModels(content)
+		doc, err := parseStoredModelsDocument(content)
 		if err != nil {
 			return LockResult{}, err
 		}
-		current[providerID] = cloneModelsStoreEntry(entry)
-		latest = current
-		latestOrder = appendProviderOrder(order, providerID)
-		encoded, err := marshalStoredModels(current, latestOrder)
+		if err := doc.setProvider(providerID, entry); err != nil {
+			return LockResult{}, err
+		}
+		latest = doc.entries()
+		latestOrder = doc.keys
+		encoded, err := doc.marshal()
 		if err != nil {
 			return LockResult{}, err
 		}
@@ -357,14 +444,14 @@ func (s *FileModelsStore) Delete(ctx context.Context, providerID string) error {
 	var latest storedModels
 	var latestOrder []string
 	_, err := s.storage.WithLockAsync(ctx, func(content *string) (LockResult, error) {
-		current, order, err := parseStoredModels(content)
+		doc, err := parseStoredModelsDocument(content)
 		if err != nil {
 			return LockResult{}, err
 		}
-		delete(current, providerID)
-		latest = current
-		latestOrder = removeProviderOrder(order, providerID)
-		encoded, err := marshalStoredModels(current, latestOrder)
+		doc.deleteProvider(providerID)
+		latest = doc.entries()
+		latestOrder = doc.keys
+		encoded, err := doc.marshal()
 		if err != nil {
 			return LockResult{}, err
 		}

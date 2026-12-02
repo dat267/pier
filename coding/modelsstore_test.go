@@ -321,6 +321,73 @@ func TestFileModelsStoreWriteRejectsMalformedAndNonObjectJSON(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.7.0 (fb0fe823), core/models-store.ts FileModelsStore.write
+// reads the file with JSON.parse, sets or deletes one provider and writes the
+// whole parsed object back with JSON.stringify. Every other provider is
+// therefore persisted exactly as parsed, including members and entry shapes this
+// port's typed ModelsStoreEntry does not model. Pier re-encoded every entry from
+// its typed view, so writing one provider silently dropped a sibling's unknown
+// member and every sibling entry it could not decode (D588).
+func TestFileModelsStoreWritePreservesUntouchedEntries(t *testing.T) {
+	const seed = `{"future":{"models":[],"futureMember":{"a":1}},"bad":{"models":"text"},"loose":"text","legacy":{"models":null,"checkedAt":1},"10":{"models":[]},"2":{"models":[]}}`
+	for _, tc := range []struct {
+		name string
+		op   func(*FileModelsStore) error
+		want string
+	}{
+		{
+			name: "write",
+			op: func(store *FileModelsStore) error {
+				return store.Write(ctxpkg.Background(), "added", &ai.ModelsStoreEntry{})
+			},
+			want: "{\n  \"2\": {\n    \"models\": []\n  },\n  \"10\": {\n    \"models\": []\n  },\n  \"future\": {\n    \"models\": [],\n    \"futureMember\": {\n      \"a\": 1\n    }\n  },\n  \"bad\": {\n    \"models\": \"text\"\n  },\n  \"loose\": \"text\",\n  \"legacy\": {\n    \"models\": [],\n    \"checkedAt\": 1\n  },\n  \"added\": {\n    \"models\": []\n  }\n}",
+		},
+		{
+			name: "delete",
+			op:   func(store *FileModelsStore) error { return store.Delete(ctxpkg.Background(), "bad") },
+			want: "{\n  \"2\": {\n    \"models\": []\n  },\n  \"10\": {\n    \"models\": []\n  },\n  \"future\": {\n    \"models\": [],\n    \"futureMember\": {\n      \"a\": 1\n    }\n  },\n  \"loose\": \"text\",\n  \"legacy\": {\n    \"models\": [],\n    \"checkedAt\": 1\n  }\n}",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "models-store.json")
+			if err := os.WriteFile(path, []byte(seed), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.op(NewFileModelsStore(path)); err != nil {
+				t.Fatal(err)
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(raw) != tc.want {
+				t.Fatalf("file =\n%s\nwant\n%s", raw, tc.want)
+			}
+		})
+	}
+}
+
+// Reference: pi v1.7.0 (fb0fe823), core/models-store.ts FileModelsStore.read
+// returns the parsed entry for the provider it was asked about. An entry that is
+// not a typed catalog (a future entry shape, or a mistyped member) is still a
+// parsed object there, and it does not affect any other provider. Pier's parser
+// failed the whole file on one such entry, so the tolerant reload replaced the
+// snapshot with an empty store and every other provider disappeared (D588).
+func TestFileModelsStoreReadSkipsAnEntryItCannotType(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "models-store.json")
+	if err := os.WriteFile(path, []byte(`{"good":{"models":[],"checkedAt":7},"bad":{"models":"text"},"loose":"text"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := NewFileModelsStore(path)
+	entry, err := store.Read(ctxpkg.Background(), "good")
+	if err != nil || entry == nil || entry.CheckedAt == nil || *entry.CheckedAt != 7 {
+		t.Fatalf("good = %+v, %v; want the sibling to survive an untyped entry", entry, err)
+	}
+	if entry, err := store.Read(ctxpkg.Background(), "bad"); err != nil || entry != nil {
+		t.Fatalf("bad = %+v, %v; want no typed catalog", entry, err)
+	}
+}
+
 // failingLockBackend fails every locked operation.
 type failingLockBackend struct{ err error }
 
