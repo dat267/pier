@@ -736,6 +736,26 @@ func (r *TranscriptRenderer) renderSessionItems(items []RenderSessionItem, updat
 		assistant, isAssistant := item.Message.(*ai.AssistantMessage)
 		if isAssistant {
 			r.AddMessageToChat(item.Message, populateHistory)
+			// A replay names the abort's retry count like the live run did, on a
+			// copy: the stored message is the agent's.
+			notice := runEndNotice(assistant)
+			if assistant.StopReason == ai.StopAborted {
+				errorMessage := "Operation aborted"
+				retryAttempt := 0
+				if r.Session != nil {
+					retryAttempt = r.Session.GetRetryAttempt()
+				}
+				if retryAttempt > 0 {
+					suffix := "s"
+					if retryAttempt == 1 {
+						suffix = ""
+					}
+					errorMessage = "Aborted after " + strconv.Itoa(retryAttempt) + " retry attempt" + suffix
+				}
+				copied := *assistant
+				copied.ErrorMessage = &errorMessage
+				notice = runEndNotice(&copied)
+			}
 			for _, content := range assistant.Content {
 				toolCall, ok := content.(ai.ToolCall)
 				if !ok {
@@ -768,33 +788,19 @@ func (r *TranscriptRenderer) renderSessionItems(items []RenderSessionItem, updat
 				component.SetOutputPad(r.Display.OutputPad)
 				r.Chat.AddChild(component)
 
-				if assistant.StopReason == ai.StopAborted || assistant.StopReason == ai.StopError {
-					errorMessage := "Error"
-					if assistant.StopReason == ai.StopAborted {
-						retryAttempt := 0
-						if r.Session != nil {
-							retryAttempt = r.Session.GetRetryAttempt()
-						}
-						if retryAttempt > 0 {
-							suffix := "s"
-							if retryAttempt == 1 {
-								suffix = ""
-							}
-							errorMessage = "Aborted after " + strconv.Itoa(retryAttempt) + " retry attempt" + suffix
-						} else {
-							errorMessage = "Operation aborted"
-						}
-					} else if assistant.ErrorMessage != nil && *assistant.ErrorMessage != "" {
-						errorMessage = *assistant.ErrorMessage
-					}
-					component.UpdateResult(&SortToolResultContent{
-						Content: []ToolResultContent{{Type: "text", Text: errorMessage}},
-						IsError: true,
-					}, false)
+				if notice != "" {
+					// D572: the call never returned, so the frame settles as failed
+					// with no output and the run's notice follows it below.
+					component.UpdateResult(&SortToolResultContent{IsError: true}, false)
 				} else {
 					renderedPendingTools[toolCall.ID] = component
 					r.goalActions.start(toolCall.Name, toolCall.ID, toolCall.Arguments)
 				}
+			}
+			if notice != "" && assistantHasToolCalls(assistant) {
+				theme := ActiveTheme()
+				r.Chat.AddChild(tui.NewSpacer(1))
+				r.Chat.AddChild(tui.NewText(theme.Fg("error", notice), 1, 0, nil))
 			}
 			if assistant.StopReason != ai.StopAborted && assistant.StopReason != ai.StopError {
 				if miss, ok := cacheMisses[assistant]; ok {

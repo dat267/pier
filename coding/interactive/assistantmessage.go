@@ -417,36 +417,52 @@ func (c *AssistantMessageComponent) UpdateContent(message *ai.AssistantMessage, 
 		}
 	}
 
-	hasToolCalls := slices.ContainsFunc(blocks, func(block ai.Content) bool {
-		_, ok := block.(ai.ToolCall)
-		return ok
-	})
+	hasToolCalls := assistantHasToolCalls(message)
 	c.hasToolCalls = hasToolCalls
 
-	stopReason := message.StopReason
-	switch {
-	case stopReason == "length":
+	if message.StopReason == ai.StopLength {
 		c.contentContainer.AddChild(tui.NewSpacer(1))
 		c.contentContainer.AddChild(tui.NewText(theme.Fg("error", "Response was truncated before completion."), c.outputPad, 0, nil))
-	case !hasToolCalls && stopReason == "aborted":
-		abortMessage := "Operation aborted"
-		if message.ErrorMessage != nil && *message.ErrorMessage != "" && *message.ErrorMessage != "Request was aborted" {
-			abortMessage = tui.SanitizeUntrustedText(*message.ErrorMessage)
+	} else if !hasToolCalls {
+		// A message with a tool call leaves the failure to the transcript (D572):
+		// the frames it drew and the run's notice are separate components.
+		if notice := runEndNotice(message); notice != "" {
+			c.contentContainer.AddChild(tui.NewSpacer(1))
+			c.contentContainer.AddChild(tui.NewText(theme.Fg("error", notice), c.outputPad, 0, nil))
 		}
-		c.contentContainer.AddChild(tui.NewSpacer(1))
-		c.contentContainer.AddChild(tui.NewText(theme.Fg("error", abortMessage), c.outputPad, 0, nil))
-	case !hasToolCalls && stopReason == "error":
-		errorMessage := "Unknown error"
-		if message.ErrorMessage != nil && *message.ErrorMessage != "" {
-			errorMessage = tui.SanitizeUntrustedText(*message.ErrorMessage)
-		}
-		c.contentContainer.AddChild(tui.NewSpacer(1))
-		c.contentContainer.AddChild(tui.NewText(theme.Fg("error", "Error: "+errorMessage), c.outputPad, 0, nil))
 	}
 	// The content lives in contentContainer; bump the outer revision so a parent
 	// that skips unchanged versioned children re-renders this message.
 	c.Container.MarkDirty()
 	c.SetMarkdownPreparation(c.markdownPreparation)
+}
+
+// assistantHasToolCalls reports whether a message carries a tool call, which is
+// what decides where a failed run's notice goes (D572).
+func assistantHasToolCalls(message *ai.AssistantMessage) bool {
+	return slices.ContainsFunc(message.Content, func(block ai.Content) bool {
+		_, ok := block.(ai.ToolCall)
+		return ok
+	})
+}
+
+// runEndNotice is the line a run that was aborted or failed shows, and the empty
+// string for any other stop. The dispatcher fills ErrorMessage with the abort
+// wording, so the retry count appears wherever the notice does.
+func runEndNotice(message *ai.AssistantMessage) string {
+	switch message.StopReason {
+	case ai.StopAborted:
+		if message.ErrorMessage != nil && *message.ErrorMessage != "" && *message.ErrorMessage != "Request was aborted" {
+			return tui.SanitizeUntrustedText(*message.ErrorMessage)
+		}
+		return "Operation aborted"
+	case ai.StopError:
+		if message.ErrorMessage != nil && *message.ErrorMessage != "" {
+			return "Error: " + tui.SanitizeUntrustedText(*message.ErrorMessage)
+		}
+		return "Error: Unknown error"
+	}
+	return ""
 }
 
 // trimmedNonEmpty mirrors upstream's `text.trim()` truthiness, i.e. the JS

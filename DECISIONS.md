@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D571)
+# Deliberate divergences from pi (D1–D572)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10177,3 +10177,33 @@ Tests: `TestLoopSchedulerRemove`, `TestLoopSchedulerCap`,
 `TestLoopStopTakesSeveralIds`, `TestLoopListKeepsEachJobOnOneRow`,
 `TestLoopCommandArgumentCompletions`,
 `TestSessionReplacementDropsScheduledLoops`.
+
+### D572
+
+**A run that dies mid tool call reports its failure beside the frame, not as the
+call's output.**
+
+Upstream (`pi` v1.7.0, `fb0fe823`): `assistant-message.ts` suppresses a run's
+aborted/error notice when the message carries a tool call, on the grounds that
+"tool execution components show the error", and `interactive-mode.ts` settles
+each pending frame with `updateResult({content: [{type: "text", text:
+errorMessage}], isError: true})`.
+
+That draws the provider's or the abort's wording in `toolOutput` inside the
+call's frame, so `A service behind this endpoint returned an invalid response.
+Retry shortly.` reads like something the command printed, at the tail of output
+the command never finished producing. Only the frame's `toolErrorBg` background
+marks it as a failure, and for the shell frame that background is the whole
+signal.
+
+The reason belongs to the run, not to the call. `EventDispatcher.handleMessageEnd`
+and the replay path in `TranscriptRenderer` now settle the abandoned frames with
+an empty error result, so each shows as failed with no output, and then add the
+notice as an ordinary error line under them, the way every other run failure
+prints. `runEndNotice` and `assistantHasToolCalls` are shared by the message
+component, the dispatcher and the replay, so the three agree on the wording and
+on when the component itself draws it.
+
+Tests: `TestAFailedRunReportsItsErrorBesideTheToolFrame`,
+`TestTranscriptToolCalls`, `TestAssistantMessageStopNotices`,
+`TestCancelledProviderRendersOneAbortNotice`.

@@ -541,6 +541,56 @@ func TestAbortedMessageDisplayDoesNotMutateTheEventMessage(t *testing.T) {
 	}
 }
 
+// D572: a run that dies mid tool call leaves a frame whose call never returned
+// an outcome. The reason belongs to the run, not to the call's output, so the
+// frame settles as failed with no output and the reason prints as an ordinary
+// error line under it instead of reading like something the command printed.
+func TestAFailedRunReportsItsErrorBesideTheToolFrame(t *testing.T) {
+	ptrString := func(value string) *string { return &value }
+	for _, testCase := range []struct {
+		name    string
+		reason  ai.StopReason
+		message *string
+		notice  string
+	}{
+		{"error", ai.StopError, ptrString("A service behind this endpoint returned an invalid response. Retry shortly."),
+			"Error: A service behind this endpoint returned an invalid response. Retry shortly."},
+		{"aborted", ai.StopAborted, nil, "Operation aborted"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			dispatcher, _, transcript, _ := newEventTestDispatcher(t)
+			assistant := &ai.AssistantMessage{
+				Content: ai.ContentList{
+					ai.TextContent{Text: "checking"},
+					ai.ToolCall{ID: "c1", Name: "bash", Arguments: json.RawMessage(`{"command":"ls"}`)},
+				},
+				StopReason:   testCase.reason,
+				ErrorMessage: testCase.message,
+			}
+			dispatcher.HandleEvent(&coding.SessionEvent{Type: coding.SessionMessageStart, Agent: agentEvent("message_start", assistant)})
+			// The stream died before the call ran, so nothing was pending.
+			dispatcher.HandleEvent(&coding.SessionEvent{Type: coding.SessionMessageEnd, Agent: agentEvent("message_end", assistant)})
+
+			if lines := strings.Join(renderChat(t, transcript.Chat), "\n"); !strings.Contains(lines, testCase.notice) {
+				t.Fatalf("the run's failure is not an ordinary error line: %q", lines)
+			}
+			// The call the failed message carried still gets its frame, drawn
+			// before the notice and settled as failed with no output.
+			children := transcript.Chat.Children
+			tool, ok := children[len(children)-3].(*ToolExecutionComponent)
+			if !ok || tool.result == nil || !tool.result.IsError {
+				t.Fatalf("the failed call's frame = %#v", children[len(children)-3])
+			}
+			if output := GetTextOutput(tool.result, false); output != "" {
+				t.Fatalf("the run's error was put in the frame as output: %q", output)
+			}
+			if _, ok := children[len(children)-1].(*tui.Text); !ok {
+				t.Fatalf("the notice is not the transcript's last child: %T", children[len(children)-1])
+			}
+		})
+	}
+}
+
 // A displaced call's end event carries a handle, not an outcome: the dispatcher
 // must keep the frame pending (so the call's later updates still land) and must
 // not treat the handle as the result. A real end finalizes it.

@@ -328,6 +328,16 @@ func TestTranscriptToolCalls(t *testing.T) {
 	if !strings.Contains(lines, "Aborted after 2 retry attempts") {
 		t.Fatalf("aborted notice = %q", lines)
 	}
+	// D572: the reason is the run's failure, drawn under the frame, never the
+	// call's output. A replay must place it exactly where the live run did.
+	children := renderer.Chat.Children
+	if _, ok := children[len(children)-1].(*tui.Text); !ok {
+		t.Fatalf("the notice is not the transcript's last child: %T", children[len(children)-1])
+	}
+	tool, ok := children[len(children)-3].(*ToolExecutionComponent)
+	if !ok || tool.result == nil || !tool.result.IsError || GetTextOutput(tool.result, false) != "" {
+		t.Fatalf("the replayed frame = %#v, want a failed frame with no output", children[len(children)-3])
+	}
 
 	// An errored assistant renders the error message.
 	errorMessage := "boom"

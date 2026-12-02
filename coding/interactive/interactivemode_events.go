@@ -503,8 +503,8 @@ func (d *EventDispatcher) handleMessageEnd(event *coding.SessionEvent) {
 	// session, which read and persist it from another goroutine, so the notice
 	// goes on a shallow copy instead of the event message.
 	display := assistant
-	errorMessage := ""
 	if assistant.StopReason == ai.StopAborted {
+		errorMessage := "Operation aborted"
 		retryAttempt := 0
 		if d.Session != nil {
 			retryAttempt = d.Session.RetryAttempt()
@@ -515,8 +515,6 @@ func (d *EventDispatcher) handleMessageEnd(event *coding.SessionEvent) {
 				suffix = ""
 			}
 			errorMessage = "Aborted after " + strconv.Itoa(retryAttempt) + " retry attempt" + suffix
-		} else {
-			errorMessage = "Operation aborted"
 		}
 		copied := *assistant
 		copied.ErrorMessage = &errorMessage
@@ -524,21 +522,22 @@ func (d *EventDispatcher) handleMessageEnd(event *coding.SessionEvent) {
 	}
 	d.streamingComponent.UpdateContent(display, false)
 
-	if assistant.StopReason == ai.StopAborted || assistant.StopReason == ai.StopError {
-		if errorMessage == "" {
-			if assistant.ErrorMessage != nil && *assistant.ErrorMessage != "" {
-				errorMessage = *assistant.ErrorMessage
-			} else {
-				errorMessage = "Error"
-			}
-		}
+	if notice := runEndNotice(display); notice != "" {
+		// D572: the call never returned an outcome, so the reason is the run's
+		// failure, not the call's output. Every tool call the failed message
+		// carries still gets its frame, settled as failed with no output, and the
+		// notice prints under them, like every other run failure. A replay draws
+		// the same frames from the same message.
+		d.syncToolCallComponents(assistant)
 		for _, component := range d.pendingTools {
-			component.UpdateResult(&SortToolResultContent{
-				Content: []ToolResultContent{{Type: "text", Text: errorMessage}},
-				IsError: true,
-			}, false)
+			component.UpdateResult(&SortToolResultContent{IsError: true}, false)
 		}
 		d.pendingTools = map[string]*ToolExecutionComponent{}
+		if d.Transcript != nil && assistantHasToolCalls(display) {
+			theme := ActiveTheme()
+			d.Transcript.Chat.AddChild(tui.NewSpacer(1))
+			d.Transcript.Chat.AddChild(tui.NewText(theme.Fg("error", notice), 1, 0, nil))
+		}
 	} else {
 		// The streamed arguments may still be partial (they update per delta);
 		// the final message carries the complete values.
