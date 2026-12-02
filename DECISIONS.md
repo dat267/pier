@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D572)
+# Deliberate divergences from pi (D1–D573)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10164,10 +10164,10 @@ with one loop it is gone: `LoopScheduler` holds `*LoopJob`, and the API is
 ids anywhere. `Count()` still reports 0 or 1 for the divider, and
 `loopJobID` is deleted with the cap and `errLoopCapReached`.
 
-The two entry points differ on purpose. `Add`, the interval form, refuses while
-a loop is armed (`errLoopActive`), because a second timed schedule is a mistake
-worth reporting. `SetSelfPaced`, the `/loop <prompt>` form, replaces the armed
-loop, because typing a new prompt means that prompt. `/loop finish` takes no
+Both entry points retune the armed loop rather than arming a second one (D573):
+`Add`, the interval form, replaces its interval and prompt, and `SetSelfPaced`,
+the `/loop <prompt>` form, replaces it with a self-paced one, because typing a
+new prompt means that prompt. A loop the user is finishing is left alone. `/loop finish` takes no
 ids, so the completion menu offers no ids either, and text after `finish` is a
 prompt.
 
@@ -10207,3 +10207,28 @@ on when the component itself draws it.
 Tests: `TestAFailedRunReportsItsErrorBesideTheToolFrame`,
 `TestTranscriptToolCalls`, `TestAssistantMessageStopNotices`,
 `TestCancelledProviderRendersOneAbortNotice`.
+
+### D573
+
+**A schedule retunes the running loop, and the divider says "loop", not "1 loop".**
+
+No upstream counterpart: `/loop` is pier-only.
+
+The agent could not correct a cadence it had started. `Add` refused while a loop
+was armed (`errLoopActive`), so turning a two-hour maintenance pass into a
+one-minute one meant the user running `/loop finish` and asking again, which also
+threw away the loop's history of runs. A second schedule now retunes the one slot
+instead: the interval, the prompt and the age window are the new ones, re-armed
+from now, and the old cadence and prompt are gone. The loop is still never
+stopped from a tool: a loop the user is finishing is refused
+(`errLoopFinishing`), because it fires no further run and a retune would undo the
+finish. `errLoopActive` is deleted, and `SetSelfPaced` states the same rule.
+
+The divider label follows. `LoopScheduler.Count()` still reports 0 or 1 for the
+wiring that drops the loop when the feature is turned off, but the lower divider
+prints `loop` with no number: a count that cannot pass one read like a tally that
+could.
+
+Tests: `TestLoopSchedulerRetunesTheRunningLoop`, `TestLoopToolRetunesTheArmedLoop`,
+`TestLoopSchedulerRemove`, `TestLoopSchedulerCap`,
+`TestEditorLowerDividerCountsBackgroundCalls`.

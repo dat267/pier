@@ -922,12 +922,16 @@ func (w *CommandWiring) HandleLoopCommand(args string) {
 		w.showError("Scheduling is not available in this session.")
 		return
 	}
+	verb := "Loop started"
+	if scheduler.Count() > 0 {
+		verb = "Loop retuned"
+	}
 	job, err := scheduler.Add(interval, prompt, w.LoopMaxAge)
 	if err != nil {
 		w.showError(err.Error())
 		return
 	}
-	w.showStatus("Loop started (" + job.HumanSchedule + ").")
+	w.showStatus(verb + " (" + job.HumanSchedule + ").")
 }
 
 // listLoops shows the session's loop: its schedule, next run and prompt.

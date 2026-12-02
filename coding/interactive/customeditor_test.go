@@ -218,10 +218,11 @@ func TestCustomEditorRunsTheFirstRegisteredAction(t *testing.T) {
 	}
 }
 
-// D537, D538: the counts of scheduled loops and backgrounded calls sit in the
-// editor's lower divider, just above the footer, which no longer carries them.
-// The divider stays plain when there are none, and the counts read in full
-// there: the divider is not cut to share the footer's width.
+// D537, D538, D573: the running loop and the count of backgrounded calls sit in
+// the editor's lower divider, just above the footer, which no longer carries
+// them. The divider stays plain when there are none, and the labels read in full
+// there: the divider is not cut to share the footer's width. The loop reads
+// "loop", with no count, because one loop runs at a time.
 func TestEditorLowerDividerCountsBackgroundCalls(t *testing.T) {
 	newRendererTestTheme(t)
 	keybindings := NewAppKeybindingsManager(nil, "")
@@ -237,8 +238,8 @@ func TestEditorLowerDividerCountsBackgroundCalls(t *testing.T) {
 		{0, 0, strings.Repeat("─", 50), 50},
 		{0, 1, "── 1 background " + strings.Repeat("─", 34), 50},
 		{0, 3, "── 3 background " + strings.Repeat("─", 34), 50},
-		{2, 0, "── 2 loops " + strings.Repeat("─", 39), 50},
-		{1, 1, "── 1 loop · 1 background " + strings.Repeat("─", 25), 50},
+		{1, 0, "── loop " + strings.Repeat("─", 42), 50},
+		{1, 1, "── loop · 1 background " + strings.Repeat("─", 27), 50},
 		// Too narrow for the label: the plain divider, never a cut one.
 		{1, 1, strings.Repeat("─", 20), 20},
 	} {
@@ -258,7 +259,7 @@ func TestEditorLowerDividerLabelTakesTheBorderColor(t *testing.T) {
 		NewAppKeybindingsManager(nil, ""), CustomEditorOptions{})
 	editor.LoopCount = func() int { return 1 }
 	lines := editor.Render(30)
-	if got, want := lines[len(lines)-1], "<── 1 loop "+strings.Repeat("─", 20)+">"; got != want {
+	if got, want := lines[len(lines)-1], "<── loop "+strings.Repeat("─", 22)+">"; got != want {
 		t.Fatalf("lower divider = %q, want %q", got, want)
 	}
 }

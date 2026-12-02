@@ -3,7 +3,9 @@ package coding
 // The recurring-prompt scheduler behind /loop: one prompt that fires every
 // interval for as long as the session stays open. A session runs at most one
 // loop, so the scheduler holds a single job slot rather than a list: nothing has
-// to be told apart from anything else, and there is no id to pass back.
+// to be told apart from anything else, and there is no id to pass back. A second
+// schedule retunes that slot, so a cadence can be corrected without ending the
+// loop (D573).
 
 import (
 	"errors"
@@ -58,10 +60,11 @@ func errSchedulerStopped() error {
 	return errors.New("the session is closed, so no prompt can be scheduled")
 }
 
-// errLoopActive reports a schedule attempt while one loop already runs: a second
-// would compete for the same agent, so the user finishes the first one.
-func errLoopActive() error {
-	return errors.New("a loop is already running; /loop finish ends it after its current run")
+// errLoopFinishing reports a schedule attempt on a loop the user is finishing: it
+// fires no further run, so there is no cadence left to retune, and reviving it
+// would undo the user's finish.
+func errLoopFinishing() error {
+	return errors.New("the loop is finishing after its current run; start a new one once it ends")
 }
 
 // LoopScheduler owns the session's loop. A fired prompt is handed to the enqueue
@@ -136,8 +139,10 @@ func (s *LoopScheduler) Stop() {
 // by "every N".
 const minLoopInterval = time.Minute
 
-// Add starts a loop that repeats prompt every interval, replacing nothing: one
-// loop runs at a time, so an existing one is reported rather than overwritten.
+// Add starts a loop that repeats prompt every interval. A loop already armed is
+// retuned in place rather than reported: one loop runs at a time, so the new
+// interval and prompt are what that loop runs (D573). The loop is never stopped
+// by this: a loop the user is finishing stays finishing.
 // A non-positive or sub-minute interval is an error.
 func (s *LoopScheduler) Add(interval time.Duration, prompt string, maxAge time.Duration) (LoopJob, error) {
 	if interval < minLoopInterval {
@@ -149,8 +154,8 @@ func (s *LoopScheduler) Add(interval time.Duration, prompt string, maxAge time.D
 	if s.stopped {
 		return LoopJob{}, errSchedulerStopped()
 	}
-	if s.job != nil {
-		return LoopJob{}, errLoopActive()
+	if s.job != nil && s.job.Finishing {
+		return LoopJob{}, errLoopFinishing()
 	}
 	s.job = &LoopJob{
 		Prompt:        prompt,
@@ -165,9 +170,9 @@ func (s *LoopScheduler) Add(interval time.Duration, prompt string, maxAge time.D
 }
 
 // SetSelfPaced starts the self-paced loop: its next run is due after delay, and
-// it re-arms itself at that interval thereafter. /loop owns this entry point, so
-// an existing loop is replaced rather than refused: the user typing a new /loop
-// means the new one.
+// it re-arms itself at that interval thereafter. /loop owns this entry point; like
+// Add, it replaces the armed loop, because a new /loop means the new one (D573).
+// It does not replace a loop the user is finishing, whose last run is in flight.
 func (s *LoopScheduler) SetSelfPaced(delay time.Duration, prompt string) (LoopJob, error) {
 	now := s.now()
 	s.mu.Lock()

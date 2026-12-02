@@ -171,6 +171,35 @@ func TestScheduleWakeupClampsDelay(t *testing.T) {
 	}
 }
 
+// D573: the agent retunes the loop it started. A loop call while one is armed
+// replaces its interval and prompt instead of failing, so a user asking for a
+// different cadence does not have to finish the loop and start it again. The tool
+// still cannot stop the loop.
+func TestLoopToolRetunesTheArmedLoop(t *testing.T) {
+	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
+	scheduler := NewLoopScheduler(func() time.Time { return clock }, nil)
+	defer scheduler.Stop()
+	tools := LoopTools(LoopToolOptions{Scheduler: scheduler, MaxAge: time.Hour})
+	if text, isError := callLoopTool(t, tools, "loop", `{"interval":"2h","prompt":"maintenance"}`); isError {
+		t.Fatalf("the first loop failed: %s", text)
+	}
+	clock = clock.Add(time.Minute)
+	text, isError := callLoopTool(t, tools, "loop", `{"interval":"1m","prompt":"maintenance, every minute"}`)
+	if isError {
+		t.Fatalf("retuning the armed loop failed: %s", text)
+	}
+	if want := "Loop retuned (Every 1 minute). /loop list shows it and /loop finish ends it."; text != want {
+		t.Fatalf("retune said %q, want %q", text, want)
+	}
+	job, armed := scheduler.Job()
+	if !armed || job.Interval != time.Minute || job.Prompt != "maintenance, every minute" {
+		t.Fatalf("loop = %+v (%v), want the retuned one", job, armed)
+	}
+	if !job.NextFire.Equal(clock.Add(time.Minute)) {
+		t.Fatalf("retune fires at %v, want one minute from the call", job.NextFire)
+	}
+}
+
 // D568: the /loop job is armed by /loop and re-arms itself, so the loop tool
 // cannot pace or stop it. A tool call that tries leaves the armed loop alone:
 // only /loop finish ends it.

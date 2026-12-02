@@ -237,8 +237,8 @@ func TestLoopSchedulerRecurringStays(t *testing.T) {
 	}
 }
 
-// One loop runs at a time: a second schedule is refused rather than overwriting
-// the loop the user already has going, and Clear is how it ends.
+// One loop runs at a time: a second schedule retunes the loop the user already
+// has going instead of arming a second one (D573), and Clear is how it ends.
 func TestLoopSchedulerRemove(t *testing.T) {
 	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, nil)
@@ -246,12 +246,12 @@ func TestLoopSchedulerRemove(t *testing.T) {
 	if _, err := scheduler.Add(24*time.Hour, "morning", 0); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
-	if _, err := scheduler.Add(time.Hour, "afternoon", 0); err == nil {
-		t.Fatal("a second loop was accepted while one was running")
+	if _, err := scheduler.Add(time.Hour, "afternoon", 0); err != nil {
+		t.Fatalf("retuning the armed loop was refused: %v", err)
 	}
 	job, ok := scheduler.Job()
-	if !ok || job.Prompt != "morning" {
-		t.Fatalf("loop = %+v (%v), want the first one still armed", job, ok)
+	if !ok || job.Prompt != "afternoon" || job.Interval != time.Hour {
+		t.Fatalf("loop = %+v (%v), want the retuned one", job, ok)
 	}
 	scheduler.Clear()
 	if _, ok := scheduler.Job(); ok {
@@ -334,8 +334,8 @@ func TestLoopSchedulerRejectsBadSchedules(t *testing.T) {
 	}
 }
 
-// A session runs one loop, so there is no cap to reach: the second attempt is
-// refused by presence, not by a limit of N.
+// A session runs one loop, so there is no cap to reach: an attempt while one is
+// armed retunes it rather than being refused by a limit of N (D573).
 func TestLoopSchedulerCap(t *testing.T) {
 	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, nil)
@@ -343,11 +343,62 @@ func TestLoopSchedulerCap(t *testing.T) {
 	if _, err := scheduler.Add(24*time.Hour, "x", 0); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
-	if _, err := scheduler.Add(24*time.Hour, "x", 0); err == nil {
-		t.Fatal("a second loop was accepted; only one runs at a time")
+	if _, err := scheduler.Add(time.Minute, "y", 0); err != nil {
+		t.Fatalf("a retune was refused: %v", err)
 	}
 	if count := scheduler.Count(); count != 1 {
 		t.Fatalf("count = %d, want 1", count)
+	}
+}
+
+// D573: the agent retunes the loop it started instead of asking the user to
+// finish it and start again. Add on an armed loop replaces the interval and the
+// prompt, keeps the one slot and re-arms from now; the old cadence and prompt are
+// gone. A loop the user is finishing is left alone: an override cannot undo the
+// finish and leave a loop the user ended running.
+func TestLoopSchedulerRetunesTheRunningLoop(t *testing.T) {
+	now := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
+	clock := now
+	var fired []string
+	scheduler := NewLoopScheduler(func() time.Time { return clock }, func(prompt string) {
+		fired = append(fired, prompt)
+	})
+	defer scheduler.Stop()
+	if _, err := scheduler.Add(2*time.Hour, "maintenance, every 2 hours", 0); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	clock = now.Add(10 * time.Minute)
+	if _, err := scheduler.Add(time.Minute, "maintenance, every minute", 0); err != nil {
+		t.Fatalf("retuning the armed loop was refused: %v", err)
+	}
+	job, armed := scheduler.Job()
+	if !armed || job.Interval != time.Minute || job.Prompt != "maintenance, every minute" {
+		t.Fatalf("loop = %+v (%v), want one every minute with the new prompt", job, armed)
+	}
+	if !job.NextFire.Equal(clock.Add(time.Minute)) || !job.CreatedAt.Equal(clock) {
+		t.Fatalf("retune left next=%v created=%v, want it re-armed from now", job.NextFire, job.CreatedAt)
+	}
+
+	// The new cadence is the one that fires, once, with the new prompt.
+	clock = clock.Add(time.Minute)
+	scheduler.fireDue()
+	if len(fired) != 1 || fired[0] != "maintenance, every minute" {
+		t.Fatalf("fired = %v, want the new prompt once", fired)
+	}
+
+	// The user's finish wins: a retune while the last run is settling changes
+	// nothing, so the loop still ends.
+	if deferred, ok := scheduler.Finish(); !ok || !deferred {
+		t.Fatalf("Finish on the running loop = (%v, %v), want it to wait for the run", deferred, ok)
+	}
+	if _, err := scheduler.Add(time.Second*30, "again", 0); err == nil {
+		t.Fatal("a sub-minute retune was accepted")
+	}
+	if _, err := scheduler.Add(time.Minute, "again", 0); err == nil {
+		t.Fatal("a finishing loop was retuned and left running")
+	}
+	if job, armed := scheduler.Job(); !armed || !job.Finishing || job.Prompt != "maintenance, every minute" {
+		t.Fatalf("loop = %+v (%v), want it still finishing", job, armed)
 	}
 }
 

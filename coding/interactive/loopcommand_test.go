@@ -183,19 +183,22 @@ func TestLoopCommandListsAndStopsJobs(t *testing.T) {
 	if failure != "" {
 		t.Fatalf("unexpected error: %s", failure)
 	}
-	// One loop runs at a time, so a second schedule is refused rather than
-	// replacing the one the user already has going.
+	// One loop runs at a time, so a second schedule retunes the loop the user
+	// already has going instead of arming another (D573).
 	failure = ""
 	wiring.HandleLoopCommand("1h summarize the logs")
-	if failure == "" {
-		t.Fatal("a second loop was accepted while one was running")
+	if failure != "" {
+		t.Fatalf("retuning the loop failed: %s", failure)
 	}
-	if job, armed := scheduler.Job(); !armed || job.Prompt != "check the deploy" {
-		t.Fatalf("loop = %+v (%v), want the first one still armed", job, armed)
+	if status != "Loop retuned (Every 1 hour)." {
+		t.Fatalf("retune status = %q", status)
+	}
+	if job, armed := scheduler.Job(); !armed || job.Prompt != "summarize the logs" || job.Interval != time.Hour {
+		t.Fatalf("loop = %+v (%v), want the retuned one", job, armed)
 	}
 
 	wiring.HandleLoopCommand("list")
-	for _, want := range []string{"check the deploy", "Every 5 minutes"} {
+	for _, want := range []string{"summarize the logs", "Every 1 hour"} {
 		if !strings.Contains(status, want) {
 			t.Fatalf("list lacks %q:\n%s", want, status)
 		}
@@ -239,8 +242,6 @@ func TestLoopCommandUsesTheTypedInterval(t *testing.T) {
 		"90m slow":            90 * time.Minute,
 		"1d water the plants": 24 * time.Hour,
 	} {
-		// One loop at a time, so each case starts from an empty slot.
-		scheduler.Clear()
 		wiring.HandleLoopCommand(input)
 		job, armed := scheduler.Job()
 		if !armed {
@@ -265,7 +266,6 @@ func TestLoopListNamesTheDayOfALaterRun(t *testing.T) {
 	var status string
 	wiring := &CommandWiring{LoopScheduler: scheduler, OnLoopPrompt: func(string) {},
 		ShowStatus: func(message string) { status = message }, ShowError: func(string) {}}
-	// One loop runs at a time, so each schedule is listed on its own.
 	for _, tc := range []struct{ input, want string }{
 		{"5m check the deploy", "next 10:05 AM: check the deploy"},
 		{"1d water the plants", "next tomorrow 10:00 AM: water the plants"},

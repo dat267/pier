@@ -51,8 +51,8 @@ hung command hands control back to the agent with its output so far.
   at least a minute), and `/loop <prompt>` with no interval starts a loop that
   re-arms itself. A run that comes due while the agent is busy is never queued
   as a message: an interval loop skips that run, and a self-paced one starts
-  once the agent is idle. One loop runs at a time, so a second `/loop` with an
-  interval is refused while one is going and a `/loop <prompt>` replaces it.
+  once the agent is idle. One loop runs at a time, so a second `/loop` retunes the
+  one that is running instead of arming another.
   The line under the editor shows whether a loop is running, `/loop list`
   describes it, and `/loop finish` lets the iteration that is already running
   reach its end and stops the loop after it; Tab completes the subcommands.
