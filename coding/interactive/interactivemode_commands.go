@@ -919,16 +919,15 @@ func (w *CommandWiring) HandleLoopCommand(args string) {
 		w.showError("Scheduling is not available in this session.")
 		return
 	}
-	verb := "Loop started"
-	if scheduler.Count() > 0 {
-		verb = "Loop retuned"
-	}
 	job, err := scheduler.Add(interval, prompt, w.LoopMaxAge)
 	if err != nil {
 		w.showError(err.Error())
 		return
 	}
-	w.noticeLoop(verb + " (" + job.HumanSchedule + ").")
+	// One wording whether this armed the loop or replaced the one that was
+	// running or paused: the user asked for a loop with this schedule, and that
+	// is what is now armed (D581).
+	w.noticeLoop("Loop started (" + job.HumanSchedule + ").")
 }
 
 // loopUsage is what /loop says when its arguments do not name a subcommand.

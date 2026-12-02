@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D580)
+# Deliberate divergences from pi (D1–D581)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10228,6 +10228,9 @@ wiring that drops the loop when the feature is turned off, but the lower divider
 prints `loop` with no number: a count that cannot pass one read like a tally that
 could.
 
+Superseded in part by D581: the replacement reports "Loop started" like a first
+start, and the loop is held by pause rather than refused while finishing.
+
 Tests: `TestLoopSchedulerRetunesTheRunningLoop`, `TestLoopToolRetunesTheArmedLoop`,
 `TestLoopSchedulerRemove`, `TestLoopSchedulerCap`,
 `TestEditorLowerDividerCountsBackgroundCalls`.
@@ -10385,3 +10388,18 @@ carries this notice instead of a deferred job removal.
 
 Tests: `TestLoopCommandNoticesStartPauseAndResume`,
 `TestLoopNoticeQueueDefersUntilTheRunSettles`.
+
+### D581
+
+**Replacing a loop reports "Loop started", the same as starting one.**
+
+D573 made the command and the tool say "Loop retuned" when a loop was already
+armed, so the user could tell a replacement from a first start. That distinction
+cost a check against `Count()` and read wrong in the case it was meant to
+clarify: starting over a paused loop reported a retune even though nothing had
+been firing. Both now say `Loop started (<schedule>).`, which is what the user
+asked for and what is armed after the call; the previous schedule is visible in
+`/loop status` whenever it matters.
+
+Tests: `TestLoopCommandStartsPausesResumesAndShows`,
+`TestLoopToolRetunesTheArmedLoop`.

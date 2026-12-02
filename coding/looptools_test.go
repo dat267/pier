@@ -188,7 +188,7 @@ func TestLoopToolRetunesTheArmedLoop(t *testing.T) {
 	if isError {
 		t.Fatalf("retuning the armed loop failed: %s", text)
 	}
-	if want := "Loop retuned (Every 1 minute). /loop status shows it and /loop pause holds it."; text != want {
+	if want := "Loop started (Every 1 minute). /loop status shows it and /loop pause holds it."; text != want {
 		t.Fatalf("retune said %q, want %q", text, want)
 	}
 	job, armed := scheduler.Job()

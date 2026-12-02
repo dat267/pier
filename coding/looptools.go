@@ -129,18 +129,14 @@ func loopEveryAction(opts LoopToolOptions, intervalText, prompt string) agent.Ag
 	if !ok {
 		return loopTextResult(fmt.Sprintf("Invalid interval %q: use e.g. 5m, 2h or 1d, at least one minute.", intervalText), true)
 	}
-	// A retune is not a second loop: the call changes the one that runs, so the
-	// result says which of the two happened (D573).
-	verb := "Loop started"
-	if opts.Scheduler.Count() > 0 {
-		verb = "Loop retuned"
-	}
 	job, err := opts.Scheduler.Add(interval, prompt, opts.MaxAge)
 	if err != nil {
 		return loopTextResult(err.Error(), true)
 	}
-	return loopTextResult(fmt.Sprintf("%s (%s). /loop status shows it and /loop pause holds it.",
-		verb, job.HumanSchedule), false)
+	// One wording whether this started the loop or replaced the one that was
+	// running or paused (D581).
+	return loopTextResult(fmt.Sprintf("Loop started (%s). /loop status shows it and /loop pause holds it.",
+		job.HumanSchedule), false)
 }
 
 // humanDuration renders a delay the way a person reads it.

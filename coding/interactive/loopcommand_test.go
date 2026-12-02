@@ -195,8 +195,10 @@ func TestLoopCommandStartsPausesResumesAndShows(t *testing.T) {
 	if failure != "" {
 		t.Fatalf("retuning the loop failed: %s", failure)
 	}
-	if status != "Loop retuned (Every 1 hour)." {
-		t.Fatalf("retune status = %q", status)
+	// Replacing the running loop says the same thing a first start does: the
+	// schedule now armed is the one the user asked for (D581).
+	if status != "Loop started (Every 1 hour)." {
+		t.Fatalf("replace status = %q", status)
 	}
 	if job, armed := scheduler.Job(); !armed || job.Prompt != "summarize the logs" || job.Interval != time.Hour {
 		t.Fatalf("loop = %+v (%v), want the retuned one", job, armed)
