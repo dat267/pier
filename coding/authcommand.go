@@ -172,6 +172,9 @@ func parseAuthCommandNamed(appName string, args []string) (*AuthCommand, error) 
 		case "print-bearer-token":
 			kind = AuthCommandPrintBearerToken
 		case "logout":
+			// main.ts handles `auth logout` (and `auth login`) before it calls
+			// parseAuthCommand, and each parses its own flags, so the shared loop
+			// below never sees them (D590).
 			kind = AuthCommandLogout
 		case "login":
 			kind = AuthCommandLogin
@@ -522,6 +525,26 @@ func RunAuthCommandNamed(appName string, args []string, stdout, stderr io.Writer
 		_, _ = fmt.Fprint(stdout, PrintAuthCommandHelp(appName))
 		return true, 0
 	}
+	// Reference: pi v1.7.0 (fb0fe823), main.ts runAuthCommand handles `auth login`
+	// and `auth logout` before parseAuthCommand, and each parses its own flags.
+	// Routing them through the shared flag loop below rejected `--json`,
+	// `--credentials`, `--no-refresh` and `--min-expiry` with another
+	// subcommand's error instead of their own usage line (D590).
+	if len(args) > 1 && args[1] == "login" {
+		// main already applied --offline from the raw argv; upstream drops the
+		// flag from the login arguments for the same reason.
+		loginArgs := withoutOfflineFlag(args[2:])
+		cwd, _ := os.Getwd()
+		agentDir := GetAgentDir()
+		settings := NewSettingsManagerFromFiles(cwd, agentDir, SettingsManagerCreateOptions{})
+		terminal := NewProcessLoginTerminal(os.Stdin, stdout, stderr,
+			isInteractiveTerminal(os.Stdin, stdout), terminalSecretFD(os.Stdin))
+		return true, RunAuthLogin(appName, loginArgs, terminal, agentDir, cwd, settings.GetOrCreateDeviceID)
+	}
+	if len(args) > 1 && args[1] == "logout" {
+		command := &AuthCommand{Kind: AuthCommandLogout, Args: withoutOfflineFlag(args[2:])}
+		return true, runAuthLogout(appName, command, stdout, stderr)
+	}
 	command, err := parseAuthCommandNamed(appName, args)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, FormatCLIError("Error: "+authCommandErrorMessage(err, "Failed to parse auth command")))
@@ -529,19 +552,6 @@ func RunAuthCommandNamed(appName string, args []string, stdout, stderr io.Writer
 	}
 	if command == nil {
 		return false, 0
-	}
-	if command.Kind == AuthCommandLogin {
-		// main already applied --offline from the raw argv; upstream drops the
-		// flag from the login arguments for the same reason.
-		command.Args = withoutOfflineFlag(command.Args)
-		// The login flags differ from the credential commands', so it parses its
-		// own arguments (upstream parseLoginRequest).
-		cwd, _ := os.Getwd()
-		agentDir := GetAgentDir()
-		settings := NewSettingsManagerFromFiles(cwd, agentDir, SettingsManagerCreateOptions{})
-		terminal := NewProcessLoginTerminal(os.Stdin, stdout, stderr,
-			isInteractiveTerminal(os.Stdin, stdout), terminalSecretFD(os.Stdin))
-		return true, RunAuthLogin(appName, command.Args, terminal, agentDir, cwd, settings.GetOrCreateDeviceID)
 	}
 	parsed := ParseArgs(command.Args)
 	if len(parsed.UnknownFlags) > 0 {
@@ -560,11 +570,6 @@ func RunAuthCommandNamed(appName string, args []string, stdout, stderr io.Writer
 			return true, 2
 		}
 		return true, 1
-	}
-
-	if command.Kind == AuthCommandLogout {
-		command.Args = withoutOfflineFlag(command.Args)
-		return true, runAuthLogout(appName, command, stdout, stderr)
 	}
 
 	authPath := filepath.Join(GetAgentDir(), "auth.json")

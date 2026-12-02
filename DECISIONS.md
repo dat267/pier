@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D589)
+# Deliberate divergences from pi (D1–D590)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10621,3 +10621,28 @@ and a record this process builds (no `raw`) is emitted from its fields as before
 record with an unknown member keeps it across a new crash.
 
 Test: `TestTakeUnnotifiedCrashKeepsEveryRecordMember`.
+
+### D590
+
+**`auth login` and `auth logout` parse their own flags, before the shared auth parser.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/coding-agent/src/main.ts`
+`runAuthCommand` checks help, then handles `auth login` and `auth logout`, and
+only after them calls `parseAuthCommand`. Those two commands ignore every flag
+but their own (`auth-login.ts` `parseLoginRequest` accepts `--api-key` and
+`--no-browser`; `auth-logout.ts` takes one provider) and print their own usage
+line for anything else.
+
+Pier put every subcommand through `parseAuthCommand`'s shared flag loop, so
+`pi auth logout --json` failed with `--json is only supported by auth check` and
+`pi auth login --min-expiry 1h` with `--min-expiry is only supported by
+print-bearer-token`, instead of the usage line the reference prints. The loop ran
+before the per-command parsers, so no later check could correct it.
+
+`RunAuthCommandNamed` now routes `auth login` and `auth logout` right after the
+help check, each with its own argument list (`--offline` still dropped, as
+`main.ts` does), and the dead logout branch below is gone. `--json`,
+`--credentials`, `--no-refresh` and `--min-expiry` still produce the same errors
+for the credential commands, because those flags are only valid there.
+
+Test: `TestAuthLoginAndLogoutParseTheirOwnFlags`.

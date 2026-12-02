@@ -337,3 +337,56 @@ func TestAuthLoginAndLogoutIgnoreTheOfflineFlag(t *testing.T) {
 		t.Fatalf("login stderr = %q", errOut.String())
 	}
 }
+
+// Reference: pi v1.7.0 (fb0fe823), `main.ts` `runAuthCommand` handles
+// `auth login` and `auth logout` before it calls `parseAuthCommand`, and each
+// parses its own flags (`auth-login.ts` `parseLoginRequest`, `auth-logout.ts`).
+// The port put every subcommand through the shared flag loop, so `--json` and
+// `--min-expiry` on login or logout were refused as if they belonged to check or
+// print-bearer-token: the reference prints its own usage line instead (D590).
+func TestAuthLoginAndLogoutParseTheirOwnFlags(t *testing.T) {
+	t.Setenv("PI_CODING_AGENT_DIR", t.TempDir())
+	for _, testCase := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"logout --json", []string{"auth", "logout", "--json"}, "Usage: pier auth logout <provider>"},
+		{"logout provider --json", []string{"auth", "logout", "p", "--json"}, "Usage: pier auth logout <provider>"},
+		{"logout --min-expiry", []string{"auth", "logout", "--min-expiry", "1h"}, "Usage: pier auth logout <provider>"},
+		{"login --json", []string{"auth", "login", "--json"}, "Usage: pier auth login <provider> [--api-key] [--no-browser]"},
+		{"login --credentials", []string{"auth", "login", "--credentials"}, "Usage: pier auth login <provider> [--api-key] [--no-browser]"},
+		{"login --no-refresh", []string{"auth", "login", "--no-refresh"}, "Usage: pier auth login <provider> [--api-key] [--no-browser]"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			var out, errOut bytes.Buffer
+			handled, code := RunAuthCommandNamed("pier", testCase.args, &out, &errOut)
+			if !handled || code != 1 {
+				t.Fatalf("handled = %v code = %d", handled, code)
+			}
+			if !strings.Contains(errOut.String(), testCase.want) {
+				t.Fatalf("stderr = %q, want it to contain %q", errOut.String(), testCase.want)
+			}
+			for _, wrong := range []string{"only supported by"} {
+				if strings.Contains(errOut.String(), wrong) {
+					t.Fatalf("stderr = %q, want the subcommand's own usage", errOut.String())
+				}
+			}
+		})
+	}
+
+	// The credential commands still refuse those flags, from the shared loop.
+	for _, testCase := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"auth", "print-api-key", "--json"}, "--json is only supported by auth check"},
+		{[]string{"auth", "check", "--min-expiry", "1h"}, "--min-expiry is only supported by print-bearer-token"},
+	} {
+		var out, errOut bytes.Buffer
+		handled, code := RunAuthCommandNamed("pier", testCase.args, &out, &errOut)
+		if !handled || code != 1 || !strings.Contains(errOut.String(), testCase.want) {
+			t.Fatalf("%v: handled = %v code = %d stderr = %q", testCase.args, handled, code, errOut.String())
+		}
+	}
+}
