@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D573)
+# Deliberate divergences from pi (D1–D574)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10232,3 +10232,30 @@ could.
 Tests: `TestLoopSchedulerRetunesTheRunningLoop`, `TestLoopToolRetunesTheArmedLoop`,
 `TestLoopSchedulerRemove`, `TestLoopSchedulerCap`,
 `TestEditorLowerDividerCountsBackgroundCalls`.
+
+### D574
+
+**`whatwgurl.Origin` drops a zero-padded default port, as the parser does.**
+
+The WHATWG URL parser normalizes a port while parsing it (`port state`), so
+`new URL("http://example.com:0080/z").origin` is `http://example.com`, and
+`new URL("https://example.com:08443/z").origin` is `https://example.com:8443`.
+`net/url` keeps the port as written, so `Origin` trimmed only the literal `:80`
+and `:443` suffixes and answered `http://example.com:0080` where the parser
+answers `http://example.com`. Two URLs the parser calls the same origin
+therefore compared different, which is a false mismatch in the MCP OAuth
+discovery and ChatGPT loopback checks that use the origin for equality. `Origin`
+now writes the port as the parser does, dropping the leading zeros and then the
+scheme's default, and leaves a port that is not a run of digits as written
+because `net/url` accepts it and the parser does not.
+
+Two differences remain and are deliberate. `ResolvePath("")` is `""` where the
+parser's pathname is `/`: both sides of the comparison come from a parsed URL, so
+an absent path compares equal to an absent path either way. `ResolvePath` also
+resolved `%2F` as a separator, because the caller passes the decoded
+`url.URL.Path`: an encoded slash is a literal character there, so a path such as
+`/a/%2f/..` resolves differently. That direction only accepts a path the parser
+would also resolve to the expected one, or rejects one it would accept, and the
+check it serves reports a paste error rather than authorizing anything.
+
+Tests: `TestOriginNormalizes`.

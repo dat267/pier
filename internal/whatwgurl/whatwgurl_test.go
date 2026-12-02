@@ -27,12 +27,22 @@ func TestStripWhitespaceMatchesTheParserPreprocessing(t *testing.T) {
 	}
 }
 
+// Node's URL normalizes the port as it parses it, so a zero-padded default port
+// is still the default one: `new URL("http://example.com:0080/z").origin` is
+// "http://example.com". net/url keeps the port as written, so Origin has to
+// normalize it itself.
 func TestOriginNormalizes(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{"http://LOCALHOST/x", "http://localhost"},
 		{"https://Example.com:443/y", "https://example.com"},
 		{"http://example.com:80/z", "http://example.com"},
 		{"https://example.com:8443/z", "https://example.com:8443"},
+		{"http://example.com:0080/z", "http://example.com"},
+		{"http://example.com:080/z", "http://example.com"},
+		{"https://example.com:0443/z", "https://example.com"},
+		{"https://example.com:08443/z", "https://example.com:8443"},
+		{"http://[::1]:0080/z", "http://[::1]"},
+		{"http://example.com:0000/z", "http://example.com:0"},
 	} {
 		u, err := url.Parse(tc.in)
 		if err != nil {

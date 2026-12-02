@@ -44,17 +44,47 @@ func needsURLEncoding(r rune) bool {
 }
 
 // Origin renders a URL's origin as URL.origin does: the scheme and host
-// lowercased, and the scheme's default port dropped.
+// lowercased, the port written as the parser writes it, and the scheme's default
+// port dropped.
 func Origin(u *url.URL) string {
 	scheme := strings.ToLower(u.Scheme)
 	host := strings.ToLower(u.Host)
-	switch scheme {
-	case "http":
-		host = strings.TrimSuffix(host, ":80")
-	case "https":
-		host = strings.TrimSuffix(host, ":443")
+	if port := u.Port(); port != "" {
+		if normalized, ok := normalizePort(port); ok {
+			host = strings.TrimSuffix(host, ":"+port)
+			if normalized != defaultPort(scheme) {
+				host += ":" + normalized
+			}
+		}
 	}
 	return scheme + "://" + host
+}
+
+// normalizePort reports a port the way the parser serializes it: as a number,
+// with no leading zeros. It reports false for anything else, which net/url
+// allows and the parser rejects, so the host is left as written.
+func normalizePort(port string) (string, bool) {
+	for index := 0; index < len(port); index++ {
+		if port[index] < '0' || port[index] > '9' {
+			return "", false
+		}
+	}
+	trimmed := strings.TrimLeft(port, "0")
+	if trimmed == "" {
+		return "0", true
+	}
+	return trimmed, true
+}
+
+// defaultPort is the port the parser drops from an origin for scheme.
+func defaultPort(scheme string) string {
+	switch scheme {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	}
+	return ""
 }
 
 // ResolvePath applies the URL parser's path state: "." and ".." segments are
