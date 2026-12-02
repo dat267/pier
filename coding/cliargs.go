@@ -377,10 +377,8 @@ func ParseArgs(args []string) *Args {
 	return result
 }
 
-// missingFlagValue records a value-taking flag seen without its value the way
-// upstream's parse chain falls through: a long flag lands in unknownFlags like
-// an unknown extension flag, and a short flag reports "Unknown option"
-// (cli/args.ts guards each case with i + 1 < args.length).
+// setUnknownFlag records an unknown flag once, in first-seen order, and reports
+// its value.
 func setUnknownFlag(result *Args, name string, value any) {
 	if _, exists := result.UnknownFlags[name]; !exists {
 		result.UnknownFlagOrder = append(result.UnknownFlagOrder, name)
@@ -401,6 +399,10 @@ func (args *Args) firstUnknownFlag() string {
 	return first
 }
 
+// missingFlagValue records a value-taking flag seen without its value the way
+// upstream's parse chain falls through: a long flag lands in unknownFlags like
+// an unknown extension flag, and a short flag reports "Unknown option"
+// (cli/args.ts guards each case with i + 1 < args.length).
 func missingFlagValue(result *Args, arg string) {
 	if strings.HasPrefix(arg, "--") {
 		setUnknownFlag(result, arg[2:], true)

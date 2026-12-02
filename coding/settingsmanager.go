@@ -1386,10 +1386,6 @@ func marshalSettingsIndent(settings *Settings) string {
 	return string(indented)
 }
 
-// settingsRawKeyOrder returns the top-level keys of a JSON settings object in
-// the order the reference writes them back: upstream merges into the object
-// JSON.parse produced, whose enumeration puts array-index keys first in numeric
-// order (`"1"`, `"2"`, `"10"`), then the remaining keys in file order.
 // orderArrayElements keeps each object element's keys in the order the file had
 // them, then any remaining key sorted; non-object elements pass through.
 func orderArrayElements(elements []any, orders [][]string) []any {
@@ -1588,6 +1584,10 @@ func settingsRawNestedKeyOrder(text string, field string) []string {
 	return nil
 }
 
+// settingsRawKeyOrder returns the top-level keys of a JSON settings object in
+// the order the reference writes them back: upstream merges into the object
+// JSON.parse produced, whose enumeration puts array-index keys first in numeric
+// order (`"1"`, `"2"`, `"10"`), then the remaining keys in file order.
 func settingsRawKeyOrder(text string) []string {
 	decoder := json.NewDecoder(strings.NewReader(text))
 	decoder.UseNumber()

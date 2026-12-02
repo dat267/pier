@@ -101,7 +101,6 @@ func decodeCompatObject(raw []byte) map[string]any {
 	return out
 }
 
-// applyModelOverride applies a models.json model override to a base model.
 // mergeInputLimits merges a models.json inputLimits override over the model's
 // limits the way upstream mergeInputLimits does: a shallow spread at the top
 // level, a shallow spread of images, and a shallow spread of images.resize. A
@@ -157,6 +156,7 @@ func mergeInputLimits(base, override *ai.ModelInputLimits) *ai.ModelInputLimits 
 	return &merged
 }
 
+// applyModelOverride applies a models.json model override to a base model.
 func applyModelOverride(model *ai.Model, override ModelsJSONModelOverride) (*ai.Model, error) {
 	updated := *model
 	if override.Name != "" {
@@ -363,8 +363,8 @@ func encodeSamplingParams(params map[string]any) map[string]json.RawMessage {
 	return encoded
 }
 
-// samplingParamsByThinkingLevel decodes a JSON per-level sampling-params
-// object.
+// mergeSamplingParamsOrders merges two per-level sampling-key orders, keeping
+// the base order and appending each override's new keys after it.
 func mergeSamplingParamsOrders(base, override map[string][]string) map[ai.ModelThinkingLevel][]string {
 	if len(base) == 0 && len(override) == 0 {
 		return nil
@@ -405,6 +405,8 @@ func samplingParamsOrderByThinkingLevel(input map[string][]string) map[ai.ModelT
 	return out
 }
 
+// samplingParamsByThinkingLevel decodes a JSON per-level sampling-params
+// object.
 func samplingParamsByThinkingLevel(raw map[string]map[string]any) map[string]map[string]json.RawMessage {
 	if len(raw) == 0 {
 		return nil

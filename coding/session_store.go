@@ -1011,7 +1011,6 @@ func firstJSONLLine(data []byte) (line []byte, start int, found bool) {
 	return nil, 0, false
 }
 
-// UnmarshalFileEntry decodes one JSONL line.
 // entryTypeFast reads the top-level "type" member straight from the prefix.
 // Our writer (and upstream's) emits "type" first, so this dispatches without
 // decoding: the probe pass otherwise scans and validates the entire line to
@@ -1104,6 +1103,7 @@ func sessionTimestampFromMilliseconds(ms float64) string {
 	return time.UnixMilli(int64(ms)).UTC().Format(sessionTimestampLayout)
 }
 
+// UnmarshalFileEntry decodes one JSONL line.
 func UnmarshalFileEntry(line string) (*FileEntry, error) {
 	// encoding/json/v2 directly: the v1 API wraps v2 with legacy compatibility
 	// (case-insensitive members, etc.) that costs ~2.5x on the 23k-line session

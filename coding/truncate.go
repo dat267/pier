@@ -169,7 +169,6 @@ func TruncateMiddle(content string, maxBytes int) MiddleTruncationResult {
 	}
 }
 
-// FormatSize formats bytes as a human-readable size.
 // floorDiv2 is Math.floor(value / 2).
 func floorDiv2(value int) int {
 	if value >= 0 {
@@ -190,6 +189,7 @@ func resolveSubarrayIndex(index, length int) int {
 	return min(index, length)
 }
 
+// FormatSize formats bytes as a human-readable size.
 func FormatSize(bytes int64) string { return FormatSizeNumber(float64(bytes)) }
 
 // FormatSizeNumber renders a byte count the way upstream's formatSize(number)
