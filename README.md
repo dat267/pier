@@ -57,7 +57,9 @@ hung command hands control back to the agent with its output so far.
   the one that is running or replaces a paused one. `/loop pause` stops it firing
   and keeps its prompt, `/loop resume` re-arms it one interval from now, and
   `/loop status` describes it; the line under the editor shows whether a loop is
-  running, and Tab completes the subcommands.
+  running, and Tab completes the subcommands. Escape pauses it: interrupting a run
+  or pressing Escape on the empty editor holds the loop, and `/loop resume` starts
+  it again.
 - **Background tools**: off by default; at the chosen threshold a running tool
   call moves to the background instead of freezing the turn. The agent gets a
   handle, the call keeps running with its output in a temporary file, and it is

@@ -180,6 +180,73 @@ func TestEscapeHandlerDoesNotWaitForIdle(t *testing.T) {
 	}
 }
 
+// D584: Escape pauses a firing loop, whether it interrupts a run or lands on an
+// idle, empty editor: the loop is the thing that asked for the run the user just
+// stopped, so leaving it armed would start another one unasked. Escape that only
+// leaves bash mode or merely sits in typed text is not an interrupt, so it
+// pauses nothing.
+func TestKeyWiringEscapePausesTheLoop(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		streaming bool
+		text      string
+		bashMode  bool
+		wantPause bool
+	}{
+		{name: "interrupting a run", streaming: true, wantPause: true},
+		{name: "idle with an empty editor", wantPause: true},
+		{name: "idle with typed text", text: "half a message", wantPause: false},
+		{name: "leaving bash mode", text: "!ls", bashMode: true, wantPause: false},
+	} {
+		keys, _, session, editor := newHandlerTestWiring(t)
+		now := int64(1000)
+		keys.SetupKeyHandlers(func() int64 { return now })
+		pauses := 0
+		keys.PauseLoop = func() { pauses++ }
+		session.streaming = tc.streaming
+		keys.Queue.SetBashMode(tc.bashMode)
+		editor.SetText(tc.text)
+		editor.OnEscape()
+		if got := pauses > 0; got != tc.wantPause {
+			t.Errorf("%s: paused=%v, want %v", tc.name, got, tc.wantPause)
+		}
+	}
+}
+
+// The real seam, not a stand-in: Escape pauses the app's own scheduler, so an
+// interval loop stops firing after the user interrupts it. The notice is the
+// pause command's, so Escape says what it did.
+func TestAppEscapePausesTheArmedLoop(t *testing.T) {
+	app, cleanup := newTestAppConfigured(t, false, func(settings *coding.SettingsManager, _ *AppOptions) {
+		settings.SetLoopFeatureEnabled(true)
+	})
+	defer cleanup()
+	keys := newKeyWiring(app)
+	keys.Settings.SetDoubleEscapeAction("none")
+	if _, err := app.loopScheduler.Add(1*60*1000000000, "poll the deploy", 0); err != nil {
+		t.Fatal(err)
+	}
+	keys.HandleEscape(func() int64 { return 1000 })
+	if app.loopScheduler.Active() {
+		t.Fatal("Escape left the loop firing")
+	}
+	if job, ok := app.loopScheduler.Job(); !ok || !job.Paused {
+		t.Fatalf("job = %+v (present %v), want the loop paused and kept", job, ok)
+	}
+	if got := app.transcript.lastStatusMessage; got != "The loop is paused. /loop resume starts it again." {
+		t.Fatalf("status = %q, want the pause notice", got)
+	}
+
+	// A loop that is not firing is not reported: an idle Escape with no loop
+	// must stay silent instead of answering "No loop is running." every press.
+	app.loopScheduler.Clear()
+	app.transcript.lastStatusMessage = ""
+	keys.HandleEscape(func() int64 { return 2000 })
+	if got := app.transcript.lastStatusMessage; got != "" {
+		t.Fatalf("Escape with no loop reported %q", got)
+	}
+}
+
 // TestKeyWiringActions covers the app action registration.
 func TestKeyWiringActions(t *testing.T) {
 	keys, _, _, editor := newHandlerTestWiring(t)

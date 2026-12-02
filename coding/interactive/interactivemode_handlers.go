@@ -61,6 +61,11 @@ type KeyWiring struct {
 	ShowTreeSelector        func()
 	ShowUserMessageSelector func()
 
+	// PauseLoop holds the session's loop, if one is firing, and says so. Escape
+	// is the user stopping what the loop asked for, so the loop must not start
+	// another run unasked (D584).
+	PauseLoop func()
+
 	lastEscapeTimeMS int64
 }
 
@@ -108,21 +113,28 @@ func (w *KeyWiring) SetupKeyHandlers(nowMS func() int64) {
 }
 
 // HandleEscape implements the escape handler (interrupt, bash abort, bash-mode
-// exit and the double-escape tree/fork action).
+// exit and the double-escape tree/fork action). The two branches that stop the
+// agent's work also hold its loop (D584).
 func (w *KeyWiring) HandleEscape(nowMS func() int64) {
 	switch {
 	case w.Session != nil && w.Session.IsStreaming():
 		if w.Queue != nil {
 			w.Queue.RestoreQueuedMessagesToEditor(true, "", false)
 		}
+		w.pauseLoopForEscape()
 	case w.Session != nil && w.Session.IsBashRunning():
 		w.Session.AbortBash()
+		w.pauseLoopForEscape()
 	case w.Queue != nil && w.Queue.IsBashMode():
 		if w.Editor != nil {
 			w.Editor.SetText("")
 		}
 		w.Queue.SetBashMode(false)
 	case w.Editor != nil && ai.JSTrim(w.Editor.GetText()) == "":
+		// An idle agent's Escape is not an interrupt, but a loop that is
+		// between runs is still the thing to hold: Escape with nothing else to
+		// do means "stop this".
+		w.pauseLoopForEscape()
 		if w.Settings == nil {
 			return
 		}
@@ -146,6 +158,15 @@ func (w *KeyWiring) HandleEscape(nowMS func() int64) {
 		} else {
 			w.lastEscapeTimeMS = now
 		}
+	}
+}
+
+// pauseLoopForEscape holds a firing loop, which is what an Escape means when the
+// user is stopping the work it asked for. A paused loop stays paused: pausing
+// twice must not look like progress, and the notice would only repeat.
+func (w *KeyWiring) pauseLoopForEscape() {
+	if w.PauseLoop != nil {
+		w.PauseLoop()
 	}
 }
 
@@ -646,6 +667,14 @@ func newKeyWiring(app *App) *KeyWiring {
 		OnSessionNew:            func() { app.commands.HandleClearCommand(context.Background()) },
 		ShowTreeSelector:        func() { app.selectors.ShowTreeSelector(context.Background(), "", false) },
 		ShowUserMessageSelector: func() { app.selectors.ShowUserMessageSelector(context.Background()) },
+		// Only a firing loop is held: /loop pause on an absent or already
+		// paused loop would answer "No loop is running." on every Escape
+		// press, so the guard is here rather than in the command.
+		PauseLoop: func() {
+			if app.loopScheduler != nil && app.loopScheduler.Active() {
+				app.commands.HandleLoopCommand("pause")
+			}
+		},
 	}
 	wiring.OnClear = func() { app.lifecycle.HandleCtrlC(func() { app.defaultEditor.SetText("") }) }
 	return wiring

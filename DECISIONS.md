@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D583)
+# Deliberate divergences from pi (D1–D584)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10446,3 +10446,32 @@ described nothing the user could check: after D582 the feature registers exactly
 the same way.
 
 Test: `TestLoopFeatureRowNamesTheTools`.
+
+### D584
+
+**Escape pauses a firing loop.**
+
+No upstream counterpart: `/loop` is pier-only (D537, D577).
+
+Upstream's escape handler (`interactive-mode.ts` `defaultEditor.onEscape`) stops
+the active run, aborts a bash call, leaves bash mode, or runs the double-escape
+action. None of that has anything to say about a loop, because upstream has no
+loop. Once `/loop` exists, Escape while a loop is firing is the user stopping the
+work the loop asked for: leaving the loop armed starts another run minutes later
+that nobody asked for, and the user has to remember a second command (`/loop
+pause`) to say what Escape already meant.
+
+The port therefore calls the app's `HandleLoopCommand("pause")` from two escape
+branches: the streaming one (after the queue is restored) and the empty-editor
+one, which is the idle case. Escape that merely leaves bash mode, or that lands
+while the editor holds typed text, is not an interrupt and pauses nothing. The
+pause is attempted only while `LoopScheduler.Active()` is true, so an Escape with
+no loop, or over a loop the user already paused, stays silent instead of printing
+`No loop is running.` on every press. The result is the pause command's own
+notice, so the line under the editor and `/loop status` agree.
+
+`KeyWiring` gained the `PauseLoop` seam rather than reaching into the app, like
+its other handlers, and `validateWiring` does not require it: a headless wiring
+in a test has no scheduler, and an unset seam is a no-op.
+
+Test: `TestKeyWiringEscapePausesTheLoop`, `TestAppEscapePausesTheArmedLoop`.
