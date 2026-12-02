@@ -25,9 +25,11 @@ var builtinToolRenderers = map[string]ToolRenderers{
 	"ls":         lsRenderers,
 	"get_goal":   goalGetRenderers,
 	"set_goal":   goalSetRenderers,
-	// D537: the scheduled-prompt tools are pier-only, so they have no reference
-	// renderer; without these they fell through to the generic MCP frame.
-	"loop": loopRenderers,
+	// D537, D582: the scheduled-prompt tools are pier-only, so they have no
+	// reference renderer; without these they fell through to the generic MCP
+	// frame. They follow the goal tools' split: get_loop reads, set_loop writes.
+	"get_loop": loopGetRenderers,
+	"set_loop": loopSetRenderers,
 }
 
 // BuiltinToolRendererNames lists the tools with built-in renderers.

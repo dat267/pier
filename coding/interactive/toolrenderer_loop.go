@@ -1,9 +1,10 @@
 package interactive
 
-// The loop tool's transcript frame. It is a pier-only tool (D537), so it has no
-// reference renderer; without one it fell through to the generic MCP frame, which
-// dumped the raw argument JSON. This renders what the call means: the interval,
-// and the prompt it will repeat.
+// The loop tools' transcript frames. They are pier-only tools (D537), so they
+// have no reference renderer; without one they fell through to the generic MCP
+// frame, which dumped the raw argument JSON. set_loop renders what the call
+// means, the interval and the prompt it will repeat; get_loop renders the state
+// it read, which is the whole point of the call.
 
 import (
 	"strings"
@@ -11,15 +12,15 @@ import (
 	"github.com/dat267/pier/tui"
 )
 
-// loopRenderers renders the loop tool: the interval and prompt it was given, not
+// loopSetRenderers renders set_loop: the interval and prompt it was given, not
 // the argument object.
-var loopRenderers = ToolRenderers{
+var loopSetRenderers = ToolRenderers{
 	RenderCall: func(args any, theme *Theme, context *ToolRenderContext) tui.Component {
 		text := toolTextComponent(context)
 		argsMap := toolArgs(args)
 		interval, _ := argString(argsMap, "interval")
 		prompt, _ := argString(argsMap, "prompt")
-		title := theme.Fg("toolTitle", theme.Bold("loop"))
+		title := theme.Fg("toolTitle", theme.Bold("set_loop"))
 		summary := strings.Join([]string{"interval=" + interval, "prompt=" + singleLine(prompt)}, " ")
 		text.SetText(strings.TrimSpace(title + " " + theme.Fg("muted", summary)))
 		return text
@@ -36,6 +37,21 @@ var loopRenderers = ToolRenderers{
 		joined := output
 		text.SetText(strings.TrimLeft(truncatedOutputLines(joined,
 			expandedMaxLines(options, joined, 20), theme), "\n") + truncationSuffix(result.Details, theme))
+		return text
+	},
+}
+
+// loopGetRenderers renders get_loop: the call is the bare name, and the result
+// is the loop state it read.
+var loopGetRenderers = ToolRenderers{
+	RenderCall: func(_ any, theme *Theme, context *ToolRenderContext) tui.Component {
+		text := toolTextComponent(context)
+		text.SetText(theme.Fg("toolTitle", theme.Bold("get_loop")))
+		return text
+	},
+	RenderResult: func(result *SortToolResultContent, options ToolRenderResultOptions, theme *Theme, context *ToolRenderContext) tui.Component {
+		text := toolTextComponent(context)
+		text.SetText(renderPlainResult(result, options, theme, context))
 		return text
 	},
 }

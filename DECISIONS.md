@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D581)
+# Deliberate divergences from pi (D1–D582)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10094,7 +10094,9 @@ bounds are deleted with their last caller; `Remove` and `RemoveAll` now forget
 A one-off is not expressible. `LoopJob.Recurring` and `Add`'s `recurring`
 argument are gone: a schedule that should run once is a goal, not a loop, and
 keeping a second shape in the same tool only made the model pick between two
-similar words. Consequently every job stays armed after its fire, so `Postpone`
+similar words. Superseded in part by D582, which splits that one tool into
+`get_loop` and `set_loop` the way the goal tools are split; the actions and the
+one-off refusal below are unchanged. Consequently every job stays armed after its fire, so `Postpone`
 retimes the one already there, and a busy `/loop` retries only the self-paced job
 (`job.SelfPaced`) rather than every job that is not `Recurring`.
 
@@ -10403,3 +10405,29 @@ asked for and what is armed after the call; the previous schedule is visible in
 
 Tests: `TestLoopCommandStartsPausesResumesAndShows`,
 `TestLoopToolRetunesTheArmedLoop`.
+
+### D582
+
+**The loop feature exposes `get_loop` and `set_loop`, following the goal tools.**
+
+No upstream counterpart: the goal feature is pier-only (D496) and so is `/loop`.
+
+The feature had one tool, `loop`, which both wrote and was the only way to learn
+what was armed: an agent that wanted to know its own schedule had to remember what
+it had passed, and the transcript frame for the read was the same write frame. The
+goal feature already teaches the model a split (`get_goal` reads, `set_goal`
+writes, with `PromptSnippet`s and guidelines keyed by name in the system prompt),
+so the loop follows it: `get_loop` takes no parameters and reports the armed loop
+as JSON (`prompt`, `schedule`, `nextFire`, `selfPaced`, `paused`, or `null` when
+none is armed, with the same object in the result `details`), and `set_loop` takes
+the interval and the prompt and replaces whatever was armed. `LoopTools` returns
+both, `loopToolNames` lists both for the feature toggle and the registry, and the
+transcript has a frame per tool instead of one title for both.
+
+Read-only means read-only: `get_loop` never changes the loop, and neither tool can
+pause, resume or stop it, because those stay the user's `/loop` subcommands
+(D569, D577).
+
+Tests: `TestGetLoopReportsTheArmedLoop`, `TestLoopToolsContributeToSystemPrompt`,
+`TestLoopToolsHaveRenderers`, `TestLoopGetRendererShowsTheState`,
+`TestLoopFeatureToggleEnablesAndDisables`.

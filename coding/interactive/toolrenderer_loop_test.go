@@ -6,8 +6,9 @@ import (
 	"testing"
 )
 
-// The loop tool is pier-only, so it has no reference renderer. Without one it
-// fell through to the generic MCP frame, which showed the raw argument JSON.
+// The loop tools are pier-only, so they have no reference renderer. Without one
+// they fell through to the generic MCP frame, which showed the raw argument JSON.
+// set_loop shows the interval and prompt; get_loop shows the state it read.
 func TestLoopToolRenderers(t *testing.T) {
 	theme := newRendererTestTheme(t)
 
@@ -19,8 +20,8 @@ func TestLoopToolRenderers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	call := renderCall("loop", args, theme)
-	for _, want := range []string{"loop", "interval=5m", "prompt="} {
+	call := renderCall("set_loop", args, theme)
+	for _, want := range []string{"set_loop", "interval=5m", "prompt="} {
 		if !strings.Contains(call, want) {
 			t.Errorf("loop call lacks %q:\n%s", want, call)
 		}
@@ -40,7 +41,7 @@ func TestLoopToolRenderers(t *testing.T) {
 		Type: "text",
 		Text: "Loop started (Every 5 minutes). /loop status shows it and /loop pause holds it.",
 	}}}
-	if got := renderResult("loop", scheduled, false, theme); !strings.Contains(got, "Every 5 minutes") {
+	if got := renderResult("set_loop", scheduled, false, theme); !strings.Contains(got, "Every 5 minutes") {
 		t.Errorf("a scheduled result lost its interval:\n%s", got)
 	}
 
@@ -49,21 +50,41 @@ func TestLoopToolRenderers(t *testing.T) {
 		IsError: true,
 		Content: []ToolResultContent{{Type: "text", Text: "invalid interval"}},
 	}
-	if got := renderResult("loop", failed, false, theme); !strings.Contains(got, "invalid interval") {
+	if got := renderResult("set_loop", failed, false, theme); !strings.Contains(got, "invalid interval") {
 		t.Errorf("an error lost its text: %q", got)
 	}
 
 }
 
+// get_loop renders the state it read, not the raw result JSON in a foreign
+// frame: the whole point of the call is what the state says.
+func TestLoopGetRendererShowsTheState(t *testing.T) {
+	theme := newRendererTestTheme(t)
+	if got := renderCall("get_loop", nil, theme); !strings.Contains(got, "get_loop") {
+		t.Errorf("the get_loop call shows nothing: %q", got)
+	}
+	state := &SortToolResultContent{Content: []ToolResultContent{{
+		Type: "text",
+		Text: "{\n \"prompt\": \"poll the deploy\",\n \"schedule\": \"Every 5 minutes\",\n \"paused\": true\n}",
+	}}}
+	if got := renderResult("get_loop", state, false, theme); !strings.Contains(got, "Every 5 minutes") || !strings.Contains(got, "paused") {
+		t.Errorf("the get_loop result lost the state:\n%s", got)
+	}
+	empty := &SortToolResultContent{Content: []ToolResultContent{{Type: "text", Text: "null"}}}
+	if got := renderResult("get_loop", empty, false, theme); !strings.Contains(got, "null") {
+		t.Errorf("an unarmed loop reads %q, want null", got)
+	}
+}
+
 // The renderers are registered, or the fallback frame returns.
 func TestLoopToolsHaveRenderers(t *testing.T) {
-	for _, name := range []string{"loop"} {
+	for _, name := range []string{"get_loop", "set_loop"} {
 		if _, ok := builtinToolRenderers[name]; !ok {
 			t.Errorf("%s has no built-in renderer, so it falls back to the MCP frame", name)
 		}
 	}
 	names := BuiltinToolRendererNames()
-	for _, want := range []string{"loop"} {
+	for _, want := range []string{"get_loop", "set_loop"} {
 		found := false
 		for _, name := range names {
 			if name == want {

@@ -364,7 +364,7 @@ func TestAppAdoptsLoopSchedulerOnThePrimarySession(t *testing.T) {
 	for _, name := range app.session.GetActiveToolNames() {
 		active[name] = true
 	}
-	for _, name := range []string{"loop"} {
+	for _, name := range []string{"get_loop", "set_loop"} {
 		if !registered[name] {
 			t.Errorf("%s is not registered, so /tools cannot list it", name)
 		}
@@ -376,7 +376,7 @@ func TestAppAdoptsLoopSchedulerOnThePrimarySession(t *testing.T) {
 	// that is missing there is what the user actually fails to see.
 	selector := NewToolSettingsSelector(app.settingsW.toolToggles(), func(string, bool) {}, func() {})
 	rendered := strings.Join(selector.Render(100), "\n")
-	for _, name := range []string{"loop"} {
+	for _, name := range []string{"get_loop", "set_loop"} {
 		if !strings.Contains(rendered, name) {
 			t.Errorf("/tools does not render %s:\n%s", name, rendered)
 		}
@@ -391,7 +391,7 @@ func TestAppSkipsLoopToolsWhenTheFeatureIsOff(t *testing.T) {
 	})
 	defer cleanup()
 	for _, name := range app.session.ToolNames() {
-		if name == "loop" {
+		if name == "set_loop" || name == "get_loop" {
 			t.Fatalf("%s is registered although the loop feature is off", name)
 		}
 	}
@@ -421,7 +421,7 @@ func TestEnablingTheLoopFeatureInFeaturesAddsTheTools(t *testing.T) {
 	if !app.settings.GetLoopFeatureEnabled() {
 		t.Fatal("the toggle did not persist")
 	}
-	for _, name := range []string{"loop"} {
+	for _, name := range []string{"get_loop", "set_loop"} {
 		if !registered[name] {
 			t.Errorf("%s is not registered after enabling the feature, so /tools cannot list it", name)
 		}

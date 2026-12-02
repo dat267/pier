@@ -52,7 +52,7 @@ func TestLoopFeatureToggleEnablesAndDisables(t *testing.T) {
 		}
 		return false
 	}
-	if !hasTool("loop") || !active("loop") {
+	if !hasTool("get_loop") || !active("get_loop") || !hasTool("set_loop") || !active("set_loop") {
 		t.Fatal("the scheduling tools were not registered at startup")
 	}
 	if _, err := scheduler.Add(5*time.Minute, "poll", 0); err != nil {
@@ -60,18 +60,18 @@ func TestLoopFeatureToggleEnablesAndDisables(t *testing.T) {
 	}
 
 	session.SetLoopFeatureEnabled(false)
-	if hasTool("loop") {
-		t.Fatalf("the scheduling tool stayed registered: %v", session.ToolNames())
+	if hasTool("set_loop") || hasTool("get_loop") {
+		t.Fatalf("a scheduling tool stayed registered: %v", session.ToolNames())
 	}
-	if active("loop") {
-		t.Fatal("loop stayed in the active set")
+	if active("set_loop") || active("get_loop") {
+		t.Fatal("a loop tool stayed in the active set")
 	}
 	if _, armed := scheduler.Job(); armed {
 		t.Fatal("a loop stayed armed after disabling the feature")
 	}
 
 	session.SetLoopFeatureEnabled(true)
-	if !hasTool("loop") || !active("loop") {
+	if !hasTool("set_loop") || !active("set_loop") || !hasTool("get_loop") || !active("get_loop") {
 		t.Fatalf("turning the feature back on did not restore the tools: %v", session.ToolNames())
 	}
 }
@@ -80,18 +80,18 @@ func TestLoopFeatureToggleEnablesAndDisables(t *testing.T) {
 // the feature is toggled, the same rule the goal tools follow (D497).
 func TestLoopFeatureToggleRespectsToolToggle(t *testing.T) {
 	session, _ := newLoopFeatureSession(t)
-	if err := session.SetToolEnabled("loop", false); err != nil {
+	if err := session.SetToolEnabled("set_loop", false); err != nil {
 		t.Fatalf("SetToolEnabled: %v", err)
 	}
 	session.SetLoopFeatureEnabled(false)
 	session.SetLoopFeatureEnabled(true)
 	for _, name := range session.GetActiveToolNames() {
-		if name == "loop" {
-			t.Fatalf("loop came back although /tools turned it off: %v", session.GetActiveToolNames())
+		if name == "set_loop" {
+			t.Fatalf("set_loop came back although /tools turned it off: %v", session.GetActiveToolNames())
 		}
 	}
-	if !strings.Contains(strings.Join(session.ToolNames(), ","), "loop") {
-		t.Fatal("loop left the registry entirely, so /tools can no longer show it")
+	if !strings.Contains(strings.Join(session.ToolNames(), ","), "set_loop") {
+		t.Fatal("set_loop left the registry entirely, so /tools can no longer show it")
 	}
 }
 
@@ -121,7 +121,7 @@ func TestAdoptLoopSchedulerRewiresRegisteredTools(t *testing.T) {
 
 	// The registered tool must write to the adopted scheduler: a call through the
 	// session schedules there and nowhere else.
-	scheduled := callToolByName(t, session, "loop", `{"interval":"5m","prompt":"poll"}`)
+	scheduled := callToolByName(t, session, "set_loop", `{"interval":"5m","prompt":"poll"}`)
 	if !strings.Contains(scheduled, "Every 5 minutes") {
 		t.Fatalf("the loop tool did not schedule through the session:\n%s", scheduled)
 	}
@@ -187,7 +187,7 @@ func TestAdoptLoopSchedulerDrainsTheOutgoingOne(t *testing.T) {
 	}
 	// And the tool acts on the new one: a call through the session schedules
 	// there, not on the scheduler it replaced.
-	scheduled := callToolByName(t, session, "loop", `{"interval":"5m","prompt":"live"}`)
+	scheduled := callToolByName(t, session, "set_loop", `{"interval":"5m","prompt":"live"}`)
 	if !strings.Contains(scheduled, "Every 5 minutes") {
 		t.Fatalf("the loop tool did not schedule on the adopted scheduler: %q", scheduled)
 	}

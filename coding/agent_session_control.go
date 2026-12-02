@@ -664,7 +664,7 @@ func (s *AgentSession) SetGoalFeatureEnabled(enabled bool) {
 var goalToolNames = []string{"get_goal", "set_goal"}
 
 // loopToolNames are the registry names the loop feature owns.
-var loopToolNames = []string{"loop"}
+var loopToolNames = []string{"get_loop", "set_loop"}
 
 // registerLoopTools adds the scheduling tools to the registry so the agent can
 // arm and cancel recurring prompts. They are ordinary registered tools, visible

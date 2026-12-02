@@ -47,7 +47,8 @@ hung command hands control back to the agent with its output so far.
 - **Goal**: `/goal` tracks multi-round objectives in session history, and the
   agent manages them with `get_goal` and `set_goal`; the line under the editor
   names an armed goal beside a running loop.
-- **Loop**: `/loop start [interval] <prompt>` repeats a prompt every interval for
+- **Loop**: the agent schedules with `set_loop` and reads the armed loop with
+  `get_loop`. `/loop start [interval] <prompt>` repeats a prompt every interval for
   as long as the session is open, at exactly the interval given (`5m`, `2h`,
   `1d`, at least a minute), and `start` with no interval begins a loop that
   re-arms itself. A run that comes due while the agent is busy is never queued
