@@ -468,8 +468,6 @@ func marshalCodexRequestBody(body map[string]any) ([]byte, error) {
 	return fields.marshal()
 }
 
-func boolPtrFalse() *bool { value := false; return &value }
-
 // mapCodexSSEEvents translates the Codex event stream into Responses events
 // (upstream mapCodexEvents). Events are patched as raw JSON so fields the typed
 // subset does not model survive for the shared processor.
