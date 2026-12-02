@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D600)
+# Deliberate divergences from pi (D1–D601)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10919,3 +10919,40 @@ Verified against the pin's `resolvePath`, `isSyntheticPath` and
 2,127 mismatches before the change.
 
 `Test:` `TestMergeResourcePathsKeepsSyntheticPathsVerbatim`.
+
+### D601
+
+**A settings number past the int64 range is refused, not wrapped.**
+
+Reference: pi v1.7.0 (`fb0fe823`) `core/settings-manager.ts` declares
+`editorPaddingX`, `terminal.imageWidthCells` and `autocompleteMaxVisible` as
+TypeBox `Type.Number`, so a stored `9223372036854775807` reaches the getter as
+the nearest double, `9223372036854776000`, and the setters clamp. Pier stores the
+three in `int` fields and D546 lets them floor a fractional value instead of
+dropping the member.
+
+`floorSettingsNumber` guarded the conversion with
+`floored > float64(math.MaxInt64)`. `float64(math.MaxInt64)` rounds UP to 2^63, so
+a floored value of exactly 2^63 passed the guard and `int64(2^63)` wrapped to
+`MinInt64`. A hand-edited `"editorPaddingX": 9223372036854775807` therefore
+stored -9223372036854775808 rather than being refused the way `1e19` already was.
+`editorPaddingX` is the only member of D546's three that reaches this path for
+that input: the other two are `*int` fields, where the strict decoder accepts any
+int64 exactly and only a literal 2^63 reaches the floor path. The downstream
+clamps hid the wrapped value from the editor, but the stored value was wrong and
+the settings selector would display it.
+
+The upper bound is now 9223372036854774784 (2^63 - 1024), the largest `float64`
+strictly below 2^63; the lower bound stays exact because -2^63 is representable.
+A value outside that range falls back to the strict decoder, which rejects the
+member as before.
+
+Verified against the reference's `JSON.parse` plus `Math.floor` over 4,028
+stored numbers: every boundary around 2^63 (2^63, 2^63 - 1024, 2^63 - 256, -2^63,
+-2^63 - 1024), a fractional set, powers of ten up to 1e300, and 4,000 seeded
+magnitudes. A value the double can hold floors to the same integer; a value past
+the int64 range is now refused: 3 mismatches before the change, 0 after.
+`-9223372036854775809` parses to exactly -2^63 as a double, so it stays accepted,
+as the reference accepts it.
+
+`Test:` `TestToleratedNumberMembersRefuseAValueOutsideTheIntRange`.

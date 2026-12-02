@@ -258,7 +258,11 @@ func floorSettingsNumber(raw json.RawMessage, target reflect.Value) (bool, bool)
 		return false, false
 	}
 	floored := math.Floor(number)
-	if floored > float64(math.MaxInt64) || floored < float64(math.MinInt64) {
+	// float64(math.MaxInt64) rounds UP to 2^63, so comparing against it lets
+	// 2^63 through and int64(2^63) wraps to MinInt64. The largest double below
+	// 2^63 is the real upper bound; the lower bound is exact.
+	const maxExactInt64AsFloat = 9223372036854774784 // 2^63 - 1024, the largest float64 below 2^63
+	if floored > maxExactInt64AsFloat || floored < float64(math.MinInt64) {
 		return false, false
 	}
 	element.SetInt(int64(floored))

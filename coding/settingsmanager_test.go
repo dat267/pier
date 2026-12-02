@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -958,6 +959,55 @@ func TestToleratedNumberMembersFloorInsteadOfReject(t *testing.T) {
 	manager := NewInMemorySettingsManager(&settings, SettingsManagerCreateOptions{})
 	if _, err := manager.GetCompactionReserveTokens(nil); err == nil {
 		t.Fatal("a fractional reserveTokens was accepted; it must reject")
+	}
+}
+
+// A stored number too large for the int field must not wrap. The reference
+// (pi v1.7.0, fb0fe823, core/settings-manager.ts) keeps editorPaddingX as a
+// JavaScript Number, so `9223372036854775807` arrives as the double
+// 9223372036854776000 and is reported as such. EditorPaddingX is a plain Go int,
+// so when the strict decode cannot hold the value the floor path runs;
+// float64(math.MaxInt64) rounds UP to 2^63, so the `> MaxInt64` guard let 2^63
+// through and int64(2^63) wrapped to MinInt64: a hand-edited
+// `"editorPaddingX": 9223372036854775807` stored -9223372036854775808 instead of
+// being refused the way `1e19` already was. The other two members of D546's list
+// are *int fields, so the strict decoder accepts any int64 and only the genuine
+// 2^63 value reaches the floor path there.
+func TestToleratedNumberMembersRefuseAValueOutsideTheIntRange(t *testing.T) {
+	// EditorPaddingX is a plain int, so the strict decode accepts any int64 and
+	// the floor path only sees a fractional value or one past the range: these
+	// three stored MinInt64 before the fix.
+	for _, raw := range []string{
+		`{"editorPaddingX": 9223372036854775807}`,
+		`{"editorPaddingX": 9223372036854775808}`,
+		`{"editorPaddingX": 9223372036854775296}`,
+	} {
+		var settings Settings
+		rejected := decodeSettingsTolerantWithRejects([]byte(raw), &settings)
+		if settings.EditorPaddingX != nil && *settings.EditorPaddingX < 0 {
+			t.Errorf("%s: stored %d; a value past MaxInt64 must be refused, not wrapped", raw, *settings.EditorPaddingX)
+		}
+		if settings.EditorPaddingX == nil && !slices.Contains(rejected, "/editorPaddingX") {
+			t.Errorf("%s: dropped without naming the member: %v", raw, rejected)
+		}
+	}
+	// The largest float64 below 2^63 is still a valid int64 and stays.
+	var exact Settings
+	if rejected := decodeSettingsTolerantWithRejects([]byte(`{"editorPaddingX": 9223372036854774784}`), &exact); len(rejected) != 0 {
+		t.Fatalf("2^63-1024 rejected: %v", rejected)
+	}
+	if exact.EditorPaddingX == nil || *exact.EditorPaddingX != 9223372036854774784 {
+		t.Fatalf("2^63-1024 stored as %v", exact.EditorPaddingX)
+	}
+
+	// The boundary values an int can hold must still floor, so the fix cannot be
+	// "reject everything large".
+	var settings Settings
+	if rejected := decodeSettingsTolerantWithRejects([]byte(`{"editorPaddingX": 3.9}`), &settings); len(rejected) != 0 {
+		t.Fatalf("3.9 rejected: %v", rejected)
+	}
+	if settings.EditorPaddingX == nil || *settings.EditorPaddingX != 3 {
+		t.Fatalf("3.9 stored as %v, want 3", settings.EditorPaddingX)
 	}
 }
 
