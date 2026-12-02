@@ -1,7 +1,7 @@
 package coding
 
 // The loop feature's one tool: it repeats a prompt on an interval. Everything
-// else about a loop is the user's: /loop list and /loop stop.
+// else about a loop is the user's: /loop list and /loop finish.
 
 import (
 	"context"
@@ -28,7 +28,7 @@ var loopToolSnippets = map[string]string{
 var loopToolGuidelines = map[string][]string{
 	"loop": {
 		"Use loop, not set_goal, when the user wants something repeated on an interval (\"every 10 minutes\"); a goal is one objective worked on until it is done, so it cannot express repetition.",
-		"Do not try to list, cancel or end a loop with a tool: only the user can, with /loop list and /loop stop, and a self-paced /loop re-arms itself without any call.",
+		"Do not try to list, finish or end a loop with a tool: only the user can, with /loop list and /loop finish, and a self-paced /loop re-arms itself without any call.",
 	},
 }
 
@@ -43,7 +43,7 @@ func loopToolDefinition(tool agent.AgentTool) AgentToolDefinition {
 // repeats or how to end it. The loop re-arms itself, so the note no longer asks
 // for a wakeup every run; it says the loop continues and how to stop.
 const loopSelfPacedNote = "(This is one run of a self-paced /loop. The loop re-arms itself, so it runs again " +
-	"after this turn without any call, and only the user stops it with /loop stop.)"
+	"after this turn without any call; only the user ends it, with /loop finish.)"
 
 // LoopSelfPacedPrompt appends the self-paced note to prompt, once.
 func LoopSelfPacedPrompt(prompt string) string {
@@ -88,7 +88,7 @@ func loopTextResult(text string, isError bool) agent.AgentToolResult {
 
 // loopTool repeats a prompt on an interval. It takes only the interval and the
 // prompt: the agent cannot list, cancel, pace or stop anything, because those are
-// the user's business (/loop list, /loop stop) and a self-paced loop re-arms
+// the user's business (/loop list, /loop finish) and a self-paced loop re-arms
 // itself without being told to.
 func loopTool(opts LoopToolOptions) agent.AgentTool {
 	return agent.AgentTool{
@@ -132,7 +132,7 @@ func loopEveryAction(opts LoopToolOptions, intervalText, prompt string) agent.Ag
 	if err != nil {
 		return loopTextResult(err.Error(), true)
 	}
-	return loopTextResult(fmt.Sprintf("Scheduled job %s (%s). /loop list shows it and /loop stop cancels it.",
+	return loopTextResult(fmt.Sprintf("Scheduled job %s (%s). /loop list shows it and /loop finish ends it.",
 		job.ID, job.HumanSchedule), false)
 }
 

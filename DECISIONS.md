@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D569)
+# Deliberate divergences from pi (D1–D570)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10115,3 +10115,34 @@ Tests: `TestLoopSchedulerAddUsesTheInterval`,
 `TestCronListEmpty`, `TestScheduleWakeupClampsDelay`,
 `TestEditorLowerDividerCountsBackgroundCalls`,
 `TestLoopToolsContributeToSystemPrompt`.
+
+### D570
+
+**`/loop finish` ends a loop after the iteration that is already running.**
+
+No upstream counterpart: `/loop` is pier-only.
+
+`/loop stop` read as an abort, but it could not abort anything: it removed the
+job, and a run that was already streaming kept going, so the command's name
+promised a cancellation it did not perform. `/loop finish` says what actually
+happens. A loop whose run is in flight is marked `LoopJob.Finishing`: `fireDue`
+skips it, the job stays listed so the divider's count and `/loop list` still
+show a loop that is running, and the host removes it when that run settles
+(`LoopScheduler.EndRun`, wired to `SessionAgentSettled`). A loop with no run in
+flight has no iteration to finish and goes at once, so the command never
+pretends a loop is still running when it is not.
+
+`Finish` returns `(deferred, ok)` so the status can say which happened: "Loop 1
+finishes its run, then stops." or "Loop 1 ended.". A deferred removal waits for
+one settle, which covers the goal rounds and follow-ups that settle runs for.
+
+A self-paced loop's first run is submitted by `/loop` itself rather than by a
+fire, so that job had never recorded a fire and `Finish` removed it while its
+run was still streaming, which the live check caught. `MarkRunning` records the
+run at that submit, so the first iteration finishes like any other.
+
+Tests: `TestLoopSchedulerFinishAfterTheRunningIteration`,
+`TestLoopFinishLetsTheFirstSelfPacedRunEnd`,
+`TestLoopCommandListsAndStopsJobs`, `TestLoopStopAllCountsInWords`,
+`TestLoopStopTakesSeveralIds`, `TestLoopCommandArgumentCompletions`,
+`TestLoopUsageNamesTheSubcommands`.

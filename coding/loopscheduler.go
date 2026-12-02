@@ -30,9 +30,12 @@ type LoopJob struct {
 	// MaxAge ends a recurring job; zero means never.
 	MaxAge time.Duration
 	// SelfPaced is a self-paced /loop: it re-arms itself at Interval when it
-	// fires, so the loop runs until something stops it. A run's loop tool only
-	// changes the interval; stop clears the job (D568).
+	// fires, so the loop runs until the user finishes it (D568).
 	SelfPaced bool
+	// Finishing is a loop the user asked to finish: it fires no further run, and
+	// the run already in flight is its last. The job stays listed until that run
+	// settles.
+	Finishing bool
 }
 
 // LoopRecurringMaxAge is how long a recurring job lives. The reference expires a
@@ -78,6 +81,9 @@ type LoopScheduler struct {
 	stopped bool
 	// wakeupID names the self-paced loop's pending wakeup, "" when none.
 	wakeupID string
+	// pendingRemoval holds the ids of finishing jobs whose run is still in
+	// flight, removed when the host reports that run settled.
+	pendingRemoval map[string]bool
 	// fire, when set, receives each due job instead of enqueue receiving its
 	// prompt, so the host can retry one whose delivery met a busy agent (D537).
 	fire func(job LoopJob)
@@ -308,6 +314,78 @@ func (s *LoopScheduler) RemoveAll() {
 	s.wake()
 }
 
+// MarkRunning records that the job named id has a run in flight, for one the host
+// started itself: /loop submits an idle agent's first self-paced run directly, so
+// without this the scheduler saw a job that had never fired and Finish removed it
+// instead of letting that iteration finish.
+func (s *LoopScheduler) MarkRunning(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, job := range s.jobs {
+		if job.ID == id {
+			job.LastFiredAt = s.now()
+			return true
+		}
+	}
+	return false
+}
+
+// Finish marks the job named id as finishing: it fires no further run, and the
+// run already in flight is its last. The job stays scheduled and listed until the
+// host reports that run settled with EndRun, which then removes it, so the
+// count on the divider still shows a loop that is running.
+//
+// It reports deferred true when the job stays scheduled for its run to end, and
+// ok false when id names no job or one already finishing. A job with no run in
+// flight is removed at once, since there is no iteration left to finish, and
+// reports deferred false.
+func (s *LoopScheduler) Finish(id string) (deferred, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var job *LoopJob
+	for _, existing := range s.jobs {
+		if existing.ID == id {
+			job = existing
+			break
+		}
+	}
+	if job == nil || job.Finishing {
+		return false, false
+	}
+	if job.running() {
+		job.Finishing = true
+		if s.pendingRemoval == nil {
+			s.pendingRemoval = map[string]bool{}
+		}
+		s.pendingRemoval[id] = true
+		s.wake()
+		return true, true
+	}
+	s.removeLocked(id)
+	if id == s.wakeupID {
+		s.wakeupID = ""
+	}
+	s.wake()
+	return false, true
+}
+
+// EndRun drops the jobs that were finishing once their run has settled, since
+// that run was their last. A job that never fired has no run to wait for and was
+// already removed by Finish.
+func (s *LoopScheduler) EndRun() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id := range s.pendingRemoval {
+		s.removeLocked(id)
+	}
+	s.pendingRemoval = nil
+	s.wake()
+}
+
+// running reports whether the job's run is in flight: it fired, and the next
+// fire is still ahead.
+func (job *LoopJob) running() bool { return !job.LastFiredAt.IsZero() }
+
 // wake nudges the timer loop without blocking.
 func (s *LoopScheduler) wake() {
 	select {
@@ -393,6 +471,11 @@ func (s *LoopScheduler) fireDue() {
 			continue
 		}
 		job.LastFiredAt = now
+		if job.Finishing {
+			// The user finished this loop: its last run already happened, so it
+			// fires nothing more and EndRun removes it once that run settles.
+			continue
+		}
 		due = append(due, *job)
 		// A self-paced /loop re-arms itself at its own interval: the loop must not
 		// depend on the run remembering to schedule the next one, which is what

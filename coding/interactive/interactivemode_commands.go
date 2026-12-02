@@ -855,10 +855,12 @@ func (w *CommandWiring) HandleGoalCommand(args string) {
 }
 
 // HandleLoopCommand runs `/loop [interval] <prompt>`: with an interval it arms a
-// cron job on the session's scheduler, and without one it starts a self-paced
-// loop by running the prompt now, leaving the agent to arm its own wakeups.
-// `/loop list` and `/loop stop [id…]` show and cancel the scheduled jobs; only
-// those exact shapes are commands, so a prompt such as "list the files" runs.
+// job on the session's scheduler, and without one it starts a self-paced loop
+// that re-arms itself.
+// `/loop list` and `/loop finish [id…]` show the scheduled jobs and end them:
+// finish lets a run that is already going reach its end, and stops the loop
+// after it. Only those exact shapes are commands, so a prompt such as "list the
+// files" runs.
 func (w *CommandWiring) HandleLoopCommand(args string) {
 	// A disabled feature reports itself rather than silently doing nothing: the
 	// row that turned it off is in /features, which is one keystroke away.
@@ -869,13 +871,13 @@ func (w *CommandWiring) HandleLoopCommand(args string) {
 	if fields := strings.Fields(args); len(fields) == 1 && fields[0] == "list" {
 		w.listLoops()
 		return
-	} else if len(fields) > 0 && fields[0] == "stop" && (len(fields) <= 2 || w.namesLoopJobs(fields[1:])) {
-		w.stopLoops(fields[1:])
+	} else if len(fields) > 0 && fields[0] == "finish" && (len(fields) <= 2 || w.namesLoopJobs(fields[1:])) {
+		w.finishLoops(fields[1:])
 		return
 	}
 	interval, prompt := coding.ParseLoopInput(args)
 	if prompt == "" {
-		w.showError("Usage: /loop [interval] <prompt>, /loop list, or /loop stop [id…]")
+		w.showError("Usage: /loop [interval] <prompt>, /loop list, or /loop finish [id…]")
 		return
 	}
 	if interval == 0 {
@@ -901,15 +903,19 @@ func (w *CommandWiring) HandleLoopCommand(args string) {
 		if busy {
 			delay = 0
 		}
-		if _, err := scheduler.SetWakeup(delay, coding.LoopSelfPacedPrompt(prompt)); err != nil {
+		job, err := scheduler.SetWakeup(delay, coding.LoopSelfPacedPrompt(prompt))
+		if err != nil {
 			w.showError(err.Error())
 			return
 		}
 		if !busy {
-			w.runLoopPrompt(coding.LoopSelfPacedPrompt(prompt), "Loop started. It re-arms itself after each run until /loop stop.")
+			w.runLoopPrompt(coding.LoopSelfPacedPrompt(prompt), "Loop started. It re-arms itself after each run until /loop finish.")
+			// The run was submitted here rather than by a fire, so the scheduler
+			// must know it is in flight: /loop finish has to let it end.
+			scheduler.MarkRunning(job.ID)
 			return
 		}
-		w.showStatus("Loop scheduled: its first run starts once the agent is idle; it re-arms itself after each run until /loop stop.")
+		w.showStatus("Loop scheduled: its first run starts once the agent is idle; it re-arms itself after each run until /loop finish.")
 		return
 	}
 	scheduler := w.loopScheduler()
@@ -937,7 +943,7 @@ func (w *CommandWiring) listLoops() {
 		w.showStatus("No loops scheduled.")
 		return
 	}
-	lines := []string{"Scheduled loops (/loop stop <id> cancels one, /loop stop all of them):"}
+	lines := []string{"Scheduled loops (/loop finish <id> ends one, /loop finish all of them):"}
 	now := scheduler.Now()
 	for _, job := range jobs {
 		when := job.HumanSchedule
@@ -996,9 +1002,9 @@ func loopNextRunLabel(next time.Time, now time.Time) string {
 	return next.Format("Mon Jan 2") + " " + clock
 }
 
-// namesLoopJobs reports whether "/loop stop a b …" is a list of job ids rather
-// than a prompt that starts with "stop" (D537): every word is id-shaped and at
-// least one names a scheduled job, so "stop the deploy checks" still runs.
+// namesLoopJobs reports whether "/loop finish a b …" is a list of job ids rather
+// than a prompt that starts with "finish" (D537): every word is id-shaped and at
+// least one names a scheduled job, so "finish the deploy checks" still runs.
 func (w *CommandWiring) namesLoopJobs(words []string) bool {
 	scheduler := w.loopScheduler()
 	if scheduler == nil {
@@ -1018,29 +1024,40 @@ func (w *CommandWiring) namesLoopJobs(words []string) bool {
 	return named
 }
 
-// stopLoops cancels the jobs named by ids, or every job when ids is empty. An
-// unknown id is reported without undoing the ones it did stop.
-func (w *CommandWiring) stopLoops(ids []string) {
+// finishLoops ends the loops named by ids, or every one when ids is empty. A
+// loop whose run is in flight gets to finish that run first: Finish marks it, and
+// the run's end removes it. One with no run in flight has no iteration to finish
+// and goes at once. An unknown id is reported without undoing the ones it did
+// end.
+func (w *CommandWiring) finishLoops(ids []string) {
 	scheduler := w.loopScheduler()
 	if scheduler == nil {
 		w.showError("Scheduling is not available in this session.")
 		return
 	}
 	if len(ids) > 1 {
-		var stopped, unknown []string
+		var finished, unknown []string
+		anyDeferred := false
 		for _, id := range ids {
-			if scheduler.Remove(id) {
-				stopped = append(stopped, id)
-			} else if !slices.Contains(unknown, id) && !slices.Contains(stopped, id) {
+			deferred, ok := scheduler.Finish(id)
+			if ok {
+				finished = append(finished, id)
+				anyDeferred = anyDeferred || deferred
+			} else if !slices.Contains(unknown, id) && !slices.Contains(finished, id) {
 				unknown = append(unknown, id)
 			}
 		}
-		switch len(stopped) {
-		case 0:
-		case 1:
-			w.showStatus("Loop " + stopped[0] + " stopped.")
+		switch {
+		case len(finished) == 0:
+		case len(finished) == 1 && anyDeferred:
+			w.showStatus("Loop " + finished[0] + " finishes its run, then stops.")
+		case len(finished) == 1:
+			w.showStatus("Loop " + finished[0] + " ended.")
+		case anyDeferred:
+			w.showStatus("Loops " + strings.Join(finished[:len(finished)-1], ", ") + " and " + finished[len(finished)-1] +
+				" finish their runs, then stop.")
 		default:
-			w.showStatus("Loops " + strings.Join(stopped[:len(stopped)-1], ", ") + " and " + stopped[len(stopped)-1] + " stopped.")
+			w.showStatus("Loops " + strings.Join(finished[:len(finished)-1], ", ") + " and " + finished[len(finished)-1] + " ended.")
 		}
 		if len(unknown) == 1 {
 			w.showError("No loop " + unknown[0] + ". /loop list shows the scheduled ones.")
@@ -1049,24 +1066,46 @@ func (w *CommandWiring) stopLoops(ids []string) {
 		}
 		return
 	}
-	if len(ids) == 0 {
-		count := scheduler.Count()
-		scheduler.RemoveAll()
-		switch count {
-		case 0:
-			w.showStatus("No loops scheduled.")
-		case 1:
-			w.showStatus("Stopped 1 loop.")
+	if len(ids) == 1 {
+		// One id is named in the status, so the user sees which loop ended.
+		deferred, ok := scheduler.Finish(ids[0])
+		switch {
+		case !ok:
+			w.showError("No loop " + ids[0] + ". /loop list shows the scheduled ones.")
+		case deferred:
+			w.showStatus("Loop " + ids[0] + " finishes its run, then stops.")
 		default:
-			w.showStatus(fmt.Sprintf("Stopped %d loops.", count))
+			w.showStatus("Loop " + ids[0] + " ended.")
 		}
 		return
 	}
-	if !scheduler.Remove(ids[0]) {
-		w.showError("No loop " + ids[0] + ". /loop list shows the scheduled ones.")
+	ids = make([]string, 0, scheduler.Count())
+	for _, job := range scheduler.Jobs() {
+		ids = append(ids, job.ID)
+	}
+	if len(ids) == 0 {
+		w.showStatus("No loops scheduled.")
 		return
 	}
-	w.showStatus("Loop " + ids[0] + " stopped.")
+	var finished int
+	anyDeferred := false
+	for _, id := range ids {
+		deferred, ok := scheduler.Finish(id)
+		if ok {
+			finished++
+			anyDeferred = anyDeferred || deferred
+		}
+	}
+	switch {
+	case finished == 1 && anyDeferred:
+		w.showStatus("1 loop finishes its run, then stops.")
+	case finished == 1:
+		w.showStatus("1 loop ended.")
+	case anyDeferred:
+		w.showStatus(fmt.Sprintf("%d loops finish their runs, then stop.", finished))
+	default:
+		w.showStatus(fmt.Sprintf("%d loops ended.", finished))
+	}
 }
 
 // loopScheduler returns the session's scheduler, if one is installed.

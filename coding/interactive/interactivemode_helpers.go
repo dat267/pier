@@ -196,7 +196,7 @@ type AutocompleteWiring struct {
 	LoginProviders func() []AuthSelectorProvider
 	// Skills lists the skill commands (the resource loader is out of scope).
 	Skills func() []SkillCommand
-	// LoopJobs lists the scheduled /loop jobs, for "/loop stop <id>" (D537).
+	// LoopJobs lists the scheduled /loop jobs, for "/loop finish <id>" (D537).
 	LoopJobs func() []coding.LoopJob
 
 	// skillCommands maps command names to skill paths.
@@ -298,7 +298,7 @@ func (w *AutocompleteWiring) CreateBaseAutocompleteProvider() tui.AutocompletePr
 	}
 
 	// /loop argument completions (D537): its subcommands, and the scheduled
-	// job ids after "stop ". Other text is a prompt, so it gets none.
+	// job ids after "finish ". Other text is a prompt, so it gets none.
 	for index := range commands {
 		if commands[index].Name != "loop" {
 			continue
@@ -626,19 +626,19 @@ func ResolveAutocompleteFdPath() string {
 	return ""
 }
 
-// loopArgumentCompletions completes /loop's subcommands and, after "stop ",
+// loopArgumentCompletions completes /loop's subcommands and, after "finish ",
 // the id of each scheduled job (D537). What is already typed in full is not
 // offered again, so Enter runs it instead of applying a no-op completion.
 func (w *AutocompleteWiring) loopArgumentCompletions(prefix string) ([]tui.AutocompleteItem, bool) {
-	if rest, ok := strings.CutPrefix(prefix, "stop "); ok {
-		// stop takes several ids: complete the word being typed, keep the ids
+	if rest, ok := strings.CutPrefix(prefix, "finish "); ok {
+		// finish takes several ids: complete the word being typed, keep the ids
 		// before it, and do not offer one already named.
 		named := strings.Fields(rest)
 		typed := ""
 		if len(named) > 0 && !strings.HasSuffix(rest, " ") {
 			typed, named = named[len(named)-1], named[:len(named)-1]
 		}
-		lead := strings.Join(append([]string{"stop"}, named...), " ") + " "
+		lead := strings.Join(append([]string{"finish"}, named...), " ") + " "
 		var items []tui.AutocompleteItem
 		if w.LoopJobs != nil {
 			for _, job := range w.LoopJobs() {
@@ -653,7 +653,7 @@ func (w *AutocompleteWiring) loopArgumentCompletions(prefix string) ([]tui.Autoc
 	var items []tui.AutocompleteItem
 	for _, sub := range []struct{ value, description string }{
 		{"list", "Show the scheduled loops"},
-		{"stop", "Cancel every loop, or one by id"},
+		{"finish", "Let the running iteration end, then stop every loop or one by id"},
 	} {
 		// A subcommand typed in full gets no menu, so Enter runs it: in an
 		// argument menu Enter only applies the completion (upstream editor.ts).

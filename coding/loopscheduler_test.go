@@ -257,6 +257,63 @@ func TestLoopSchedulerRemove(t *testing.T) {
 	}
 }
 
+// /loop finish lets the iteration that is already running reach its end and stops
+// the loop after it, so a user who asks for it does not lose a turn's work. A
+// job with no run in flight has no iteration to finish and goes at once.
+func TestLoopSchedulerFinishAfterTheRunningIteration(t *testing.T) {
+	now := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
+	clock := now
+	var fired []string
+	scheduler := NewLoopScheduler(func() time.Time { return clock }, func(prompt string) {
+		fired = append(fired, prompt)
+	})
+	defer scheduler.Stop()
+
+	// Not yet fired: nothing to finish, so it ends now.
+	pending, err := scheduler.Add(time.Minute, "poll", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deferred, ok := scheduler.Finish(pending.ID); !ok || deferred {
+		t.Fatalf("Finish on an unfired job = (%v, %v), want (false, true)", deferred, ok)
+	}
+	if got := scheduler.Jobs(); len(got) != 0 {
+		t.Fatalf("an unfired job survived Finish: %+v", got)
+	}
+
+	// Fired: the run is in flight, so the job waits for it to settle.
+	running, err := scheduler.Add(time.Minute, "poll", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock = now.Add(time.Minute)
+	scheduler.fireDue()
+	if len(fired) != 1 {
+		t.Fatalf("fired = %v, want the running iteration", fired)
+	}
+	if deferred, ok := scheduler.Finish(running.ID); !ok || !deferred {
+		t.Fatalf("Finish on a running job = (%v, %v), want (true, true)", deferred, ok)
+	}
+	jobs := scheduler.Jobs()
+	if len(jobs) != 1 || !jobs[0].Finishing {
+		t.Fatalf("jobs after Finish = %+v, want the finishing job still listed", jobs)
+	}
+	// The finishing job fires nothing more, even once its interval passes.
+	clock = clock.Add(time.Hour)
+	scheduler.fireDue()
+	if len(fired) != 1 {
+		t.Fatalf("a finishing loop fired again: %v", fired)
+	}
+	// The run settles, which is what removes it.
+	scheduler.EndRun()
+	if got := scheduler.Jobs(); len(got) != 0 {
+		t.Fatalf("jobs after the last run settled = %+v", got)
+	}
+	if deferred, ok := scheduler.Finish(running.ID); ok || deferred {
+		t.Fatal("Finish reported a removed job as present")
+	}
+}
+
 // A refused schedule is an error rather than a silent no-op.
 func TestLoopSchedulerRejectsBadSchedules(t *testing.T) {
 	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)

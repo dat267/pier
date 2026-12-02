@@ -46,14 +46,15 @@ hung command hands control back to the agent with its output so far.
 
 - **Goal**: `/goal` tracks multi-round objectives in session history, and the
   agent manages them with `get_goal` and `set_goal`.
-- **Loop**: `/loop [interval] <prompt>` repeats a prompt while the session is
-  open, rounded to an interval that divides its hour or day evenly (or to whole
-  days, and it says when it rounds); `/loop <prompt>` with no interval lets the
-  agent pace the next run. A run that comes due while the agent is busy is never
-  queued as a message: an interval loop skips it, a self-paced one starts once
-  the agent is idle. The line under the editor counts them, `/loop list` shows
-  them, `/loop stop [id…]` cancels the named loops or all of them, and Tab
-  completes the subcommands and the job ids.
+- **Loop**: `/loop [interval] <prompt>` repeats a prompt every interval for as
+  long as the session is open, at exactly the interval given (`5m`, `2h`, `1d`,
+  at least a minute), and `/loop <prompt>` with no interval starts a loop that
+  re-arms itself. A run that comes due while the agent is busy is never queued
+  as a message: an interval loop skips that run, and a self-paced one starts
+  once the agent is idle. The line under the editor shows how many loops are
+  running, `/loop list` shows them, and `/loop finish [id…]` lets the iteration
+  that is already running reach its end and stops the named loops, or all of
+  them, after it; Tab completes the subcommands and the job ids.
 - **Background tools**: off by default; at the chosen threshold a running tool
   call moves to the background instead of freezing the turn. The agent gets a
   handle, the call keeps running with its output in a temporary file, and it is

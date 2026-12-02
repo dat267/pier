@@ -224,7 +224,7 @@ func TestScheduleWakeupChangesTheArmedLoopsInterval(t *testing.T) {
 // for its own command to handle.
 func TestSelfPacedLoopPromptCarriesTheNote(t *testing.T) {
 	noted := LoopSelfPacedPrompt("check the deploy")
-	if !strings.HasPrefix(noted, "check the deploy\n\n") || !strings.Contains(noted, "re-arms itself") || !strings.Contains(noted, "/loop stop") {
+	if !strings.HasPrefix(noted, "check the deploy\n\n") || !strings.Contains(noted, "re-arms itself") || !strings.Contains(noted, "/loop finish") {
 		t.Fatalf("noted prompt = %q", noted)
 	}
 	if again := LoopSelfPacedPrompt(noted); again != noted {
@@ -328,7 +328,7 @@ func TestLoopToolsContributeToSystemPrompt(t *testing.T) {
 		for _, want := range []string{
 			"- loop: Repeat a prompt on an interval, for as long as the session stays open",
 			"Use loop, not set_goal, when the user wants something repeated on an interval",
-			"Do not try to list, cancel or end a loop with a tool",
+			"Do not try to list, finish or end a loop with a tool",
 		} {
 			if !strings.Contains(prompt, want) {
 				t.Fatalf("%s: system prompt is missing %q:\n%s", step, want, prompt)
