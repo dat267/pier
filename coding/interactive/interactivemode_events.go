@@ -67,6 +67,9 @@ type EventDispatcher struct {
 	StartWork func(fn func(context.Context) error)
 	// CheckShutdownRequested handles a pending shutdown.
 	CheckShutdownRequested func()
+	// OnSettled runs after a run settles, so a notice held while it streamed can
+	// be shown now (D580).
+	OnSettled func()
 	// Init initializes the mode on the first event.
 	Init func()
 
@@ -320,6 +323,9 @@ func (d *EventDispatcher) HandleEvent(event *coding.SessionEvent) {
 		}
 		if d.CheckShutdownRequested != nil {
 			d.CheckShutdownRequested()
+		}
+		if d.OnSettled != nil {
+			d.OnSettled()
 		}
 
 	case coding.SessionCompactionStart:

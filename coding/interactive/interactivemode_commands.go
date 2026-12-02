@@ -65,6 +65,10 @@ type CommandWiring struct {
 	LoopMaxAge    time.Duration
 	// OnLoopPrompt submits a loop's prompt through the ordinary input path.
 	OnLoopPrompt func(prompt string)
+	// LoopNotice reports a start, pause or resume through the notice channel the
+	// goal uses, so the result is not replaced by the run's own status updates;
+	// nil falls back to ShowStatus (D580).
+	LoopNotice func(message string)
 	// LoopFeatureEnabled reports whether /loop is enabled, so a disabled feature
 	// can say so instead of doing nothing.
 	LoopFeatureEnabled func() bool
@@ -924,7 +928,7 @@ func (w *CommandWiring) HandleLoopCommand(args string) {
 		w.showError(err.Error())
 		return
 	}
-	w.showStatus(verb + " (" + job.HumanSchedule + ").")
+	w.noticeLoop(verb + " (" + job.HumanSchedule + ").")
 }
 
 // loopUsage is what /loop says when its arguments do not name a subcommand.
@@ -956,7 +960,18 @@ func (w *CommandWiring) startSelfPacedLoop(prompt string) {
 		w.runLoopPrompt(coding.LoopSelfPacedPrompt(prompt), "Loop started. It re-arms itself after each run until /loop pause.")
 		return
 	}
-	w.showStatus("Loop scheduled: its first run starts once the agent is idle; it re-arms itself after each run until /loop pause.")
+	w.noticeLoop("Loop scheduled: its first run starts once the agent is idle; it re-arms itself after each run until /loop pause.")
+}
+
+// noticeLoop reports a loop command's result through the notice channel when the
+// host offers one, so a pause or resume survives the run's own status updates
+// (D580). Without a host it is the status line, which is all a command test has.
+func (w *CommandWiring) noticeLoop(message string) {
+	if w.LoopNotice != nil {
+		w.LoopNotice(message)
+		return
+	}
+	w.showStatus(message)
 }
 
 // showLoopStatus describes the session's loop: its schedule, its next run and
@@ -998,7 +1013,7 @@ func (w *CommandWiring) pauseLoop() {
 		w.showStatus("The loop is already paused.")
 		return
 	}
-	w.showStatus("The loop is paused. /loop resume starts it again.")
+	w.noticeLoop("The loop is paused. /loop resume starts it again.")
 }
 
 // resumeLoop re-arms a paused loop one interval from now.
@@ -1017,7 +1032,7 @@ func (w *CommandWiring) resumeLoop() {
 		w.showStatus("The loop is not paused.")
 		return
 	}
-	w.showStatus(fmt.Sprintf("The loop resumes %s, next %s: %s",
+	w.noticeLoop(fmt.Sprintf("The loop resumes %s, next %s: %s",
 		job.HumanSchedule, loopNextRunLabel(scheduler.Now().Add(job.Interval), scheduler.Now()), loopPromptSummary(job.Prompt)))
 }
 
@@ -1304,6 +1319,7 @@ func newCommandWiring(app *App) *CommandWiring {
 			// (D537), as a scheduled fire does.
 			app.submit.HandleScheduledSubmit(context.Background(), prompt)
 		},
+		LoopNotice:    app.showLoopNotice,
 		MarkdownTheme: func() tui.MarkdownTheme { return *app.markdownTheme() },
 		DefaultSyncNotice: func() (string, bool) {
 			result := app.session.LastDefaultSync()

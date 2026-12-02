@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D579)
+# Deliberate divergences from pi (D1–D580)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10362,3 +10362,26 @@ so an unrecognised first word is never guessed to be a prompt.
 
 Tests: `TestLoopCommandStartsPausesResumesAndShows`,
 `TestLoopUsageNamesTheSubcommands`, `TestLoopCommandRejectsBadInput`.
+
+### D580
+
+**A loop command reports through the notice channel, and a pause raised during a
+run waits for its settle.**
+
+`/loop pause` answered on the status line, which every later status write
+replaces: a pause typed while the agent was streaming was gone before the turn
+ended, so the command looked like it had done nothing. Start, pause and resume now
+report through `CommandWiring.LoopNotice`, the channel a goal notice uses
+(`GoalController.SetUIHooks` to `TranscriptRenderer.ShowStatus`), and a notice
+raised while the session is streaming or compacting is held by
+`loopNoticeQueue` until `SessionAgentSettled` flushes it through
+`EventsWiring.OnSettled`. A later notice replaces an earlier one, because the
+queue reports the loop's current state rather than a history: pausing and
+resuming during one run reports the resume. `status` keeps answering on the
+status line, since it is a query rather than a change.
+
+`OnSettled` is the narrow hook D577 deleted together with `/loop finish`; it now
+carries this notice instead of a deferred job removal.
+
+Tests: `TestLoopCommandNoticesStartPauseAndResume`,
+`TestLoopNoticeQueueDefersUntilTheRunSettles`.

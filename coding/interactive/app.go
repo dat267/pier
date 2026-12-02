@@ -258,7 +258,10 @@ type App struct {
 	// job's lifetime. A fired prompt is submitted through OnInput, so a loop
 	// arrives as ordinary user input.
 	loopScheduler *coding.LoopScheduler
-	loopMaxAge    time.Duration
+	// loopNotices holds a loop command's notice until the run in flight settles
+	// (D580). Loop-owned: raised by the command on the loop, flushed on settle.
+	loopNotices loopNoticeQueue
+	loopMaxAge  time.Duration
 }
 
 // NewApp builds the interactive-mode object graph.
@@ -604,6 +607,8 @@ func NewApp(options AppOptions) *App {
 		})
 	}
 	app.events.CheckShutdownRequested = app.lifecycleCheckShutdown
+	// A loop notice raised during a run waits for its settle (D580).
+	app.events.OnSettled = app.flushLoopNotices
 	app.events.Init = func() {
 		app.transcript.RenderInitialMessages()
 		app.lifecycle.UpdateTerminalTitle()
@@ -734,6 +739,45 @@ func NewApp(options AppOptions) *App {
 	return app
 }
 
+// loopNoticeQueue defers a loop notice raised while the agent is busy to the
+// moment the run settles, so the run's own status updates cannot replace it
+// before the user reads it. A later notice replaces an earlier one: the queue
+// reports the loop's current state, not a history (D580).
+type loopNoticeQueue struct {
+	pending string
+	held    bool
+}
+
+// raise shows a notice now, or holds it for the next flush while busy.
+func (q *loopNoticeQueue) raise(message string, busy bool, show func(string)) {
+	if busy {
+		q.pending, q.held = message, true
+		return
+	}
+	q.pending, q.held = "", false
+	show(message)
+}
+
+// flush shows the notice a busy raise held, once.
+func (q *loopNoticeQueue) flush(show func(string)) {
+	if !q.held {
+		return
+	}
+	message := q.pending
+	q.pending, q.held = "", false
+	show(message)
+}
+
+// showLoopNotice reports a loop command's result the way a goal notice is
+// reported, and holds it while the agent is busy (D580).
+func (a *App) showLoopNotice(message string) {
+	busy := a.session.AgentSession != nil && (a.session.IsStreaming() || a.session.IsCompacting())
+	a.loopNotices.raise(message, busy, a.transcript.ShowStatus)
+}
+
+// flushLoopNotices shows the notice a run being in flight held back.
+func (a *App) flushLoopNotices() { a.loopNotices.flush(a.transcript.ShowStatus) }
+
 // goalArmed reports whether the current session is pursuing a goal, which the
 // lower divider names as "goal" (D576). It reads the session at render time, so a
 // session switch or a cleared goal changes the divider without rewiring, and a
@@ -792,6 +836,7 @@ func (a *App) validateWiring() []string {
 		require("events.UpdatePendingMessagesDisplay", a.events.UpdatePendingMessagesDisplay != nil)
 		require("events.FlushCompactionQueue", a.events.FlushCompactionQueue != nil)
 		require("events.CheckShutdownRequested", a.events.CheckShutdownRequested != nil)
+		require("events.OnSettled", a.events.OnSettled != nil)
 		require("events.Init", a.events.Init != nil)
 	}
 	if a.transcript != nil {

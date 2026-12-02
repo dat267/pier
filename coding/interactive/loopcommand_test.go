@@ -260,6 +260,40 @@ func TestLoopCommandStartsPausesResumesAndShows(t *testing.T) {
 	}
 }
 
+// D580: start, pause and resume report through the notice channel the goal uses,
+// so the result survives the run's own status updates; status stays a plain
+// status answer and raises no notice.
+func TestLoopCommandNoticesStartPauseAndResume(t *testing.T) {
+	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
+	scheduler := coding.NewLoopScheduler(func() time.Time { return clock }, nil)
+	defer scheduler.Stop()
+	var notices, statuses []string
+	wiring := &CommandWiring{
+		LoopScheduler: scheduler,
+		ShowStatus:    func(message string) { statuses = append(statuses, message) },
+		LoopNotice:    func(message string) { notices = append(notices, message) },
+		ShowError:     func(message string) { t.Fatalf("unexpected error: %s", message) },
+	}
+	wiring.HandleLoopCommand("start 5m poll the deploy")
+	wiring.HandleLoopCommand("pause")
+	wiring.HandleLoopCommand("resume")
+	want := []string{
+		"Loop started (Every 5 minutes).",
+		"The loop is paused. /loop resume starts it again.",
+		"The loop resumes Every 5 minutes, next " + loopNextRunLabel(clock.Add(5*time.Minute), clock) + ": poll the deploy",
+	}
+	if !slices.Equal(notices, want) {
+		t.Fatalf("notices = %q, want %q", notices, want)
+	}
+	if len(statuses) != 0 {
+		t.Fatalf("a noticed command also wrote a status line: %q", statuses)
+	}
+	wiring.HandleLoopCommand("status")
+	if len(notices) != len(want) || len(statuses) != 1 {
+		t.Fatalf("status raised %d notices and %d status lines, want none and one", len(notices), len(statuses))
+	}
+}
+
 // An interval runs at exactly what was typed: no cron step rounds it, and the
 // status reports it plainly.
 func TestLoopCommandUsesTheTypedInterval(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -538,6 +539,41 @@ func TestAppHidesAPausedLoopFromTheDivider(t *testing.T) {
 	}
 	if !active() {
 		t.Fatal("the divider does not name a resumed loop")
+	}
+}
+
+// D580: a loop notice raised while the agent is busy waits for the run to
+// settle, so the run's own status updates cannot replace it before the user
+// reads it. A later notice replaces an earlier one: the queue reports the loop's
+// current state, not a history.
+func TestLoopNoticeQueueDefersUntilTheRunSettles(t *testing.T) {
+	var shown []string
+	show := func(message string) { shown = append(shown, message) }
+	var queue loopNoticeQueue
+
+	queue.raise("The loop is paused.", true, show)
+	if len(shown) != 0 {
+		t.Fatalf("a busy raise showed %q at once", shown)
+	}
+	queue.flush(show)
+	if !slices.Equal(shown, []string{"The loop is paused."}) {
+		t.Fatalf("after the settle = %q", shown)
+	}
+	// Nothing is shown twice, and an idle raise is immediate.
+	queue.flush(show)
+	if len(shown) != 1 {
+		t.Fatalf("a second flush repeated the notice: %q", shown)
+	}
+	queue.raise("The loop resumes.", false, show)
+	if !slices.Equal(shown, []string{"The loop is paused.", "The loop resumes."}) {
+		t.Fatalf("an idle raise = %q", shown)
+	}
+	// Paused then resumed during one run: the settle reports the final state.
+	queue.raise("The loop is paused.", true, show)
+	queue.raise("The loop resumes.", true, show)
+	queue.flush(show)
+	if got := shown[len(shown)-1]; got != "The loop resumes." || len(shown) != 3 {
+		t.Fatalf("the deferred notice = %q (shown %q), want the final state once", got, shown)
 	}
 }
 
