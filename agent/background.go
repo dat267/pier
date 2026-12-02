@@ -336,6 +336,12 @@ func bodyLineCount(body string) int {
 	return lines
 }
 
+// completion is a tool call's outcome as its goroutine reports it.
+type completion struct {
+	result AgentToolResult
+	err    error
+}
+
 // executeWithBackground runs the call and gives up on waiting once the threshold
 // expires. It reports true when it has an outcome for the caller: either a handle
 // for a call that outlived the threshold, or the result of one that finished
@@ -356,10 +362,6 @@ func executeWithBackground(
 	// of the point; the registry cancels it when the whole run ends.
 	callCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 
-	type completion struct {
-		result AgentToolResult
-		err    error
-	}
 	// The output file is opened before the call starts, not when the handle is
 	// built: a call that streams progress must be readable while it runs, which is
 	// the whole point of handing the agent a path. It is truncated once here so a
@@ -393,28 +395,52 @@ func executeWithBackground(
 
 	timer := time.NewTimer(policy.threshold)
 	defer timer.Stop()
+	var finished completion
 	select {
-	case finished := <-done:
-		// Finished in time: hand back exactly what the foreground path produces,
-		// and drop the scratch file the call never needed.
+	case finished = <-done:
+	case <-ctx.Done():
+		// The turn was cancelled (Escape) while the call was still in the
+		// foreground. The call's own lifetime is detached from ctx so a
+		// backgrounded one can outlive the turn, which also means ctx never reaches
+		// it: cancel it here and wait for it to unwind, as the plain path does when
+		// its tool sees the abort. Waiting only for the call's own stop, which the
+		// tool bounds (D178), keeps a stubborn command from outliving the abort.
 		cancel()
-		output.discard()
-		durationMS := roundDurationMilliseconds(time.Since(startedAt))
-		if errFromUpdate := updates.close(); errFromUpdate != nil {
-			panic(errFromUpdate)
-		}
-		if finished.err == nil {
-			return executedToolCallOutcome{result: finished.result, isError: finished.result.IsError, durationMS: durationMS}, true
-		}
-		if ctxDone(ctx) && isContextError(finished.err) {
-			finished.err = errors.New("Operation aborted")
-		}
-		return executedToolCallOutcome{
-			result: createErrorToolResult(finished.err.Error()), isError: true, durationMS: durationMS,
-		}, true
+		finished = <-done
 	case <-timer.C:
+		return backgroundOutcome(prepared, policy, startedAt, cancel, done, output, outputPath, updates)
 	}
+	// Finished in time, or cancelled: hand back exactly what the foreground path
+	// produces, and drop the scratch file the call never needed.
+	cancel()
+	output.discard()
+	durationMS := roundDurationMilliseconds(time.Since(startedAt))
+	if errFromUpdate := updates.close(); errFromUpdate != nil {
+		panic(errFromUpdate)
+	}
+	if finished.err == nil {
+		return executedToolCallOutcome{result: finished.result, isError: finished.result.IsError, durationMS: durationMS}, true
+	}
+	if ctxDone(ctx) && isContextError(finished.err) {
+		finished.err = errors.New("Operation aborted")
+	}
+	return executedToolCallOutcome{
+		result: createErrorToolResult(finished.err.Error()), isError: true, durationMS: durationMS,
+	}, true
+}
 
+// backgroundOutcome moves a call that outlived the threshold to the background and
+// returns its handle outcome. done delivers the call's completion once.
+func backgroundOutcome(
+	prepared *preparedToolCallValue,
+	policy *backgroundPolicy,
+	startedAt time.Time,
+	cancel context.CancelFunc,
+	done chan completion,
+	output *backgroundOutput,
+	outputPath string,
+	updates *toolUpdateDispatcher,
+) (executedToolCallOutcome, bool) {
 	// Outlived the threshold: keep the call running and return a handle.
 	call := &backgroundCall{cancel: cancel, finished: make(chan struct{})}
 	handle := ToolCallHandle{

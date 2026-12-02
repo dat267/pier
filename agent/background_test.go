@@ -183,6 +183,54 @@ func TestBackgroundSlowCallReturnsHandle(t *testing.T) {
 	}
 }
 
+// Escape cancels the turn while a call is still inside its foreground window.
+// The call's own lifetime is detached from the turn so a backgrounded one can
+// outlive it, which meant the cancellation never reached a call that had not
+// been moved yet and it ran on until the threshold. The reference runs every call
+// on the turn's signal (agent-loop.ts executePreparedToolCall), so a cancelled
+// turn must stop the call and report "Operation aborted" like the plain path.
+// Pier-only feature (D538); the reference has no backgrounding.
+func TestBackgroundCancelBeforeThresholdAbortsTheCall(t *testing.T) {
+	run := &backgroundTestOps{release: make(chan struct{}), output: "never"}
+	registry := newBackgroundRegistry()
+	policy := &backgroundPolicy{
+		threshold:  time.Minute,
+		registry:   registry,
+		outputPath: func(string) string { return "" },
+		onRegister: func(ToolCallHandle) { t.Error("a cancelled call was backgrounded") },
+		nextID:     func() string { return "bg-1" },
+	}
+	prepared := &preparedToolCallValue{
+		toolCall: ai.ToolCall{ID: "c9", Name: "bash"},
+		tool:     pointerTo(newBackgroundTestTool("bash", run)),
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	type result struct {
+		outcome executedToolCallOutcome
+		ok      bool
+	}
+	finished := make(chan result, 1)
+	go func() {
+		outcome, ok := executeWithBackground(ctx, prepared, func(AgentEvent) error { return nil }, policy)
+		finished <- result{outcome, ok}
+	}()
+	for atomic.LoadInt32(&run.started) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	select {
+	case got := <-finished:
+		if !got.ok || !got.outcome.isError || !strings.Contains(text(got.outcome.result), "Operation aborted") {
+			t.Fatalf("outcome = %+v (ok %v), want an aborted error result", got.outcome, got.ok)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a cancelled turn left the call running until the threshold")
+	}
+	if registry.active() != 0 {
+		t.Fatalf("registry holds %d calls after an abort", registry.active())
+	}
+}
+
 // A backgrounded call that fails still reports exactly once, as a failure.
 func TestBackgroundFailedCallReportsOnce(t *testing.T) {
 	run := &backgroundTestOps{release: make(chan struct{}), failWith: errors.New("boom")}
