@@ -370,7 +370,10 @@ func (h *highlighter) startNewMode(mode *compiledMode, endRe *patternRegexp, dat
 		}
 		h.emitter.openNode(className)
 	}
-	if data == nil {
+	// The reference's `mode.data` is only reachable from the mode's own
+	// callbacks, and only END_SAME_AS_BEGIN uses it, so a mode without one
+	// stores nil instead of paying a map per entry (D560).
+	if data == nil && (mode.beforeBegin != nil || mode.onBegin != nil || mode.onEnd != nil) {
 		data = map[string]string{}
 	}
 	h.top = &modeInstance{mode: mode, parent: h.top, endRe: endRe, data: data}
@@ -438,18 +441,27 @@ func (h *highlighter) doIgnore(lexeme string) int {
 func (h *highlighter) doBeginMatch(m *match) int {
 	lexeme := m.lexeme
 	newMode := m.rule
-	resp := &Response{data: map[string]string{}}
-	if newMode.beforeBegin != nil {
-		newMode.beforeBegin(m, resp)
-		if resp.isMatchIgnored {
-			return h.doIgnore(lexeme)
+	// The reference's `response.data` belongs to the begin callbacks, so it is
+	// only made when a mode has one: an XML tag walk opens one mode per
+	// attribute and name, and an empty map per match was 30% of its
+	// allocations (D560).
+	var resp *Response
+	var data map[string]string
+	if newMode.beforeBegin != nil || newMode.onBegin != nil {
+		resp = &Response{}
+		if newMode.beforeBegin != nil {
+			newMode.beforeBegin(m, resp)
+			if resp.isMatchIgnored {
+				return h.doIgnore(lexeme)
+			}
 		}
-	}
-	if newMode.onBegin != nil {
-		newMode.onBegin(m, resp)
-		if resp.isMatchIgnored {
-			return h.doIgnore(lexeme)
+		if newMode.onBegin != nil {
+			newMode.onBegin(m, resp)
+			if resp.isMatchIgnored {
+				return h.doIgnore(lexeme)
+			}
 		}
+		data = resp.data
 	}
 
 	var endOverride *patternRegexp
@@ -470,7 +482,7 @@ func (h *highlighter) doBeginMatch(m *match) int {
 			h.setBuffer(lexeme)
 		}
 	}
-	h.startNewMode(newMode, endOverride, resp.data)
+	h.startNewMode(newMode, endOverride, data)
 	if newMode.returnBegin {
 		return 0
 	}
@@ -516,7 +528,7 @@ func (h *highlighter) doEndMatch(m *match) int {
 				endOverride = endMode.mode.endRe
 			}
 		}
-		h.startNewMode(endMode.mode.starts, endOverride, map[string]string{})
+		h.startNewMode(endMode.mode.starts, endOverride, nil)
 	}
 	if origin.mode.returnEnd {
 		return 0

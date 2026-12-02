@@ -1,6 +1,7 @@
 package highlight
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -83,6 +84,28 @@ func BenchmarkHighlightRegexHeavyJavaScript(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		if _, err := HighlightWith(regexHeavyJavaScript, "javascript", true); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// XML drives more dispatch calls per byte than any other language: a tag walk
+// opens a mode per name, attribute and string, and `<script>`/`<style>` add an
+// auto-detected sublanguage. The baseline before D560 was 74.3-77.2 us (4.5-4.7
+// MB/s, 794 allocations); the first-byte rejection, the lazily made callback
+// maps and the per-rule prepared pattern brought it to 65.9-67.9 us (5.1-5.4
+// MB/s, 672 allocations). Most of what remains is the sublanguage work and the
+// token tree, not the dispatch (D560).
+func BenchmarkHighlightXML(b *testing.B) {
+	code, err := os.ReadFile("testdata/sample.xml")
+	if err != nil {
+		b.Skip(err)
+	}
+	text := string(code)
+	b.SetBytes(int64(len(text)))
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := Highlight(text, "xml"); err != nil {
 			b.Fatal(err)
 		}
 	}

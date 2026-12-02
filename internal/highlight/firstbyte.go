@@ -123,11 +123,7 @@ func addFirstBytes(set *[256]bool, re *syntax.Regexp) {
 	switch re.Op {
 	case syntax.OpLiteral:
 		if len(re.Rune) > 0 {
-			addRuneFirstByte(set, re.Rune[0])
-			if re.Flags&syntax.FoldCase != 0 {
-				addRuneFirstByte(set, unicode.ToUpper(re.Rune[0]))
-				addRuneFirstByte(set, unicode.ToLower(re.Rune[0]))
-			}
+			addRuneFoldFirstBytes(set, re.Rune[0], re.Flags&syntax.FoldCase != 0)
 		}
 	case syntax.OpCharClass:
 		for i := 0; i+1 < len(re.Rune); i += 2 {
@@ -155,6 +151,20 @@ func addFirstBytes(set *[256]bool, re *syntax.Regexp) {
 		for _, sub := range re.Sub {
 			addFirstBytes(set, sub)
 		}
+	}
+}
+
+// addRuneFoldFirstBytes adds the first byte of every rune a folded literal can
+// match: the rune itself and, under case folding, its whole simple fold orbit.
+// An orbit can leave its first byte behind (k, K and U+212A fold together, and
+// only U+212A starts with 0xE2), which a ToUpper/ToLower pair misses.
+func addRuneFoldFirstBytes(set *[256]bool, r rune, fold bool) {
+	addRuneFirstByte(set, r)
+	if !fold {
+		return
+	}
+	for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+		addRuneFirstByte(set, f)
 	}
 }
 

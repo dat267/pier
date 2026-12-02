@@ -104,7 +104,7 @@ var UnderscoreTitleMode = Zero(Mode{ClassName: "title", Begin: UnderscoreIdentRe
 // first capture group at `begin` must equal the first group at `end`.
 func EndSameAsBegin(mode *Mode) *Mode {
 	mode.OnBegin = func(m *match, resp *Response) {
-		resp.data["_beginMatch"] = m.group(1)
+		resp.setData("_beginMatch", m.group(1))
 	}
 	mode.OnEnd = func(m *match, resp *Response) {
 		if resp.data["_beginMatch"] != m.group(1) {

@@ -222,19 +222,23 @@ func (m *multiRegex) compile(caseInsensitive bool) error {
 	// a rule can begin at any byte.
 	m.ruleFirst = make([]string, len(m.regexes))
 	m.exacts = make([]*exactNode, len(m.regexes))
+	// preparePattern runs four passes over the source, and each rule needs its
+	// prepared form for the walk, the first-byte set and the line-start test,
+	// so it is prepared once per rule here.
+	prepared := make([]string, len(m.regexes))
 	for i, source := range m.regexes {
-		prepared := preparePattern(source)
+		prepared[i] = preparePattern(source)
 		// A rule whose groups a callback reads still has a walk: its "no
 		// match" is as good as the regexp's, and decideAt leaves a match to
 		// the regexp, which reports the groups.
-		m.exacts[i] = exactProgram(parseExactPattern(prepared, caseInsensitive))
+		m.exacts[i] = exactProgram(parseExactPattern(prepared[i], caseInsensitive))
 	}
 	usable := true
 	var union [256]bool
 	lineLed := make([]bool, len(m.regexes))
-	for i, source := range m.regexes {
-		set, ok := ruleFirstByteSet(preparePattern(source), caseInsensitive)
-		if !ok && isEndLineRule(preparePattern(source)) {
+	for i := range m.regexes {
+		set, ok := ruleFirstByteSet(prepared[i], caseInsensitive)
+		if !ok && isEndLineRule(prepared[i]) {
 			// `$` under the m flag: before \n, \r, U+2028 or U+2029 (lead
 			// byte 0xE2), or at the end of the input. A wider set only adds
 			// candidates the submatcher rejects.
@@ -243,7 +247,7 @@ func (m *multiRegex) compile(caseInsensitive bool) error {
 				m.endLineRule = i
 			}
 		}
-		if !ok && isBeginLinePrefixRule(preparePattern(source)) {
+		if !ok && isBeginLinePrefixRule(prepared[i]) {
 			// A rule that begins at a line start and matches empty there (a
 			// bare `^`, or an optional indentation run, `^[ \t]*`) sits at a
 			// position no first-byte set can express, so it contributes no
@@ -262,7 +266,7 @@ func (m *multiRegex) compile(caseInsensitive bool) error {
 			break
 		}
 		m.ruleFirst[i] = set
-		if beginsAtLineStart(preparePattern(source)) {
+		if beginsAtLineStart(prepared[i]) {
 			lineLed[i] = true
 		}
 	}

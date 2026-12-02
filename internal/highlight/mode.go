@@ -184,6 +184,16 @@ type Response struct {
 // IgnoreMatch tells the engine not to apply the current rule.
 func (r *Response) IgnoreMatch() { r.isMatchIgnored = true }
 
+// setData is the reference's `response.data[key] = value`. Only
+// END_SAME_AS_BEGIN writes it, so the map starts nil rather than costing one
+// allocation per mode entry (D560).
+func (r *Response) setData(key, value string) {
+	if r.data == nil {
+		r.data = map[string]string{}
+	}
+	r.data[key] = value
+}
+
 type compiler struct {
 	language *Language
 	compiled map[*Mode]*compiledMode

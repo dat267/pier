@@ -156,3 +156,37 @@ func TestFirstByteTableNeverSkipsAMatch(t *testing.T) {
 		t.Fatalf("%d first-byte tables dropped a real match", unsafe)
 	}
 }
+
+// A folded literal's first byte set must cover the whole simple fold orbit, not
+// just the upper and lower case: k, K and U+212A (KELVIN SIGN) fold together,
+// and only U+212A starts with byte 0xE2. Missing it made the walk reject
+// `(?i)k` at a KELVIN SIGN, where the regexp matches. JavaScript's own case
+// folding is not Unicode-aware here, so this is the port's set being complete
+// for what Go's regexp (and so the dispatch) can match, which is what keeps the
+// walk equal to the regexp it stands in for (D560).
+func TestFoldedLiteralFirstBytesCoverTheFoldOrbit(t *testing.T) {
+	for _, tc := range []struct{ source, input string }{
+		{`k`, "\u212A"},
+		{`s`, "\u017F"},
+		{`\u212A`, "k"},
+		{`[a-z]`, "K"},
+	} {
+		set, usable := ruleFirstByteSet(preparePattern(tc.source), true)
+		if !usable {
+			t.Fatalf("%q reported no first-byte set", tc.source)
+		}
+		re, err := compilePattern(tc.source, "i")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, match := range re.FindAllStringIndex(tc.input, -1) {
+			if match[0] == match[1] {
+				continue
+			}
+			if strings.IndexByte(set, tc.input[match[0]]) < 0 {
+				t.Fatalf("%q matches %q at byte %#x, which the set %q omits",
+					tc.source, tc.input, tc.input[match[0]], set)
+			}
+		}
+	}
+}

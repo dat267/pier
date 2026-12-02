@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D559)
+# Deliberate divergences from pi (D1–D560)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -9765,3 +9765,64 @@ when several were unresolvable (and ran command headers in a random order). `Res
 now walks the keys sorted, so the error is stable. With one bad header the message is unchanged.
 
 Test: `TestResolveHeaders`.
+
+### D560
+
+**The exact walk rejects a rule by its first byte, and a folded literal's set
+covers its whole fold orbit.**
+
+Reference: pi v1.7.0 (`fb0fe823`) runs highlight.js 10.7.3, whose sticky
+alternation decides every rule in one engine pass; the port's dispatch asks each
+candidate rule's walk separately (D523), so a rule that cannot match at the
+current byte was still walked until its first test failed. XML is the worst
+case: a tag walk opens a mode per name, attribute and string, and
+`<script>`/`<style>` add an auto-detected sublanguage, so `sample.xml` made 145
+dispatch decisions and 334 walks in 355 bytes against 305 after the change.
+
+`exactProgram` now records every byte its rule can begin with (the same
+`addFirstBytes` the dispatch's first-byte table uses), and `matchExactCaps`
+returns "no match" in one comparison when the byte at the position is not in it.
+The set is only kept for a rule with a non-zero minimum length, because a rule
+that can match empty starts at a byte no element consumes.
+
+Building that set found a bug in `ruleFirstByteSet`: a folded literal added only
+`unicode.ToUpper` and `unicode.ToLower` of its first rune, but case folding is an
+orbit, and `k`, `K` and U+212A (KELVIN SIGN) share one while only U+212A starts
+with byte 0xE2. A rule like `(?i)k` therefore had a set that omitted a byte its
+regexp matches; the dispatch's own pre-filter had the same gap, unused only
+because no language starts a rule with a folded non-ASCII alternative. Both now
+walk `unicode.SimpleFold`.
+
+Three smaller costs on the same path, all reference-faithful: `doBeginMatch`
+made an empty `map[string]string` for every mode entry although only
+END_SAME_AS_BEGIN reads `response.data`, `startNewMode` made one for every mode
+without a callback, and `multiRegex.compile` ran `preparePattern` three times per
+rule. Both maps are now made on first use and the prepared rule is shared.
+
+`BenchmarkHighlightXML` (`internal/highlight/testdata/sample.xml`) moves from
+74.3-77.2 us (4.5-4.7 MB/s, 794 allocations) to 65.9-67.9 us (5.1-5.4 MB/s, 672
+allocations), measured by interleaving the two trees because this machine's load
+average moved single runs by 10%. Measured before and after over all 192 golden
+fixtures, the total moves from 7.12 ms to 6.82 ms with no fixture slower: the two
+the first pass flagged (`sample.vala`, `sample.http`) re-measured at 12.3-13.2 us
+against 13.9-14.3 and at 495 us against 492-520.
+
+What is left on that fixture is not the dispatch. Replacing the `<style>` and
+`<script>` bodies with spaces of the same length, so only the sublanguage work
+goes away, moves it from 66-67 us to 55-56 us, and emptying them moves it to
+48-50 us: the two auto-detected blocks are 11 us and the tree, keyword and mode
+work over the rest is the other 49. A cache of sublanguage results keyed on the
+block's text therefore cannot reach the remaining gap: a second identical
+`<style>` block costs +11 us today, and the fixture has no repeated block to
+save. Even a zero-cost sublanguage path stays at 49 us, against 36.8 us for
+`zyedidia/highlight` on the same file, so the rest of the difference is pier's
+own token-tree and per-mode cost, not a missing shortcut.
+
+`TestGoldenHighlight` still matches every `.html` byte for byte. Over the same
+17 fixtures, measured back to back on one machine, pier totals 1.79 ms against
+14.37 ms for `zyedidia/highlight` (8x faster); XML is the single loss at 54.3 us
+against 36.8 us.
+
+Test: `TestFoldedLiteralFirstBytesCoverTheFoldOrbit` and
+`TestExactFirstByteRejectionMatchesTheRegexp`; `BenchmarkHighlightXML` keeps the
+cost visible.

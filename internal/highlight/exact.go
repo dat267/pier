@@ -73,6 +73,16 @@ type exactNode struct {
 	// keeps a long keyword alternation from trying every keyword.
 	firstAlts *[256][]uint16
 	endAlts   []uint16
+	// firstSet is every byte that can begin a match of the rule, or firstAll
+	// when the set covers every byte and so narrows nothing. Either way a rule
+	// whose first test fails is rejected in one comparison instead of a walk,
+	// which is most of what the dispatch asks (D560).
+	firstSet [256]bool
+	firstAll bool
+	// firstKnown is whether firstSet/firstAll were computed. A rule that can
+	// match empty has neither: its match may start at a byte no element
+	// consumes.
+	firstKnown bool
 }
 
 // exactEnd is the empty continuation list: the end of the rule.
@@ -82,12 +92,30 @@ const exactEnd = -1
 const exactAltIndexMin = 4
 
 // exactProgram compiles re when every node of it is one the walk reproduces,
-// or returns nil.
+// or returns nil. The returned program caches the bytes it can begin with, so
+// a rule whose first byte cannot match is rejected without running the walk.
 func exactProgram(re *syntax.Regexp) *exactNode {
 	if re == nil || !exactSupported(re) {
 		return nil
 	}
-	return compileExactNode(re)
+	node := compileExactNode(re)
+	if minMatchLen(re) > 0 {
+		node.firstKnown = true
+		var set [256]bool
+		addFirstBytes(&set, re)
+		count := 0
+		for b := range set {
+			if set[b] {
+				count++
+			}
+		}
+		if count > 0 && count < 256 {
+			node.firstSet = set
+		} else {
+			node.firstAll = true
+		}
+	}
+	return node
 }
 
 func compileExactNode(re *syntax.Regexp) *exactNode {
@@ -321,6 +349,9 @@ func matchExactAt(re *exactNode, s string, pos int, jsLines bool, ws *jsWorkspac
 // (see exactWalk.caps), which must have room for every group of re and be
 // filled with -1. On a result other than exactMatched caps is unspecified.
 func matchExactCaps(re *exactNode, s string, pos int, jsLines bool, ws *jsWorkspace, caps []int) (end int, result exactResult) {
+	if re.firstByteRejects(s, pos) {
+		return 0, exactNoMatch
+	}
 	w := exactWalk{s: s, jsLines: jsLines, budget: exactBudget, caps: caps}
 	if ws != nil {
 		w.conts = ws.exact[:0]
@@ -330,6 +361,13 @@ func matchExactCaps(re *exactNode, s string, pos int, jsLines bool, ws *jsWorksp
 		ws.exact = w.conts[:0]
 	}
 	return w.end, result
+}
+
+// firstByteRejects reports whether the rule cannot match at pos because no
+// byte it can begin with is there. A rule with a non-empty minimum always
+// consumes a byte, so the test is exact and the walk is skipped.
+func (re *exactNode) firstByteRejects(s string, pos int) bool {
+	return re.firstKnown && !re.firstAll && (pos >= len(s) || !re.firstSet[s[pos]])
 }
 
 func (w *exactWalk) push(node *exactNode, next int32, loop bool) int32 {

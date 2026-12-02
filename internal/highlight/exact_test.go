@@ -442,3 +442,67 @@ func TestExactWalkCapturesMatchTheRegexp(t *testing.T) {
 		t.Fatalf("only %d matches compared", checked)
 	}
 }
+
+// The walk now rejects a rule whose first byte cannot begin a match without
+// running it, so the set and the walk must agree: a rejection the set explains
+// never has the walk agree to a match, and a byte the set accepts never hides a
+// match the regexp finds (D560). A rule that can match empty keeps no set,
+// because its match can start at a byte no element consumes.
+func TestExactFirstByteRejectionMatchesTheRegexp(t *testing.T) {
+	patterns := []string{`abc`, `(?i)k`, `\breturn\b`, `[a-z]+x`, `0x`, `é`, `\d+`, `--?>`}
+	inputs := []string{
+		"abc", "ABC", "\u212A", "abcabc", "return", "  return", "ax bz", "0x1f",
+		"é", "1 2", "-->", "--->", "\xff\xfe", "a\nb", "",
+	}
+	// A rule whose set holds only its own literals (`abc` holds "a") can still
+	// fail on its tail, so only these inputs make the byte test the whole
+	// answer: their first byte is absent from the set at every position the
+	// regexp rejects.
+	ws := &jsWorkspace{}
+	checked, explained := 0, 0
+	for _, pattern := range patterns {
+		program := exactProgram(parsePattern(pattern))
+		if program == nil {
+			continue
+		}
+		if !program.firstKnown {
+			t.Errorf("%q has no first-byte set", pattern)
+		}
+		flags := ""
+		if strings.Contains(pattern, "(?i)") {
+			flags = "i"
+		}
+		re, err := compileEncodedPattern(`\A(?:`+preparePattern(pattern)+`)`, flags)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, input := range inputs {
+			for pos := 0; pos <= len(input); pos++ {
+				if pos < len(input) && !utf8.RuneStart(input[pos]) {
+					continue
+				}
+				checked++
+				loc := re.findSubmatchWS(input[pos:], false, ws)
+				end, result := matchExactAt(program, input, pos, false, ws)
+				if loc == nil && result == exactMatched {
+					t.Errorf("%q at %d of %q: walk matched to %d, regexp did not", pattern, pos, input, end)
+				}
+				if loc != nil && result == exactMatched && end-pos != loc[1] {
+					t.Errorf("%q at %d of %q: walk length %d, regexp length %d", pattern, pos, input, end-pos, loc[1])
+				}
+				if program.firstByteRejects(input, pos) {
+					explained++
+					if loc != nil {
+						t.Errorf("%q at %d of %q: the byte test rejected a rule the regexp matches", pattern, pos, input)
+					}
+					if result != exactNoMatch {
+						t.Errorf("%q at %d of %q: a rejected byte still walked to %v", pattern, pos, input, result)
+					}
+				}
+			}
+		}
+	}
+	if checked < 500 || explained == 0 {
+		t.Fatalf("checked %d positions, %d rejected by the byte test", checked, explained)
+	}
+}
