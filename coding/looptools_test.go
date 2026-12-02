@@ -56,7 +56,7 @@ func TestCronToolsCreateAndDelete(t *testing.T) {
 		t.Fatalf("loop = %+v (%v), want the one the tool started", job, armed)
 	}
 
-	// The tool cannot end it: only /loop finish can, which is Clear once no run
+	// The tool cannot end it: only a session switch or the feature toggle can, and
 	// is in flight.
 	scheduler.Clear()
 	if _, armed := scheduler.Job(); armed {
@@ -116,7 +116,7 @@ func TestCronCreateOneShotAndList(t *testing.T) {
 }
 
 // The tool is the only way in and takes exactly two parameters, so an empty
-// session has no listing to draw: /loop list is the user's.
+// session has no listing to draw: /loop status is the user's.
 func TestCronListEmpty(t *testing.T) {
 	scheduler := NewLoopScheduler(nil, nil)
 	defer scheduler.Stop()
@@ -188,7 +188,7 @@ func TestLoopToolRetunesTheArmedLoop(t *testing.T) {
 	if isError {
 		t.Fatalf("retuning the armed loop failed: %s", text)
 	}
-	if want := "Loop retuned (Every 1 minute). /loop list shows it and /loop finish ends it."; text != want {
+	if want := "Loop retuned (Every 1 minute). /loop status shows it and /loop pause holds it."; text != want {
 		t.Fatalf("retune said %q, want %q", text, want)
 	}
 	job, armed := scheduler.Job()
@@ -202,7 +202,7 @@ func TestLoopToolRetunesTheArmedLoop(t *testing.T) {
 
 // D568: the /loop job is armed by /loop and re-arms itself, so the loop tool
 // cannot pace or stop it. A tool call that tries leaves the armed loop alone:
-// only /loop finish ends it.
+// /loop pause is the user's.
 func TestScheduleWakeupChangesTheArmedLoopsInterval(t *testing.T) {
 	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
 	var fired []string
@@ -237,13 +237,12 @@ func TestScheduleWakeupChangesTheArmedLoopsInterval(t *testing.T) {
 		t.Fatalf("loop after the first run = %+v (%v), want it re-armed one floor later", job, armed)
 	}
 
-	// The user's finish clears the loop.
-	if deferred, ok := scheduler.Finish(); !ok || !deferred {
-		t.Fatalf("Finish on the running loop = (%v, %v), want it to wait for the run", deferred, ok)
+	// The user's pause holds the loop; the tool cannot stop or pace it.
+	if !scheduler.Pause() {
+		t.Fatal("pause refused the running self-paced loop")
 	}
-	scheduler.EndRun()
-	if job, armed := scheduler.Job(); armed {
-		t.Fatalf("the loop survived finish: %+v", job)
+	if job, armed := scheduler.Job(); !armed || !job.Paused || !job.SelfPaced {
+		t.Fatalf("loop after pause = %+v (%v), want the self-paced loop held", job, armed)
 	}
 }
 
@@ -254,7 +253,7 @@ func TestScheduleWakeupChangesTheArmedLoopsInterval(t *testing.T) {
 // for its own command to handle.
 func TestSelfPacedLoopPromptCarriesTheNote(t *testing.T) {
 	noted := LoopSelfPacedPrompt("check the deploy")
-	if !strings.HasPrefix(noted, "check the deploy\n\n") || !strings.Contains(noted, "re-arms itself") || !strings.Contains(noted, "/loop finish") {
+	if !strings.HasPrefix(noted, "check the deploy\n\n") || !strings.Contains(noted, "re-arms itself") || !strings.Contains(noted, "/loop pause") {
 		t.Fatalf("noted prompt = %q", noted)
 	}
 	if again := LoopSelfPacedPrompt(noted); again != noted {
@@ -304,7 +303,7 @@ func TestSelfPacedLoopPromptCarriesTheNote(t *testing.T) {
 	}
 }
 
-// D537: listing is the user's /loop list; the tool has no list action, so a
+// D537: listing is the user's /loop status; the tool has no list action, so a
 // multi-line prompt can only ever reach the screen through the command's own
 // rendering, which keeps the loop on one row.
 func TestCronListKeepsEachJobOnOneRow(t *testing.T) {
@@ -354,7 +353,7 @@ func TestLoopToolsContributeToSystemPrompt(t *testing.T) {
 		for _, want := range []string{
 			"- loop: Repeat a prompt on an interval, for as long as the session stays open",
 			"Use loop, not set_goal, when the user wants something repeated on an interval",
-			"Do not try to list, finish or end a loop with a tool",
+			"Do not try to pause, resume or list a loop with a tool",
 		} {
 			if !strings.Contains(prompt, want) {
 				t.Fatalf("%s: system prompt is missing %q:\n%s", step, want, prompt)

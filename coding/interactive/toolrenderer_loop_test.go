@@ -38,7 +38,7 @@ func TestLoopToolRenderers(t *testing.T) {
 	// The result is the one sentence the tool answers with.
 	scheduled := &SortToolResultContent{Content: []ToolResultContent{{
 		Type: "text",
-		Text: "Scheduled job 1 (Every 5 minutes). /loop list shows it and /loop stop cancels it.",
+		Text: "Loop started (Every 5 minutes). /loop status shows it and /loop pause holds it.",
 	}}}
 	if got := renderResult("loop", scheduled, false, theme); !strings.Contains(got, "Every 5 minutes") {
 		t.Errorf("a scheduled result lost its interval:\n%s", got)

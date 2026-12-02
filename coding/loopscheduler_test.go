@@ -262,10 +262,11 @@ func TestLoopSchedulerRemove(t *testing.T) {
 	}
 }
 
-// /loop finish lets the iteration that is already running reach its end and stops
-// the loop after it, so a user who asks for it does not lose a turn's work. A
-// job with no run in flight has no iteration to finish and goes at once.
-func TestLoopSchedulerFinishAfterTheRunningIteration(t *testing.T) {
+// D577: pause holds the loop with its prompt and schedule, and resume re-arms it
+// one interval from the moment of resuming, so a long pause does not fire a
+// catch-up run. Neither cuts short a run already in flight: the pause belongs to
+// the loop's clock, not to a turn.
+func TestLoopSchedulerPauseAndResume(t *testing.T) {
 	now := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
 	clock := now
 	var fired []string
@@ -274,46 +275,57 @@ func TestLoopSchedulerFinishAfterTheRunningIteration(t *testing.T) {
 	})
 	defer scheduler.Stop()
 
-	// Not yet fired: nothing to finish, so it ends now.
+	if scheduler.Pause() || scheduler.Resume() {
+		t.Fatal("pause or resume reported a loop when none was armed")
+	}
 	if _, err := scheduler.Add(time.Minute, "poll", 0); err != nil {
 		t.Fatal(err)
 	}
-	if deferred, ok := scheduler.Finish(); !ok || deferred {
-		t.Fatalf("Finish on an unfired loop = (%v, %v), want (false, true)", deferred, ok)
+	if scheduler.Resume() {
+		t.Fatal("resume reported a running loop as paused")
 	}
-	if _, armed := scheduler.Job(); armed {
-		t.Fatal("an unfired loop survived Finish")
+	if !scheduler.Pause() {
+		t.Fatal("pause refused a running loop")
 	}
-
-	// Fired: the run is in flight, so the loop waits for it to settle.
-	if _, err := scheduler.Add(time.Minute, "poll", 0); err != nil {
-		t.Fatal(err)
-	}
-	clock = now.Add(time.Minute)
-	scheduler.fireDue()
-	if len(fired) != 1 {
-		t.Fatalf("fired = %v, want the running iteration", fired)
-	}
-	if deferred, ok := scheduler.Finish(); !ok || !deferred {
-		t.Fatalf("Finish on a running loop = (%v, %v), want (true, true)", deferred, ok)
+	if scheduler.Pause() {
+		t.Fatal("pause accepted an already paused loop")
 	}
 	job, armed := scheduler.Job()
-	if !armed || !job.Finishing {
-		t.Fatalf("loop after Finish = %+v (%v), want it still armed while finishing", job, armed)
+	if !armed || !job.Paused || job.Prompt != "poll" {
+		t.Fatalf("loop after pause = %+v (%v), want it held with its prompt", job, armed)
 	}
-	// The finishing job fires nothing more, even once its interval passes.
-	clock = clock.Add(time.Hour)
-	scheduler.fireDue()
-	if len(fired) != 1 {
-		t.Fatalf("a finishing loop fired again: %v", fired)
+
+	// A paused loop fires nothing, however far the clock moves.
+	clock = now.Add(time.Hour)
+	scheduler.FireDueForTest()
+	if len(fired) != 0 {
+		t.Fatalf("a paused loop fired %v", fired)
 	}
-	// The run settles, which is what ends it.
-	scheduler.EndRun()
-	if job, armed := scheduler.Job(); armed {
-		t.Fatalf("loop after the last run settled = %+v", job)
+
+	// Resume re-arms from now, not from when the interval lapsed.
+	if !scheduler.Resume() {
+		t.Fatal("resume refused a paused loop")
 	}
-	if deferred, ok := scheduler.Finish(); ok || deferred {
-		t.Fatal("Finish reported a cleared loop as present")
+	job, armed = scheduler.Job()
+	if !armed || job.Paused || !job.NextFire.Equal(clock.Add(time.Minute)) {
+		t.Fatalf("loop after resume = %+v (%v), want it due one minute later", job, armed)
+	}
+	clock = clock.Add(time.Minute)
+	scheduler.FireDueForTest()
+	if len(fired) != 1 || fired[0] != "poll" {
+		t.Fatalf("fired = %v, want the resumed run once", fired)
+	}
+
+	// Starting a loop replaces a paused one: the new schedule runs.
+	if !scheduler.Pause() {
+		t.Fatal("pause refused the running loop")
+	}
+	if _, err := scheduler.Add(time.Hour, "other", 0); err != nil {
+		t.Fatal(err)
+	}
+	job, armed = scheduler.Job()
+	if !armed || job.Paused || job.Prompt != "other" || job.Interval != time.Hour {
+		t.Fatalf("loop after a start over a paused one = %+v (%v)", job, armed)
 	}
 }
 
@@ -386,19 +398,22 @@ func TestLoopSchedulerRetunesTheRunningLoop(t *testing.T) {
 		t.Fatalf("fired = %v, want the new prompt once", fired)
 	}
 
-	// The user's finish wins: a retune while the last run is settling changes
-	// nothing, so the loop still ends.
-	if deferred, ok := scheduler.Finish(); !ok || !deferred {
-		t.Fatalf("Finish on the running loop = (%v, %v), want it to wait for the run", deferred, ok)
+	// A sub-minute retune is still refused, and a valid one replaces a paused
+	// loop rather than leaving it paused.
+	if !scheduler.Pause() {
+		t.Fatal("pause refused the running loop")
 	}
 	if _, err := scheduler.Add(time.Second*30, "again", 0); err == nil {
 		t.Fatal("a sub-minute retune was accepted")
 	}
-	if _, err := scheduler.Add(time.Minute, "again", 0); err == nil {
-		t.Fatal("a finishing loop was retuned and left running")
+	if job, armed := scheduler.Job(); !armed || !job.Paused || job.Prompt != "maintenance, every minute" {
+		t.Fatalf("loop = %+v (%v), want it still paused with its prompt", job, armed)
 	}
-	if job, armed := scheduler.Job(); !armed || !job.Finishing || job.Prompt != "maintenance, every minute" {
-		t.Fatalf("loop = %+v (%v), want it still finishing", job, armed)
+	if _, err := scheduler.Add(time.Minute, "again", 0); err != nil {
+		t.Fatalf("a retune over a paused loop was refused: %v", err)
+	}
+	if job, armed := scheduler.Job(); !armed || job.Paused || job.Prompt != "again" {
+		t.Fatalf("loop = %+v (%v), want the new one running", job, armed)
 	}
 }
 

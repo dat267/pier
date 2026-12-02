@@ -5,7 +5,8 @@ package coding
 // loop, so the scheduler holds a single job slot rather than a list: nothing has
 // to be told apart from anything else, and there is no id to pass back. A second
 // schedule retunes that slot, so a cadence can be corrected without ending the
-// loop (D573).
+// loop (D573), and a paused loop keeps its slot until the user resumes it or
+// replaces it (D577).
 
 import (
 	"errors"
@@ -17,8 +18,8 @@ import (
 )
 
 // LoopJob is the session's one scheduled prompt. It fires every Interval until
-// the user finishes it or it reaches its maximum age; there are no one-off jobs,
-// so a schedule that should not repeat is not expressible.
+// the user pauses it, replaces it, or it reaches its maximum age; there are no
+// one-off jobs, so a schedule that should not repeat is not expressible.
 type LoopJob struct {
 	Prompt string
 	// Interval is how long after each fire the next one is due.
@@ -26,7 +27,6 @@ type LoopJob struct {
 	// HumanSchedule is the label the command reports for Interval.
 	HumanSchedule string
 	CreatedAt     time.Time
-	LastFiredAt   time.Time
 	// NextFire is when the job is next due.
 	NextFire time.Time
 	// MaxAge ends a loop; zero means never.
@@ -34,10 +34,10 @@ type LoopJob struct {
 	// SelfPaced is a self-paced /loop: it re-arms itself at Interval when it
 	// fires, so the loop runs until the user finishes it (D568).
 	SelfPaced bool
-	// Finishing is a loop the user asked to finish: it fires no further run, and
-	// the run already in flight is its last. The job stays armed until that run
-	// settles.
-	Finishing bool
+	// Paused is a loop the user stopped with /loop pause. It keeps its prompt and
+	// its schedule but fires nothing until /loop resume re-arms it, so a loop can
+	// be held over a break instead of being recreated (D577).
+	Paused bool
 }
 
 // LoopRecurringMaxAge is how long a loop lives. The reference expires a recurring
@@ -58,13 +58,6 @@ func errLoopInterval(interval time.Duration) error {
 // errSchedulerStopped reports a schedule attempt on a closed session.
 func errSchedulerStopped() error {
 	return errors.New("the session is closed, so no prompt can be scheduled")
-}
-
-// errLoopFinishing reports a schedule attempt on a loop the user is finishing: it
-// fires no further run, so there is no cadence left to retune, and reviving it
-// would undo the user's finish.
-func errLoopFinishing() error {
-	return errors.New("the loop is finishing after its current run; start a new one once it ends")
 }
 
 // LoopScheduler owns the session's loop. A fired prompt is handed to the enqueue
@@ -141,8 +134,8 @@ const minLoopInterval = time.Minute
 
 // Add starts a loop that repeats prompt every interval. A loop already armed is
 // retuned in place rather than reported: one loop runs at a time, so the new
-// interval and prompt are what that loop runs (D573). The loop is never stopped
-// by this: a loop the user is finishing stays finishing.
+// interval and prompt are what that loop runs (D573). A paused loop is replaced
+// by a running one, because starting a loop means it runs (D577).
 // A non-positive or sub-minute interval is an error.
 func (s *LoopScheduler) Add(interval time.Duration, prompt string, maxAge time.Duration) (LoopJob, error) {
 	if interval < minLoopInterval {
@@ -153,9 +146,6 @@ func (s *LoopScheduler) Add(interval time.Duration, prompt string, maxAge time.D
 	defer s.mu.Unlock()
 	if s.stopped {
 		return LoopJob{}, errSchedulerStopped()
-	}
-	if s.job != nil && s.job.Finishing {
-		return LoopJob{}, errLoopFinishing()
 	}
 	s.job = &LoopJob{
 		Prompt:        prompt,
@@ -253,8 +243,9 @@ func (s *LoopScheduler) Job() (LoopJob, bool) {
 	return *s.job, true
 }
 
-// Clear ends the loop, which is what /loop finish does once the loop has no run
-// in flight, and what a session switch and a shutdown do.
+// Clear ends the loop, which is what a session switch, a shutdown and turning the
+// loop feature off do. /loop has no end of its own: pause holds the loop and
+// resume restarts it (D577).
 func (s *LoopScheduler) Clear() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -262,55 +253,35 @@ func (s *LoopScheduler) Clear() {
 	s.wake()
 }
 
-// MarkRunning records that the loop has a run in flight, for one the host started
-// itself: /loop submits an idle agent's first self-paced run directly, so without
-// this the scheduler saw a loop that had never fired and Finish cleared it
-// instead of letting that iteration finish.
-func (s *LoopScheduler) MarkRunning() bool {
+// Pause stops the loop firing, keeping its prompt and schedule, so the user can
+// hold it over a break and resume it later. A run already in flight finishes; it
+// is not cut short, because the pause belongs to the loop's clock, not to a turn.
+// It reports false when no loop is armed or it is already paused.
+func (s *LoopScheduler) Pause() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.job == nil {
+	if s.job == nil || s.job.Paused {
 		return false
 	}
-	s.job.LastFiredAt = s.now()
+	s.job.Paused = true
+	s.wake()
 	return true
 }
 
-// Finish asks the loop to stop after the run that is already going. It fires no
-// further run, and the job stays armed until the host reports that run settled
-// with EndRun, so the divider's count still shows a loop that is running.
-//
-// It reports deferred true when the job stays armed for its run to end, and ok
-// false when no loop is armed or it is already finishing. A loop with no run in
-// flight has no iteration to finish, so it is cleared at once and reports
-// deferred false.
-func (s *LoopScheduler) Finish() (deferred, ok bool) {
+// Resume re-arms a paused loop one interval from now, so resuming does not fire
+// an immediate catch-up run for every interval the pause covered. It reports
+// false when no loop is armed or it is not paused.
+func (s *LoopScheduler) Resume() bool {
+	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	job := s.job
-	if job == nil || job.Finishing {
-		return false, false
+	if s.job == nil || !s.job.Paused {
+		return false
 	}
-	if job.LastFiredAt.IsZero() {
-		s.job = nil
-		s.wake()
-		return false, true
-	}
-	job.Finishing = true
+	s.job.Paused = false
+	s.job.NextFire = now.Add(s.job.Interval)
 	s.wake()
-	return true, true
-}
-
-// EndRun clears the loop once the last run it was to fire has settled: the user
-// finished it, so that run was the final one. A loop that never fired has no run
-// to wait for and was already cleared by Finish.
-func (s *LoopScheduler) EndRun() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.job != nil && s.job.Finishing {
-		s.job = nil
-		s.wake()
-	}
+	return true
 }
 
 // wake nudges the timer loop without blocking.
@@ -359,7 +330,7 @@ func (s *LoopScheduler) nextWait() (time.Duration, bool) {
 	// (internal/lockcall, AGENTS.md).
 	s.mu.Lock()
 	now := s.now
-	if s.job == nil || s.job.Finishing {
+	if s.job == nil || s.job.Paused {
 		s.mu.Unlock()
 		return 0, false
 	}
@@ -386,10 +357,9 @@ func (s *LoopScheduler) fireDue() {
 		s.mu.Unlock()
 		return
 	}
-	job.LastFiredAt = now
-	if job.Finishing {
-		// The user finished this loop: its last run already happened, so it fires
-		// nothing more and EndRun clears it once that run settles.
+	if job.Paused {
+		// The user paused this loop: it keeps its slot and its prompt, and fires
+		// nothing until /loop resume re-arms it.
 		s.mu.Unlock()
 		return
 	}

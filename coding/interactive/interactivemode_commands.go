@@ -854,13 +854,11 @@ func (w *CommandWiring) HandleGoalCommand(args string) {
 	}
 }
 
-// HandleLoopCommand runs `/loop [interval] <prompt>`: with an interval it arms a
-// job on the session's scheduler, and without one it starts a self-paced loop
-// that re-arms itself.
-// `/loop list` and `/loop finish [id…]` show the scheduled jobs and end them:
-// finish lets a run that is already going reach its end, and stops the loop
-// after it. Only those exact shapes are commands, so a prompt such as "list the
-// files" runs.
+// HandleLoopCommand runs `/loop start|pause|resume|status`. `start` arms the
+// session's one loop, replacing the one that is running or paused; `pause` stops
+// it firing without losing its prompt; `resume` re-arms it; `status` describes
+// it. A prompt is only ever read after `start`, so a word that happens to match a
+// subcommand cannot turn a prompt into a command.
 func (w *CommandWiring) HandleLoopCommand(args string) {
 	// A disabled feature reports itself rather than silently doing nothing: the
 	// row that turned it off is in /features, which is one keystroke away.
@@ -868,53 +866,43 @@ func (w *CommandWiring) HandleLoopCommand(args string) {
 		w.showError("The loop feature is off. Turn it on in /features.")
 		return
 	}
-	if fields := strings.Fields(args); len(fields) == 1 && fields[0] == "list" {
-		w.listLoops()
+	subcommand, rest, _ := strings.Cut(strings.TrimSpace(args), " ")
+	rest = strings.TrimSpace(rest)
+	// pause, resume and status take nothing else: silently ignoring trailing
+	// text would hide a mistyped prompt.
+	if rest != "" {
+		switch subcommand {
+		case "status", "pause", "resume":
+			w.showError(loopUsage)
+			return
+		}
+	}
+	switch subcommand {
+	case "status":
+		w.showLoopStatus()
 		return
-	} else if len(fields) == 1 && fields[0] == "finish" {
-		w.finishLoop()
+	case "pause":
+		w.pauseLoop()
+		return
+	case "resume":
+		w.resumeLoop()
+		return
+	case "start":
+	default:
+		w.showError(loopUsage)
 		return
 	}
-	interval, prompt := coding.ParseLoopInput(args)
+	if rest == "" {
+		w.showError(loopUsage)
+		return
+	}
+	interval, prompt := coding.ParseLoopInput(rest)
 	if prompt == "" {
-		w.showError("Usage: /loop [interval] <prompt>, /loop list, or /loop finish")
+		w.showError(loopUsage)
 		return
 	}
 	if interval == 0 {
-		// A busy agent's message queue is not the place for it (D537): the
-		// first run waits in the scheduler as a wakeup due now, which fires
-		// once the agent is idle.
-		// The loop re-arms itself, so /loop always arms a job, busy or not
-		// (D568). A busy agent's message queue is not the place for it (D537):
-		// the first run waits in the scheduler, due now or after the default
-		// interval, and fires once the agent is idle.
-		scheduler := w.loopScheduler()
-		if scheduler == nil {
-			w.showError("Scheduling is not available in this session.")
-			return
-		}
-		busy := w.Session != nil && (w.Session.IsStreaming() || w.Session.IsCompacting())
-		// An idle agent's first run starts now through the prompt seam, so the
-		// armed job is the run after it and must not be due yet: a zero-delay
-		// wakeup fires on the next scheduler pass and made every loop start with
-		// two identical runs. A busy agent has run nothing yet, so its job is the
-		// first run and stays due now, retried until the agent is idle (D537).
-		delay := coding.LoopDefaultWakeupDelay
-		if busy {
-			delay = 0
-		}
-		if _, err := scheduler.SetSelfPaced(delay, coding.LoopSelfPacedPrompt(prompt)); err != nil {
-			w.showError(err.Error())
-			return
-		}
-		if !busy {
-			w.runLoopPrompt(coding.LoopSelfPacedPrompt(prompt), "Loop started. It re-arms itself after each run until /loop finish.")
-			// The run was submitted here rather than by a fire, so the scheduler
-			// must know it is in flight: /loop finish has to let it end.
-			scheduler.MarkRunning()
-			return
-		}
-		w.showStatus("Loop scheduled: its first run starts once the agent is idle; it re-arms itself after each run until /loop finish.")
+		w.startSelfPacedLoop(prompt)
 		return
 	}
 	scheduler := w.loopScheduler()
@@ -934,8 +922,41 @@ func (w *CommandWiring) HandleLoopCommand(args string) {
 	w.showStatus(verb + " (" + job.HumanSchedule + ").")
 }
 
-// listLoops shows the session's loop: its schedule, next run and prompt.
-func (w *CommandWiring) listLoops() {
+// loopUsage is what /loop says when its arguments do not name a subcommand.
+const loopUsage = "Usage: /loop start [interval] <prompt>, /loop pause, /loop resume, or /loop status"
+
+// startSelfPacedLoop arms a loop with no interval: it re-arms itself after each
+// run, so /loop always arms a job, busy or not (D568).
+func (w *CommandWiring) startSelfPacedLoop(prompt string) {
+	scheduler := w.loopScheduler()
+	if scheduler == nil {
+		w.showError("Scheduling is not available in this session.")
+		return
+	}
+	busy := w.Session != nil && (w.Session.IsStreaming() || w.Session.IsCompacting())
+	// An idle agent's first run starts now through the prompt seam, so the armed
+	// job is the run after it and must not be due yet: a zero-delay wakeup fires
+	// on the next scheduler pass and made every loop start with two identical
+	// runs. A busy agent has run nothing yet, so its job is the first run and
+	// stays due now, retried until the agent is idle (D537).
+	delay := coding.LoopDefaultWakeupDelay
+	if busy {
+		delay = 0
+	}
+	if _, err := scheduler.SetSelfPaced(delay, coding.LoopSelfPacedPrompt(prompt)); err != nil {
+		w.showError(err.Error())
+		return
+	}
+	if !busy {
+		w.runLoopPrompt(coding.LoopSelfPacedPrompt(prompt), "Loop started. It re-arms itself after each run until /loop pause.")
+		return
+	}
+	w.showStatus("Loop scheduled: its first run starts once the agent is idle; it re-arms itself after each run until /loop pause.")
+}
+
+// showLoopStatus describes the session's loop: its schedule, its next run and
+// its prompt, or that it is paused.
+func (w *CommandWiring) showLoopStatus() {
 	scheduler := w.loopScheduler()
 	if scheduler == nil {
 		w.showError("Scheduling is not available in this session.")
@@ -946,11 +967,53 @@ func (w *CommandWiring) listLoops() {
 		w.showStatus("No loop is running.")
 		return
 	}
+	if job.Paused {
+		w.showStatus("The loop is paused: " + loopPromptSummary(job.Prompt))
+		return
+	}
 	when := job.HumanSchedule
 	if when != coding.LoopWhenIdleSchedule {
 		when += ", next " + loopNextRunLabel(job.NextFire, scheduler.Now())
 	}
 	w.showStatus(fmt.Sprintf("The loop runs %s: %s", when, loopPromptSummary(job.Prompt)))
+}
+
+// pauseLoop stops the loop firing, keeping its prompt so it can be resumed.
+func (w *CommandWiring) pauseLoop() {
+	scheduler := w.loopScheduler()
+	if scheduler == nil {
+		w.showError("Scheduling is not available in this session.")
+		return
+	}
+	if scheduler.Count() == 0 {
+		w.showStatus("No loop is running.")
+		return
+	}
+	if !scheduler.Pause() {
+		w.showStatus("The loop is already paused.")
+		return
+	}
+	w.showStatus("The loop is paused. /loop resume starts it again.")
+}
+
+// resumeLoop re-arms a paused loop one interval from now.
+func (w *CommandWiring) resumeLoop() {
+	scheduler := w.loopScheduler()
+	if scheduler == nil {
+		w.showError("Scheduling is not available in this session.")
+		return
+	}
+	job, ok := scheduler.Job()
+	if !ok {
+		w.showStatus("No loop is running.")
+		return
+	}
+	if !scheduler.Resume() {
+		w.showStatus("The loop is not paused.")
+		return
+	}
+	w.showStatus(fmt.Sprintf("The loop resumes %s, next %s: %s",
+		job.HumanSchedule, loopNextRunLabel(scheduler.Now().Add(job.Interval), scheduler.Now()), loopPromptSummary(job.Prompt)))
 }
 
 // loopBusyRetry is how soon a self-paced fire that met a busy agent is tried
@@ -971,7 +1034,7 @@ func deliverLoopFire(job coding.LoopJob, busy bool, submit func(prompt string), 
 	}
 }
 
-// loopPromptSummary keeps a job on one row of /loop list: a multi-line prompt
+// loopPromptSummary keeps a job on one row of /loop status: a multi-line prompt
 // (one the agent scheduled) shows its first line and " …" for the rest, so its
 // later lines cannot read as rows of their own.
 func loopPromptSummary(prompt string) string {
@@ -998,26 +1061,6 @@ func loopNextRunLabel(next time.Time, now time.Time) string {
 		return "tomorrow " + clock
 	}
 	return next.Format("Mon Jan 2") + " " + clock
-}
-
-// finishLoop ends the session's one loop. A loop whose run is in flight gets to
-// finish that run first: Finish marks it, and the run's end clears it. One with
-// no run in flight has no iteration to finish and goes at once.
-func (w *CommandWiring) finishLoop() {
-	scheduler := w.loopScheduler()
-	if scheduler == nil {
-		w.showError("Scheduling is not available in this session.")
-		return
-	}
-	deferred, ok := scheduler.Finish()
-	switch {
-	case !ok:
-		w.showStatus("No loop is running.")
-	case deferred:
-		w.showStatus("The loop finishes its run, then stops.")
-	default:
-		w.showStatus("The loop ended.")
-	}
 }
 
 // loopScheduler returns the session's scheduler, if one is installed.

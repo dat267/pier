@@ -604,9 +604,6 @@ func NewApp(options AppOptions) *App {
 		})
 	}
 	app.events.CheckShutdownRequested = app.lifecycleCheckShutdown
-	// A finished loop's last run removes its job once it settles, so a running
-	// iteration is never cut short (/loop finish).
-	app.events.OnAgentSettled = func() { app.loopScheduler.EndRun() }
 	app.events.Init = func() {
 		app.transcript.RenderInitialMessages()
 		app.lifecycle.UpdateTerminalTitle()
@@ -793,7 +790,6 @@ func (a *App) validateWiring() []string {
 	if a.events != nil {
 		require("events.ShowError", a.events.ShowError != nil)
 		require("events.UpdatePendingMessagesDisplay", a.events.UpdatePendingMessagesDisplay != nil)
-		require("events.OnAgentSettled", a.events.OnAgentSettled != nil)
 		require("events.FlushCompactionQueue", a.events.FlushCompactionQueue != nil)
 		require("events.CheckShutdownRequested", a.events.CheckShutdownRequested != nil)
 		require("events.Init", a.events.Init != nil)

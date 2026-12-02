@@ -195,9 +195,6 @@ type AutocompleteWiring struct {
 	LoginProviders func() []AuthSelectorProvider
 	// Skills lists the skill commands (the resource loader is out of scope).
 	Skills func() []SkillCommand
-	// LoopJobs lists the scheduled /loop jobs, for "/loop finish <id>" (D537).
-	LoopJobs func() []coding.LoopJob
-
 	// skillCommands maps command names to skill paths.
 	skillCommands map[string]string
 	// provider is the installed provider.
@@ -625,14 +622,16 @@ func ResolveAutocompleteFdPath() string {
 	return ""
 }
 
-// loopArgumentCompletions completes /loop's subcommands (D537). What is already
+// loopArgumentCompletions completes /loop's subcommands (D577). What is already
 // typed in full is not offered again, so Enter runs it instead of applying a
 // no-op completion. There are no ids to complete: a session runs one loop.
 func (w *AutocompleteWiring) loopArgumentCompletions(prefix string) ([]tui.AutocompleteItem, bool) {
 	var items []tui.AutocompleteItem
 	for _, sub := range []struct{ value, description string }{
-		{"list", "Show the loop"},
-		{"finish", "Let the running iteration end, then stop"},
+		{"start", "Start the loop, replacing the one that is running or paused"},
+		{"pause", "Stop the loop firing, keeping its prompt"},
+		{"resume", "Re-arm a paused loop"},
+		{"status", "Show the loop"},
 	} {
 		// A subcommand typed in full gets no menu, so Enter runs it: in an
 		// argument menu Enter only applies the completion (upstream editor.ts).

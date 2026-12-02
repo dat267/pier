@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D576)
+# Deliberate divergences from pi (D1–D577)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -9156,7 +9156,7 @@ Tests: `TestParseLoopInput`, `TestLoopSchedulerAddUsesTheInterval`,
 `TestLoopSchedulerPersistsNothing`,
 `TestLoopCommandArmsCronJob`,
 `TestLoopCommandSelfPacedRunsNow`, `TestLoopCommandRejectsBadInput`,
-`TestLoopCommandReportsDisabledFeature`, `TestLoopCommandListsAndStopsJobs`,
+`TestLoopCommandReportsDisabledFeature`, `TestLoopCommandStartsPausesResumesAndShows`,
 `TestScheduleWakeupChangesTheArmedLoopsInterval`,
 `TestAppAdoptsLoopSchedulerOnThePrimarySession`,
 `TestAppSkipsLoopToolsWhenTheFeatureIsOff`,
@@ -9164,14 +9164,14 @@ Tests: `TestParseLoopInput`, `TestLoopSchedulerAddUsesTheInterval`,
 `TestLoopFeatureToggleEnablesAndDisables`,
 `TestLoopFeatureToggleRespectsToolToggle`,
 `TestLoopFeatureToggleAppliesToTheSession`, `TestFeatureSelectorFiltersAsYouType`,
-`TestScheduledSubmitKeepsTheDraft`, `TestLoopListNamesTheDayOfALaterRun`,
-`TestLoopSchedulerDayIntervalCrossesMonthEnd`, `TestLoopListKeepsEachJobOnOneRow`, `TestSelfPacedLoopPromptCarriesTheNote`,
+`TestScheduledSubmitKeepsTheDraft`, `TestLoopStatusNamesTheDayOfALaterRun`,
+`TestLoopSchedulerDayIntervalCrossesMonthEnd`, `TestLoopStatusKeepsTheLoopOnOneRow`, `TestSelfPacedLoopPromptCarriesTheNote`,
 `TestTranscriptHidesTheSelfPacedLoopNote`, `TestQueuedLoopRunHidesTheNote`,
 `TestLoopCommandSaysWhenTheFirstRunWaits`, `TestCronListKeepsEachJobOnOneRow`,
 `TestSessionReplacementDropsScheduledLoops`, `TestLoopFireWaitsForAnIdleAgent`,
-`TestLoopSchedulerPostpone`, `TestLoopStopAllCountsInWords`,
+`TestLoopSchedulerPostpone`, `TestLoopWordsAfterASubcommand`,
 `TestLoopCommandArgumentCompletions`, `TestLoopFeatureOffNamesTheStoppedLoops`,
-`TestLoopStopTakesSeveralIds`, `TestLoopUsageNamesTheSubcommands`,
+`TestLoopUsageNamesTheSubcommands`,
 `TestLoopToolsContributeToSystemPrompt`, `TestFooterHoldsOnlyContextModelAndDir`,
 `TestEditorLowerDividerCountsBackgroundCalls`.
 
@@ -10068,7 +10068,7 @@ Tests: `TestSelfPacedWakeupReArmsItself`,
 `TestSelfPacedWakeupReArmsWithAFloor`,
 `TestLoopCommandSelfPacedRunsOnceThenReArms`,
 `TestScheduleWakeupChangesTheArmedLoopsInterval`,
-`TestLoopCommandSelfPacedRunsNow`, `TestLoopStopTakesSeveralIds`.
+`TestLoopCommandSelfPacedRunsNow`, `TestLoopWordsAfterASubcommand`.
 
 ### D569
 
@@ -10141,11 +10141,12 @@ fire, so that job had never recorded a fire and `Finish` removed it while its
 run was still streaming, which the live check caught. `MarkRunning` records the
 run at that submit, so the first iteration finishes like any other.
 
-Tests: `TestLoopSchedulerFinishAfterTheRunningIteration`,
-`TestLoopFinishLetsTheFirstSelfPacedRunEnd`,
-`TestLoopCommandListsAndStopsJobs`, `TestLoopStopAllCountsInWords`,
-`TestLoopStopTakesSeveralIds`, `TestLoopCommandArgumentCompletions`,
-`TestLoopUsageNamesTheSubcommands`.
+Superseded by D577: `/loop` has no finish. The rename only picked the least wrong
+name for a command the user then still could not use on a loop they wanted to
+keep, and pause covers what finish did without the deferred removal, `EndRun` and
+`MarkRunning` that carried it.
+
+Tests: `TestLoopCommandArgumentCompletions`, `TestLoopUsageNamesTheSubcommands`.
 
 ### D571
 
@@ -10160,22 +10161,20 @@ scheduler held a `[]*LoopJob` with an id per job, a 50-job cap, `Remove(id)`,
 `RemoveAll`, per-job `Postpone`, a `wakeupID` for the self-paced entry, and a
 `pendingRemoval` map keyed by id. All of that exists only to tell jobs apart, so
 with one loop it is gone: `LoopScheduler` holds `*LoopJob`, and the API is
-`Add`/`SetSelfPaced`/`Job`/`Clear`/`Finish`/`EndRun`/`Postpone(delay)` with no
+`Add`/`SetSelfPaced`/`Job`/`Clear`/`Pause`/`Resume`/`Postpone(delay)` with no
 ids anywhere. `Count()` still reports 0 or 1 for the divider, and
 `loopJobID` is deleted with the cap and `errLoopCapReached`.
 
 Both entry points retune the armed loop rather than arming a second one (D573):
 `Add`, the interval form, replaces its interval and prompt, and `SetSelfPaced`,
-the `/loop <prompt>` form, replaces it with a self-paced one, because typing a
-new prompt means that prompt. A loop the user is finishing is left alone. `/loop finish` takes no
-ids, so the completion menu offers no ids either, and text after `finish` is a
-prompt.
+the `/loop start <prompt>` form, replaces it with a self-paced one, because
+naming a new prompt means that prompt. A start replaces a paused loop too, since
+a start means it runs (D577). `/loop` takes no ids, so the completion menu offers
+no ids either.
 
 Tests: `TestLoopSchedulerRemove`, `TestLoopSchedulerCap`,
-`TestLoopSchedulerFinishAfterTheRunningIteration`,
-`TestLoopCommandListsAndStopsJobs`, `TestLoopStopAllCountsInWords`,
-`TestLoopStopTakesSeveralIds`, `TestLoopListKeepsEachJobOnOneRow`,
-`TestLoopCommandArgumentCompletions`,
+`TestLoopSchedulerPauseAndResume`, `TestLoopCommandStartsPausesResumesAndShows`,
+`TestLoopStatusKeepsTheLoopOnOneRow`, `TestLoopCommandArgumentCompletions`,
 `TestSessionReplacementDropsScheduledLoops`.
 
 ### D572
@@ -10299,3 +10298,36 @@ because the divider reports what is being worked on, not what is stored.
 
 Tests: `TestEditorLowerDividerCountsBackgroundCalls`,
 `TestAppShowsAnArmedGoalInTheLowerDivider`.
+
+### D577
+
+**`/loop` has four subcommands: start, pause, resume and status.**
+
+No upstream counterpart: `/loop` is pier-only.
+
+The command had grown a vocabulary that only made sense to its own history:
+`list` showed the loop, `finish` ended it after the running iteration, an
+interval argument started it, and a bare prompt started a self-paced one. There
+was no way to hold a loop without destroying it, and `finish` needed a deferred
+removal (`LoopJob.Finishing`, `LoopScheduler.Finish`/`EndRun`, `MarkRunning`, and
+a `SessionAgentSettled` hook) to avoid cutting a run short. The command now takes
+one of four words, so what it does is readable from its first token:
+
+- `start [interval] <prompt>` starts the loop, replacing the one that is running
+  or paused; without an interval it is self-paced and re-arms itself (D568).
+- `pause` stops the loop firing and keeps its prompt and schedule.
+- `resume` re-arms it one interval from now, so a long pause does not fire a
+  catch-up run.
+- `status` describes it, and says it is paused when it is.
+
+Everything after `start` is the prompt, so `/loop start finish 1 2` runs a prompt
+that begins with a removed subcommand's word; text after the other three is a
+usage error rather than silently ignored. `finish`, `list`, `LoopJob.Finishing`,
+`LoopScheduler.Finish`/`EndRun`/`MarkRunning`, `errLoopFinishing` and the
+`OnAgentSettled` hook are deleted: a loop is held by pause, replaced by start, and
+dropped by a session switch, a shutdown, or turning the loop feature off.
+
+Tests: `TestLoopSchedulerPauseAndResume`,
+`TestLoopCommandStartsPausesResumesAndShows`,
+`TestLoopPauseKeepsTheFirstSelfPacedRun`, `TestLoopWordsAfterASubcommand`,
+`TestLoopUsageNamesTheSubcommands`, `TestLoopCommandArgumentCompletions`.

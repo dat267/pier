@@ -67,9 +67,6 @@ type EventDispatcher struct {
 	StartWork func(fn func(context.Context) error)
 	// CheckShutdownRequested handles a pending shutdown.
 	CheckShutdownRequested func()
-	// OnAgentSettled runs after a run settles, so a finished loop's last run can
-	// drop its job instead of the command cutting that run short.
-	OnAgentSettled func()
 	// Init initializes the mode on the first event.
 	Init func()
 
@@ -323,9 +320,6 @@ func (d *EventDispatcher) HandleEvent(event *coding.SessionEvent) {
 		}
 		if d.CheckShutdownRequested != nil {
 			d.CheckShutdownRequested()
-		}
-		if d.OnAgentSettled != nil {
-			d.OnAgentSettled()
 		}
 
 	case coding.SessionCompactionStart:

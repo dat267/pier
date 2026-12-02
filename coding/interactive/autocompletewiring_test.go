@@ -435,22 +435,22 @@ func TestLoopCommandArgumentCompletions(t *testing.T) {
 		}
 		return out
 	}
-	if got := values("/loop "); !slices.Equal(got, []string{"list", "finish"}) {
-		t.Fatalf("/loop  = %q, want list and finish", got)
+	if got := values("/loop "); !slices.Equal(got, []string{"start", "pause", "resume", "status"}) {
+		t.Fatalf("/loop  = %q, want every subcommand", got)
 	}
-	if got := values("/loop f"); !slices.Equal(got, []string{"finish"}) {
-		t.Fatalf("/loop f = %q, want finish", got)
+	if got := values("/loop s"); !slices.Equal(got, []string{"start", "status"}) {
+		t.Fatalf("/loop s = %q, want start and status", got)
 	}
 	// A subcommand typed in full gets no menu: Enter in an argument menu only
 	// applies the completion (upstream editor.ts), so a menu that offers what is
-	// already typed would make "/loop list" take two Enters.
-	for _, typed := range []string{"/loop list", "/loop finish"} {
+	// already typed would make "/loop status" take two Enters.
+	for _, typed := range []string{"/loop start", "/loop pause", "/loop resume", "/loop status"} {
 		if got := values(typed); len(got) != 0 {
 			t.Fatalf("%s = %q, want no menu so Enter runs it", typed, got)
 		}
 	}
-	if got := values("/loop finish "); len(got) != 0 {
-		t.Fatalf("/loop finish  = %q, want no id completion: one loop runs at a time", got)
+	if got := values("/loop pause "); len(got) != 0 {
+		t.Fatalf("/loop pause  = %q, want no argument completion", got)
 	}
 	if got := values("/loop check"); len(got) != 0 {
 		t.Fatalf("/loop check = %q, want no completion for a prompt", got)
