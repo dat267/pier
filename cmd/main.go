@@ -194,6 +194,13 @@ func reportDiagnostics(diagnostics []coding.CLIDiagnostic) {
 
 // describeGetwdError matches v1.5.0 main.ts: a deleted working directory gets a
 // plain recovery hint instead of the raw getwd error.
+func describeGetwdError(err error) error {
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.New("The current working directory no longer exists. Change to an existing directory and try again.")
+	}
+	return err
+}
+
 // cwdForCrash reports the working directory for a crash record, best effort: a
 // crash record is written from paths that must not fail or block.
 func cwdForCrash() string {
@@ -202,13 +209,6 @@ func cwdForCrash() string {
 		return ""
 	}
 	return cwd
-}
-
-func describeGetwdError(err error) error {
-	if errors.Is(err, os.ErrNotExist) {
-		return errors.New("The current working directory no longer exists. Change to an existing directory and try again.")
-	}
-	return err
 }
 
 // applyOfflineMode mirrors upstream main.ts, which folds --offline and a truthy
@@ -224,9 +224,12 @@ func applyOfflineMode(args *coding.Args) {
 	_ = os.Setenv("PI_SKIP_VERSION_CHECK", "1")
 }
 
+// resolvePrintMode reports whether the run takes print mode: explicit -p or
+// --mode json, or either stream being a non-TTY. RPC owns stdin as a live
+// command stream, so it never takes print input.
 func resolvePrintMode(args *coding.Args, stdinIsTTY, stdoutIsTTY bool) bool {
 	if args.Mode == coding.CLIModeRPC {
-		return false // RPC owns stdin as a live command stream, never print input.
+		return false
 	}
 	return args.Print || args.Mode == coding.CLIModeJSON || !stdinIsTTY || !stdoutIsTTY
 }
@@ -238,6 +241,13 @@ func resolvePrintMode(args *coding.Args, stdinIsTTY, stdoutIsTTY bool) bool {
 // pass it already runs after startup (interactive.Run's RefreshModelCatalogs)
 // performs the network refresh (D220). Print mode and --list-models resolve a
 // model before any background pass, so they keep the create-time refresh.
+func catalogRefreshAllowedAtCreate(offline, printMode, listingModels bool) bool {
+	if offline {
+		return false
+	}
+	return printMode || listingModels
+}
+
 // backgroundToolCallsFor is the startup session's backgrounding threshold
 // (D538): the setting, read per run, except in print mode, which has no later
 // turn for the completion notice to wake.
@@ -246,13 +256,6 @@ func backgroundToolCallsFor(printMode bool, settings *coding.SettingsManager) fu
 		return nil
 	}
 	return settings.GetBackgroundToolCallThreshold
-}
-
-func catalogRefreshAllowedAtCreate(offline, printMode, listingModels bool) bool {
-	if offline {
-		return false
-	}
-	return printMode || listingModels
 }
 
 func run(appName string, args *coding.Args) error {
@@ -754,12 +757,6 @@ func readPipedStdin() (string, bool, error) {
 // sequence itself). The theme setting is only readable once the project is
 // trusted, so cmd calls this once before the trust decision for the -r picker
 // and again after it.
-// installBrowserOpener wires the platform browser opener, so the OAuth login
-// flow can open the authorization URL (upstream utils/open-browser.ts).
-func installBrowserOpener() {
-	interactive.SetBrowserOpener(coding.OpenBrowser)
-}
-
 func applyThemeSources(boot *interactive.ThemeBoot, args *coding.Args, settings *coding.SettingsManager, agentDir, cwd string, trusted bool) {
 	boot.ApplySources(interactive.ThemeSources{
 		AgentDir:   agentDir,
@@ -806,9 +803,6 @@ func themePathsFor(args *coding.Args, settings *coding.SettingsManager, cwd stri
 	return coding.MergeResourcePaths(cwd, paths)
 }
 
-// listModels prints the available-model table (upstream main.ts's --list-models
-// block): the settings diagnostics and the models.json load error go to stderr
-// first, then the table to stdout. An empty pattern lists everything.
 // resolveCliModelFlags resolves the CLI --provider/--model overrides
 // (upstream buildSessionOptions' "Model from CLI" block). --provider without
 // --model was ignored and another provider's default ran instead; it now fails
@@ -841,6 +835,9 @@ func resolveCliModelFlags(args *coding.Args, runtime coding.ModelRuntimeSource) 
 	return resolved.Model, thinking, nil
 }
 
+// listModels prints the available-model table (upstream main.ts's --list-models
+// block): the settings diagnostics and the models.json load error go to stderr
+// first, then the table to stdout. An empty pattern lists everything.
 func listModels(ctx context.Context, runtime *coding.ModelRuntime, settings *coding.SettingsManager, args *coding.Args) error {
 	for _, diagnostic := range coding.CollectSettingsDiagnostics(settings) {
 		fmt.Fprintln(os.Stderr, coding.FormatCLIDiagnostic(coding.CLIDiagnostic(diagnostic)))
@@ -1181,7 +1178,11 @@ func resumeSession(args *coding.Args, cwd string, settings *coding.SettingsManag
 	return nil, errors.New("no sessions to resume")
 }
 
-// ensure syscall is used on platforms where the signal set is empty.
+// installBrowserOpener wires the platform browser opener, so the OAuth login
+// flow can open the authorization URL (upstream utils/open-browser.ts).
+func installBrowserOpener() {
+	interactive.SetBrowserOpener(coding.OpenBrowser)
+}
 
 // providerTokenForMCP resolves the token of a `/login` provider for an MCP
 // server with `auth: { provider }` (upstream's providerToken callback). It
