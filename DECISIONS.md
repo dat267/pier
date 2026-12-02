@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D561)
+# Deliberate divergences from pi (D1–D562)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -9860,3 +9860,25 @@ A channel that is not all hex digits is still rejected. A valid one now returns
 0 for each channel when the scale is not finite, which is what the reference's
 `Math.round(NaN)` converts to. `TestParseOscColorResponse` covers both the
 overflowing channel and the ordinary `rgb:`/`#rrggbb` forms.
+
+### D562
+
+**An ANSI 256-color index past the table exports as black, not a malformed
+color.**
+
+Reference: pi v1.7.0 (`fb0fe823`)
+`packages/coding-agent/src/core/export-html/ansi-to-html.ts` `color256ToHex`,
+whose three branches are guarded by `index < 16`, `index < 232` and an
+unguarded grayscale ramp.
+
+The port clamped an SGR parameter to `maxSGRParameter`, so a `38;5;1000` reached
+its grayscale branch with an index the table does not have. That branch computes
+`8 + (index-232)*10`, which is 7688 for 1000, and `%02x` widens a value past two
+digits instead of truncating it, so the exported span carried
+`color:#1e081e081e08` (the same four-digit channel three times). The HTML is
+still well formed and the browser drops the declaration, but the export named a
+color that does not exist and no test looked at an index outside 0-255.
+
+Indices 0-255 keep their exact output. A larger one now returns the black the
+table's first entry uses, which is what an undefined index visually falls back
+to. `TestAnsiToHTML` covers `38;5;1000` beside the in-range cases.

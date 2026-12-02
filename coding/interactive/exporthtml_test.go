@@ -97,6 +97,14 @@ func TestAnsiToHTML(t *testing.T) {
 		{"dim italic underline", "\x1b[2;3;4ms\x1b[0m", `<span style="opacity:0.6;font-style:italic;text-decoration:underline">s</span>`},
 		{"reset between", "\x1b[1ma\x1b[0mb", `<span style="font-weight:bold">a</span>b`},
 		{"empty reset only", "\x1b[0m", ""},
+		// The reference's color256ToHex has three bounded branches (0-15,
+		// 16-231, 232-255). The port clamped the parameter and then ran the
+		// grayscale branch for any larger index, where JS's index < 16 / < 232
+		// tests are both false only for 232-255, so 1000 emitted gray =
+		// 8 + (1000-232)*10 = 7688 as hex "1e08" twice per channel. %02x then
+		// widened each to four digits and the exported span carried the
+		// malformed color #1e081e081e08.
+		{"256 color past the table", "\x1b[38;5;1000mx\x1b[0m", `<span style="color:#000000">x</span>`},
 	}
 	for _, testCase := range cases {
 		if got := AnsiToHTML(testCase.in); got != testCase.want {

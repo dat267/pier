@@ -76,6 +76,13 @@ func stripAnsiEscapes(text string) string {
 	return strings.ReplaceAll(ansiSequenceRegex.ReplaceAllString(text, ""), "\x1b", "")
 }
 
+// color256ToHex converts an ANSI 256-color index to hex. The three ranges are
+// the reference's: 0-15 the standard palette, 16-231 the 6x6x6 cube, 232-255
+// the grayscale ramp. An index past the table belongs to none of them, and the
+// reference's `index < 16` / `index < 232` tests are both false only inside
+// 232-255, so its grayscale branch never sees one either; the port clamped the
+// SGR parameter and then ran the grayscale formula anyway, which widened a
+// four-digit channel and emitted a malformed color such as #1e081e081e08.
 func color256ToHex(index int) string {
 	if index < 16 {
 		return ansiColors[index]
@@ -95,6 +102,10 @@ func color256ToHex(index int) string {
 		return "#" + component(r) + component(g) + component(b)
 	}
 	gray := 8 + (index-232)*10
+	if gray > 255 {
+		// Out of the table: no color rather than a malformed one.
+		return "#000000"
+	}
 	return fmt.Sprintf("#%02x%02x%02x", gray, gray, gray)
 }
 
