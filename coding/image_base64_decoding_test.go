@@ -32,6 +32,15 @@ func TestDecodeImageBase64MatchesNode(t *testing.T) {
 		{"tabs", "aGVs\tbG8=", "68656c6c6f"},
 		{"stops-at-padding", "aG=sbG8", "68"},
 		{"single-char-dropped", "a", ""},
+		// Node truncates each UTF-16 code unit to its low byte before decoding,
+		// so a non-ASCII character whose low byte is a base64 letter IS that
+		// letter: U+0141 ("Ł") is 0x41, and the payload grows. A low byte of
+		// 0x3D ends it like a pad, and 0x00 is skipped like any other
+		// character outside the alphabet.
+		{"low-byte-letter", "QUJD\u0141QUJD", "414243010509"},
+		{"low-byte-pad", "QUJD\u013dQUJD", "414243"},
+		{"low-byte-nul", "QUJD\u0100QUJD", "414243414243"},
+		{"astral-low-byte", "QUJD\U0001F600", "414243"},
 		{"empty", "", ""},
 	}
 	for _, test := range cases {

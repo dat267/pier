@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D585)
+# Deliberate divergences from pi (D1–D586)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10500,3 +10500,28 @@ queue is filled, so both the scan and the assembly pass stop there, and a
 legitimate symlink to a different directory is still followed.
 
 Test: `TestLoadSkillsFromDirStopsAtASymlinkCycle`.
+
+### D586
+
+**The lenient base64 decoder reads UTF-16 code units, not UTF-8 bytes.**
+
+Reference: pi v1.7.0 (fb0fe823) `utils/tool-result-images.ts`
+`normalizeToolResultImages` and `core/agent-session.ts` `_normalizePromptImages`
+decode image payloads with `Buffer.from(data, "base64")`, whose input is a
+JavaScript string, so it reads UTF-16 code units and truncates each to its low
+byte before deciding whether it belongs to the alphabet.
+
+The port skipped whole UTF-8 bytes instead, so a non-ASCII character whose low
+byte spells a base64 letter was dropped where the reference kept it: `"QUJDŁQUJD"`
+(U+0141 is 0x41, the letter `A`) decoded to `414243` instead of
+`414243010509`, and `"QUJDĽQUJD"` (U+013D is 0x3D, a pad) kept decoding past
+what the reference treats as the end of the payload. The payload is image data,
+so a mismatch changes the decoded size and can push an image past the inline
+limit or, in the other direction, silently truncate it.
+
+`DecodeImageBase64` now encodes the string to UTF-16 units and truncates each,
+so `U+0141`, `U+013D` and `U+0100` behave as the reference does (letter, pad and
+skip). ASCII input is unchanged, and 2,019 seeded payloads with non-ASCII and
+astral characters now decode byte for byte as Node does.
+
+Test: `TestDecodeImageBase64MatchesNode`.

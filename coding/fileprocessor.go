@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"strings"
+	"unicode/utf16"
 
 	_ "golang.org/x/image/webp"
 
@@ -201,10 +202,14 @@ const maxInlineImagePixels = 100_000_000
 // pad character. encoding/json's decoder rejects all of that, so a tool that
 // emitted unpadded or URL-safe base64 used to skip normalization entirely and
 // reach the provider at full size (M290).
+//
+// Node reads UTF-16 code units and truncates each to its low byte, so a
+// non-ASCII character is not simply dropped: U+0141 ("Ł") contributes 0x41, the
+// letter A, and grows the payload (D586). The port iterates the same code units
+// rather than the UTF-8 bytes, which for U+0141 would have been C5 81.
 func DecodeImageBase64(data string) ([]byte, bool) {
 	normalized := make([]byte, 0, len(data))
-	for index := range len(data) {
-		character := data[index]
+	add := func(character byte) (stop bool) {
 		switch {
 		case character >= 'A' && character <= 'Z',
 			character >= 'a' && character <= 'z',
@@ -216,9 +221,15 @@ func DecodeImageBase64(data string) ([]byte, bool) {
 			normalized = append(normalized, base64URLAlphabet[character])
 		case character == '=':
 			// Padding ends the payload: Node ignores everything after it.
+			return true
+		}
+		// Every other byte (whitespace, punctuation) is ignored.
+		return false
+	}
+	for _, unit := range utf16.Encode([]rune(data)) {
+		if add(byte(unit)) {
 			return decodeNormalizedBase64(normalized)
 		}
-		// Every other byte (whitespace, punctuation, invalid UTF-8) is ignored.
 	}
 	return decodeNormalizedBase64(normalized)
 }
