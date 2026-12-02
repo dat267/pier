@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D566)
+# Deliberate divergences from pi (D1–D567)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -9992,3 +9992,25 @@ generated strings (168 wrong before, 0 after):
 Tests: `TestInCBTablesMatchUnicode17`,
 `TestGraphemeGroupsRequireAConsonantBeforeALinker`,
 `TestGraphemeGroupsEndTheEmojiChainAtASpacingMark`.
+
+### D567
+
+**A parent cycle in the session tree shows its members instead of hiding them.**
+
+Reference: pi v1.7.0 (`fb0fe823`)
+`packages/coding-agent/src/modes/interactive/components/session-selector.ts`
+`buildSessionTree`, which guards only a session naming itself and otherwise
+recurses.
+
+A session file names its parent, so a stale or hand-edited `parentSessionPath`
+can point two sessions at each other. Both then sit in a cycle no root reaches,
+the activity walk that starts at the roots never visits them, and the resume
+picker listed neither: two sessions vanished with no error. The reference does
+not crash either, it never returns; the port cannot leave the loop unbounded and
+must not lose sessions, so after linking it marks everything reachable from the
+roots and promotes each remaining node to a root with every cycle edge into it
+cut. A cycle-free set takes the same path as before: the reachability pass only
+runs when a root count shows nodes are unreachable.
+
+Test: `TestBuildSessionTreeKeepsSessionsInAParentCycle`. The rebuild benchmark is
+unchanged at 1.0/4.1/18.4 ms for 500/2,000/10,000 sessions.

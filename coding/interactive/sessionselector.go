@@ -418,6 +418,61 @@ func buildSessionTree(sessions []coding.SessionInfo, pathKey func(string) string
 		roots = append(roots, node)
 	}
 
+	// Break parent cycles. A session names its parent in its own file, so a stale
+	// or hand-edited path can point two sessions at each other; neither is then
+	// reachable from a root, and the walks below never see them, so the picker
+	// silently dropped both. Reachability from the roots marks the tree proper;
+	// every node still unmarked sits in a cycle, and promoting it to a root shows
+	// it instead of hiding it (D567).
+	if len(roots) < len(byPath) {
+		reachable := make(map[*sessionTreeNode]bool, len(byPath))
+		var mark func(node *sessionTreeNode)
+		mark = func(node *sessionTreeNode) {
+			if reachable[node] {
+				return
+			}
+			reachable[node] = true
+			for _, child := range node.Children {
+				mark(child)
+			}
+		}
+		for _, root := range roots {
+			mark(root)
+		}
+		parentOf := make(map[*sessionTreeNode]*sessionTreeNode, len(byPath))
+		for _, parent := range byPath {
+			for _, child := range parent.Children {
+				parentOf[child] = parent
+			}
+		}
+		for _, session := range sessions {
+			node := byPath[pathKey(session.Path)]
+			if reachable[node] {
+				continue
+			}
+			// A cycle member becomes a root, and every cycle edge into it is cut,
+			// or the promoted node would still be its own descendant.
+			for parent := parentOf[node]; parent != nil; {
+				kept := parent.Children[:0]
+				for _, child := range parent.Children {
+					if child != node {
+						kept = append(kept, child)
+					}
+				}
+				parent.Children = kept
+				parent = parentOf[parent]
+				if parent == node {
+					break
+				}
+			}
+			reachable[node] = true
+			for _, child := range node.Children {
+				mark(child)
+			}
+			roots = append(roots, node)
+		}
+	}
+
 	var updateLatestActivity func(node *sessionTreeNode) int64
 	updateLatestActivity = func(node *sessionTreeNode) int64 {
 		latest := node.Session.Modified.UnixMilli()

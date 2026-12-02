@@ -63,6 +63,37 @@ func TestSessionTreeSortsByLatestActivityDescending(t *testing.T) {
 	}
 }
 
+// A cycle in parentSessionPath must not hide sessions. The tree links a session
+// to the parent named in its own file, so a stale or hand-edited parent path can
+// point two sessions at each other. Both then sit in a cycle no root reaches, and
+// the activity walk that starts from the roots never visits them, so the picker
+// listed neither: two sessions simply vanished.
+//
+// Reference: pi v1.7.0 (fb0fe823)
+// packages/coding-agent/src/modes/interactive/components/session-selector.ts
+// buildSessionTree. The reference recurses and keeps its one self-parent guard
+// only, so a cycle never returns; the port cannot leave the loop unbounded, and
+// a cycle member is shown as a root instead (D567).
+func TestBuildSessionTreeKeepsSessionsInAParentCycle(t *testing.T) {
+	now := time.Now()
+	sessions := []coding.SessionInfo{
+		{Path: "/a", ParentSessionPath: "/b", Modified: now},
+		{Path: "/b", ParentSessionPath: "/a", Modified: now},
+		{Path: "/c", ParentSessionPath: "/c", Modified: now},
+		{Path: "/d", Modified: now},
+	}
+	roots := buildSessionTree(sessions, func(path string) string { return path })
+	seen := map[string]bool{}
+	for _, node := range flattenSessionTree(roots) {
+		seen[node.Session.Path] = true
+	}
+	for _, session := range sessions {
+		if !seen[session.Path] {
+			t.Errorf("session %s is missing from the flattened tree (roots=%d)", session.Path, len(roots))
+		}
+	}
+}
+
 // BenchmarkBuildSessionTreeAllSessions covers the tree rebuild that every loader
 // progress update and filter change runs. With the reference's stable comparison
 // sort the rebuild takes 0.86/3.4/18.2 ms at 500/2,000/10,000 sessions; the
