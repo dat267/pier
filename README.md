@@ -4,14 +4,15 @@ pier is a terminal-based AI coding agent and a from-scratch Go port of
 [Mario Zechner's pi](https://github.com/earendil-works/pi). It is pinned to pi
 v1.7.0 (`fb0fe823`); use `git log` for release/change history,
 [ARCHITECTURE.md](ARCHITECTURE.md) for design and [DECISIONS.md](DECISIONS.md)
-for deliberate differences.
+for deliberate differences. It is MIT licensed.
 
 There is no built-in filesystem sandbox: shell, write and edit tools use your OS
 permissions, including outside the workspace. Use external confinement.
 
 ## Build and install
 
-Requires Go 1.27+.
+Requires Go 1.27+. The `just` recipes only wrap the Go commands, so `go build .`,
+`go install .` and `go test ./...` work the same.
 
 ```sh
 just build       # creates bin/pier
@@ -31,30 +32,35 @@ unsigned. A downloaded binary may require `xattr -d com.apple.quarantine`.
 Run `pier` for interactive mode. `pier -c` continues the latest session,
 `pier -r` selects a session, `pier -p` prints, and `pier --mode json` emits JSON
 events. Options include `--model`, `--provider`, `--offline` and `--help`.
-Configure MCP servers in settings to add tools; `/login` opens provider
-authorization in a browser.
+`/login` opens provider authorization in a browser; `pier auth check` reports
+provider readiness without one.
+
+State lives in `~/.pi/agent`: settings in `settings.json`, MCP servers in
+`mcp.json` (a trusted project adds `.pi/mcp.json`), sessions in `sessions/`.
+Move it with `--agent-dir`, `--session-dir` or `PI_CODING_AGENT_DIR`.
 
 A shell call the agent starts without a `timeout` stops after 10 minutes, so a
 hung command hands control back to the agent with its output so far.
 
-A tool call that outlives a minute is moved to the background instead of
-freezing the turn: the agent gets a handle, the call keeps running with its output
-in a temporary file, and it is told once when the call ends. While any run, the
-line under the editor counts them. `/features` sets the threshold, or turns it
-off.
+`/features` holds the pier-only toggles, off until you enable them:
 
-`/goal` tracks multi-round objectives in session history. The agent can manage
-them with `get_goal` and `set_goal`. `/features` lists the pier-only feature
-toggles, and `/tools` turns each of the agent's tools on or off for the session;
-typing there filters the list. `/loop [interval] <prompt>` repeats a prompt on a
-cron-style interval for as long as the session is open (rounded to one that
-divides its hour or day evenly, or to whole days, and it says when it rounds), and
-`/loop <prompt>` with no interval lets the agent pace the next run itself. A run
-that comes due while the agent is busy is never queued as a message: an interval
-loop skips that run, and a self-paced one starts once the agent is idle. The line under the editor shows how many loops are scheduled, `/loop list` shows
-them, and `/loop stop [id…]` cancels the named loops, or all of them; Tab completes the subcommands
-and the job ids.
-Stdio RPC (`pier --mode rpc`) is documented in
+- **Goal**: `/goal` tracks multi-round objectives in session history, and the
+  agent manages them with `get_goal` and `set_goal`.
+- **Loop**: `/loop [interval] <prompt>` repeats a prompt while the session is
+  open, rounded to an interval that divides its hour or day evenly (or to whole
+  days, and it says when it rounds); `/loop <prompt>` with no interval lets the
+  agent pace the next run. A run that comes due while the agent is busy is never
+  queued as a message: an interval loop skips it, a self-paced one starts once
+  the agent is idle. The line under the editor counts them, `/loop list` shows
+  them, `/loop stop [id…]` cancels the named loops or all of them, and Tab
+  completes the subcommands and the job ids.
+- **Background tools**: off by default; at the chosen threshold a running tool
+  call moves to the background instead of freezing the turn. The agent gets a
+  handle, the call keeps running with its output in a temporary file, and it is
+  told once when the call ends.
+
+`/tools` turns each of the agent's tools on or off for the session, and typing
+there filters the list. Stdio RPC (`pier --mode rpc`) is documented in
 [the RPC contract](ARCHITECTURE.md#stdio-rpc).
 
 ## Development
