@@ -3931,11 +3931,19 @@ Test: `TestMcpServerTimeoutMsClampsConfiguredSeconds`.
 
 Reference: pi v1.4.0 `packages/ai/src/api/openai-codex-responses.ts` computes
 reset minutes from `resets_at * 1000 - Date.now()` using JavaScript Numbers.
-Pier preserves its existing int64 formatting for ordinary timestamps and uses
-JavaScript-number arithmetic/stringification only when a positive reset time
-exceeds int64 milliseconds, preventing far-future waits from wrapping to zero.
 
-Test: `TestParseCodexErrorResponseLargeResetTimestampDoesNotWrap`.
+Pier first kept an int64 path for ordinary timestamps and used JavaScript-number
+arithmetic only past the int64 millisecond range. That split rounded
+differently from the reference on every ordinary value (integer division
+truncates, `Math.round` rounds), so the port reported one minute less than the
+reference for a reset 90 seconds away, and it typed `resets_at` as an int64,
+which failed the body unmarshal on a fractional value the reference accepts.
+Both are now one float64 path: `Math.max(0, Math.round((resets_at*1000 -
+Date.now()) / 60000))` and `Number` stringification, with zero, negative and NaN
+taking the reference's falsy branch.
+
+Tests: `TestParseCodexErrorResponseLargeResetTimestampDoesNotWrap`,
+`TestParseCodexErrorResponseFractionalResetTimestamp`.
 
 ### D332
 

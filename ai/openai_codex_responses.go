@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -239,7 +238,11 @@ func ParseCodexErrorResponse(status int, statusText, raw string) CodexErrorRespo
 			Type     string `json:"type"`
 			Message  string `json:"message"`
 			PlanType string `json:"plan_type"`
-			ResetsAt *int64 `json:"resets_at"`
+			// ResetsAt is a JSON number, not an integer: the reference types it
+			// `resets_at?: number` and only ever multiplies it, so a fractional
+			// value belongs in the same branch. Decoding it as int64 failed the
+			// whole unmarshal and dropped the friendly usage-limit message.
+			ResetsAt *float64 `json:"resets_at"`
 		} `json:"error"`
 	}
 	if err := json.Unmarshal([]byte(raw), &payload); err == nil && payload.Error != nil {
@@ -254,7 +257,7 @@ func ParseCodexErrorResponse(status int, statusText, raw string) CodexErrorRespo
 				plan = " (" + strings.ToLower(err.PlanType) + " plan)"
 			}
 			when := ""
-			if err.ResetsAt != nil {
+			if err.ResetsAt != nil && *err.ResetsAt != 0 {
 				mins := codexResetWaitMinutes(*err.ResetsAt, time.Now().UnixMilli())
 				when = fmt.Sprintf(" Try again in ~%s min.", mins)
 			}
@@ -270,17 +273,18 @@ func ParseCodexErrorResponse(status int, statusText, raw string) CodexErrorRespo
 }
 
 // codexResetWaitMinutes converts a reset timestamp to the user-facing minute
-// estimate. D331: use JS-number arithmetic only when seconds-to-ms exceeds int64.
-func codexResetWaitMinutes(resetsAt, nowUnixMillis int64) string {
-	if resetsAt <= 0 {
+// estimate. The value is a JS number, so the arithmetic runs in float64 exactly
+// as the reference's `Math.max(0, Math.round((resets_at * 1000 - Date.now()) /
+// 60000))` does; an integer path rounded differently (truncating instead of
+// rounding, so 61 seconds read as 1 minute where the reference says 1 and 121
+// seconds read as 2 where it says 2).
+func codexResetWaitMinutes(resetsAt float64, nowUnixMillis int64) string {
+	if !(resetsAt > 0) {
+		// Zero, negative and NaN all fall in the reference's falsy branch.
 		return "0"
 	}
-	if resetsAt > math.MaxInt64/1000 {
-		minutes := math.Max(0, math.Round((float64(resetsAt)*1000-float64(nowUnixMillis))/60000))
-		return JSNumberToString(minutes)
-	}
-	minutes := max((resetsAt*1000-nowUnixMillis)/60000, 0)
-	return strconv.FormatInt(minutes, 10)
+	minutes := math.Max(0, math.Round((resetsAt*1000-float64(nowUnixMillis))/60000))
+	return JSNumberToString(minutes)
 }
 
 // codexUsageLimitPattern matches the usage-limit error codes.

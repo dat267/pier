@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -237,6 +238,23 @@ func TestParseCodexErrorResponseLargeResetTimestampDoesNotWrap(t *testing.T) {
 	info := ParseCodexErrorResponse(http.StatusTooManyRequests, "Too Many Requests", `{"error":{"code":"usage_limit_reached","resets_at":9223372036854775807}}`)
 	if !strings.Contains(info.FriendlyMessage, "Try again in ~") || strings.Contains(info.FriendlyMessage, "Try again in ~0 min.") {
 		t.Fatalf("friendly message = %q, want positive future reset delay", info.FriendlyMessage)
+	}
+}
+
+// The reference's resets_at is `number`, and its `err.resets_at ? ... : undefined`
+// branch runs for any non-zero JSON number. A fractional value is such a number,
+// so it must still produce the friendly usage-limit message; decoding it as an
+// int64 failed the whole body unmarshal, which dropped the friendly message and
+// showed the raw JSON to the user instead.
+func TestParseCodexErrorResponseFractionalResetTimestamp(t *testing.T) {
+	resets := float64(time.Now().Unix()) + 600.5
+	raw := `{"error":{"code":"usage_limit_reached","resets_at":` + strconv.FormatFloat(resets, 'f', -1, 64) + `}}`
+	info := ParseCodexErrorResponse(http.StatusTooManyRequests, "Too Many Requests", raw)
+	if !strings.Contains(info.FriendlyMessage, "Try again in ~") {
+		t.Fatalf("friendly message = %q, want a reset estimate", info.FriendlyMessage)
+	}
+	if strings.HasPrefix(info.Message, "{") {
+		t.Fatalf("message = %q, want the friendly text rather than the raw body", info.Message)
 	}
 }
 
