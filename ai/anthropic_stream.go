@@ -198,10 +198,10 @@ type anthropicStreamUsage struct {
 	OpenRouterUsageAccounting
 }
 
-// IterateAnthropicEvents decodes the response body into wire events, throwing
-// on SSE `error` events and unparsable data, and on a stream that ends before
-// message_stop (port of iterateAnthropicEvents). Events are delivered to the
-// returned channel; the error is non-nil when iteration terminated early.
+// IterateAnthropicEvents decodes the response body and hands each wire event to
+// emit, returning an error on an SSE `error` event, unparsable data, or a stream
+// that ends before message_stop (port of iterateAnthropicEvents). Iteration
+// stops at the first error, and later events are not emitted.
 func IterateAnthropicEvents(ctx context.Context, body io.Reader, emit func(anthropicStreamEvent)) error {
 	scanner := newSSEScanner(unicode.UTF8BOM.NewDecoder().Reader(body))
 	decoder := &SSEDecoder{}
