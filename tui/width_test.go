@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -274,6 +275,71 @@ func TestGraphemeGroupsFollowTheHangulRules(t *testing.T) {
 	}
 }
 
+// UAX #29 GB9c joins Consonant [Extend] Linker x Consonant: the linker joins a
+// following consonant only when a consonant of the same script precedes the
+// linker. The port tested only that the previous code point was a linker, so a
+// linker that began the cluster still absorbed the next consonant. Reference:
+// pi v1.7.0 (fb0fe823) packs a Devanagari virama after a regional indicator and
+// the following Devanagari letter as two clusters (checked against the pin's
+// Intl.Segmenter result), so a text that mixed the two measured two cells
+// narrower here than in the pin; the reported case is "ก\U0001F1EF\U0001F1F5\u094D\u0915".
+func TestGraphemeGroupsRequireAConsonantBeforeALinker(t *testing.T) {
+	for _, testCase := range []struct {
+		text string
+		want []string
+	}{
+		// A consonant on both sides of the virama stays one cluster.
+		{"\u0915\u094D\u0915", []string{"\u0915\u094D\u0915"}},
+		// The linker begins the cluster after a regional indicator: no join.
+		{"\U0001F1EF\U0001F1F5\u094D\u0915", []string{"\U0001F1EF\U0001F1F5\u094D", "\u0915"}},
+		// A Latin letter before the linker is not a consonant of its script.
+		{"a\u094D\u0915", []string{"a\u094D", "\u0915"}},
+		// A linker with no consonant after it changes nothing.
+		{"\U0001F1EF\U0001F1F5\u094D", []string{"\U0001F1EF\U0001F1F5\u094D"}},
+		// The chain survives an Extend between the linker and the consonant:
+		// Consonant [Extend Linker]* Linker [Extend Linker]* x Consonant. The
+		// halfwidth voiced sound mark is an Extend, so the letter still joins.
+		{"\u0915\u094D\uFF9E\u0915", []string{"\u0915\u094D\uFF9E\u0915"}},
+		// A SpacingMark is not an Extend, so it closes the chain (see
+		// TestGraphemeGroupsEndTheEmojiChainAtASpacingMark): the pin keeps
+		// "\u0915\u094D\u093F\u0915" as two clusters and measures three cells.
+		{"\u0915\u094D\u093F\u0915", []string{"\u0915\u094D\u093F", "\u0915"}},
+	} {
+		got := segmentGraphemes(testCase.text)
+		if !slices.Equal(got, testCase.want) {
+			t.Errorf("%+q clusters = %+q, want %+q", testCase.text, got, testCase.want)
+		}
+	}
+}
+
+// Rule GB11 joins ExtPict Extend* ZWJ x ExtPict: only Extend continues that
+// chain. A SpacingMark (GCB SpacingMark, e.g. Devanagari vowel sign I U+093F)
+// ends it, because it is not an Extend even though Go reports it as a Mark.
+// Reference: pi v1.7.0 (fb0fe823) segments "\U0001F44D\U0001F3FD\u093F\u200D\U0001F916" as
+// two clusters (thumb+modifier+I+ZWJ, robot) and measures five cells; the port
+// kept the pictograph as the GB11 base across the spacing mark, joined the robot
+// and reported three.
+func TestGraphemeGroupsEndTheEmojiChainAtASpacingMark(t *testing.T) {
+	for _, testCase := range []struct {
+		text  string
+		want  []string
+		width int
+	}{
+		{"\U0001F44D\U0001F3FD\u093F\u200D\U0001F916", []string{"\U0001F44D\U0001F3FD\u093F\u200D", "\U0001F916"}, 5},
+		// A combining (Mn) mark does continue the chain, so this stays one
+		// cluster; the pin measures four cells for it (checked against the pin).
+		{"\U0001F44D\U0001F3FD\u0301\u200D\U0001F916", []string{"\U0001F44D\U0001F3FD\u0301\u200D\U0001F916"}, 4},
+	} {
+		got := segmentGraphemes(testCase.text)
+		if !slices.Equal(got, testCase.want) {
+			t.Errorf("%+q clusters = %+q, want %+q", testCase.text, got, testCase.want)
+		}
+		if width := VisibleWidth(testCase.text); width != testCase.width {
+			t.Errorf("%+q width = %d, want %d", testCase.text, width, testCase.width)
+		}
+	}
+}
+
 // TestSegmentGraphemesAttachesHalfwidthVoicingMarks pins A508 against the pin's
 // segmentation. Reference: pi v1.5.0 (f9a26365) packages/tui/src/utils.ts
 // `visibleWidth` segments with `Intl.Segmenter`, whose cluster keeps a
@@ -313,5 +379,80 @@ func TestSegmentGraphemesAttachesHalfwidthVoicingMarks(t *testing.T) {
 		if got := VisibleWidth(text); got != want {
 			t.Errorf("VisibleWidth(%q) = %d, want %d", text, got, want)
 		}
+	}
+}
+
+// incbConsonantRanges and incbLinkerRanges must be exactly Unicode 17's
+// DerivedCoreProperties InCB=Consonant and InCB=Linker sets. They were a
+// hand-written block map before: it joined a consonant only when it fell inside
+// the linker's own script block, so Devanagari virama + Oriya/Bengali/Myanmar
+// consonant split where ICU joins, and nine of the twenty linkers (Khmer,
+// Kannada, Sinhala, Gurmukhi, Grantha, Tulu-Tigalari, ...) did not join at all.
+//
+// Reference: the Unicode 17.0.0 DerivedCoreProperties.txt InCB lines, 76
+// Consonant ranges and 20 Linker code points.
+func TestInCBTablesMatchUnicode17(t *testing.T) {
+	wantConsonant := [][2]rune{
+		{0x915, 0x939}, {0x958, 0x95F}, {0x978, 0x97F},
+		{0x995, 0x9A8}, {0x9AA, 0x9B0}, {0x9B2, 0x9B2},
+		{0x9B6, 0x9B9}, {0x9DC, 0x9DD}, {0x9DF, 0x9DF},
+		{0x9F0, 0x9F1}, {0xA95, 0xAA8}, {0xAAA, 0xAB0},
+		{0xAB2, 0xAB3}, {0xAB5, 0xAB9}, {0xAF9, 0xAF9},
+		{0xB15, 0xB28}, {0xB2A, 0xB30}, {0xB32, 0xB33},
+		{0xB35, 0xB39}, {0xB5C, 0xB5D}, {0xB5F, 0xB5F},
+		{0xB71, 0xB71}, {0xC15, 0xC28}, {0xC2A, 0xC39},
+		{0xC58, 0xC5A}, {0xD15, 0xD3A}, {0x1000, 0x102A},
+		{0x103F, 0x103F}, {0x1050, 0x1055}, {0x105A, 0x105D},
+		{0x1061, 0x1061}, {0x1065, 0x1066}, {0x106E, 0x1070},
+		{0x1075, 0x1081}, {0x108E, 0x108E}, {0x1780, 0x17B3},
+		{0x1A20, 0x1A54}, {0x1B0B, 0x1B0C}, {0x1B13, 0x1B33},
+		{0x1B45, 0x1B4C}, {0x1B83, 0x1BA0}, {0x1BAE, 0x1BAF},
+		{0x1BBB, 0x1BBD}, {0xA989, 0xA98B}, {0xA98F, 0xA9B2},
+		{0xA9E0, 0xA9E4}, {0xA9E7, 0xA9EF}, {0xA9FA, 0xA9FE},
+		{0xAA60, 0xAA6F}, {0xAA71, 0xAA73}, {0xAA7A, 0xAA7A},
+		{0xAA7E, 0xAA7F}, {0xAAE0, 0xAAEA}, {0xABC0, 0xABDA},
+		{0x10A00, 0x10A00}, {0x10A10, 0x10A13}, {0x10A15, 0x10A17},
+		{0x10A19, 0x10A35}, {0x11103, 0x11126}, {0x11144, 0x11144},
+		{0x11147, 0x11147}, {0x11380, 0x11389}, {0x1138B, 0x1138B},
+		{0x1138E, 0x1138E}, {0x11390, 0x113B5}, {0x11900, 0x11906},
+		{0x11909, 0x11909}, {0x1190C, 0x11913}, {0x11915, 0x11916},
+		{0x11918, 0x1192F}, {0x11A00, 0x11A00}, {0x11A0B, 0x11A32},
+		{0x11A50, 0x11A50}, {0x11A5C, 0x11A83}, {0x11F04, 0x11F10},
+		{0x11F12, 0x11F33},
+	}
+	wantLinker := [][2]rune{
+		{0x94D, 0x94D}, {0x9CD, 0x9CD}, {0xACD, 0xACD},
+		{0xB4D, 0xB4D}, {0xC4D, 0xC4D}, {0xD4D, 0xD4D},
+		{0x1039, 0x1039}, {0x17D2, 0x17D2}, {0x1A60, 0x1A60},
+		{0x1B44, 0x1B44}, {0x1BAB, 0x1BAB}, {0xA9C0, 0xA9C0},
+		{0xAAF6, 0xAAF6}, {0x10A3F, 0x10A3F}, {0x11133, 0x11133},
+		{0x113D0, 0x113D0}, {0x1193E, 0x1193E}, {0x11A47, 0x11A47},
+		{0x11A99, 0x11A99}, {0x11F42, 0x11F42},
+	}
+	for _, testCase := range []struct {
+		name string
+		got  [][2]rune
+		want [][2]rune
+	}{
+		{"Consonant", incbConsonantRanges, wantConsonant},
+		{"Linker", incbLinkerRanges, wantLinker},
+	} {
+		if len(testCase.got) != len(testCase.want) {
+			t.Fatalf("incb%sRanges has %d ranges, want %d", testCase.name, len(testCase.got), len(testCase.want))
+		}
+		for i := range testCase.want {
+			if testCase.got[i] != testCase.want[i] {
+				t.Errorf("%s range %d = {0x%04X,0x%04X}, want {0x%04X,0x%04X}", testCase.name, i,
+					testCase.got[i][0], testCase.got[i][1], testCase.want[i][0], testCase.want[i][1])
+			}
+		}
+	}
+	// The pin joins a Devanagari virama to an Oriya consonant (cross-script) and
+	// splits at a Tamil one, which the block map got backwards.
+	if got := len(segmentGraphemes("\u0915\u094D\u0B15")); got != 1 {
+		t.Errorf("Devanagari KA + virama + Oriya KA = %d clusters, want 1", got)
+	}
+	if got := len(segmentGraphemes("\u0915\u094D\u0B95")); got != 2 {
+		t.Errorf("Devanagari KA + virama + Tamil KA = %d clusters, want 2", got)
 	}
 }

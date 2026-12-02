@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D565)
+# Deliberate divergences from pi (D1–D566)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -9959,3 +9959,36 @@ delimiter masked the bug because its first and last byte coincide.
 delimiter's last byte, keeping the callers' `+1` slice.
 
 Test: `TestExtractPrefixAfterMultibyteSeparator`.
+
+### D566
+
+**Grapheme segmentation follows rules GB9c and GB11 by their UCD properties, not
+by script block and not by `unicode.IsMark`.**
+
+Reference: pi v1.7.0 (`fb0fe823`) `packages/tui/src/utils.ts`, which segments with
+`Intl.Segmenter` (ICU 78, Unicode 17).
+
+Three differences, found by comparing `VisibleWidth` against the pin over 95,345
+generated strings (168 wrong before, 0 after):
+
+1. GB9c needs `Consonant [Extend Linker]* Linker [Extend Linker]* x Consonant`.
+   The port joined a linker to any following letter of the linker's own script
+   block whenever the linker was the previous code point, so a linker that began
+   a cluster absorbed the next consonant, and the `[Extend Linker]*` tail broke
+   the chain at an Extend between the linker and the consonant.
+2. InCB is a property, not a script block: Devanagari's virama joins an Oriya,
+   Bengali or Myanmar consonant but not a Tamil one, and nine of the twenty
+   InCB=Linker viramas (Khmer, Kannada, Sinhala, Gurmukhi, Grantha,
+   Tulu-Tigalari, ...) join at all. The block map got the cross-script joins
+   backwards and ignored those nine. Both tables now hold the Unicode 17
+   DerivedCoreProperties InCB lines verbatim.
+3. GB11 joins `ExtPict Extend* ZWJ x ExtPict`, and only Extend continues that
+   chain. `isGraphemeExtend` uses `unicode.IsMark`, which also covers Mc
+   (SpacingMark), so a spacing mark such as U+093F wrongly continued the chain
+   and a following emoji was absorbed: `👍🏽ि‍🤖` measured 3 cells where the pin
+   says 5. `isSpacingMark` now separates Mc, and both GB11 and the GB9c chain
+   end there.
+
+Tests: `TestInCBTablesMatchUnicode17`,
+`TestGraphemeGroupsRequireAConsonantBeforeALinker`,
+`TestGraphemeGroupsEndTheEmojiChainAtASpacingMark`.

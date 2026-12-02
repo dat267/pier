@@ -124,6 +124,10 @@ type graphemeGrouper struct {
 	// regionalIndicators counts the regional indicators in the cluster, which
 	// pair up (rules GB12-GB13).
 	regionalIndicators int
+	// activeLinker is the linker whose GB9c chain is open, or 0. The rule's
+	// shape is Consonant [Extend Linker]* Linker [Extend Linker]* x Consonant, so
+	// the chain survives the Extends after the linker.
+	activeLinker rune
 }
 
 // runeInfo is the per-rune classification of the boundary rules. It is
@@ -149,6 +153,7 @@ func (g *graphemeGrouper) start(r rune) { g.begin(r, classifyGraphemeRune(r)) }
 func (g *graphemeGrouper) begin(r rune, info runeInfo) {
 	g.previous = r
 	g.previousInfo = info
+	g.activeLinker = 0
 	g.tailBase = r
 	g.tailOnlyExtend = true
 	g.joinAfterZWJ = false
@@ -206,8 +211,11 @@ func (g *graphemeGrouper) extend(r rune) bool {
 		return true
 	}
 	// A linker joins the following consonant into the same cluster (UAX #29
-	// GB9c): a digit, space or letter of another script starts a new cluster.
-	if g.previousInfo.linker && linkerJoinsConsonant(previous, r) {
+	// GB9c), but only through a consonant the cluster saw before the linker:
+	// Consonant [Extend Linker]* Linker [Extend Linker]* x Consonant. A linker
+	// that begins the cluster, or follows a letter of another script, joins
+	// nothing, which activeLinker being 0 captures.
+	if g.activeLinker != 0 && linkerJoinsConsonant(r) {
 		g.append(r, info)
 		return true
 	}
@@ -223,18 +231,33 @@ func (g *graphemeGrouper) append(r rune, info runeInfo) {
 		// ZWJ in the same cluster does not join again.
 		g.joinAfterZWJ = g.tailOnlyExtend && isExtendedPictographic(g.tailBase)
 		g.tailOnlyExtend = false
-	case isGraphemeExtend(r):
-		// Extending code points keep the base a later ZWJ would test.
-		g.joinAfterZWJ = false
-	case isGraphemeSpacingMark(r):
-		// A spacing mark is not an Extend, so the GB11 chain starts over at it.
+	case isGraphemeSpacingMark(r) || isSpacingMark(r):
+		// GB11 joins ExtPict Extend* ZWJ, and a SpacingMark is not an Extend, so
+		// the chain starts over at it. GB9c's chain is Extend-only too, so it
+		// ends here as well. Go reports the SpacingMark class as Mark, which
+		// isGraphemeExtend absorbs, so both breaks are recorded here.
 		g.joinAfterZWJ = false
 		g.tailBase = r
 		g.tailOnlyExtend = true
+		g.activeLinker = 0
+	case isGraphemeExtend(r):
+		// Extending code points keep the base a later ZWJ would test.
+		g.joinAfterZWJ = false
+		// GB9c joins through a linker only when a consonant of its script came
+		// before it, which tailBase still holds: it is the last non-Extend.
+		if isLinker(r) {
+			if isIndicConsonant(g.tailBase) {
+				g.activeLinker = r
+			} else {
+				g.activeLinker = 0
+			}
+		}
 	default:
 		g.joinAfterZWJ = false
 		g.tailBase = r
 		g.tailOnlyExtend = true
+		// Any other code point consumes or breaks the open linker chain.
+		g.activeLinker = 0
 	}
 	if isRegionalIndicator(r) {
 		g.regionalIndicators++
@@ -322,6 +345,12 @@ var prependRanges = [][2]rune{
 // is a Mark, which isGraphemeExtend already joins.
 func isGraphemeSpacingMark(r rune) bool { return r == 0x0E33 || r == 0x0EB3 }
 
+// isSpacingMark reports the UAX #29 SpacingMark class as far as Go's tables
+// expose it: the Mc (spacing combining mark) category plus the two letter
+// spacing marks above. GB9a joins it like an Extend, but GB11 does not accept it
+// as one, so the two rules cannot share isGraphemeExtend's answer.
+func isSpacingMark(r rune) bool { return unicode.Is(unicode.Mc, r) }
+
 // isPrepend reports the UAX #29 Prepend class.
 func isPrepend(r rune) bool { return isInTable(r, prependRanges) }
 
@@ -373,46 +402,78 @@ func hangulJoins(previous, next hangulType) bool {
 	return false
 }
 
-// indicLinkerScripts maps each virama that joins a following consonant (UAX #29
-// InCB=Linker) to the script block its consonants live in. Intl.Segmenter also
-// joins Myanmar U+1039 and Tai Tham U+1A60. Thai, Lao, Tibetan, Khmer, Tamil,
-// Kannada, Sinhala and Gurmukhi viramas do not join: their consonant starts a
-// new cluster.
-func indicLinkerBlock(linker rune) (block [2]rune, ok bool) {
-	switch linker {
-	case 0x094D:
-		return [2]rune{0x0900, 0x097F}, true // Devanagari
-	case 0x09CD:
-		return [2]rune{0x0980, 0x09FF}, true // Bengali
-	case 0x0ACD:
-		return [2]rune{0x0A80, 0x0AFF}, true // Gujarati
-	case 0x0B4D:
-		return [2]rune{0x0B00, 0x0B7F}, true // Oriya
-	case 0x0C4D:
-		return [2]rune{0x0C00, 0x0C7F}, true // Telugu
-	case 0x0D4D:
-		return [2]rune{0x0D00, 0x0D7F}, true // Malayalam
-	case 0x1039:
-		return [2]rune{0x1000, 0x109F}, true // Myanmar
-	case 0x1A60:
-		return [2]rune{0x1A20, 0x1AAF}, true // Tai Tham
-	}
-	return block, false
+// Rule GB9c joins a consonant through an InCB=Linker when the cluster has seen
+// an InCB=Consonant, an Extend, and then a Linker. The InCB property is not the
+// script block: Devanagari's virama joins an Oriya, Bengali or Myanmar
+// consonant, while a Tamil consonant breaks, and every InCB=Consonant in the set
+// qualifies rather than every letter of a block. These tables are Unicode
+// 17.0.0 DerivedCoreProperties.txt InCB lines (TestInCBTablesMatchUnicode17
+// holds them to that data).
+var incbConsonantRanges = [][2]rune{
+	{0x915, 0x939}, {0x958, 0x95F},
+	{0x978, 0x97F}, {0x995, 0x9A8},
+	{0x9AA, 0x9B0}, {0x9B2, 0x9B2},
+	{0x9B6, 0x9B9}, {0x9DC, 0x9DD},
+	{0x9DF, 0x9DF}, {0x9F0, 0x9F1},
+	{0xA95, 0xAA8}, {0xAAA, 0xAB0},
+	{0xAB2, 0xAB3}, {0xAB5, 0xAB9},
+	{0xAF9, 0xAF9}, {0xB15, 0xB28},
+	{0xB2A, 0xB30}, {0xB32, 0xB33},
+	{0xB35, 0xB39}, {0xB5C, 0xB5D},
+	{0xB5F, 0xB5F}, {0xB71, 0xB71},
+	{0xC15, 0xC28}, {0xC2A, 0xC39},
+	{0xC58, 0xC5A}, {0xD15, 0xD3A},
+	{0x1000, 0x102A}, {0x103F, 0x103F},
+	{0x1050, 0x1055}, {0x105A, 0x105D},
+	{0x1061, 0x1061}, {0x1065, 0x1066},
+	{0x106E, 0x1070}, {0x1075, 0x1081},
+	{0x108E, 0x108E}, {0x1780, 0x17B3},
+	{0x1A20, 0x1A54}, {0x1B0B, 0x1B0C},
+	{0x1B13, 0x1B33}, {0x1B45, 0x1B4C},
+	{0x1B83, 0x1BA0}, {0x1BAE, 0x1BAF},
+	{0x1BBB, 0x1BBD}, {0xA989, 0xA98B},
+	{0xA98F, 0xA9B2}, {0xA9E0, 0xA9E4},
+	{0xA9E7, 0xA9EF}, {0xA9FA, 0xA9FE},
+	{0xAA60, 0xAA6F}, {0xAA71, 0xAA73},
+	{0xAA7A, 0xAA7A}, {0xAA7E, 0xAA7F},
+	{0xAAE0, 0xAAEA}, {0xABC0, 0xABDA},
+	{0x10A00, 0x10A00}, {0x10A10, 0x10A13},
+	{0x10A15, 0x10A17}, {0x10A19, 0x10A35},
+	{0x11103, 0x11126}, {0x11144, 0x11144},
+	{0x11147, 0x11147}, {0x11380, 0x11389},
+	{0x1138B, 0x1138B}, {0x1138E, 0x1138E},
+	{0x11390, 0x113B5}, {0x11900, 0x11906},
+	{0x11909, 0x11909}, {0x1190C, 0x11913},
+	{0x11915, 0x11916}, {0x11918, 0x1192F},
+	{0x11A00, 0x11A00}, {0x11A0B, 0x11A32},
+	{0x11A50, 0x11A50}, {0x11A5C, 0x11A83},
+	{0x11F04, 0x11F10}, {0x11F12, 0x11F33},
 }
 
-// isLinker reports whether r is one of the linker viramas (rule GB9c).
-func isLinker(r rune) bool {
-	_, ok := indicLinkerBlock(r)
-	return ok
+// incbLinkerRanges is InCB=Linker.
+var incbLinkerRanges = [][2]rune{
+	{0x94D, 0x94D}, {0x9CD, 0x9CD},
+	{0xACD, 0xACD}, {0xB4D, 0xB4D},
+	{0xC4D, 0xC4D}, {0xD4D, 0xD4D},
+	{0x1039, 0x1039}, {0x17D2, 0x17D2},
+	{0x1A60, 0x1A60}, {0x1B44, 0x1B44},
+	{0x1BAB, 0x1BAB}, {0xA9C0, 0xA9C0},
+	{0xAAF6, 0xAAF6}, {0x10A3F, 0x10A3F},
+	{0x11133, 0x11133}, {0x113D0, 0x113D0},
+	{0x1193E, 0x1193E}, {0x11A47, 0x11A47},
+	{0x11A99, 0x11A99}, {0x11F42, 0x11F42},
 }
 
-// linkerJoinsConsonant reports whether r is a consonant of the linker's script,
-// which is the rune a virama joins (rule GB9c). A digit, space, or a letter from
-// another script starts a new cluster.
-func linkerJoinsConsonant(linker rune, r rune) bool {
-	block, ok := indicLinkerBlock(linker)
-	return ok && r >= block[0] && r <= block[1] && unicode.IsLetter(r)
-}
+// isLinker reports whether r is an InCB=Linker (rule GB9c).
+func isLinker(r rune) bool { return isInTable(r, incbLinkerRanges) }
+
+// isIndicConsonant reports whether r is an InCB=Consonant.
+func isIndicConsonant(r rune) bool { return isInTable(r, incbConsonantRanges) }
+
+// linkerJoinsConsonant reports whether r is an InCB=Consonant, the rune a linker
+// joins (rule GB9c). A digit, space, or a letter outside the set starts a new
+// cluster.
+func linkerJoinsConsonant(r rune) bool { return isIndicConsonant(r) }
 
 // isCombiningMark reports the Unicode Mark general category, matching
 // upstream's markCharRegex (`\p{Mark}`).
