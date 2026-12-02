@@ -9069,13 +9069,23 @@ nothing. The app adopts it through `AdoptLoopScheduler` while composing, which
 registers the four tools and adds them to the active set; registering alone is not
 enough, because a tool in the registry but not the active set is invisible to the
 agent. A session the app creates itself (switch, fork, import) is handed the
-scheduler at construction instead. The feature toggle reaches the live session, not just
-the settings file: off removes the four scheduling tools from the registry and
-the active set, drops every pending job so a disabled feature cannot fire a
-prompt behind the user's back, and makes `/loop` say the feature is off rather
-than doing nothing. A scheduling tool the user turned off in `/tools` stays off
-across a toggle, the rule the goal tools follow. Both `/features` and `/tools`
-filter as you type.
+scheduler at construction instead.
+
+The feature is opt-in, so the same adoption has to happen when `/features` turns
+it on. Only a session built while the feature was already on adopted a scheduler
+at composition, and a session built while it was off has none, so the toggle
+stored the setting, reached a session whose `SetLoopFeatureEnabled` returned early
+for want of a scheduler, and left `/tools` without the four tools while `/loop`
+reported itself enabled. `SettingsWiring.AdoptLoopScheduler` now hands the session
+the app's scheduler before applying the toggle, and `App.adoptLoopScheduler` is
+the one place the app does that, serving both composition and the row.
+
+The toggle reaches the live session, not just the settings file: off removes the
+four scheduling tools from the registry and the active set, drops every pending
+job so a disabled feature cannot fire a prompt behind the user's back, and makes
+`/loop` say the feature is off rather than doing nothing. A scheduling tool the
+user turned off in `/tools` stays off across a toggle, the rule the goal tools
+follow. Both `/features` and `/tools` filter as you type.
 
 `/loop list` names each job's next run in the schedule's own 12-hour style,
 with "tomorrow" or the date when it is not today, so a daily loop's midnight run
@@ -9142,7 +9152,9 @@ Tests: `TestParseLoopInput`, `TestLoopCronForInterval`,
 `TestScheduleWakeupArmsTheScheduler`, `TestLoopCommandSaysWhenItRounds`,
 `TestLoopSchedulerPersistsNothing`,
 `TestAppAdoptsLoopSchedulerOnThePrimarySession`,
-`TestAppSkipsLoopToolsWhenTheFeatureIsOff`, `TestLoopFeatureToggleEnablesAndDisables`,
+`TestAppSkipsLoopToolsWhenTheFeatureIsOff`,
+`TestEnablingTheLoopFeatureInFeaturesAddsTheTools`,
+`TestLoopFeatureToggleEnablesAndDisables`,
 `TestLoopFeatureToggleRespectsToolToggle`,
 `TestLoopFeatureToggleAppliesToTheSession`, `TestFeatureSelectorFiltersAsYouType`,
 `TestScheduledSubmitKeepsTheDraft`, `TestLoopListNamesTheDayOfALaterRun`,

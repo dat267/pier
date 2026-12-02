@@ -409,6 +409,18 @@ func (a *App) wireGoalController() {
 	}
 }
 
+// adoptLoopScheduler installs the app's scheduler on the live session, so the
+// scheduling tools exist and are active. A session built while the loop feature
+// was off registered none, so turning the feature on in /features has to adopt
+// it here; the same call covers a session rebind. Safe when there is no session
+// or no scheduler yet.
+func (a *App) adoptLoopScheduler() {
+	if a.session == nil || a.session.AgentSession == nil {
+		return
+	}
+	a.session.AgentSession.AdoptLoopScheduler(a.loopScheduler, a.loopMaxAge)
+}
+
 // rebindProjectSettings re-points the settings manager at a session's project,
 // resolving that project's trust first. A switch within the same project, or one
 // with no directory to resolve, keeps the current settings.

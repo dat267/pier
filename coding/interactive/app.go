@@ -444,8 +444,8 @@ func NewApp(options AppOptions) *App {
 	// has no scheduler and registered no scheduling tools. Adopt it now, which
 	// registers the tools and adds them to the active set, so /tools lists them
 	// and the agent can call them.
-	if app.session.AgentSession != nil && app.settings.GetLoopFeatureEnabled() {
-		app.session.AgentSession.AdoptLoopScheduler(app.loopScheduler, app.loopMaxAge)
+	if app.settings.GetLoopFeatureEnabled() {
+		app.adoptLoopScheduler()
 	}
 	app.footer = NewFooterComponent(app.session, app.footerData)
 	// The lower divider counts scheduled loops (D537) and backgrounded calls

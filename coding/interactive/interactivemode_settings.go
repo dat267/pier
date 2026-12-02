@@ -106,6 +106,11 @@ type SettingsWiring struct {
 	// WireGoalController rebinds the goal controller's UI hooks and idle-round
 	// scheduler after the feature is re-enabled (D496).
 	WireGoalController func()
+	// AdoptLoopScheduler installs the app's scheduler on the live session, which
+	// is what the loop feature needs when it was off at startup: such a session
+	// registered no scheduling tools, so enabling the feature in /features had
+	// nothing to expose and the agent never got the tools (D537).
+	AdoptLoopScheduler func()
 }
 
 func (w *SettingsWiring) showStatus(message string) {
@@ -429,6 +434,7 @@ func newSettingsWiring(app *App) *SettingsWiring {
 		// setting, the same way a reload applies it.
 		ApplyFullscreenScrollbarSetting: func() { app.applyFullscreenScrollbarSetting() },
 		WireGoalController:              func() { app.wireGoalController() },
+		AdoptLoopScheduler:              func() { app.adoptLoopScheduler() },
 		HasGoal: func() bool {
 			controller := app.session.GoalController()
 			return controller != nil && controller.Snapshot().Goal != nil
@@ -681,6 +687,13 @@ func (w *SettingsWiring) ApplyFeatureToggle(id string, value string) bool {
 	switch id {
 	case "loop-feature":
 		w.Settings.SetLoopFeatureEnabled(enabled)
+		// A session built while the feature was off has no scheduler, so there is
+		// nothing for it to register: give it the app's scheduler first, or
+		// enabling the row stores a setting and leaves /tools without the
+		// scheduling tools (D537).
+		if enabled && w.AdoptLoopScheduler != nil {
+			w.AdoptLoopScheduler()
+		}
 		w.Session.SetLoopFeatureEnabled(enabled)
 		// Apply it to the live session: off removes the scheduling tools, drops
 		// pending jobs and makes /loop report that it is unavailable.

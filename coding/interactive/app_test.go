@@ -396,6 +396,45 @@ func TestAppSkipsLoopToolsWhenTheFeatureIsOff(t *testing.T) {
 	}
 }
 
+// The loop feature is opt-in, so the first toggle in /features turns it on. A
+// session built while it was off has no scheduler and registered no scheduling
+// tools, so enabling the row has to hand the session the app's scheduler: it
+// stored the setting and applied it to the session, which returned early with
+// nothing to register, and /tools stayed without cron_create and its siblings
+// while /loop reported itself enabled (D537).
+func TestEnablingTheLoopFeatureInFeaturesAddsTheTools(t *testing.T) {
+	app, cleanup := newTestAppConfigured(t, false, func(settings *coding.SettingsManager, options *AppOptions) {
+		settings.SetLoopFeatureEnabled(false)
+	})
+	defer cleanup()
+	app.settingsW.HandleFeatureChange("loop-feature", "true")
+
+	registered := map[string]bool{}
+	for _, name := range app.session.ToolNames() {
+		registered[name] = true
+	}
+	active := map[string]bool{}
+	for _, name := range app.session.GetActiveToolNames() {
+		active[name] = true
+	}
+	if !app.settings.GetLoopFeatureEnabled() {
+		t.Fatal("the toggle did not persist")
+	}
+	for _, name := range []string{"schedule_wakeup", "cron_create", "cron_delete", "cron_list"} {
+		if !registered[name] {
+			t.Errorf("%s is not registered after enabling the feature, so /tools cannot list it", name)
+		}
+		if !active[name] {
+			t.Errorf("%s is registered but not active, so the agent cannot call it", name)
+		}
+	}
+	// The agent's own scheduler must be the app's, or a job armed through the tool
+	// fires on a calendar nobody reads (the same rule as the startup adoption).
+	if got := app.session.AgentSession.LoopScheduler(); got != app.loopScheduler {
+		t.Fatalf("the session kept scheduler %p, want the app's %p", got, app.loopScheduler)
+	}
+}
+
 // The app must start its scheduler's timer loop. Without that a job is registered
 // and listed in cron_list but never fires, and every scheduler unit test still
 // passes because they drive fireDue directly.
