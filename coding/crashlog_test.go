@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dat267/pier/ai"
 )
 
 // Round 115 tests: the crash log.
@@ -230,4 +232,103 @@ func TestReadCrashLogKeepsARecordWithAStrayMemberType(t *testing.T) {
 		records[0].Stack == nil || *records[0].Stack != "s" || records[0].Version != "v1" {
 		t.Fatalf("optional members lost: %+v", records)
 	}
+}
+
+// Reference: pi v1.7.0 (fb0fe823), core/crash-log.ts `takeUnnotifiedCrash`
+// spreads `{ ...record, notified: true }` over the parsed object, and
+// `writeCrashLog` stringifies the whole array. Every member of every record
+// therefore survives the write, including one this port's CrashRecord does not
+// declare, and no member is invented. Pier re-encoded each record from the typed
+// struct, so a crash carrying an unknown member lost it (dropping bug-report
+// detail) and a record carrying only `timestamp`/`message` gained empty
+// `version`, `kind`, `stack: null`, `sessionFile: null` and `cwd` members.
+//
+// The same spread is why `notified` is read as JavaScript truthiness (`!record
+// .notified`): `"yes"` and `1` count as announced, `0` and `null` do not, and
+// the announced record keeps its original value in the file.
+func TestTakeUnnotifiedCrashKeepsEveryRecordMember(t *testing.T) {
+	now := time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+	for _, testCase := range []struct {
+		name    string
+		content string
+		crash   string
+		file    string
+	}{
+		{
+			name:    "unknown member survives",
+			content: `[{"timestamp":"2024-05-30T00:00:00.000Z","message":"m","extra":{"a":1}}]`,
+			crash:   `{"timestamp":"2024-05-30T00:00:00.000Z","message":"m","extra":{"a":1}}`,
+			file:    "[\n  {\n    \"timestamp\": \"2024-05-30T00:00:00.000Z\",\n    \"message\": \"m\",\n    \"extra\": {\n      \"a\": 1\n    },\n    \"notified\": true\n  }\n]\n",
+		},
+		{
+			name:    "no member is invented",
+			content: `[{"timestamp":"2024-05-30T00:00:00.000Z","message":"m"}]`,
+			crash:   `{"timestamp":"2024-05-30T00:00:00.000Z","message":"m"}`,
+			file:    "[\n  {\n    \"timestamp\": \"2024-05-30T00:00:00.000Z\",\n    \"message\": \"m\",\n    \"notified\": true\n  }\n]\n",
+		},
+		{
+			name:    "string notified is announced",
+			content: `[{"timestamp":"2024-05-30T00:00:00.000Z","message":"m","notified":"yes"}]`,
+			crash:   "",
+			file:    `[{"timestamp":"2024-05-30T00:00:00.000Z","message":"m","notified":"yes"}]`,
+		},
+		{
+			name:    "numeric notified is announced",
+			content: `[{"timestamp":"2024-05-30T00:00:00.000Z","message":"m","notified":1}]`,
+			crash:   "",
+			file:    `[{"timestamp":"2024-05-30T00:00:00.000Z","message":"m","notified":1}]`,
+		},
+		{
+			name:    "zero notified is not announced",
+			content: `[{"timestamp":"2024-05-30T00:00:00.000Z","message":"m","notified":0}]`,
+			crash:   `{"timestamp":"2024-05-30T00:00:00.000Z","message":"m","notified":0}`,
+			file:    "[\n  {\n    \"timestamp\": \"2024-05-30T00:00:00.000Z\",\n    \"message\": \"m\",\n    \"notified\": true\n  }\n]\n",
+		},
+		{
+			name:    "date-only timestamp parses",
+			content: `[{"timestamp":"2024-05-30","message":"m"}]`,
+			crash:   `{"timestamp":"2024-05-30","message":"m"}`,
+			file:    "[\n  {\n    \"timestamp\": \"2024-05-30\",\n    \"message\": \"m\",\n    \"notified\": true\n  }\n]\n",
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "crashes.json")
+			if err := os.WriteFile(path, []byte(testCase.content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			crash := TakeUnnotifiedCrash(path, now)
+			gotCrash, err := ai.MarshalJSON(crash)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if testCase.crash == "" {
+				if crash != nil {
+					t.Fatalf("crash = %s, want none", gotCrash)
+				}
+			} else if !sameJSON(t, gotCrash, []byte(testCase.crash)) {
+				t.Fatalf("crash = %s, want %s", gotCrash, testCase.crash)
+			}
+			file, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(file) != testCase.file {
+				t.Fatalf("file = %q, want %q", file, testCase.file)
+			}
+		})
+	}
+}
+
+// sameJSON compares two documents by their canonical bytes.
+func sameJSON(t *testing.T, got, want []byte) bool {
+	t.Helper()
+	compactGot, err := ai.MarshalJSON(json.RawMessage(got))
+	if err != nil {
+		t.Fatal(err)
+	}
+	compactWant, err := ai.MarshalJSON(json.RawMessage(want))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(compactGot) == string(compactWant)
 }

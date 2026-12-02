@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D588)
+# Deliberate divergences from pi (D1–D589)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10586,3 +10586,38 @@ stores is the file's own.
 
 Test: `TestFileModelsStoreWritePreservesUntouchedEntries`,
 `TestFileModelsStoreReadSkipsAnEntryItCannotType`.
+
+### D589
+
+**A crash record is rewritten from its own parsed bytes, and `notified` is read by truthiness.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/coding-agent/src/core/crash-log.ts`.
+`readCrashLog` returns the parsed objects (filtered on `timestamp`/`message`
+being strings), `takeUnnotifiedCrash` writes
+`records.map((record) => (record.notified ? record : { ...record, notified: true }))`,
+and `writeCrashLog` stringifies the array. Two consequences the port missed:
+
+- Every member of every record survives the rewrite, including one the
+  `CrashRecord` interface does not declare, and none is invented. Pier decoded
+  into the typed struct and re-encoded it, so a record carrying `extra` lost it
+  (dropping detail the bug report attaches) and a record carrying only
+  `timestamp` and `message` came back with empty `version`, `kind`,
+  `stack: null`, `sessionFile: null` and `cwd`.
+- `!record.notified` is JavaScript truthiness, so `"yes"`, `1` and `{}` count as
+  announced while `0` and `null` do not. Pier read the member as a boolean, so a
+  crash with `notified: "yes"` or `notified: 1` was announced again on every
+  start, and a crash with `notified: 0` was never shown. The announced record
+  keeps its original value in the file, as the spread does.
+
+`Date.parse` also accepts more than RFC 3339: a date-only form (UTC), a space in
+place of `T` (local time), and engine extensions such as RFC 1123. A record with
+one of those timestamps was skipped as unparseable, so its crash never showed.
+`parseCrashTimestamp` tries those layouts.
+
+`CrashRecord` keeps the record's canonical bytes in an unexported `raw` member,
+`MarshalJSON` and the writer emit those bytes with the changed members applied,
+and a record this process builds (no `raw`) is emitted from its fields as before.
+`RecordCrash` appends such a record beside the parsed ones, so an existing
+record with an unknown member keeps it across a new crash.
+
+Test: `TestTakeUnnotifiedCrashKeepsEveryRecordMember`.
