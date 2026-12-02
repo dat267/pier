@@ -790,6 +790,7 @@ coding/tool_gap_test.go
 coding/tool_parity_helpers_test.go
 coding/tool_registry_test.go
 coding/toolpatterns_test.go
+coding/toolprompt_test.go
 coding/toolresultimages_test.go
 coding/tools_bash_modes_linux_test.go
 coding/tools_bash_shellenv_test.go

@@ -1,5 +1,11 @@
 package coding
 
+import (
+	"strings"
+
+	"github.com/dat267/pier/ai"
+)
+
 // Tool prompt contributions: the one-line snippet and guideline bullets each
 // built-in tool contributes to the system prompt (upstream
 // `*ToolSystemPromptContribution`, read by `_rebuildSystemPrompt` into
@@ -46,15 +52,15 @@ func (s *AgentSession) toolPromptContributions() (map[string]string, map[string]
 		if snippet == "" {
 			snippet = builtinToolPromptSnippets[name]
 		}
-		if snippet != "" {
+		if snippet = normalizePromptSnippet(snippet); snippet != "" {
 			snippets[name] = snippet
 		}
 		bullets := entry.PromptGuidelines
 		if len(bullets) == 0 {
 			bullets = builtinToolPromptGuidelines[name]
 		}
-		if len(bullets) > 0 {
-			guidelines[name] = append([]string{}, bullets...)
+		if bullets = normalizePromptGuidelines(bullets); len(bullets) > 0 {
+			guidelines[name] = bullets
 		}
 	}
 	return snippets, guidelines
@@ -75,6 +81,40 @@ func selectedRegistryTools(names []string, registry map[string]AgentToolDefiniti
 		}
 		seen[name] = true
 		out = append(out, name)
+	}
+	return out
+}
+
+// normalizePromptSnippet collapses a snippet to one line, as upstream
+// _normalizePromptSnippet does: it replaces each CR/LF run with a space,
+// collapses every whitespace run to one space, and trims. A snippet with a
+// newline would otherwise break the `<tools>` list into an unbulleted line.
+func normalizePromptSnippet(text string) string {
+	if text == "" {
+		return ""
+	}
+	text = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(text)
+	// The whitespace class is JavaScript's `\s` (jsnum.Whitespace), which holds
+	// U+FEFF and excludes U+0085, so the split uses the same set the reference's
+	// regex does.
+	return strings.Join(ai.JSSplitWhitespace(text), " ")
+}
+
+// normalizePromptGuidelines trims each guideline, drops the empty ones and
+// keeps the first occurrence, as upstream _normalizePromptGuidelines does.
+func normalizePromptGuidelines(items []string) []string {
+	if len(items) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(items))
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		trimmed := ai.JSTrim(item)
+		if trimmed == "" || seen[trimmed] {
+			continue
+		}
+		seen[trimmed] = true
+		out = append(out, trimmed)
 	}
 	return out
 }

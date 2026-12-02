@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D598)
+# Deliberate divergences from pi (D1–D599)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10855,3 +10855,34 @@ byte for byte. The committed `testdata/changelog-links/golden.json` regenerates
 unchanged.
 
 `Test:` `TestNormalizeChangelogLinksNormalizesADotslashTarget`.
+
+### D599
+
+**A tool prompt snippet and its guidelines are normalized before they reach the
+prompt.**
+
+Reference: pi v1.7.0 (`fb0fe823`) `packages/coding-agent/src/core/agent-session.ts`
+builds the tool prompt maps through `_normalizePromptSnippet` and
+`_normalizePromptGuidelines`. The first collapses a snippet with
+`replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim()` and drops it when nothing
+is left; the second trims each guideline, drops the empty ones and keeps the
+first occurrence.
+
+Pier's `toolPromptContributions` copied both through raw. A tool definition whose
+`PromptSnippet` held a newline therefore broke the `<tools>` list: the renderer
+writes `- <name>: <snippet>`, so the second line arrived unbulleted and read as a
+stray paragraph. Padded or duplicated guidelines reached `<rules>` unchanged
+too; the renderer's own `buildRules` happens to trim and dedupe those, so that
+half was only latent, but the snippet half was visible. Built-in snippets are
+single-line today, so this only showed for a registry tool whose definition
+carries a multi-line snippet, which is what the test builds.
+
+Both maps now pass through the same normalization, using `ai.JSTrim` and
+`ai.JSSplitWhitespace` so the whitespace class is JavaScript's `\s` (which holds
+U+FEFF and excludes U+0085) rather than Go's Unicode space set.
+
+Verified against the reference's two normalizers: 4,012 snippet shapes and 2,009
+guideline lists over `\r`, `\n`, `\r\n`, tab, NBSP, U+3000, U+2003, U+2028,
+U+2029, U+0085, U+FEFF, ZWSP and astral text, all byte-identical.
+
+`Test:` `TestToolPromptContributionsNormalizeLikeTheReference`.
