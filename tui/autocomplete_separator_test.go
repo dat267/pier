@@ -120,6 +120,35 @@ func TestExtractPrefixStripsWrappers(t *testing.T) {
 	}
 }
 
+// autocomplete.ts findLastDelimiter advances a UTF-16 index by the character
+// just consumed and reports index-1, the *last unit* of the delimiter, so
+// slice(index+1) starts on the next character. The port walked `range text`,
+// which yields the delimiter's first byte, and slice(index+1) started inside the
+// delimiter: typing after CJK punctuation handed the completion a prefix that
+// was not valid UTF-8 ("日本，x/pa" produced "\xbc\x8cx/pa" instead of "x/pa").
+func TestExtractPrefixAfterMultibyteSeparator(t *testing.T) {
+	provider := &CombinedAutocompleteProvider{}
+	// Values checked against autocomplete.ts extractPathPrefix under tsx; the
+	// plain "a，b" case has no slash, dot or "~/" and so is not a path at all.
+	cases := []struct {
+		text string
+		want string
+	}{
+		{"日本，x/pa", "x/pa"},
+		{"、src/ma", "src/ma"},
+		{"日本語 x/y", "x/y"},
+	}
+	for _, testCase := range cases {
+		got, ok := provider.extractPathPrefix(testCase.text, false)
+		if !ok || got != testCase.want {
+			t.Errorf("extractPathPrefix(%q) = (%q, %v); want (%q, true)", testCase.text, got, ok, testCase.want)
+		}
+	}
+	if got, ok := provider.extractPathPrefix("a，b", true); !ok || got != "b" {
+		t.Errorf("extractPathPrefix(%q, force) = (%q, %v); want (%q, true)", "a，b", got, ok, "b")
+	}
+}
+
 // The hand-enumerated cjkPunctuationRanges table claims to be the reference's
 // (punctuation ∩ CJK-script) set. This replays the reference's own answer for
 // every code point, generated from the pinned utils.ts by

@@ -84,12 +84,17 @@ func buildFdPathQuery(query string) string {
 	return pattern
 }
 
-// findLastDelimiter returns the byte index of the last path delimiter.
+// findLastDelimiter returns the byte index at which the text after the last
+// path delimiter starts, or -1 when there is none. Upstream walks UTF-16 units
+// and reports index-1 after consuming the delimiter, so callers slice from
+// index+1, one past the delimiter's last unit. A delimiter can be multi-byte
+// here (CJK punctuation), so this records the position after the delimiter
+// rather than its first byte.
 func findLastDelimiter(text string) int {
 	lastDelimiter := -1
 	for index, character := range text {
 		if pathDelimiters[character] || isAutocompleteSeparator(character) {
-			lastDelimiter = index
+			lastDelimiter = index + len(string(character)) - 1
 		}
 	}
 	return lastDelimiter

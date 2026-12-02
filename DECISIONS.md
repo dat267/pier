@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D564)
+# Deliberate divergences from pi (D1–D565)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -9937,3 +9937,25 @@ converter's panic into the error it already promises.
 Tests: `TestBuildOpenAICompletionsParamsReportsAGrammarInputError`;
 `TestProcessResponsesStreamFunctionCallAndErrors` still covers the streaming
 path.
+
+### D565
+
+**Path completion after a multi-byte separator starts at the next character, not
+inside the separator.**
+
+Reference: pi v1.7.0 (`fb0fe823`) `packages/tui/src/autocomplete.ts`,
+`findLastDelimiter`. It walks UTF-16 units, adds the consumed character's length,
+and stores `index - 1`, so its callers' `slice(index + 1)` begins on the
+character after the delimiter, whatever the delimiter's width.
+
+The port walked `range text`, which yields each rune's first byte, and stored
+that. Slicing from `index+1` then landed inside the delimiter whenever it was
+multi-byte, which every CJK punctuation separator is: typing `日本，x/pa` handed
+the file search `"\xbc\x8cx/pa"`, an invalid-UTF-8 prefix, so completion after
+Chinese or Japanese punctuation looked for a path that cannot exist. A one-byte
+delimiter masked the bug because its first and last byte coincide.
+
+`findLastDelimiter` now records `index + len(string(character)) - 1`, the
+delimiter's last byte, keeping the callers' `+1` slice.
+
+Test: `TestExtractPrefixAfterMultibyteSeparator`.
