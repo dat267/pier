@@ -45,7 +45,8 @@ hung command hands control back to the agent with its output so far.
 `/features` holds the pier-only toggles, off until you enable them:
 
 - **Goal**: `/goal` tracks multi-round objectives in session history, and the
-  agent manages them with `get_goal` and `set_goal`.
+  agent manages them with `get_goal` and `set_goal`; the line under the editor
+  names an armed goal beside a running loop.
 - **Loop**: `/loop [interval] <prompt>` repeats a prompt every interval for as
   long as the session is open, at exactly the interval given (`5m`, `2h`, `1d`,
   at least a minute), and `/loop <prompt>` with no interval starts a loop that

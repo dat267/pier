@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D575)
+# Deliberate divergences from pi (D1–D576)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10280,3 +10280,22 @@ the non-finite values, which `Finite` rejects on purpose
 infinite timeout or expiry.
 
 Tests: `TestNumberMatchesJavaScriptCoercion`.
+
+### D576
+
+**The lower divider names an armed goal, as it names a running loop.**
+
+No upstream counterpart: the goal feature is pier-only (D496) and the divider
+label is pier-only (D537).
+
+The divider already names a running loop and counts backgrounded calls, so a
+session pursuing a goal looked idle there even though every settle starts another
+round. It now prints `goal` first, with no count for the same reason the loop has
+none (D571), and keeps the existing order after it: `── goal · loop · 1
+background ──`. `App.goalArmed` reads the current session's controller at render
+time, so a session switch or a cleared goal changes the divider without
+rewiring. A paused, blocked-without-arming or completed goal names nothing,
+because the divider reports what is being worked on, not what is stored.
+
+Tests: `TestEditorLowerDividerCountsBackgroundCalls`,
+`TestAppShowsAnArmedGoalInTheLowerDivider`.

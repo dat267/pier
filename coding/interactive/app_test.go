@@ -461,6 +461,50 @@ func TestAppStartsTheLoopScheduler(t *testing.T) {
 	}
 }
 
+// D576: the lower divider names an armed goal. The app reads it from the current
+// session's controller at render time, so a session switch follows without
+// rewiring, and a paused goal stops being named because nothing is pursuing it.
+func TestAppShowsAnArmedGoalInTheLowerDivider(t *testing.T) {
+	newRendererTestTheme(t)
+	app, cleanup := newTestAppWithGoalFeature(t)
+	defer cleanup()
+	app.Init(context.Background())
+	stop := startLoopApp(t, app)
+	defer stop()
+
+	// The editor is loop-owned, so the divider is rendered on the loop.
+	divider := func() string {
+		rendered := make(chan string, 1)
+		app.ui.Post(func() {
+			lines := app.defaultEditor.Render(80)
+			rendered <- stripAnsiEscapes(lines[len(lines)-1])
+		})
+		return <-rendered
+	}
+	submit := func(text string) {
+		done := make(chan struct{})
+		app.ui.Post(func() {
+			defer close(done)
+			app.submit.HandleSubmit(context.Background(), text)
+		})
+		<-done
+	}
+
+	if got := divider(); strings.Contains(got, "goal") {
+		t.Fatalf("divider names a goal before one is set: %q", got)
+	}
+	submit("/goal set the maintenance pass ends green")
+	waitForConditionWithin(t, app.goalArmed, 10*time.Second)
+	if got := divider(); !strings.HasPrefix(got, "── goal ") {
+		t.Fatalf("divider = %q, want it to name the armed goal", got)
+	}
+	submit("/goal pause")
+	waitForConditionWithin(t, func() bool { return !app.goalArmed() }, 10*time.Second)
+	if got := divider(); strings.Contains(got, "goal") {
+		t.Fatalf("divider still names a paused goal: %q", got)
+	}
+}
+
 // newTestAppWithGoalFeature builds a test app with the goal feature enabled
 // before the session is created, which is when D496 decides whether the goal
 // controller and its tools exist at all.

@@ -218,32 +218,39 @@ func TestCustomEditorRunsTheFirstRegisteredAction(t *testing.T) {
 	}
 }
 
-// D537, D538, D573: the running loop and the count of backgrounded calls sit in
-// the editor's lower divider, just above the footer, which no longer carries
-// them. The divider stays plain when there are none, and the labels read in full
-// there: the divider is not cut to share the footer's width. The loop reads
-// "loop", with no count, because one loop runs at a time.
+// D537, D538, D573, D576: the running loop, an armed goal and the count of
+// backgrounded calls sit in the editor's lower divider, just above the footer,
+// which no longer carries them. The divider stays plain when there are none, and
+// the labels read in full there: the divider is not cut to share the footer's
+// width. The loop reads "loop", with no count, because one loop runs at a time,
+// and the goal reads "goal" for the same reason.
 func TestEditorLowerDividerCountsBackgroundCalls(t *testing.T) {
 	newRendererTestTheme(t)
 	keybindings := NewAppKeybindingsManager(nil, "")
 	editor := NewCustomEditor(editorTestHost{}, tui.EditorTheme{BorderColor: func(s string) string { return s }}, keybindings, CustomEditorOptions{})
-	loops, running := 0, 0
+	loops, running, goal := 0, 0, false
 	editor.LoopCount = func() int { return loops }
 	editor.BackgroundCalls = func() int { return running }
+	editor.GoalActive = func() bool { return goal }
 	for _, tc := range []struct {
 		loops, running int
+		goal           bool
 		want           string
 		width          int
 	}{
-		{0, 0, strings.Repeat("─", 50), 50},
-		{0, 1, "── 1 background " + strings.Repeat("─", 34), 50},
-		{0, 3, "── 3 background " + strings.Repeat("─", 34), 50},
-		{1, 0, "── loop " + strings.Repeat("─", 42), 50},
-		{1, 1, "── loop · 1 background " + strings.Repeat("─", 27), 50},
+		{0, 0, false, strings.Repeat("─", 50), 50},
+		{0, 1, false, "── 1 background " + strings.Repeat("─", 34), 50},
+		{0, 3, false, "── 3 background " + strings.Repeat("─", 34), 50},
+		{1, 0, false, "── loop " + strings.Repeat("─", 42), 50},
+		{1, 1, false, "── loop · 1 background " + strings.Repeat("─", 27), 50},
+		{0, 0, true, "── goal " + strings.Repeat("─", 42), 50},
+		{1, 0, true, "── goal · loop " + strings.Repeat("─", 35), 50},
+		{0, 1, true, "── goal · 1 background " + strings.Repeat("─", 27), 50},
+		{1, 1, true, "── goal · loop · 1 background " + strings.Repeat("─", 20), 50},
 		// Too narrow for the label: the plain divider, never a cut one.
-		{1, 1, strings.Repeat("─", 20), 20},
+		{1, 1, false, strings.Repeat("─", 20), 20},
 	} {
-		loops, running = tc.loops, tc.running
+		loops, running, goal = tc.loops, tc.running, tc.goal
 		lines := editor.Render(tc.width)
 		if got := stripAnsiEscapes(lines[len(lines)-1]); got != tc.want {
 			t.Fatalf("%d running: lower divider = %q, want %q", tc.running, got, tc.want)

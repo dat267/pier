@@ -30,10 +30,12 @@ type CustomEditor struct {
 	keybindings            *AppKeybindingsManager
 	workingStatusIndicator *StatusIndicator
 	// LoopCount and BackgroundCalls report the scheduled /loop jobs (D537) and
-	// the backgrounded tool calls (D538), which the lower divider counts; nil
-	// shows none.
+	// the backgrounded tool calls (D538), which the lower divider names; nil
+	// shows none. GoalActive reports an armed goal (D576), which the divider
+	// names the same way.
 	LoopCount       func() int
 	BackgroundCalls func() int
+	GoalActive      func() bool
 
 	// EmbedWorkingStatus reports the border-status option.
 	EmbedWorkingStatus bool
@@ -191,20 +193,23 @@ func (c *CustomEditor) actionOrder() []tui.Keybinding {
 	return c.actionOrderKeys
 }
 
-// renderBottomBorder puts the running loop (D537) and the count of backgrounded
-// calls (D538) in the lower divider, above the footer, which holds only the
-// context, the model and the directory. The loop reads "loop", with no count,
-// because one loop runs at a time (D571, D573). The label gives way to the
-// scroll indicator, which says there is more of the draft below, and to a width
-// too narrow for it.
+// renderBottomBorder puts the armed goal (D576), the running loop (D537) and the
+// count of backgrounded calls (D538) in the lower divider, above the footer,
+// which holds only the context, the model and the directory. The goal and the
+// loop read without a count, because a session pursues one of each (D571, D573).
+// The label gives way to the scroll indicator, which says there is more of the
+// draft below, and to a width too narrow for it.
 func (c *CustomEditor) renderBottomBorder(width int, hiddenLineCount int) string {
 	var parts []string
+	if c.GoalActive != nil && c.GoalActive() {
+		parts = append(parts, "goal")
+	}
 	if c.LoopCount != nil && c.LoopCount() > 0 {
 		parts = append(parts, "loop")
 	}
 	if c.BackgroundCalls != nil {
-		// "loop" and "N background" are the user's chosen labels: short enough to
-		// share the divider.
+		// "goal", "loop" and "N background" are the user's chosen labels: short
+		// enough to share the divider.
 		parts = appendCount(parts, c.BackgroundCalls(), "background", "background")
 	}
 	if len(parts) == 0 || hiddenLineCount > 0 {

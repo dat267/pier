@@ -450,10 +450,12 @@ func NewApp(options AppOptions) *App {
 		app.adoptLoopScheduler()
 	}
 	app.footer = NewFooterComponent(app.session, app.footerData)
-	// The lower divider counts scheduled loops (D537) and backgrounded calls
-	// (D538). Read at render time through the app's scheduler and the shared
-	// *AppSession, so a session switch is followed without rewiring.
+	// The lower divider names an armed goal (D576), the scheduled loop (D537) and
+	// the backgrounded calls (D538). Read at render time through the app's
+	// scheduler and the shared *AppSession, so a session switch is followed
+	// without rewiring.
 	app.defaultEditor.LoopCount = app.loopScheduler.Count
+	app.defaultEditor.GoalActive = app.goalArmed
 	app.defaultEditor.BackgroundCalls = func() int {
 		if app.session.AgentSession == nil {
 			return 0
@@ -733,6 +735,18 @@ func NewApp(options AppOptions) *App {
 	}
 
 	return app
+}
+
+// goalArmed reports whether the current session is pursuing a goal, which the
+// lower divider names as "goal" (D576). It reads the session at render time, so a
+// session switch or a cleared goal changes the divider without rewiring, and a
+// paused goal stops being named because nothing is pursuing it.
+func (a *App) goalArmed() bool {
+	if a.session.AgentSession == nil {
+		return false
+	}
+	controller := a.session.GoalController()
+	return controller != nil && controller.Snapshot().Armed
 }
 
 // validateWiring returns the names of required production seams that NewApp
