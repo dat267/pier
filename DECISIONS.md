@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D596)
+# Deliberate divergences from pi (D1–D597)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10792,3 +10792,32 @@ functions now use the shared `IsWhitespaceChar`, the predicate the editor's own
 navigation already used, and the local helper is gone.
 
 `Test:` `TestWordNavigationTreatsASegmentWithAnyWhitespaceAsWhitespace`.
+
+### D597
+
+**A provider reference is lowered with the full JavaScript case mapping.**
+
+Reference: pi v1.7.0 (`fb0fe823`)
+`packages/coding-agent/src/core/provider-matching.ts` normalizes the typed
+reference with `providerRef.trim().toLowerCase()` and compares it against
+`provider.id.toLowerCase()` and `provider.name.toLowerCase()`. JavaScript's
+`toLowerCase` is the full Unicode case mapping, where Go's `strings.ToLower` is
+the simple one, and the two differ on 1,488 code points.
+
+`FindMatchingProviders` used `strings.ToLower` on both sides, so it disagreed
+with the reference wherever a full mapping expands or picks a context-sensitive
+form:
+
+- `"ΑΣ"` lowers to `"ας"` (final sigma, U+03C2) there and `"ασ"` here, so
+  `pi auth login ας` and `/login ας` found no provider while the reference
+  opened the match, and `ασ` matched here where the reference found nothing.
+- `"İstanbul"` lowers to `"i"` + U+0307 there and `"i"` here, the same mismatch
+  both ways.
+
+Both sides now go through `ai.JSLower`, the full-mapping helper D518 already
+introduced for model resolution. `ai.JSLower` reproduces every one of the 1,488
+mappings; `strings.ToLower` misses exactly one. The trim stays `ai.JSTrim`, whose
+difference from `strings.TrimSpace` `TestFindMatchingProvidersTrimsLikeJavaScript`
+already pins.
+
+`Test:` `TestFindMatchingProvidersLowersLikeJavaScript`.

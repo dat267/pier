@@ -1,8 +1,6 @@
 package coding
 
 import (
-	"strings"
-
 	"github.com/dat267/pier/ai"
 )
 
@@ -11,8 +9,12 @@ import (
 // core/provider-matching.ts findMatchingProviders).
 func FindMatchingProviders(providers []*ai.Provider, providerRef string) []*ai.Provider {
 	// String.prototype.trim's whitespace set, not Go's: it trims a leading BOM
-	// and leaves U+0085 alone, and the two disagree in both directions.
-	normalized := strings.ToLower(ai.JSTrim(providerRef))
+	// and leaves U+0085 alone, and the two disagree in both directions. The
+	// lowering must be String.prototype.toLowerCase too: its full mapping gives
+	// "ΑΣ" a final sigma and U+0130 two code points, where strings.ToLower
+	// gives one code point each, so a user typing the reference's spelling
+	// matched nothing here (D518, D597).
+	normalized := ai.JSLower(ai.JSTrim(providerRef))
 	if normalized == "" {
 		return nil
 	}
@@ -21,7 +23,7 @@ func FindMatchingProviders(providers []*ai.Provider, providerRef string) []*ai.P
 		if provider == nil {
 			continue
 		}
-		if strings.ToLower(provider.ID) == normalized || strings.ToLower(provider.Name) == normalized {
+		if ai.JSLower(provider.ID) == normalized || ai.JSLower(provider.Name) == normalized {
 			matches = append(matches, provider)
 		}
 	}

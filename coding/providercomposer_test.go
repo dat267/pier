@@ -690,3 +690,40 @@ func TestFindMatchingProvidersTrimsLikeJavaScript(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.7.0 (fb0fe823) packages/coding-agent/src/core/provider-matching.ts
+// normalizes with `providerRef.trim().toLowerCase()`. JavaScript toLowerCase is
+// the FULL case mapping, not Go's simple one: "ΑΣ" lowers to "ας" (final sigma,
+// U+03C2) there and to "ασ" here, and "İstanbul" lowers to two code points
+// ("i" + U+0307) there and to one ("i") here. `FindMatchingProviders` used
+// strings.ToLower, so `pi auth login ας` and `/login i̇stanbul` found no provider
+// while the reference opened the login for it. D518 already routes model
+// matching through ai.JSLower for the same reason.
+func TestFindMatchingProvidersLowersLikeJavaScript(t *testing.T) {
+	greek := &ai.Provider{ID: "greek", Name: "ΑΣ"}
+	turkish := &ai.Provider{ID: "turkish", Name: "İstanbul"}
+	providers := []*ai.Provider{greek, turkish}
+	for _, tc := range []struct {
+		ref  string
+		want string
+	}{
+		{"ΑΣ", "greek"},
+		{"ας", "greek"}, // full mapping: final sigma in a word-final position
+		{"ασ", ""},      // strings.ToLower's simple mapping, not the reference's
+		{"İstanbul", "turkish"},
+		{"i̇stanbul", "turkish"}, // "i" + U+0307, the full mapping of U+0130
+		{"istanbul", ""},         // simple mapping only
+		{" GREEK ", "greek"},     // the id still matches through the trim
+	} {
+		matches := FindMatchingProviders(providers, tc.ref)
+		got := ""
+		if len(matches) == 1 {
+			got = matches[0].ID
+		} else if len(matches) > 1 {
+			t.Fatalf("FindMatchingProviders(%q) matched %d providers, want at most 1", tc.ref, len(matches))
+		}
+		if got != tc.want {
+			t.Errorf("FindMatchingProviders(%q) matched %q, want %q", tc.ref, got, tc.want)
+		}
+	}
+}
