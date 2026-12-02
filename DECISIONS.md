@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D586)
+# Deliberate divergences from pi (D1–D587)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10525,3 +10525,30 @@ skip). ASCII input is unchanged, and 2,019 seeded payloads with non-ASCII and
 astral characters now decode byte for byte as Node does.
 
 Test: `TestDecodeImageBase64MatchesNode`.
+
+### D587
+
+**A stored api-key template that does not resolve leaves no key member.**
+
+Reference: pi v1.7.0 (`fb0fe823`),
+`packages/coding-agent/src/core/auth-storage.ts` `AuthStorage.read` ends with
+`return { ...credential, key: resolveConfigValue(credential.key, credential.env) }`.
+`resolveConfigValue` returns `undefined` when a `$VAR` template names an unset or
+empty environment variable or its `!command` fails, and `JSON.stringify` omits an
+undefined member, so the reference hands back a credential that has no `key` at
+all.
+
+The port only replaced the key when resolution succeeded and otherwise returned
+the stored text, so `api-key` auth (`ai/helpers.ts` `envApiKeyAuth`, whose check
+is `credential?.key`) treated `"$ANTHROPIC_API_KEY"` or a failed `!command` as a
+real key and sent that literal string to the provider. Upstream instead falls
+through to the provider's environment variables, which is what makes an unset
+variable in `auth.json` behave like no entry there.
+
+`AuthStorage.Read` and `ReadOnlyAuthStorage.Read` now return
+`withoutResolvedKey` in that case: the key is cleared and `KeyPresent` is false,
+so the marshalled credential has the same members as the reference's (a present
+`env` still shows). The read-only store keeps a `!command` key unresolved by
+design, exactly as the reference's does.
+
+Test: `TestAuthStorageDropsAnUnresolvableKey`.

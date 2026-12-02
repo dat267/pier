@@ -138,6 +138,76 @@ func TestAuthStorageConfiguredKeyResolution(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.7.0 (fb0fe823), core/auth-storage.ts read():
+// `return { ...credential, key: resolveConfigValue(credential.key, credential.env) }`.
+// resolveConfigValue returns undefined when a template names an unset env var or
+// a command fails, and `{ ...credential, key: undefined }` stringifies without a
+// key member. Pier sent the unresolved template (or the failed command) as the
+// key, so EnvApiKeyAuth used the literal "$VAR" text as the provider's API key
+// instead of falling back to the environment (D587).
+func TestAuthStorageDropsAnUnresolvableKey(t *testing.T) {
+	dir := t.TempDir()
+	authPath := filepath.Join(dir, "auth.json")
+	writeAuthFile(t, authPath, `{"unset":{"type":"api_key","key":"$AUTH_TEST_UNSET","env":{"KEEP":"1"}},`+
+		`"empty":{"type":"api_key","key":"$AUTH_TEST_EMPTY"},"failed":{"type":"api_key","key":"!true && exit 4"},`+
+		`"literal":{"type":"api_key","key":"plain"},"present-empty":{"type":"api_key","key":""}}`)
+	t.Setenv("AUTH_TEST_UNSET", "")
+	t.Setenv("AUTH_TEST_EMPTY", "")
+	ctx := ctxpkg.Background()
+
+	for _, tc := range []struct {
+		name     string
+		store    ai.CredentialStore
+		readOnly bool
+	}{
+		{"writable", NewAuthStorage(authPath), false},
+		{"read-only", NewReadOnlyAuthStorage(authPath), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// An unset env var leaves the environment map, and no key.
+			credential, err := tc.store.Read(ctx, "unset")
+			if err != nil || credential == nil {
+				t.Fatalf("unset = %+v, %v", credential, err)
+			}
+			if credential.APIKey.Key != "" || credential.APIKey.KeyPresent || credential.APIKey.Env["KEEP"] != "1" {
+				t.Fatalf("unset = %+v (key resolved to %q)", credential.APIKey, credential.APIKey.Key)
+			}
+			if encoded, err := ai.MarshalJSON(credential); err != nil || strings.Contains(string(encoded), `"key"`) {
+				t.Fatalf("unset marshals with a key member: %s, %v", encoded, err)
+			}
+
+			// An empty env var is not a value either (JS truthiness).
+			credential, err = tc.store.Read(ctx, "empty")
+			if err != nil || credential == nil || credential.APIKey.Key != "" || credential.APIKey.KeyPresent {
+				t.Fatalf("empty = %+v, %v", credential, err)
+			}
+
+			// A failing command resolves to nothing. The read-only store never
+			// runs a command, so it keeps that key as written.
+			credential, err = tc.store.Read(ctx, "failed")
+			if err != nil || credential == nil {
+				t.Fatalf("failed = %+v, %v", credential, err)
+			}
+			if tc.readOnly {
+				if credential.APIKey.Key != "!true && exit 4" {
+					t.Fatalf("read-only failed = %+v", credential.APIKey)
+				}
+			} else if credential.APIKey.Key != "" || credential.APIKey.KeyPresent {
+				t.Fatalf("failed = %+v (key resolved to %q)", credential.APIKey, credential.APIKey.Key)
+			}
+
+			// A literal still wins, and a present empty key stays present.
+			if credential, err := tc.store.Read(ctx, "literal"); err != nil || credential.APIKey.Key != "plain" {
+				t.Fatalf("literal = %+v, %v", credential, err)
+			}
+			credential, err = tc.store.Read(ctx, "present-empty")
+			if err != nil || credential.APIKey.Key != "" || !credential.APIKey.KeyPresent {
+				t.Fatalf("present-empty = %+v, %v", credential, err)
+			}
+		})
+	}
+}
+
 func TestAuthStorageExternalChange(t *testing.T) {
 	dir := t.TempDir()
 	authPath := filepath.Join(dir, "auth.json")

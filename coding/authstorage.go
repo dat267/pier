@@ -506,12 +506,13 @@ func (s *ReadOnlyAuthStorage) Read(ctx context.Context, providerID string) (*ai.
 		IsCommandConfigValue(credential.APIKey.Key) {
 		return cloneCredential(&credential), nil
 	}
-	if resolved, ok := ResolveConfigValue(credential.APIKey.Key, map[string]string(credential.APIKey.Env)); ok {
-		updated := cloneCredential(&credential)
-		updated.APIKey.Key = resolved
-		return updated, nil
+	resolved, ok := ResolveConfigValue(credential.APIKey.Key, map[string]string(credential.APIKey.Env))
+	if !ok {
+		return withoutResolvedKey(&credential), nil
 	}
-	return cloneCredential(&credential), nil
+	updated := cloneCredential(&credential)
+	updated.APIKey.Key = resolved
+	return updated, nil
 }
 
 // List returns credential metadata.
@@ -901,7 +902,7 @@ func (s *AuthStorage) Read(ctx context.Context, providerID string) (*ai.Credenti
 	}
 	resolved, ok := ResolveConfigValue(credential.APIKey.Key, map[string]string(credential.APIKey.Env))
 	if !ok {
-		return cloneCredential(&credential), nil
+		return withoutResolvedKey(&credential), nil
 	}
 	updated := cloneCredential(&credential)
 	updated.APIKey.Key = resolved
@@ -1154,6 +1155,21 @@ func credentialPointer(credential ai.Credential) *ai.Credential {
 	}
 	copied := credential
 	return &copied
+}
+
+// withoutResolvedKey returns a copy with the configured key member removed.
+// Upstream spreads `{ ...credential, key: resolveConfigValue(...) }`, and
+// JSON.stringify omits an undefined member, so a template naming an unset
+// variable or a failing command yields a credential with no key at all. Sending
+// the template text as the key instead made api-key auth hand "$VAR" to the
+// provider rather than falling back to the environment (D587).
+func withoutResolvedKey(credential *ai.Credential) *ai.Credential {
+	copied := cloneCredential(credential)
+	if copied != nil && copied.APIKey != nil {
+		copied.APIKey.Key = ""
+		copied.APIKey.KeyPresent = false
+	}
+	return copied
 }
 
 func cloneCredential(credential *ai.Credential) *ai.Credential {
