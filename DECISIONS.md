@@ -8969,6 +8969,11 @@ Tests: `TestInputScansMatchRuneScans`, `TestResumeAtLastIndexMatchesTheScan`,
 
 **`/loop` repeats a prompt on an interval, or lets the agent pace it.**
 
+**Superseded in part by D568 and D569**: the loop re-arms itself, so the model no
+longer calls `schedule_wakeup` to keep it alive; that tool is gone, and pacing,
+listing, cancelling and stopping are the user's `/loop` subcommands. Intervals
+below describe the current behaviour; `cron` is deleted as D569 records.
+
 pi has no way to repeat a prompt: a user who wants a task rechecked every few
 minutes has to ask again by hand. `/loop [interval] <prompt>` closes that gap.
 The input is parsed as a leading `5m`/`2h`/`30s`/`1d` token, else a trailing
@@ -8983,14 +8988,12 @@ typed input: nothing downstream needs to know a timer produced it. A fire never
 enters the message queue while the agent is running or compacting: it would be
 delivered at the next tool boundary and steer the turn in progress. A busy
 recurring job skips that fire, because its next interval arrives on its own,
-while a busy one-shot (a self-paced loop's wakeup) is retried every few seconds,
-because skipping it would end the loop. Self-paced
-loops are driven by the agent through `schedule_wakeup`, whose delay is clamped
-to the reference's [60, 3600] seconds and which accepts `stop` to end the loop.
+while a busy self-paced job is retried every few seconds, because skipping it
+would end the loop. A self-paced loop re-arms itself at its own interval (D568),
+so no call keeps it alive and only `/loop stop` ends it.
 The model sees only the prompt, so a self-paced run carries a one-line note
-(`LoopSelfPacedPrompt`) saying it is one run of a `/loop` and to call
-`schedule_wakeup` again or stop; without it `/loop check the deploy` ran once and
-never re-armed. A wakeup's plain-text prompt gets the note again, once; a slash
+(`LoopSelfPacedPrompt`) saying it is one run of a `/loop` that re-arms itself;
+without it `/loop check the deploy` looked like a single request. A wakeup's plain-text prompt gets the note again, once; a slash
 command such as `/loop check` is left whole for its own command, and `/loop list`
 shows the prompt without the note. The note is for the model only: the
 transcript and a reloaded session's history show the prompt the user wrote, and
@@ -10076,18 +10079,24 @@ No upstream counterpart: these tools are pier-only.
 The feature had four tools (`schedule_wakeup`, `cron_create`, `cron_delete`,
 `cron_list`) whose names said nothing to a model that had never seen them, and
 the cron ones took an expression the model had to construct. They are now one
-tool with an `action`: `every` (repeat on an `interval`), `cancel`, `list`,
-`pace` (when the self-paced `/loop` runs next) and `stop`. The parameters are
-`action`, `interval` (`5m`, `2h`, `1d`), `prompt`, `id`, `delay_seconds` and
-`reason`, all optional but the action.
+tool, `loop`, with exactly two parameters: `interval` (`5m`, `2h`, `1d`, at least
+a minute) and `prompt`, both required, and nothing else.
+
+The tool has no actions. It cannot list, cancel, pace or stop: those are the
+user's, `/loop list` and `/loop stop`, and giving the model a second way to
+reach them made it report state the user could already see and stop a loop the
+user had started. A self-paced `/loop` re-arms itself, so nothing about pacing is
+the model's business either. `LoopToolOptions.OnWakeup`/`OnStop`,
+`LoopScheduler.SetWakeupDelay`, `LoopScheduler.ClearWakeup` and the wakeup delay
+bounds are deleted with their last caller; `Remove` and `RemoveAll` now forget
+`wakeupID` themselves, which is how `/loop stop` ends a self-paced loop.
 
 A one-off is not expressible. `LoopJob.Recurring` and `Add`'s `recurring`
-argument are gone, and `every` has no `recurring` field: a schedule that should
-run once is a goal, not a loop, and keeping a second shape in the same tool only
-made the model pick between two similar words. Consequently every job stays
-armed after its fire, so `Postpone` retimes the one already there, and a busy
-`/loop` retries only the self-paced job (`job.SelfPaced`) rather than every
-job that is not `Recurring`.
+argument are gone: a schedule that should run once is a goal, not a loop, and
+keeping a second shape in the same tool only made the model pick between two
+similar words. Consequently every job stays armed after its fire, so `Postpone`
+retimes the one already there, and a busy `/loop` retries only the self-paced job
+(`job.SelfPaced`) rather than every job that is not `Recurring`.
 
 Intervals are exact. The cron layer (`coding/cron.go`, `ParseCron`,
 `HumanCronSchedule`, `LoopCronForInterval`, `AddEveryDays`) is deleted: it
@@ -10102,4 +10111,7 @@ The lower divider's loop count reads "1 loop" / "2 loops" instead of "scheduled"
 Tests: `TestLoopSchedulerAddUsesTheInterval`,
 `TestLoopSchedulerDayIntervalCrossesMonthEnd`,
 `TestLoopCommandUsesTheTypedInterval`, `TestLoopToolRenderers`,
-`TestEditorLowerDividerCountsBackgroundCalls`, `TestLoopToolsContributeToSystemPrompt`.
+`TestCronListKeepsEachJobOnOneRow`, `TestCronCreateOneShotAndList`,
+`TestCronListEmpty`, `TestScheduleWakeupClampsDelay`,
+`TestEditorLowerDividerCountsBackgroundCalls`,
+`TestLoopToolsContributeToSystemPrompt`.

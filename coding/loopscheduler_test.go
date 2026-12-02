@@ -79,26 +79,20 @@ func TestSelfPacedWakeupReArmsItself(t *testing.T) {
 		t.Fatalf("next fire = %v ahead, want the %v re-arm floor", got, LoopDefaultWakeupDelay)
 	}
 
-	// A run that never re-arms still repeats, at the interval the
-	// tool last set.
-	if !scheduler.SetWakeupDelay(2 * time.Minute) {
-		t.Fatal("SetWakeupDelay reported no armed loop")
-	}
-	clock = now.Add(time.Minute)
+	// A run that never re-arms still repeats, one re-arm floor later.
+	clock = now.Add(LoopDefaultWakeupDelay - time.Second)
 	scheduler.fireDue()
 	if len(fired) != 1 {
 		t.Fatalf("fired before the interval elapsed: %v", fired)
 	}
-	clock = now.Add(3 * time.Minute)
+	clock = now.Add(LoopDefaultWakeupDelay)
 	scheduler.fireDue()
 	if len(fired) != 2 {
 		t.Fatalf("fired = %d runs, want the loop to repeat without a wakeup call", len(fired))
 	}
 
 	// stop clears the loop and nothing re-arms it.
-	if !scheduler.ClearWakeup() {
-		t.Fatal("ClearWakeup reported no loop")
-	}
+	scheduler.RemoveAll()
 	clock = now.Add(time.Hour)
 	scheduler.fireDue()
 	if len(fired) != 2 {
@@ -471,7 +465,7 @@ func TestLoopSchedulerPostpone(t *testing.T) {
 	// interval job alone.
 	clock = clock.Add(10 * time.Minute)
 	scheduler.fireDue()
-	if !scheduler.Postpone(fired[len(fired)-1], 5*time.Second) || !scheduler.ClearWakeup() || scheduler.Count() != 1 {
+	if !scheduler.Postpone(fired[len(fired)-1], 5*time.Second) || !scheduler.Remove(wakeup.ID) || scheduler.Count() != 1 {
 		t.Fatalf("a postponed wakeup was not cleared by stop: %+v", scheduler.Jobs())
 	}
 }

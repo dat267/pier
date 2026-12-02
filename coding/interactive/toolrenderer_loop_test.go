@@ -11,9 +11,8 @@ import (
 func TestLoopToolRenderers(t *testing.T) {
 	theme := newRendererTestTheme(t)
 
-	// every shows the action, the interval and the prompt, not the raw object.
+	// The call shows the interval and the prompt, not the raw object.
 	args, err := json.Marshal(map[string]any{
-		"action":   "every",
 		"interval": "5m",
 		"prompt":   "Tell the user the current time using the bash `date` command. This is the /loop tick.",
 	})
@@ -21,50 +20,28 @@ func TestLoopToolRenderers(t *testing.T) {
 		t.Fatal(err)
 	}
 	call := renderCall("loop", args, theme)
-	for _, want := range []string{"loop", "every", "interval=5m", "prompt="} {
+	for _, want := range []string{"loop", "interval=5m", "prompt="} {
 		if !strings.Contains(call, want) {
-			t.Errorf("loop every call lacks %q:\n%s", want, call)
+			t.Errorf("loop call lacks %q:\n%s", want, call)
 		}
 	}
 	flattened := strings.Join(strings.Fields(call), " ")
 	if !strings.Contains(flattened, "This is the /loop tick.") {
-		t.Errorf("loop every cut the prompt, but shell and MCP never truncate:\n%s", call)
+		t.Errorf("loop cut the prompt, but shell and MCP never truncate:\n%s", call)
 	}
 	for _, unwanted := range []string{`"action"`, `{`, `}`} {
 		if strings.Contains(call, unwanted) {
-			t.Errorf("loop every call still shows raw JSON (%q):\n%s", unwanted, call)
+			t.Errorf("loop call still shows raw JSON (%q):\n%s", unwanted, call)
 		}
 	}
 
-	// cancel names the job.
-	cancelArgs, err := json.Marshal(map[string]any{"action": "cancel", "id": "3"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := renderCall("loop", cancelArgs, theme); !strings.Contains(got, "job 3") {
-		t.Errorf("loop cancel does not name the job:\n%s", got)
-	}
-
-	// list: the call names the action; the result is the job rows.
-	if got := strings.TrimSpace(renderCall("loop", json.RawMessage(`{"action":"list"}`), theme)); !strings.Contains(got, "list") {
-		t.Errorf("loop list call = %q", got)
-	}
-	listed := &SortToolResultContent{Content: []ToolResultContent{{
+	// The result is the one sentence the tool answers with.
+	scheduled := &SortToolResultContent{Content: []ToolResultContent{{
 		Type: "text",
-		Text: "1 — Every 5 minutes, next run 2026-11-25T05:08:00+07:00: tell the time",
+		Text: "Scheduled job 1 (Every 5 minutes). /loop list shows it and /loop stop cancels it.",
 	}}}
-	rows := renderResult("loop", listed, false, theme)
-	if !strings.Contains(rows, "Every 5 minutes") || !strings.Contains(rows, "tell the time") {
-		t.Errorf("loop list result lost the job:\n%s", rows)
-	}
-	if strings.HasPrefix(rows, "\n") {
-		t.Errorf("loop list result starts with a blank line:\n%q", rows)
-	}
-	if lines := strings.Split(strings.TrimRight(rows, " \n"), "\n"); len(lines) != 1 {
-		t.Errorf("one job rendered as %d lines, want one:\n%s", len(lines), rows)
-	}
-	if strings.Contains(rows, "T05:08:00") {
-		t.Errorf("loop list still shows the raw next-run timestamp:\n%s", rows)
+	if got := renderResult("loop", scheduled, false, theme); !strings.Contains(got, "Every 5 minutes") {
+		t.Errorf("a scheduled result lost its interval:\n%s", got)
 	}
 
 	// An error keeps its text, so a refused schedule is still readable.
@@ -76,30 +53,6 @@ func TestLoopToolRenderers(t *testing.T) {
 		t.Errorf("an error lost its text: %q", got)
 	}
 
-	// pace shows the delay; stop says so.
-	pace, err := json.Marshal(map[string]any{"action": "pace", "delay_seconds": 270.0})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := renderCall("loop", pace, theme); !strings.Contains(got, "4 minutes") {
-		t.Errorf("loop pace does not show the delay:\n%s", got)
-	}
-	// A delay too large for time.Duration must show its real size, not the
-	// wrapped nanosecond count (the tool clamps it; the frame shows what was asked).
-	huge, err := json.Marshal(map[string]any{"action": "pace", "delay_seconds": 1e12})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := renderCall("loop", huge, theme); !strings.Contains(got, "16666666666 minutes") {
-		t.Errorf("an enormous delay rendered wrongly:\n%s", got)
-	}
-	stop, err := json.Marshal(map[string]any{"action": "stop"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := renderCall("loop", stop, theme); !strings.Contains(got, "stop") {
-		t.Errorf("a stop does not say so:\n%s", got)
-	}
 }
 
 // The renderers are registered, or the fallback frame returns.

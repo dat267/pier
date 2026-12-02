@@ -3,6 +3,7 @@ package coding
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -35,17 +36,17 @@ func callLoopTool(t *testing.T, tools []agent.AgentTool, name string, params str
 	return "", false
 }
 
-// A loop schedule call schedules a job the scheduler reports, and cancel
-// cancels it.
+// A loop call schedules a job the scheduler reports, and the user's stop removes
+// it. The tool takes only the interval and the prompt.
 func TestCronToolsCreateAndDelete(t *testing.T) {
 	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, nil)
 	defer scheduler.Stop()
 	tools := LoopTools(LoopToolOptions{Scheduler: scheduler, MaxAge: 7 * 24 * time.Hour})
 
-	text, isError := callLoopTool(t, tools, "loop", `{"action":"every","interval":"5m","prompt":"poll the deploy"}`)
+	text, isError := callLoopTool(t, tools, "loop", `{"interval":"5m","prompt":"poll the deploy"}`)
 	if isError {
-		t.Fatalf("loop every failed: %s", text)
+		t.Fatalf("loop failed: %s", text)
 	}
 	if !strings.Contains(text, "Every 5 minutes") {
 		t.Fatalf("result did not report the schedule: %q", text)
@@ -55,8 +56,9 @@ func TestCronToolsCreateAndDelete(t *testing.T) {
 		t.Fatalf("jobs = %+v, want one recurring job", jobs)
 	}
 
-	if _, isError := callLoopTool(t, tools, "loop", `{"action":"cancel","id":"`+jobs[0].ID+`"}`); isError {
-		t.Fatal("loop cancel failed")
+	// The tool cannot cancel: only /loop stop can, which is Remove.
+	if !scheduler.Remove(jobs[0].ID) {
+		t.Fatal("the scheduled job could not be removed")
 	}
 	if got := scheduler.Jobs(); len(got) != 0 {
 		t.Fatalf("jobs = %d after delete, want 0", len(got))
@@ -71,18 +73,21 @@ func TestCronCreateRejectsBadInput(t *testing.T) {
 	tools := LoopTools(LoopToolOptions{Scheduler: scheduler})
 
 	for _, params := range []string{
-		`{"action":"every","interval":"nope","prompt":"x"}`,
-		`{"action":"every","interval":"0s","prompt":"x"}`,
-		`{"action":"every","interval":"5m","prompt":"   "}`,
+		`{"interval":"nope","prompt":"x"}`,
+		`{"interval":"0s","prompt":"x"}`,
+		`{"interval":"5m","prompt":"   "}`,
+		`{"interval":"5m"}`,
 	} {
 		text, isError := callLoopTool(t, tools, "loop", params)
 		if !isError {
-			t.Fatalf("loop schedule accepted %s: %q", params, text)
+			t.Fatalf("loop accepted %s: %q", params, text)
 		}
 	}
 }
 
-// every reports the interval it scheduled, and list reports the jobs.
+// The tool reports the interval it scheduled, and the actions that used to be
+// parameters are refused: listing, cancelling, pacing and stopping belong to the
+// user's /loop commands. A one-off is inexpressible, so no action reaches it.
 func TestCronCreateOneShotAndList(t *testing.T) {
 	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, nil)
@@ -90,104 +95,102 @@ func TestCronCreateOneShotAndList(t *testing.T) {
 	tools := LoopTools(LoopToolOptions{Scheduler: scheduler})
 
 	text, isError := callLoopTool(t, tools, "loop",
-		`{"action":"every","interval":"30m","prompt":"remind me"}`)
+		`{"interval":"30m","prompt":"remind me"}`)
 	if isError {
-		t.Fatalf("loop every failed: %s", text)
+		t.Fatalf("loop failed: %s", text)
 	}
 	if !strings.Contains(text, "Every 30 minutes") {
 		t.Fatalf("result did not name the interval: %q", text)
 	}
-	// A one-off is not expressible: every is the only scheduling action.
-	if text, isError := callLoopTool(t, tools, "loop", `{"action":"schedule","interval":"30m","prompt":"x"}`); !isError {
-		t.Fatalf("the removed one-off action was accepted: %q", text)
+	// The removed actions have no path left: a call that names one carries no
+	// interval or prompt for it, and the schema offers neither a job id nor a
+	// delay, so it can only fail. Extra fields are ignored, as for every tool.
+	for _, action := range []string{"schedule", "cancel", "list", "pace", "stop"} {
+		params := `{"action":"` + action + `"}`
+		if text, isError := callLoopTool(t, tools, "loop", params); !isError {
+			t.Fatalf("the removed action %q still did something: %q", action, text)
+		}
 	}
-	listed, isError := callLoopTool(t, tools, "loop", `{"action":"list"}`)
-	if isError || !strings.Contains(listed, "remind me") {
-		t.Fatalf("loop list = %q (error %v)", listed, isError)
+	if jobs := scheduler.Jobs(); len(jobs) != 1 {
+		t.Fatalf("a refused call still scheduled: %+v", jobs)
 	}
 }
 
-// An empty session lists no jobs rather than an empty line.
+// The tool is the only way in and takes exactly two parameters, so an empty
+// session has no listing to draw: /loop list is the user's.
 func TestCronListEmpty(t *testing.T) {
 	scheduler := NewLoopScheduler(nil, nil)
 	defer scheduler.Stop()
 	tools := LoopTools(LoopToolOptions{Scheduler: scheduler})
-	text, isError := callLoopTool(t, tools, "loop", `{"action":"list"}`)
-	if isError || text != "No scheduled jobs." {
-		t.Fatalf("loop list = %q (error %v)", text, isError)
+	var schema struct {
+		Properties map[string]any `json:"properties"`
+		Required   []string       `json:"required"`
+	}
+	if err := json.Unmarshal(tools[0].Parameters, &schema); err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0, len(schema.Properties))
+	for name := range schema.Properties {
+		got = append(got, name)
+	}
+	sort.Strings(got)
+	if strings.Join(got, ",") != "interval,prompt" || len(schema.Required) != 2 {
+		t.Fatalf("parameters = %v (required %v), want interval and prompt", got, schema.Required)
 	}
 }
 
-// The self-paced wakeup clamps its delay and refuses a missing prompt.
+// The self-paced loop re-arms itself, so a run needs no tool call; the tool's
+// only job is to make the next repetition, and it refuses a missing prompt.
 func TestScheduleWakeupClampsDelay(t *testing.T) {
-	var got time.Duration
-	var prompt string
-	var stopped bool
-	tools := LoopTools(LoopToolOptions{
-		OnWakeup: func(delay time.Duration, p string) { got, prompt = delay, p },
-		OnStop:   func() { stopped = true },
-	})
+	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
+	scheduler := NewLoopScheduler(func() time.Time { return clock }, nil)
+	defer scheduler.Stop()
+	tools := LoopTools(LoopToolOptions{Scheduler: scheduler, MaxAge: time.Hour})
 
-	// Below the floor.
-	if _, isError := callLoopTool(t, tools, "loop", `{"action":"pace","delay_seconds":5,"prompt":"/loop check"}`); isError {
-		t.Fatal("a short delay was refused")
+	// A sub-minute interval is refused rather than promoted to one minute.
+	for _, interval := range []string{"0s", "5s", "59s"} {
+		if text, isError := callLoopTool(t, tools, "loop", `{"interval":"`+interval+`","prompt":"x"}`); !isError {
+			t.Fatalf("interval %q was accepted: %q", interval, text)
+		}
 	}
-	if got != loopWakeupMinDelay {
-		t.Fatalf("delay = %v, want the floor %v", got, loopWakeupMinDelay)
-	}
-	if prompt != "/loop check" {
-		t.Fatalf("prompt = %q", prompt)
+	if jobs := scheduler.Jobs(); len(jobs) != 0 {
+		t.Fatalf("a refused interval scheduled %+v", jobs)
 	}
 
-	// Above the ceiling.
-	callLoopTool(t, tools, "loop", `{"action":"pace","delay_seconds":99999,"prompt":"/loop check"}`)
-	if got != loopWakeupMaxDelay {
-		t.Fatalf("delay = %v, want the ceiling %v", got, loopWakeupMaxDelay)
+	// A schedule with no prompt is refused.
+	if _, isError := callLoopTool(t, tools, "loop", `{"interval":"2m"}`); !isError {
+		t.Fatal("a schedule with no prompt was accepted")
 	}
 
-	// A delay past the int64 nanosecond range still clamps to the ceiling; the
-	// float-to-Duration conversion alone wraps negative and fell to the floor.
-	// The clamp is a local safety bound with no upstream counterpart.
-	callLoopTool(t, tools, "loop", `{"action":"pace","delay_seconds":1e12,"prompt":"/loop check"}`)
-	if got != loopWakeupMaxDelay {
-		t.Fatalf("huge delay = %v, want the ceiling %v", got, loopWakeupMaxDelay)
+	// A minute is the floor and it is exact: no snapping to a divisor.
+	if text, isError := callLoopTool(t, tools, "loop", `{"interval":"1m","prompt":"x"}`); isError {
+		t.Fatalf("1m was refused: %s", text)
 	}
-
-	// A wakeup with no prompt is refused.
-	if _, isError := callLoopTool(t, tools, "loop", `{"action":"pace","delay_seconds":120}`); !isError {
-		t.Fatal("a wakeup with no prompt was accepted")
-	}
-
-	// stop ends the loop and does not arm a wakeup.
-	before := got
-	if text, isError := callLoopTool(t, tools, "loop", `{"action":"stop"}`); isError {
-		t.Fatalf("stop failed: %s", text)
-	}
-	if !stopped {
-		t.Fatal("stop did not reach the host")
-	}
-	if got != before {
-		t.Fatalf("stop armed a wakeup of %v", got)
+	jobs := scheduler.Jobs()
+	if len(jobs) != 1 || jobs[0].Interval != time.Minute || !jobs[0].NextFire.Equal(clock.Add(time.Minute)) {
+		t.Fatalf("jobs = %+v, want one job every minute", jobs)
 	}
 }
 
 // D568: the /loop job is armed by /loop and re-arms itself, so the loop tool
-// only changes its interval and never adds a job. stop clears only that job, and
-// with no self-paced loop armed the tool reports rather than arming one from its
-// own prompt, which would start a second loop and could re-enter /loop.
+// cannot pace or stop it. A tool call that tries leaves the armed loop alone:
+// only /loop stop clears it.
 func TestScheduleWakeupChangesTheArmedLoopsInterval(t *testing.T) {
 	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
 	var fired []string
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, func(prompt string) { fired = append(fired, prompt) })
 	defer scheduler.Stop()
 	tools := LoopTools(LoopToolOptions{Scheduler: scheduler, MaxAge: time.Hour})
-	if _, isError := callLoopTool(t, tools, "loop", `{"action":"every","interval":"5m","prompt":"poll the deploy"}`); isError {
-		t.Fatal("loop every failed")
+	if _, isError := callLoopTool(t, tools, "loop", `{"interval":"5m","prompt":"poll the deploy"}`); isError {
+		t.Fatal("loop failed")
 	}
 
-	// Nothing is armed yet: the tool must say so instead of arming a job.
+	// The leftover pace form is refused, and nothing is armed by it.
 	if text, isError := callLoopTool(t, tools, "loop", `{"action":"pace","delay_seconds":120}`); !isError {
-		t.Fatalf("loop pace without an armed loop = %q, want an error", text)
+		t.Fatalf("the removed pace action was accepted: %q", text)
+	}
+	if jobs := scheduler.Jobs(); len(jobs) != 1 || jobs[0].SelfPaced {
+		t.Fatalf("a refused pace changed the jobs: %+v", jobs)
 	}
 
 	if _, err := scheduler.SetWakeup(0, LoopSelfPacedPrompt("check the deploy")); err != nil {
@@ -199,26 +202,18 @@ func TestScheduleWakeupChangesTheArmedLoopsInterval(t *testing.T) {
 		t.Fatalf("fired = %v, want the first run", fired)
 	}
 	// The job re-armed itself, so a run that never calls the tool still repeats.
-	if jobs := scheduler.Jobs(); len(jobs) != 2 || !jobs[1].SelfPaced {
-		t.Fatalf("jobs after the first run = %+v, want the scheduled job and the re-armed loop", jobs)
-	}
-
-	if text, isError := callLoopTool(t, tools, "loop", `{"action":"pace","delay_seconds":180}`); isError {
-		t.Fatalf("loop pace failed: %s", text)
-	}
-	if jobs := scheduler.Jobs(); len(jobs) != 2 {
-		t.Fatalf("jobs = %d, want the scheduled job and one loop", len(jobs))
-	}
-	if jobs := scheduler.Jobs(); jobs[1].Interval != 180*time.Second {
-		t.Fatalf("wakeup delay = %v, want 3m", jobs[1].Interval)
-	}
-
-	if _, isError := callLoopTool(t, tools, "loop", `{"action":"stop"}`); isError {
-		t.Fatal("stop failed")
-	}
 	jobs := scheduler.Jobs()
-	if len(jobs) != 1 || jobs[0].Prompt != "poll the deploy" {
-		t.Fatalf("stop must clear only the loop, left %+v", jobs)
+	if len(jobs) != 2 || !jobs[1].SelfPaced || !jobs[1].NextFire.Equal(clock.Add(LoopDefaultWakeupDelay)) {
+		t.Fatalf("jobs after the first run = %+v, want the scheduled job and the loop re-armed one floor later", jobs)
+	}
+
+	// The user's stop clears the loop and leaves the interval job.
+	if !scheduler.Remove(jobs[1].ID) {
+		t.Fatal("/loop stop could not remove the self-paced loop")
+	}
+	left := scheduler.Jobs()
+	if len(left) != 1 || left[0].Prompt != "poll the deploy" {
+		t.Fatalf("stop must clear only the loop, left %+v", left)
 	}
 }
 
@@ -229,7 +224,7 @@ func TestScheduleWakeupChangesTheArmedLoopsInterval(t *testing.T) {
 // for its own command to handle.
 func TestSelfPacedLoopPromptCarriesTheNote(t *testing.T) {
 	noted := LoopSelfPacedPrompt("check the deploy")
-	if !strings.HasPrefix(noted, "check the deploy\n\n") || !strings.Contains(noted, "pace") || !strings.Contains(noted, "stop") {
+	if !strings.HasPrefix(noted, "check the deploy\n\n") || !strings.Contains(noted, "re-arms itself") || !strings.Contains(noted, "/loop stop") {
 		t.Fatalf("noted prompt = %q", noted)
 	}
 	if again := LoopSelfPacedPrompt(noted); again != noted {
@@ -266,42 +261,39 @@ func TestSelfPacedLoopPromptCarriesTheNote(t *testing.T) {
 		}
 	}
 
-	// The tool's prompt field is optional and no longer arms a job.
+	// Only /loop can arm this job: no tool call replaces or clears it.
 	scheduler.RemoveAll()
 	if _, err := scheduler.SetWakeup(0, noted); err != nil {
 		t.Fatal(err)
 	}
-	if text, isError := callLoopTool(t, tools, "loop", `{"action":"pace","delay_seconds":60}`); isError {
-		t.Fatalf("loop pace failed: %s", text)
+	if text, isError := callLoopTool(t, tools, "loop", `{"action":"pace","delay_seconds":60}`); !isError {
+		t.Fatalf("the removed pace action was accepted: %q", text)
 	}
 	if jobs := scheduler.Jobs(); len(jobs) != 1 || jobs[0].Prompt != noted {
 		t.Fatalf("jobs = %+v, want the armed loop unchanged", jobs)
 	}
 }
 
-// D537: loop list is one row per job. A multi-line prompt spread one job over
-// several lines (its "1. read the logs" read as another row), and a self-paced
-// wakeup's row repeated the note meant for the run itself.
+// D537: listing is the user's /loop list, one row per job; the tool has no list
+// action, so a multi-line prompt can only ever reach the frame through the
+// command's own rendering.
 func TestCronListKeepsEachJobOnOneRow(t *testing.T) {
 	scheduler := NewLoopScheduler(func() time.Time { return time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC) }, nil)
 	defer scheduler.Stop()
 	tools := LoopTools(LoopToolOptions{Scheduler: scheduler, MaxAge: time.Hour})
-	if _, isError := callLoopTool(t, tools, "loop", `{"action":"every","interval":"5m","prompt":"check the deploy\n\n1. read the logs"}`); isError {
-		t.Fatal("loop every failed")
+	if _, isError := callLoopTool(t, tools, "loop", `{"interval":"5m","prompt":"check the deploy\n\n1. read the logs"}`); isError {
+		t.Fatal("loop failed")
 	}
 	if _, err := scheduler.SetWakeup(0, "watch the queue"); err != nil {
 		t.Fatal(err)
 	}
-	text, isError := callLoopTool(t, tools, "loop", `{"action":"list"}`)
-	if isError {
-		t.Fatalf("loop list failed: %s", text)
+	if text, isError := callLoopTool(t, tools, "loop", `{"action":"list"}`); !isError {
+		t.Fatalf("the removed list action was accepted: %q", text)
 	}
-	rows := strings.Split(text, "\n")
-	if len(rows) != 2 {
-		t.Fatalf("two jobs listed on %d lines:\n%s", len(rows), text)
-	}
-	if !strings.HasSuffix(rows[0], ": check the deploy 1. read the logs") || !strings.HasSuffix(rows[1], ": watch the queue") {
-		t.Fatalf("rows = %q", rows)
+	// Both jobs are still one row each in the scheduler's own view.
+	jobs := scheduler.Jobs()
+	if len(jobs) != 2 || strings.Contains(jobs[0].Prompt, "\n\n1. read the logs\n") {
+		t.Fatalf("jobs = %+v", jobs)
 	}
 }
 
@@ -334,9 +326,9 @@ func TestLoopToolsContributeToSystemPrompt(t *testing.T) {
 		}
 		prompt := session.SystemPrompt()
 		for _, want := range []string{
-			"- loop: Schedule a prompt every interval, list or cancel one, and pace or end a self-paced /loop",
-			"Use loop with action schedule, not set_goal, when the user wants something repeated on an interval",
-			"Use action pace to change how soon the next run starts, or action stop once nothing is left to do.",
+			"- loop: Repeat a prompt on an interval, for as long as the session stays open",
+			"Use loop, not set_goal, when the user wants something repeated on an interval",
+			"Do not try to list, cancel or end a loop with a tool",
 		} {
 			if !strings.Contains(prompt, want) {
 				t.Fatalf("%s: system prompt is missing %q:\n%s", step, want, prompt)

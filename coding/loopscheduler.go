@@ -198,47 +198,6 @@ func (s *LoopScheduler) SetWakeup(delay time.Duration, prompt string) (LoopJob, 
 	return *job, nil
 }
 
-// SetWakeupDelay changes how soon an armed self-paced loop runs next, keeping its
-// stored prompt. A run's loop tool goes through this instead of arming a
-// fresh job, because the job it is running holds the prompt the next run needs:
-// arming a new one from a prompt that starts with "/loop" would re-enter the
-// slash command rather than the loop. Reports false when no self-paced loop is
-// armed.
-func (s *LoopScheduler) SetWakeupDelay(delay time.Duration) bool {
-	now := s.now()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.stopped {
-		return false
-	}
-	for _, job := range s.jobs {
-		if job.ID != s.wakeupID || !job.SelfPaced {
-			continue
-		}
-		job.Interval = delay
-		job.NextFire = now.Add(delay)
-		// The re-arm floor applies to the interval itself, so a listing shows
-		// when the loop really runs next.
-		job.HumanSchedule = wakeupSchedule(delay)
-		s.wake()
-		return true
-	}
-	return false
-}
-
-// ClearWakeup cancels the pending self-paced wakeup, leaving every other job,
-// and reports whether there was one.
-func (s *LoopScheduler) ClearWakeup() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	removed := s.removeLocked(s.wakeupID)
-	s.wakeupID = ""
-	if removed {
-		s.wake()
-	}
-	return removed
-}
-
 // removeLocked drops the job named id, reporting whether it existed.
 func (s *LoopScheduler) removeLocked(id string) bool {
 	if id == "" {
@@ -253,12 +212,17 @@ func (s *LoopScheduler) removeLocked(id string) bool {
 	return false
 }
 
-// Remove cancels a job by id and reports whether it existed.
+// Remove cancels a job by id and reports whether it existed. Removing the
+// self-paced loop forgets its wakeup id, so the next run does not try to clear a
+// job that is already gone.
 func (s *LoopScheduler) Remove(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.removeLocked(id) {
 		return false
+	}
+	if id == s.wakeupID {
+		s.wakeupID = ""
 	}
 	s.wake()
 	return true
@@ -340,6 +304,7 @@ func (s *LoopScheduler) RemoveAll() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.jobs = nil
+	s.wakeupID = ""
 	s.wake()
 }
 

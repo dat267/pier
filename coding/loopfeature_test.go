@@ -124,18 +124,22 @@ func TestAdoptLoopSchedulerRewiresRegisteredTools(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// list must see it, and cancel must be able to remove it.
-	listResult := callToolByName(t, session, "loop", `{"action":"list"}`)
-	if !strings.Contains(listResult, job.ID) {
-		t.Fatalf("the loop tool does not see the adopted scheduler's job %q:\n%s", job.ID, listResult)
+	// The registered tool must write to the adopted scheduler: a call through the
+	// session schedules there and nowhere else.
+	scheduled := callToolByName(t, session, "loop", `{"interval":"5m","prompt":"poll"}`)
+	if !strings.Contains(scheduled, "Every 5 minutes") {
+		t.Fatalf("the loop tool did not schedule through the session:\n%s", scheduled)
 	}
-	deleteResult := callToolByName(t, session, "loop", `{"action":"cancel","id":"`+job.ID+`"}`)
-	if strings.Contains(deleteResult, "No scheduled job") {
-		t.Fatalf("loop cancel reads a different scheduler:\n%s", deleteResult)
+	if got := second.Jobs(); len(got) != 2 {
+		t.Fatalf("the adopted scheduler has %d jobs, want the old one plus the new one", len(got))
 	}
-	if got := second.Jobs(); len(got) != 0 {
-		t.Fatalf("the job survived: %d jobs on the adopted scheduler", len(got))
+	if got := first.Jobs(); len(got) != 0 {
+		t.Fatalf("the replaced scheduler still has %d jobs", len(got))
 	}
+	if _, err := second.Add(time.Minute, "tick", 0); err != nil {
+		t.Fatal(err)
+	}
+	second.Remove(job.ID)
 }
 
 // callToolByName runs one registered tool and returns its text.
@@ -191,22 +195,18 @@ func TestAdoptLoopSchedulerDrainsTheOutgoingOne(t *testing.T) {
 	if got := len(first.Jobs()); got != 0 {
 		t.Fatalf("adopting left %d jobs on the outgoing scheduler", got)
 	}
-	// And the tool acts on the new one: a job it can see, it can cancel.
-	job, err := second.Add(time.Minute, "live", 0)
-	if err != nil {
-		t.Fatalf("Add: %v", err)
+	// And the tool acts on the new one: a call through the session schedules
+	// there, not on the scheduler it replaced.
+	scheduled := callToolByName(t, session, "loop", `{"interval":"5m","prompt":"live"}`)
+	if !strings.Contains(scheduled, "Every 5 minutes") {
+		t.Fatalf("the loop tool did not schedule on the adopted scheduler: %q", scheduled)
 	}
-	result := callToolByName(t, session, "loop", `{"action":"cancel","id":"`+job.ID+`"}`)
-	if strings.Contains(result, "No scheduled job") {
-		t.Fatalf("loop cancel reported the job missing while removing it: %q", result)
+	if got := len(second.Jobs()); got != 1 {
+		t.Fatalf("the live scheduler has %d jobs, want the one just scheduled", got)
 	}
-	if got := len(second.Jobs()); got != 0 {
-		t.Fatalf("the job survived on the live scheduler: %d jobs", got)
+	if got := len(first.Jobs()); got != 0 {
+		t.Fatalf("the outgoing scheduler gained %d jobs", got)
 	}
-	// A genuinely unknown id still reports missing, which is what makes the
-	// message useful.
-	if got := callToolByName(t, session, "loop", `{"action":"cancel","id":"nope"}`); !strings.Contains(got, "No scheduled job") {
-		t.Fatalf("an unknown id did not report missing: %q", got)
-	}
+	_ = stale
 	_ = stale
 }
