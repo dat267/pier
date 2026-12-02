@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D595)
+# Deliberate divergences from pi (D1–D596)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10769,3 +10769,26 @@ shapes (spaces, tab, VT, FF, NBSP, U+2000, U+3000, U+2028/U+2029, U+202F,
 U+205F, U+200B, U+180E, BOM, NEL, empty and all-space) now sign byte-identically.
 
 Tests: `TestCanonicalAWSHeaderValueUsesJavaScriptWhitespace`.
+
+### D596
+
+**A word-navigation segment counts as whitespace when any character in it is
+whitespace.**
+
+Reference: pi v1.7.0 (`fb0fe823`) `packages/tui/src/word-navigation.ts` tests a
+segment with `isWhitespaceChar` from `utils.ts`, which is `S.test(char)` where
+`S` is the one-character class "contains a whitespace character". It is a
+contains test, not an every-rune test: `Intl.Segmenter` groups a space with the
+combining mark that follows it into one non-word segment, so `"one \u0301two"`
+segments as `["one", " \u0301", "two"]` and the middle segment is whitespace
+there.
+
+Pier tested that segment with a local `isWhitespaceString` requiring every rune
+to be whitespace, so `" \u0301"` counted as a word. Ctrl+Right from the end of
+`one` stopped at the space instead of skipping to `two`, Ctrl+Left from inside
+the mark stopped short instead of crossing the space, and the same run was
+treated as punctuation rather than whitespace when adjacent to it. The exported
+functions now use the shared `IsWhitespaceChar`, the predicate the editor's own
+navigation already used, and the local helper is gone.
+
+`Test:` `TestWordNavigationTreatsASegmentWithAnyWhitespaceAsWhitespace`.

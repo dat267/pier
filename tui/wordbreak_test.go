@@ -138,6 +138,55 @@ func TestWordNavigationFollowsIntlSegmenterWords(t *testing.T) {
 	}
 }
 
+// pi v1.7.0 (fb0fe823) packages/tui/src/utils.ts tests a segment with
+// isWhitespaceChar, a JavaScript regex test of the one-character whitespace
+// class: ANY whitespace character in the string makes it true. Pier's
+// isWhitespaceString required EVERY rune to be whitespace, so a segment that
+// Intl.Segmenter groups as "a space plus the combining mark after it" counted
+// as a word in pier and as whitespace in the reference. Ctrl+Right from the end
+// of the preceding word then stopped at the space instead of skipping to the
+// next word, and Ctrl+Left from inside such a segment stopped short instead of
+// crossing it. Expected values come from findWordForward/findWordBackward in the
+// pin, which segments "one \u0301two" as ["one", " \u0301", "two"].
+func TestWordNavigationTreatsASegmentWithAnyWhitespaceAsWhitespace(t *testing.T) {
+	cases := []struct {
+		text                      string
+		cursor, backward, forward int
+	}{
+		{"one \u0301two", 0, 0, 3},
+		{"one \u0301two", 1, 0, 3},
+		{"one \u0301two", 2, 0, 3},
+		{"one \u0301two", 3, 0, 8},
+		{"one \u0301two", 4, 0, 5},
+		{"one \u0301two", 5, 0, 8},
+		{"one \u0301two", 6, 5, 8},
+		{"one \u0301two", 7, 5, 8},
+		{"one \u0301two", 8, 5, 8},
+		{"ab  \u0301cd ef", 0, 0, 2},
+		{"ab  \u0301cd ef", 1, 0, 2},
+		{"ab  \u0301cd ef", 2, 0, 7},
+		{"ab  \u0301cd ef", 3, 0, 7},
+		{"ab  \u0301cd ef", 4, 0, 5},
+		{"ab  \u0301cd ef", 5, 0, 7},
+		{"ab  \u0301cd ef", 6, 5, 7},
+		{"ab  \u0301cd ef", 7, 5, 10},
+		{"ab  \u0301cd ef", 8, 5, 10},
+		{"ab  \u0301cd ef", 9, 8, 10},
+		{"ab  \u0301cd ef", 10, 8, 10},
+		{" \u0301", 0, 0, 2},
+		{" \u0301", 1, 0, 2},
+		{" \u0301", 2, 0, 2},
+	}
+	for _, test := range cases {
+		if got := FindWordBackward(test.text, test.cursor); got != test.backward {
+			t.Errorf("FindWordBackward(%q, %d) = %d; want %d", test.text, test.cursor, got, test.backward)
+		}
+		if got := FindWordForward(test.text, test.cursor); got != test.forward {
+			t.Errorf("FindWordForward(%q, %d) = %d; want %d", test.text, test.cursor, got, test.forward)
+		}
+	}
+}
+
 // The editor always passes a cursor inside the text (utf16IndexForByteOffset of its
 // own byte cursor), so an out-of-range cursor is reachable only through this exported
 // API. The two ports differ there, deliberately in pier's favour:

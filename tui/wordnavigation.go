@@ -122,7 +122,7 @@ func FindWordBackward(text string, cursor int) int {
 
 	newCursor := cursor
 	// Skip trailing whitespace.
-	for len(segments) > 0 && isWhitespaceString(segments[len(segments)-1].Segment) {
+	for len(segments) > 0 && IsWhitespaceChar(segments[len(segments)-1].Segment) {
 		newCursor -= ai.JSLength(segments[len(segments)-1].Segment)
 		segments = segments[:len(segments)-1]
 	}
@@ -153,7 +153,7 @@ func FindWordBackward(text string, cursor int) int {
 	// Skip the non-word non-whitespace run (punctuation).
 	for len(segments) > 0 {
 		last := segments[len(segments)-1]
-		if last.IsWordLike || isWhitespaceString(last.Segment) {
+		if last.IsWordLike || IsWhitespaceChar(last.Segment) {
 			break
 		}
 		newCursor -= ai.JSLength(last.Segment)
@@ -189,7 +189,7 @@ func FindWordForward(text string, cursor int) int {
 	newCursor := cursor
 	index := 0
 	// Skip leading whitespace.
-	for index < len(segments) && isWhitespaceString(segments[index].Segment) {
+	for index < len(segments) && IsWhitespaceChar(segments[index].Segment) {
 		newCursor += ai.JSLength(segments[index].Segment)
 		index++
 	}
@@ -216,22 +216,11 @@ func FindWordForward(text string, cursor int) int {
 	// Skip the non-word non-whitespace run (punctuation).
 	for index < len(segments) {
 		current := segments[index]
-		if current.IsWordLike || isWhitespaceString(current.Segment) {
+		if current.IsWordLike || IsWhitespaceChar(current.Segment) {
 			break
 		}
 		newCursor += ai.JSLength(current.Segment)
 		index++
 	}
 	return newCursor
-}
-
-// isWhitespaceString reports whether every rune is whitespace (upstream
-// isWhitespaceChar tests a single character; segment lengths are 1 here).
-func isWhitespaceString(text string) bool {
-	for _, r := range text {
-		if !isWhitespaceRune(r) {
-			return false
-		}
-	}
-	return len(text) > 0
 }

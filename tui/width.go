@@ -854,9 +854,10 @@ func isWhitespaceRune(r rune) bool { return jsnum.Whitespace(r) }
 // the reference's regexes and trim use.
 func IsWhitespaceRune(r rune) bool { return isWhitespaceRune(r) }
 
-// IsWhitespaceChar reports whether a string is entirely whitespace.
-// A caller may hand it more than one character (a multi-character insertion),
-// so this mirrors the reference exactly: `/\s/.test(char)` is true when the
+// IsWhitespaceChar reports whether a string contains a whitespace character.
+// A caller may hand it more than one character (a multi-character insertion, or
+// a word segment that groups a space with the combining mark after it), so this
+// mirrors the reference exactly: `/<whitespace>/.test(char)` is true when the
 // string contains a whitespace character anywhere (A448).
 func IsWhitespaceChar(char string) bool {
 	return strings.ContainsFunc(char, isWhitespaceRune)
