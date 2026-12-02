@@ -47,6 +47,12 @@ type LoopJob struct {
 // recurring schedule after 30 days, so a forgotten loop does not run forever.
 const LoopRecurringMaxAge = 30 * 24 * time.Hour
 
+// LoopDefaultWakeupDelay is the shortest interval a self-paced /loop re-arms at.
+// The first run is armed with delay 0 so it starts at once; re-arming at zero
+// made the job due on every scheduler pass, which spun the timer and enqueued a
+// prompt per pass. One minute is also the tool's own floor (D568).
+const LoopDefaultWakeupDelay = time.Minute
+
 // loopMaxJobs is the cap on concurrent jobs. A runaway loop is worse than a
 // refused one, so a new schedule past the cap is an error the tool reports.
 const loopMaxJobs = 50
@@ -251,6 +257,8 @@ func (s *LoopScheduler) SetWakeupDelay(delay time.Duration) bool {
 		}
 		job.WakeupDelay = delay
 		job.NextFire = now.Add(delay)
+		// The re-arm floor applies to the interval itself, so a listing shows
+		// when the loop really runs next.
 		job.HumanSchedule = wakeupSchedule(delay)
 		s.wake()
 		return true
@@ -466,7 +474,7 @@ func (s *LoopScheduler) fireDue() {
 		// silently ended the loop whenever a run finished without that call
 		// (D568). stop clears the job instead.
 		if job.SelfPaced {
-			job.NextFire = now.Add(job.WakeupDelay)
+			job.NextFire = now.Add(max(job.WakeupDelay, LoopDefaultWakeupDelay))
 			kept = append(kept, job)
 			continue
 		}

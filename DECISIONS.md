@@ -10047,6 +10047,12 @@ the first run; a busy agent's first run waits in the scheduler as before (D537).
 `Postpone`, which exists for a busy delivery, pushes a self-paced job back in
 place rather than reviving a dropped one.
 
+A self-paced loop is armed with delay 0 so its first run starts at once, so the
+re-arm interval has a floor of `LoopDefaultWakeupDelay` (one minute, the tool's
+own minimum). Without it the job was due on every scheduler pass: the timer found
+a zero wait, fired, re-armed at zero and spun, enqueuing a prompt per pass.
+
 Tests: `TestSelfPacedWakeupReArmsItself`,
+`TestSelfPacedWakeupReArmsWithAFloor`,
 `TestScheduleWakeupChangesTheArmedLoopsInterval`,
 `TestLoopCommandSelfPacedRunsNow`, `TestLoopStopTakesSeveralIds`.

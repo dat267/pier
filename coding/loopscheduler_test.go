@@ -76,8 +76,8 @@ func TestSelfPacedWakeupReArmsItself(t *testing.T) {
 	if len(jobs) != 1 || !jobs[0].SelfPaced {
 		t.Fatalf("jobs after the first run = %+v, want one self-paced job", jobs)
 	}
-	if !jobs[0].NextFire.Equal(now) {
-		t.Fatalf("next fire = %v, want now for a zero-delay loop", jobs[0].NextFire)
+	if got := jobs[0].NextFire.Sub(now); got != LoopDefaultWakeupDelay {
+		t.Fatalf("next fire = %v ahead, want the %v re-arm floor", got, LoopDefaultWakeupDelay)
 	}
 
 	// A run that never calls schedule_wakeup still repeats, at the interval the
@@ -107,6 +107,40 @@ func TestSelfPacedWakeupReArmsItself(t *testing.T) {
 	}
 	if jobs := scheduler.Jobs(); len(jobs) != 0 {
 		t.Fatalf("jobs after stop = %+v", jobs)
+	}
+}
+
+// D568: a self-paced loop is armed with delay 0 so its first run starts at once.
+// Re-arming at that same delay made the job due on every scheduler pass: the
+// timer found a zero wait, fired, re-armed at zero again, and spun, enqueuing a
+// prompt per pass. The re-arm interval has a floor.
+func TestSelfPacedWakeupReArmsWithAFloor(t *testing.T) {
+	now := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
+	clock := now
+	var fired []string
+	scheduler := NewLoopScheduler(func() time.Time { return clock }, func(prompt string) {
+		fired = append(fired, prompt)
+	})
+	defer scheduler.Stop()
+
+	if _, err := scheduler.SetWakeup(0, LoopSelfPacedPrompt("check the deploy")); err != nil {
+		t.Fatalf("SetWakeup: %v", err)
+	}
+	scheduler.fireDue()
+	if len(fired) != 1 {
+		t.Fatalf("fired = %v, want the first run", fired)
+	}
+	jobs := scheduler.Jobs()
+	if len(jobs) != 1 {
+		t.Fatalf("jobs = %+v, want the re-armed loop", jobs)
+	}
+	if got := jobs[0].NextFire.Sub(clock); got < LoopDefaultWakeupDelay {
+		t.Fatalf("re-armed %v ahead, want at least %v", got, LoopDefaultWakeupDelay)
+	}
+	// It must not fire again on the next pass.
+	scheduler.fireDue()
+	if len(fired) != 1 {
+		t.Fatalf("fired again immediately: %v", fired)
 	}
 }
 
