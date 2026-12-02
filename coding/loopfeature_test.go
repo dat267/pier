@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dat267/pier/agent"
 	"github.com/dat267/pier/ai"
@@ -51,26 +52,26 @@ func TestLoopFeatureToggleEnablesAndDisables(t *testing.T) {
 		}
 		return false
 	}
-	if !hasTool("cron_create") || !active("cron_create") {
+	if !hasTool("loop") || !active("loop") {
 		t.Fatal("the scheduling tools were not registered at startup")
 	}
-	if _, err := scheduler.Add("*/5 * * * *", "poll", true, 0); err != nil {
+	if _, err := scheduler.Add(5*time.Minute, "poll", true, 0); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 
 	session.SetLoopFeatureEnabled(false)
-	if hasTool("cron_create") || hasTool("cron_list") || hasTool("schedule_wakeup") {
-		t.Fatalf("the scheduling tools stayed registered: %v", session.ToolNames())
+	if hasTool("loop") {
+		t.Fatalf("the scheduling tool stayed registered: %v", session.ToolNames())
 	}
-	if active("cron_create") {
-		t.Fatal("cron_create stayed in the active set")
+	if active("loop") {
+		t.Fatal("loop stayed in the active set")
 	}
 	if jobs := scheduler.Jobs(); len(jobs) != 0 {
 		t.Fatalf("jobs = %d after disabling the feature, want none", len(jobs))
 	}
 
 	session.SetLoopFeatureEnabled(true)
-	if !hasTool("cron_create") || !active("cron_create") {
+	if !hasTool("loop") || !active("loop") {
 		t.Fatalf("turning the feature back on did not restore the tools: %v", session.ToolNames())
 	}
 }
@@ -79,25 +80,25 @@ func TestLoopFeatureToggleEnablesAndDisables(t *testing.T) {
 // the feature is toggled, the same rule the goal tools follow (D497).
 func TestLoopFeatureToggleRespectsToolToggle(t *testing.T) {
 	session, _ := newLoopFeatureSession(t)
-	if err := session.SetToolEnabled("cron_list", false); err != nil {
+	if err := session.SetToolEnabled("loop", false); err != nil {
 		t.Fatalf("SetToolEnabled: %v", err)
 	}
 	session.SetLoopFeatureEnabled(false)
 	session.SetLoopFeatureEnabled(true)
 	for _, name := range session.GetActiveToolNames() {
-		if name == "cron_list" {
-			t.Fatalf("cron_list came back although /tools turned it off: %v", session.GetActiveToolNames())
+		if name == "loop" {
+			t.Fatalf("loop came back although /tools turned it off: %v", session.GetActiveToolNames())
 		}
 	}
-	if !strings.Contains(strings.Join(session.ToolNames(), ","), "cron_list") {
-		t.Fatal("cron_list left the registry entirely, so /tools can no longer show it")
+	if !strings.Contains(strings.Join(session.ToolNames(), ","), "loop") {
+		t.Fatal("loop left the registry entirely, so /tools can no longer show it")
 	}
 }
 
 // AdoptLoopScheduler replaces the session's scheduler, but the scheduling tools
 // were already registered, and registerLoopToolsLocked skips a name that exists.
 // The registered tools therefore keep closures over the OLD scheduler, so a
-// cron_list and a cron_delete can read different ones.
+// list and cancel can read different ones.
 func TestAdoptLoopSchedulerRewiresRegisteredTools(t *testing.T) {
 	first := NewLoopScheduler(nil, nil)
 	defer first.Stop()
@@ -118,19 +119,19 @@ func TestAdoptLoopSchedulerRewiresRegisteredTools(t *testing.T) {
 
 	session.AdoptLoopScheduler(second, LoopRecurringMaxAge)
 	// A job on the scheduler the session now holds.
-	job, err := second.Add("* * * * *", "tick", true, 0)
+	job, err := second.Add(time.Minute, "tick", true, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// cron_list must see it, and cron_delete must be able to remove it.
-	listResult := callToolByName(t, session, "cron_list", `{}`)
+	// list must see it, and cancel must be able to remove it.
+	listResult := callToolByName(t, session, "loop", `{"action":"list"}`)
 	if !strings.Contains(listResult, job.ID) {
-		t.Fatalf("cron_list does not see the adopted scheduler's job %q:\n%s", job.ID, listResult)
+		t.Fatalf("the loop tool does not see the adopted scheduler's job %q:\n%s", job.ID, listResult)
 	}
-	deleteResult := callToolByName(t, session, "cron_delete", `{"id":"`+job.ID+`"}`)
+	deleteResult := callToolByName(t, session, "loop", `{"action":"cancel","id":"`+job.ID+`"}`)
 	if strings.Contains(deleteResult, "No scheduled job") {
-		t.Fatalf("cron_delete reads a different scheduler:\n%s", deleteResult)
+		t.Fatalf("loop cancel reads a different scheduler:\n%s", deleteResult)
 	}
 	if got := second.Jobs(); len(got) != 0 {
 		t.Fatalf("the job survived: %d jobs on the adopted scheduler", len(got))
@@ -159,7 +160,7 @@ func callToolByName(t *testing.T, session *AgentSession, name string, params str
 	return text.String()
 }
 
-// cron_delete must act on the scheduler the session currently holds. When a
+// cancel must act on the scheduler the session currently holds. When a
 // rebind left jobs on the outgoing scheduler, the tool's captured Scheduler was
 // the old one: it reported "No scheduled job" for a job it had just removed, and
 // the old scheduler kept firing it.
@@ -168,7 +169,7 @@ func TestAdoptLoopSchedulerDrainsTheOutgoingOne(t *testing.T) {
 	defer first.Stop()
 	second := NewLoopScheduler(nil, nil)
 	defer second.Stop()
-	stale, err := first.Add("* * * * *", "stale", true, 0)
+	stale, err := first.Add(time.Minute, "stale", true, 0)
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
@@ -191,20 +192,20 @@ func TestAdoptLoopSchedulerDrainsTheOutgoingOne(t *testing.T) {
 		t.Fatalf("adopting left %d jobs on the outgoing scheduler", got)
 	}
 	// And the tool acts on the new one: a job it can see, it can cancel.
-	job, err := second.Add("* * * * *", "live", true, 0)
+	job, err := second.Add(time.Minute, "live", true, 0)
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
-	result := callToolByName(t, session, "cron_delete", `{"id":"`+job.ID+`"}`)
+	result := callToolByName(t, session, "loop", `{"action":"cancel","id":"`+job.ID+`"}`)
 	if strings.Contains(result, "No scheduled job") {
-		t.Fatalf("cron_delete reported the job missing while removing it: %q", result)
+		t.Fatalf("loop cancel reported the job missing while removing it: %q", result)
 	}
 	if got := len(second.Jobs()); got != 0 {
 		t.Fatalf("the job survived on the live scheduler: %d jobs", got)
 	}
 	// A genuinely unknown id still reports missing, which is what makes the
 	// message useful.
-	if got := callToolByName(t, session, "cron_delete", `{"id":"nope"}`); !strings.Contains(got, "No scheduled job") {
+	if got := callToolByName(t, session, "loop", `{"action":"cancel","id":"nope"}`); !strings.Contains(got, "No scheduled job") {
 		t.Fatalf("an unknown id did not report missing: %q", got)
 	}
 	_ = stale

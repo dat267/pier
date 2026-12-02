@@ -27,10 +27,7 @@ var builtinToolRenderers = map[string]ToolRenderers{
 	"set_goal":   goalSetRenderers,
 	// D537: the scheduled-prompt tools are pier-only, so they have no reference
 	// renderer; without these they fell through to the generic MCP frame.
-	"cron_create":     cronCreateRenderers,
-	"cron_delete":     cronDeleteRenderers,
-	"cron_list":       cronListRenderers,
-	"schedule_wakeup": scheduleWakeupRenderers,
+	"loop": loopRenderers,
 }
 
 // BuiltinToolRendererNames lists the tools with built-in renderers.

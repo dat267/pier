@@ -912,41 +912,17 @@ func (w *CommandWiring) HandleLoopCommand(args string) {
 		w.showStatus("Loop scheduled: its first run starts once the agent is idle; it re-arms itself after each run until /loop stop.")
 		return
 	}
-	cron, used, ok := coding.LoopCronForInterval(interval)
-	if !ok {
-		w.showError("The interval must be at most 28 days.")
-		return
-	}
 	scheduler := w.loopScheduler()
 	if scheduler == nil {
 		w.showError("Scheduling is not available in this session.")
 		return
 	}
-	// A whole-day step is advanced by the scheduler: cron's day-of-month step
-	// restarts on the 1st, which is not the even spacing /loop promises.
-	add := func() (coding.LoopJob, error) { return scheduler.Add(cron, prompt, true, w.LoopMaxAge) }
-	if days := int(used / (24 * time.Hour)); days >= 1 && used%(24*time.Hour) == 0 {
-		add = func() (coding.LoopJob, error) { return scheduler.AddEveryDays(days, prompt, w.LoopMaxAge) }
-	}
-	job, err := add()
+	job, err := scheduler.Add(interval, prompt, true, w.LoopMaxAge)
 	if err != nil {
 		w.showError(err.Error())
 		return
 	}
-	note := ""
-	if used != interval {
-		// Name the rounding: a cron step only spaces runs evenly when it
-		// divides its unit, so 45m would otherwise fire at :00 and :45.
-		typed := interval.String() // 7m0s, 1h30m0s, 30s
-		if strings.HasSuffix(typed, "m0s") {
-			typed = strings.TrimSuffix(typed, "0s")
-		}
-		if strings.HasSuffix(typed, "h0m") {
-			typed = strings.TrimSuffix(typed, "0m")
-		}
-		note = "; " + typed + " rounded to an interval that divides evenly"
-	}
-	w.showStatus("Loop " + job.ID + " scheduled (" + job.HumanSchedule + note + ").")
+	w.showStatus("Loop " + job.ID + " scheduled (" + job.HumanSchedule + ").")
 }
 
 // listLoops shows every scheduled job: its id, schedule, next run and prompt.

@@ -337,7 +337,7 @@ func TestSessionReplacementRejectsAnAlreadyAdmittedOldListener(t *testing.T) {
 func TestSessionReplacementDropsScheduledLoops(t *testing.T) {
 	app, cleanup := newTestApp(t)
 	defer cleanup()
-	if _, err := app.loopScheduler.Add("*/5 * * * *", "check the deploy", true, 0); err != nil {
+	if _, err := app.loopScheduler.Add(5*time.Minute, "check the deploy", true, 0); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := app.loopScheduler.SetWakeup(time.Minute, "watch the queue"); err != nil {
@@ -352,7 +352,7 @@ func TestSessionReplacementDropsScheduledLoops(t *testing.T) {
 		t.Fatalf("the new session inherited %d loop(s): %+v", len(jobs), jobs)
 	}
 	// The scheduler keeps working for the new session.
-	if _, err := app.loopScheduler.Add("*/5 * * * *", "new session's loop", true, 0); err != nil {
+	if _, err := app.loopScheduler.Add(5*time.Minute, "new session's loop", true, 0); err != nil {
 		t.Fatalf("scheduling after the switch: %v", err)
 	}
 }

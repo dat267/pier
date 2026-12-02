@@ -321,7 +321,6 @@ coding/converttollm_performance_test.go
 coding/converttollm_test.go
 coding/crashlog_test.go
 coding/credentialprint_test.go
-coding/cron_test.go
 coding/custom_message_test.go
 coding/cwd_default_test.go
 coding/cyclethinking_unknown_test.go

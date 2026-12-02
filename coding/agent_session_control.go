@@ -664,7 +664,7 @@ func (s *AgentSession) SetGoalFeatureEnabled(enabled bool) {
 var goalToolNames = []string{"get_goal", "set_goal"}
 
 // loopToolNames are the registry names the loop feature owns.
-var loopToolNames = []string{"schedule_wakeup", "cron_create", "cron_delete", "cron_list"}
+var loopToolNames = []string{"loop"}
 
 // registerLoopTools adds the scheduling tools to the registry so the agent can
 // arm and cancel recurring prompts. They are ordinary registered tools, visible
@@ -711,12 +711,12 @@ func (s *AgentSession) AdoptLoopScheduler(scheduler *LoopScheduler, maxAge time.
 	// Drain the outgoing scheduler: a job left on it keeps firing on its own timer
 	// with nobody reading it, which is how two live jobs produced duplicate ticks
 	// from one /loop. Its id counter also restarts, so a stale job and a fresh one
-	// can share an id and make cron_delete remove the wrong entry.
+	// can share an id and make a cancel remove the wrong entry.
 	s.loopScheduler = scheduler
 	s.loopMaxAge = maxAge
 	// Redefine the tools, not only register them: registerLoopToolsLocked skips a
 	// name already present, so a tool's closure would keep pointing at the previous
-	// scheduler and cron_list and cron_delete would read different job sets (a
+	// scheduler and a list and cancel would read different job sets (a
 	// session rebind swaps schedulers).
 	s.control.stateMu.Lock()
 	for _, tool := range LoopTools(LoopToolOptions{

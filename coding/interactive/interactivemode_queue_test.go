@@ -525,7 +525,7 @@ func TestQueuedLoopRunHidesTheNote(t *testing.T) {
 		shown = append(shown, child.Render(200)...)
 	}
 	text := stripAnsiEscapes(strings.Join(shown, "\n"))
-	if !strings.Contains(text, "Follow-up: check the deploy") || strings.Contains(text, "schedule_wakeup") {
+	if !strings.Contains(text, "Follow-up: check the deploy") || strings.Contains(text, "pace") {
 		t.Fatalf("pending list = %q", text)
 	}
 	controller.RestoreQueuedMessagesToEditor(false, "", false)

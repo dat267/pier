@@ -363,7 +363,7 @@ func TestAppAdoptsLoopSchedulerOnThePrimarySession(t *testing.T) {
 	for _, name := range app.session.GetActiveToolNames() {
 		active[name] = true
 	}
-	for _, name := range []string{"schedule_wakeup", "cron_create", "cron_delete", "cron_list"} {
+	for _, name := range []string{"loop"} {
 		if !registered[name] {
 			t.Errorf("%s is not registered, so /tools cannot list it", name)
 		}
@@ -375,7 +375,7 @@ func TestAppAdoptsLoopSchedulerOnThePrimarySession(t *testing.T) {
 	// that is missing there is what the user actually fails to see.
 	selector := NewToolSettingsSelector(app.settingsW.toolToggles(), func(string, bool) {}, func() {})
 	rendered := strings.Join(selector.Render(100), "\n")
-	for _, name := range []string{"schedule_wakeup", "cron_create", "cron_delete", "cron_list"} {
+	for _, name := range []string{"loop"} {
 		if !strings.Contains(rendered, name) {
 			t.Errorf("/tools does not render %s:\n%s", name, rendered)
 		}
@@ -390,7 +390,7 @@ func TestAppSkipsLoopToolsWhenTheFeatureIsOff(t *testing.T) {
 	})
 	defer cleanup()
 	for _, name := range app.session.ToolNames() {
-		if name == "cron_create" || name == "schedule_wakeup" {
+		if name == "loop" {
 			t.Fatalf("%s is registered although the loop feature is off", name)
 		}
 	}
@@ -400,7 +400,7 @@ func TestAppSkipsLoopToolsWhenTheFeatureIsOff(t *testing.T) {
 // session built while it was off has no scheduler and registered no scheduling
 // tools, so enabling the row has to hand the session the app's scheduler: it
 // stored the setting and applied it to the session, which returned early with
-// nothing to register, and /tools stayed without cron_create and its siblings
+// nothing to register, and /tools stayed without the loop tool
 // while /loop reported itself enabled (D537).
 func TestEnablingTheLoopFeatureInFeaturesAddsTheTools(t *testing.T) {
 	app, cleanup := newTestAppConfigured(t, false, func(settings *coding.SettingsManager, options *AppOptions) {
@@ -420,7 +420,7 @@ func TestEnablingTheLoopFeatureInFeaturesAddsTheTools(t *testing.T) {
 	if !app.settings.GetLoopFeatureEnabled() {
 		t.Fatal("the toggle did not persist")
 	}
-	for _, name := range []string{"schedule_wakeup", "cron_create", "cron_delete", "cron_list"} {
+	for _, name := range []string{"loop"} {
 		if !registered[name] {
 			t.Errorf("%s is not registered after enabling the feature, so /tools cannot list it", name)
 		}
@@ -436,7 +436,7 @@ func TestEnablingTheLoopFeatureInFeaturesAddsTheTools(t *testing.T) {
 }
 
 // The app must start its scheduler's timer loop. Without that a job is registered
-// and listed in cron_list but never fires, and every scheduler unit test still
+// and listed by the loop tool but never fires, and every scheduler unit test still
 // passes because they drive fireDue directly.
 //
 // The assertion is the scheduler's own running state rather than a real minute

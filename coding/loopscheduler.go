@@ -1,12 +1,11 @@
 package coding
 
-// The recurring-prompt scheduler behind /loop: jobs that fire a prompt on a cron
-// schedule for as long as the session stays open.
+// The recurring-prompt scheduler behind /loop: jobs that fire a prompt every
+// interval for as long as the session stays open.
 
 import (
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,15 +13,16 @@ import (
 	"time"
 )
 
-// LoopJob is one scheduled prompt. A recurring job fires on every cron match
-// until it is cancelled or reaches its maximum age; a one-shot job fires once
-// and deletes itself.
+// LoopJob is one scheduled prompt. A recurring job fires every Interval until it
+// is cancelled or reaches its maximum age; a one-shot job fires once and deletes
+// itself.
 type LoopJob struct {
-	ID       string
-	Cron     string
-	Prompt   string
-	Schedule CronSchedule
-	// HumanSchedule is the label the tools report for Cron.
+	ID     string
+	Prompt string
+	// Interval is how long after each fire the next one is due. A one-shot job
+	// has none.
+	Interval time.Duration
+	// HumanSchedule is the label the tools report for Interval.
 	HumanSchedule string
 	Recurring     bool
 	CreatedAt     time.Time
@@ -31,16 +31,10 @@ type LoopJob struct {
 	NextFire time.Time
 	// MaxAge ends a recurring job; zero means never.
 	MaxAge time.Duration
-	// EveryDays, when set, advances the job by that many calendar days instead of
-	// by its cron, whose day-of-month step restarts on the 1st and leaves an
-	// uneven gap at each month end. Cron stays the label the tools report.
-	EveryDays int
-	// SelfPaced is a self-paced /loop's wakeup: it re-arms itself at WakeupDelay
-	// when it fires, so the loop runs until something stops it. A run's
-	// schedule_wakeup only changes the interval; stop clears the job (D568).
+	// SelfPaced is a self-paced /loop: it re-arms itself at Interval when it
+	// fires, so the loop runs until something stops it. A run's loop tool only
+	// changes the interval; stop clears the job (D568).
 	SelfPaced bool
-	// WakeupDelay is the interval a SelfPaced job re-arms at.
-	WakeupDelay time.Duration
 }
 
 // LoopRecurringMaxAge is how long a recurring job lives. The reference expires a
@@ -57,14 +51,9 @@ const LoopDefaultWakeupDelay = time.Minute
 // refused one, so a new schedule past the cap is an error the tool reports.
 const loopMaxJobs = 50
 
-// errCronInvalid reports a cron expression that does not parse.
-func errCronInvalid(cron string) error {
-	return fmt.Errorf("invalid cron expression %q: expected 5 fields: M H DoM Mon DoW", cron)
-}
-
-// errCronNever reports a schedule that matches no date in its search window.
-func errCronNever(cron string) error {
-	return fmt.Errorf("cron expression %q does not match any calendar date in the next year", cron)
+// errLoopInterval reports an interval a schedule cannot run at.
+func errLoopInterval(interval time.Duration) error {
+	return fmt.Errorf("invalid interval %s: use a positive interval of at least one minute", humanDuration(interval))
 }
 
 // errLoopCapReached reports the job cap.
@@ -147,42 +136,18 @@ func (s *LoopScheduler) Stop() {
 	close(s.done)
 }
 
-// Add schedules a prompt. A cron that cannot be parsed is an error, as is a
-// job past the cap or one that never matches.
-func (s *LoopScheduler) Add(cron string, prompt string, recurring bool, maxAge time.Duration) (LoopJob, error) {
-	return s.add(cron, prompt, recurring, maxAge, 0)
-}
+// minLoopInterval is the shortest a scheduled prompt can repeat at: a timer that
+// fires faster would spin the scheduler, and a sub-minute cadence is never what
+// a person means by "every N".
+const minLoopInterval = time.Minute
 
-// AddEveryDays schedules a recurring job at local midnight every days days,
-// starting at the next midnight (D537). Cron cannot space a day step evenly
-// across months, so the scheduler advances it itself.
-func (s *LoopScheduler) AddEveryDays(days int, prompt string, maxAge time.Duration) (LoopJob, error) {
-	if days < 1 {
-		return LoopJob{}, errCronInvalid(strconv.Itoa(days) + " days")
-	}
-	cron := "0 0 * * *"
-	if days > 1 {
-		cron = "0 0 */" + strconv.Itoa(days) + " * *"
-	}
-	return s.add(cron, prompt, true, maxAge, days)
-}
-
-// add stores a job. With everyDays set, cron is only the label: the first run
-// is the next midnight and later ones step by calendar days.
-func (s *LoopScheduler) add(cron string, prompt string, recurring bool, maxAge time.Duration, everyDays int) (LoopJob, error) {
-	scheduleCron := cron
-	if everyDays > 0 {
-		scheduleCron = "0 0 * * *"
-	}
-	schedule, ok := ParseCron(scheduleCron)
-	if !ok {
-		return LoopJob{}, errCronInvalid(cron)
+// Add schedules a prompt every interval. A non-positive or sub-minute interval
+// is an error, as is a job past the cap.
+func (s *LoopScheduler) Add(interval time.Duration, prompt string, recurring bool, maxAge time.Duration) (LoopJob, error) {
+	if interval < minLoopInterval {
+		return LoopJob{}, errLoopInterval(interval)
 	}
 	now := s.now()
-	next, ok := s.nextFire(schedule, now, recurring)
-	if !ok {
-		return LoopJob{}, errCronNever(cron)
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.stopped {
@@ -194,15 +159,13 @@ func (s *LoopScheduler) add(cron string, prompt string, recurring bool, maxAge t
 	s.nextID++
 	job := &LoopJob{
 		ID:            loopJobID(s.nextID),
-		Cron:          cron,
 		Prompt:        prompt,
-		Schedule:      schedule,
-		HumanSchedule: HumanCronSchedule(cron),
+		Interval:      interval,
+		HumanSchedule: "Every " + humanDuration(interval),
 		Recurring:     recurring,
 		CreatedAt:     now,
-		NextFire:      next,
+		NextFire:      now.Add(interval),
 		MaxAge:        maxAge,
-		EveryDays:     everyDays,
 	}
 	s.jobs = append(s.jobs, job)
 	s.wake()
@@ -229,8 +192,8 @@ func (s *LoopScheduler) SetWakeup(delay time.Duration, prompt string) (LoopJob, 
 		HumanSchedule: wakeupSchedule(delay),
 		CreatedAt:     now,
 		NextFire:      now.Add(delay),
+		Interval:      delay,
 		SelfPaced:     true,
-		WakeupDelay:   delay,
 	}
 	s.jobs = append(s.jobs, job)
 	s.wakeupID = job.ID
@@ -239,7 +202,7 @@ func (s *LoopScheduler) SetWakeup(delay time.Duration, prompt string) (LoopJob, 
 }
 
 // SetWakeupDelay changes how soon an armed self-paced loop runs next, keeping its
-// stored prompt. A run's schedule_wakeup goes through this instead of arming a
+// stored prompt. A run's loop tool goes through this instead of arming a
 // fresh job, because the job it is running holds the prompt the next run needs:
 // arming a new one from a prompt that starts with "/loop" would re-enter the
 // slash command rather than the loop. Reports false when no self-paced loop is
@@ -255,7 +218,7 @@ func (s *LoopScheduler) SetWakeupDelay(delay time.Duration) bool {
 		if job.ID != s.wakeupID || !job.SelfPaced {
 			continue
 		}
-		job.WakeupDelay = delay
+		job.Interval = delay
 		job.NextFire = now.Add(delay)
 		// The re-arm floor applies to the interval itself, so a listing shows
 		// when the loop really runs next.
@@ -478,7 +441,7 @@ func (s *LoopScheduler) fireDue() {
 		// silently ended the loop whenever a run finished without that call
 		// (D568). stop clears the job instead.
 		if job.SelfPaced {
-			job.NextFire = now.Add(max(job.WakeupDelay, LoopDefaultWakeupDelay))
+			job.NextFire = now.Add(max(job.Interval, LoopDefaultWakeupDelay))
 			kept = append(kept, job)
 			continue
 		}
@@ -487,22 +450,16 @@ func (s *LoopScheduler) fireDue() {
 		if !job.Recurring {
 			continue
 		}
-		// Advance from whichever is later, the last match or now. A wake-up can
+		// Advance from whichever is later, the last fire or now. A wake-up can
 		// arrive long after the job was due (a suspended machine, or a timer that
-		// could not run), and one match past the last match leaves the job still
+		// could not run), and one interval past the last fire leaves the job still
 		// due: the timer would find nextWait 0 and spin, enqueuing a prompt per
-		// turn for every match that fell in the gap.
+		// turn for every interval that fell in the gap.
 		from := job.NextFire
 		if now.After(from) {
 			from = now
 		}
-		next, ok := from.AddDate(0, 0, job.EveryDays), true
-		if job.EveryDays == 0 {
-			next, ok = job.Schedule.NextCronTime(from)
-		}
-		if !ok {
-			continue
-		}
+		next := from.Add(job.Interval)
 		if job.MaxAge > 0 && next.Sub(job.CreatedAt) >= job.MaxAge {
 			continue
 		}
@@ -520,14 +477,6 @@ func (s *LoopScheduler) fireDue() {
 			enqueue(job.Prompt)
 		}
 	}
-}
-
-// nextFire reports the next match after now for a schedule.
-func (s *LoopScheduler) nextFire(schedule CronSchedule, now time.Time, recurring bool) (time.Time, bool) {
-	if recurring {
-		return schedule.NextCronTime(now)
-	}
-	return schedule.NextCronOneShotTime(now)
 }
 
 // loopJobID builds a short job id.
@@ -568,6 +517,11 @@ func ParseLoopInput(input string) (time.Duration, string) {
 		return interval, prompt
 	}
 	return 0, trimmed
+}
+
+// ParseLoopInterval reads a `5m`/`2h`/`1d` token.
+func ParseLoopInterval(token string) (time.Duration, bool) {
+	return parseLoopInterval(token)
 }
 
 // parseLoopInterval reads a `5m`/`2h`/`30s`/`1d` token.
@@ -657,57 +611,4 @@ func parsePositiveInt(text string) (int, bool) {
 		return 0, false
 	}
 	return value, true
-}
-
-// LoopCronForInterval converts an interval into a cron expression and reports
-// the interval it actually runs at. A cron step only gives even gaps when it
-// divides its unit (*/45 fires at :00 and :45), so the interval snaps to the
-// nearest step that does: minutes to a divisor of 60, hours to a divisor of 24,
-// and days to whole days, with ties going to the longer step. Seconds round up
-// to a whole minute. Zero, or more than 28 days, reports false.
-func LoopCronForInterval(interval time.Duration) (string, time.Duration, bool) {
-	if interval <= 0 {
-		return "", 0, false
-	}
-	minutes := (interval + time.Minute - 1) / time.Minute
-	if minutes < 60 {
-		if step := nearestLoopStep(float64(minutes), loopMinuteSteps); step < 60 {
-			return "*/" + strconv.Itoa(step) + " * * * *", time.Duration(step) * time.Minute, true
-		}
-		return "0 */1 * * *", time.Hour, true
-	}
-	hours := float64(minutes) / 60
-	if hours < 24 {
-		if step := nearestLoopStep(hours, loopHourSteps); step < 24 {
-			return "0 */" + strconv.Itoa(step) + " * * *", time.Duration(step) * time.Hour, true
-		}
-		return "0 0 * * *", 24 * time.Hour, true
-	}
-	days := int(math.Round(hours / 24))
-	if days > 28 {
-		return "", 0, false
-	}
-	used := time.Duration(days) * 24 * time.Hour
-	if days == 1 {
-		return "0 0 * * *", used, true
-	}
-	return "0 0 */" + strconv.Itoa(days) + " * *", used, true
-}
-
-// The steps that divide an hour and a day evenly. Each ends with its whole
-// unit, which LoopCronForInterval promotes to the next field.
-var (
-	loopMinuteSteps = []int{1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60}
-	loopHourSteps   = []int{1, 2, 3, 4, 6, 8, 12, 24}
-)
-
-// nearestLoopStep is the step closest to value, the longer one on a tie.
-func nearestLoopStep(value float64, steps []int) int {
-	best := steps[0]
-	for _, step := range steps[1:] {
-		if math.Abs(float64(step)-value) <= math.Abs(float64(best)-value) {
-			best = step
-		}
-	}
-	return best
 }

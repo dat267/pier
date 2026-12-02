@@ -10,119 +10,63 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/dat267/pier/coding"
 	"github.com/dat267/pier/tui"
 )
 
-// cronCreateRenderers renders cron_create: the schedule and the prompt, not the
-// argument object.
-var cronCreateRenderers = ToolRenderers{
+// loopRenderers renders the loop tool: the action it took, and the interval or
+// job it names, not the argument object.
+var loopRenderers = ToolRenderers{
 	RenderCall: func(args any, theme *Theme, context *ToolRenderContext) tui.Component {
 		text := toolTextComponent(context)
 		argsMap := toolArgs(args)
-		cron, _ := argString(argsMap, "cron")
-		prompt, _ := argString(argsMap, "prompt")
-		recurring := true
-		if value, ok := argsMap["recurring"].(bool); ok {
-			recurring = value
+		action, _ := argString(argsMap, "action")
+		title := theme.Fg("toolTitle", theme.Bold("loop"))
+		summary := ""
+		switch action {
+		case "schedule":
+			interval, _ := argString(argsMap, "interval")
+			prompt, _ := argString(argsMap, "prompt")
+			recurring := true
+			if value, ok := argsMap["recurring"].(bool); ok {
+				recurring = value
+			}
+			parts := []string{"interval=" + interval}
+			if !recurring {
+				parts = append(parts, "once")
+			}
+			parts = append(parts, "prompt="+singleLine(prompt))
+			summary = strings.Join(parts, " ")
+		case "cancel":
+			id, _ := argString(argsMap, "id")
+			summary = "job " + id
+		case "pace":
+			if seconds, ok := argsMap["delay_seconds"].(float64); ok && seconds > 0 {
+				summary = humanDelay(seconds)
+			}
 		}
-		// The shell/MCP convention: a bold title, then the arguments in the muted
-		// style on the same line, untruncated. The frame wraps if it is long rather
-		// than cutting the user's own text, which is what formatMcpCall and
-		// formatShellCall do.
-		schedule := humanScheduleForDisplay(cron)
-		if schedule == "" {
-			schedule = "(no schedule)"
+		heading := title
+		if action != "" {
+			heading += " " + theme.Fg("toolOutput", action)
 		}
-		// A prompt is one argument, so a newline in it is flattened: an embedded
-		// line break would push the rest of the frame onto its own line and read as
-		// a second argument.
-		parts := []string{"schedule=" + schedule}
-		if !recurring {
-			parts = append(parts, "once")
-		}
-		parts = append(parts, "prompt="+singleLine(prompt))
-		text.SetText(theme.Fg("toolTitle", theme.Bold("cron_create")) + " " +
-			theme.Fg("muted", strings.Join(parts, " ")))
-		return text
-	},
-	RenderResult: func(result *SortToolResultContent, options ToolRenderResultOptions, theme *Theme, context *ToolRenderContext) tui.Component {
-		// The model-facing text repeats the schedule the call frame already shows,
-		// so the transcript gets the outcome alone. An error keeps its text.
-		text := toolTextComponent(context)
-		if result.IsError {
-			text.SetText(renderPlainResult(result, options, theme, context))
-			return text
-		}
-		// The model-facing text repeats the schedule the call frame already shows,
-		// so a successful create draws no body at all.
-		text.SetText("")
-		return text
-	},
-}
-
-// cronDeleteRenderers renders cron_delete: which job is being cancelled.
-var cronDeleteRenderers = ToolRenderers{
-	RenderCall: func(args any, theme *Theme, context *ToolRenderContext) tui.Component {
-		text := toolTextComponent(context)
-		id, _ := argString(toolArgs(args), "id")
-		text.SetText(theme.Fg("toolTitle", theme.Bold("cron_delete")) + " " +
-			theme.Fg("toolOutput", "job "+id))
-		return text
-	},
-	RenderResult: func(result *SortToolResultContent, options ToolRenderResultOptions, theme *Theme, context *ToolRenderContext) tui.Component {
-		text := toolTextComponent(context)
-		text.SetText(renderPlainResult(result, options, theme, context))
-		return text
-	},
-}
-
-// cronListRenderers renders cron_list: one row per job, the schedule first.
-var cronListRenderers = ToolRenderers{
-	RenderCall: func(args any, theme *Theme, context *ToolRenderContext) tui.Component {
-		text := toolTextComponent(context)
-		text.SetText(theme.Fg("toolTitle", theme.Bold("cron_list")))
+		text.SetText(strings.TrimSpace(heading + " " + theme.Fg("muted", summary)))
 		return text
 	},
 	RenderResult: func(result *SortToolResultContent, options ToolRenderResultOptions, theme *Theme, context *ToolRenderContext) tui.Component {
 		text := toolTextComponent(context)
 		output := strings.TrimSpace(GetTextOutput(result, context.ShowImages))
-		if output == "" {
-			text.SetText(theme.Fg("toolOutput", "(no scheduled jobs)"))
+		if result.IsError || output == "" {
+			text.SetText(renderPlainResult(result, options, theme, context))
 			return text
 		}
+		// A listing is one row per job; the other actions answer in a sentence the
+		// call frame already implies, so only errors and lists draw a body.
 		var lines []string
 		for _, line := range strings.Split(output, "\n") {
 			lines = append(lines, compactJobRow(line))
 		}
 		joined := strings.Join(lines, "\n")
-		shown := truncatedOutputLines(joined, expandedMaxLines(options, joined, 20), theme)
-		text.SetText(strings.TrimLeft(shown, "\n") + truncationSuffix(result.Details, theme))
-		return text
-	},
-}
-
-// scheduleWakeupRenderers renders schedule_wakeup: the delay it asked for, or the
-// stop.
-var scheduleWakeupRenderers = ToolRenderers{
-	RenderCall: func(args any, theme *Theme, context *ToolRenderContext) tui.Component {
-		text := toolTextComponent(context)
-		argsMap := toolArgs(args)
-		title := theme.Fg("toolTitle", theme.Bold("schedule_wakeup"))
-		if stop, _ := argsMap["stop"].(bool); stop {
-			text.SetText(title + " " + theme.Fg("toolOutput", "stop"))
-			return text
-		}
-		delay := ""
-		if seconds, ok := argsMap["delay_seconds"].(float64); ok && seconds > 0 {
-			delay = humanDelay(seconds)
-		}
-		text.SetText(title + " " + theme.Fg("toolOutput", delay))
-		return text
-	},
-	RenderResult: func(result *SortToolResultContent, options ToolRenderResultOptions, theme *Theme, context *ToolRenderContext) tui.Component {
-		text := toolTextComponent(context)
-		text.SetText(renderPlainResult(result, options, theme, context))
+		text.SetText(strings.TrimLeft(truncatedOutputLines(joined,
+			expandedMaxLines(options, joined, 20), theme), "\n") + truncationSuffix(result.Details, theme))
 		return text
 	},
 }
@@ -142,14 +86,6 @@ func compactJobRow(row string) string {
 		}
 	}
 	return trimmed
-}
-
-// humanScheduleForDisplay names a cron expression the way the tool reports it.
-func humanScheduleForDisplay(cron string) string {
-	if strings.TrimSpace(cron) == "" {
-		return ""
-	}
-	return coding.HumanCronSchedule(cron)
 }
 
 // singleLine flattens a prompt's whitespace so it renders as one argument. The

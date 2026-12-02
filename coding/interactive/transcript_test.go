@@ -455,7 +455,7 @@ func TestTranscriptHidesTheSelfPacedLoopNote(t *testing.T) {
 	if !strings.Contains(lines, "check the deploy") {
 		t.Fatalf("the prompt is missing: %q", lines)
 	}
-	if strings.Contains(lines, "schedule_wakeup") {
+	if strings.Contains(lines, "pace") {
 		t.Fatalf("the transcript shows the model's note: %q", lines)
 	}
 }

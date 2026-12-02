@@ -87,8 +87,8 @@ func TestBackgroundFastCallIsUnchanged(t *testing.T) {
 	}
 	// The tool must have run exactly once, with and without the policy. Equal
 	// results hid a double execution, which is invisible for an idempotent tool
-	// and destructive for one that is not: cron_create ran twice and armed two
-	// jobs, and cron_delete's second run reported "No scheduled job" for the job
+	// and destructive for one that is not: loop schedule ran twice and armed two
+	// jobs, and loop cancel's second run reported "No scheduled job" for the job
 	// its first run had already removed.
 	if got := atomic.LoadInt32(&plain.started); got != 1 {
 		t.Fatalf("without a policy the tool ran %d times", got)
@@ -98,8 +98,8 @@ func TestBackgroundFastCallIsUnchanged(t *testing.T) {
 	}
 	// The tool must have run exactly once, with and without the policy. Equal
 	// results hid a double execution, which is invisible for an idempotent tool
-	// and destructive for one that is not: cron_create ran twice and armed two
-	// jobs, and cron_delete's second run reported "No scheduled job" for the job
+	// and destructive for one that is not: loop schedule ran twice and armed two
+	// jobs, and loop cancel's second run reported "No scheduled job" for the job
 	// its first run had already removed.
 	if got := atomic.LoadInt32(&plain.started); got != 1 {
 		t.Fatalf("without a policy the tool ran %d times", got)

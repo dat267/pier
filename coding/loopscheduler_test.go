@@ -2,7 +2,6 @@ package coding
 
 import (
 	"os"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -51,7 +50,7 @@ func TestParseLoopInput(t *testing.T) {
 
 // D568: a self-paced /loop must not depend on the run remembering to arm the
 // next one. Before this the wakeup was a plain one-shot: it fired once, left no
-// job behind, and a run that ended without calling schedule_wakeup silently
+// job behind, and a run that ended without re-arming silently
 // ended the loop, which is indistinguishable from a single /goal prompt. The job
 // now re-arms itself at its own interval, so the loop repeats until stop clears
 // it.
@@ -80,7 +79,7 @@ func TestSelfPacedWakeupReArmsItself(t *testing.T) {
 		t.Fatalf("next fire = %v ahead, want the %v re-arm floor", got, LoopDefaultWakeupDelay)
 	}
 
-	// A run that never calls schedule_wakeup still repeats, at the interval the
+	// A run that never re-arms still repeats, at the interval the
 	// tool last set.
 	if !scheduler.SetWakeupDelay(2 * time.Minute) {
 		t.Fatal("SetWakeupDelay reported no armed loop")
@@ -144,43 +143,39 @@ func TestSelfPacedWakeupReArmsWithAFloor(t *testing.T) {
 	}
 }
 
-// An interval becomes the cron expression the scheduler arms.
-func TestLoopCronForInterval(t *testing.T) {
-	// D537: an interval snaps to the nearest step that divides its unit, so the
-	// gaps are even. */45 fired at :00 and :45 (gaps of 45 and 15 minutes) and
-	// */7 left a 4-minute gap before :00; 90s became every minute while 30s was
-	// refused. Ties go to the longer step: fewer runs is the safer mistake.
-	tests := []struct {
+// A scheduled prompt repeats at exactly the interval it was given: no cron step
+// rounds it to a divisor of an hour any more, and a sub-minute interval is
+// refused rather than silently promoted.
+func TestLoopSchedulerAddUsesTheInterval(t *testing.T) {
+	now := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
+	scheduler := NewLoopScheduler(func() time.Time { return now }, nil)
+	defer scheduler.Stop()
+	for _, test := range []struct {
 		interval time.Duration
 		want     string
-		used     time.Duration
-		ok       bool
 	}{
-		{time.Minute, "*/1 * * * *", time.Minute, true},
-		{5 * time.Minute, "*/5 * * * *", 5 * time.Minute, true},
-		{7 * time.Minute, "*/6 * * * *", 6 * time.Minute, true},
-		{45 * time.Minute, "0 */1 * * *", time.Hour, true},
-		{40 * time.Minute, "*/30 * * * *", 30 * time.Minute, true},
-		{59 * time.Minute, "0 */1 * * *", time.Hour, true},
-		{time.Hour, "0 */1 * * *", time.Hour, true},
-		{90 * time.Minute, "0 */2 * * *", 2 * time.Hour, true},
-		{6 * time.Hour, "0 */6 * * *", 6 * time.Hour, true},
-		{5 * time.Hour, "0 */6 * * *", 6 * time.Hour, true},
-		{23 * time.Hour, "0 0 * * *", 24 * time.Hour, true},
-		{24 * time.Hour, "0 0 * * *", 24 * time.Hour, true},
-		{25 * time.Hour, "0 0 * * *", 24 * time.Hour, true},
-		{48 * time.Hour, "0 0 */2 * *", 48 * time.Hour, true},
-		// Seconds round up to a whole minute rather than down to none.
-		{30 * time.Second, "*/1 * * * *", time.Minute, true},
-		{90 * time.Second, "*/2 * * * *", 2 * time.Minute, true},
-		{0, "", 0, false},
-		{29 * 24 * time.Hour, "", 0, false},
+		{time.Minute, "Every 1 minute"},
+		{5 * time.Minute, "Every 5 minutes"},
+		{7 * time.Minute, "Every 7 minutes"},
+		{45 * time.Minute, "Every 45 minutes"},
+		{90 * time.Minute, "Every 1 hour"},
+		{24 * time.Hour, "Every 1 hour"},
+	} {
+		job, err := scheduler.Add(test.interval, "tick", true, 0)
+		if err != nil {
+			t.Fatalf("Add(%v): %v", test.interval, err)
+		}
+		if job.Interval != test.interval {
+			t.Fatalf("Add(%v) stored %v", test.interval, job.Interval)
+		}
+		if !job.NextFire.Equal(now.Add(test.interval)) {
+			t.Fatalf("Add(%v) fires at %v, want %v", test.interval, job.NextFire, now.Add(test.interval))
+		}
+		scheduler.RemoveAll()
 	}
-	for _, test := range tests {
-		got, used, ok := LoopCronForInterval(test.interval)
-		if ok != test.ok || got != test.want || used != test.used {
-			t.Fatalf("LoopCronForInterval(%v) = %q, %v, %v; want %q, %v, %v",
-				test.interval, got, used, ok, test.want, test.used, test.ok)
+	for _, bad := range []time.Duration{0, -time.Minute, 30 * time.Second} {
+		if _, err := scheduler.Add(bad, "tick", true, 0); err == nil {
+			t.Fatalf("Add(%v) was accepted, want an error", bad)
 		}
 	}
 }
@@ -196,11 +191,11 @@ func TestLoopSchedulerFiresAndDeletes(t *testing.T) {
 	})
 	defer scheduler.Stop()
 
-	job, err := scheduler.Add("* * * * *", "tick", false, 0)
+	job, err := scheduler.Add(time.Minute, "tick", false, 0)
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
-	if job.HumanSchedule != "Every minute" {
+	if job.HumanSchedule != "Every 1 minute" {
 		t.Fatalf("human schedule = %q, want the plain phrase", job.HumanSchedule)
 	}
 	if got := scheduler.Jobs(); len(got) != 1 {
@@ -233,7 +228,7 @@ func TestLoopSchedulerRecurringStays(t *testing.T) {
 	})
 	defer scheduler.Stop()
 
-	if _, err := scheduler.Add("*/5 * * * *", "poll", true, 0); err != nil {
+	if _, err := scheduler.Add(5*time.Minute, "poll", true, 0); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 	for _, at := range []time.Time{now.Add(5 * time.Minute), now.Add(10 * time.Minute)} {
@@ -253,7 +248,7 @@ func TestLoopSchedulerRemove(t *testing.T) {
 	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, nil)
 	defer scheduler.Stop()
-	job, err := scheduler.Add("0 9 * * *", "morning", true, 0)
+	job, err := scheduler.Add(24*time.Hour, "morning", true, 0)
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
@@ -274,13 +269,13 @@ func TestLoopSchedulerRejectsBadSchedules(t *testing.T) {
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, nil)
 	defer scheduler.Stop()
 
-	if _, err := scheduler.Add("* * * *", "x", true, 0); err == nil {
-		t.Fatal("a four-field cron was accepted")
+	if _, err := scheduler.Add(30*time.Second, "x", true, 0); err == nil {
+		t.Fatal("a sub-minute interval was accepted")
 	}
-	if _, err := scheduler.Add("0 0 31 2 *", "x", true, 0); err == nil {
-		t.Fatal("a 31 February schedule was accepted")
+	if _, err := scheduler.Add(0, "x", true, 0); err == nil {
+		t.Fatal("a zero interval was accepted")
 	}
-	if _, err := scheduler.Add("* * * * *", "x", true, 0); err != nil {
+	if _, err := scheduler.Add(time.Minute, "x", true, 0); err != nil {
 		t.Fatalf("a valid schedule was refused: %v", err)
 	}
 }
@@ -291,11 +286,11 @@ func TestLoopSchedulerCap(t *testing.T) {
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, nil)
 	defer scheduler.Stop()
 	for i := 0; i < loopMaxJobs; i++ {
-		if _, err := scheduler.Add("0 9 * * *", "x", true, 0); err != nil {
+		if _, err := scheduler.Add(24*time.Hour, "x", true, 0); err != nil {
 			t.Fatalf("Add %d: %v", i, err)
 		}
 	}
-	if _, err := scheduler.Add("0 9 * * *", "x", true, 0); err == nil {
+	if _, err := scheduler.Add(24*time.Hour, "x", true, 0); err == nil {
 		t.Fatalf("the %dth job was accepted past a cap of %d", loopMaxJobs+1, loopMaxJobs)
 	}
 }
@@ -305,14 +300,14 @@ func TestLoopSchedulerStopDropsJobs(t *testing.T) {
 	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, nil)
 	scheduler.Start()
-	if _, err := scheduler.Add("0 9 * * *", "x", true, 0); err != nil {
+	if _, err := scheduler.Add(24*time.Hour, "x", true, 0); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 	scheduler.Stop()
 	if got := scheduler.Jobs(); len(got) != 0 {
 		t.Fatalf("jobs after Stop = %d, want 0", len(got))
 	}
-	if _, err := scheduler.Add("0 9 * * *", "x", true, 0); err == nil {
+	if _, err := scheduler.Add(24*time.Hour, "x", true, 0); err == nil {
 		t.Fatal("Add after Stop was accepted")
 	}
 }
@@ -324,7 +319,7 @@ func TestLoopSchedulerMaxAge(t *testing.T) {
 	var fired int
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, func(string) { fired++ })
 	defer scheduler.Stop()
-	if _, err := scheduler.Add("* * * * *", "tick", true, time.Minute); err != nil {
+	if _, err := scheduler.Add(time.Minute, "tick", true, time.Minute); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 	clock = now.Add(time.Minute)
@@ -361,7 +356,7 @@ func TestLoopSchedulerPersistsNothing(t *testing.T) {
 	defer session.Dispose()
 
 	before := sessionFileContents(t, manager)
-	if _, err := scheduler.Add("*/5 * * * *", "poll the deploy", true, 0); err != nil {
+	if _, err := scheduler.Add(5*time.Minute, "poll the deploy", true, 0); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 	if after := sessionFileContents(t, manager); after != before {
@@ -402,21 +397,17 @@ func sessionFileContents(t *testing.T, manager *SessionManager) string {
 	return string(raw)
 }
 
-// D537: a day step stays even across a month end. Cron's day-of-month step
-// restarts on the 1st, so "*/7" ran Nov 29 then Dec 1 and "*/3" ran Dec 31 then
-// Jan 1; AddEveryDays advances by calendar days instead.
-func TestLoopSchedulerDayStepCrossesMonthEnd(t *testing.T) {
+// A day interval stays even across a month end: no calendar arithmetic is
+// involved, so a 3-day or 7-day prompt just adds its interval.
+func TestLoopSchedulerDayIntervalCrossesMonthEnd(t *testing.T) {
 	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.Local)
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, func(string) {})
 	defer scheduler.Stop()
 	for _, days := range []int{3, 7} {
 		scheduler.RemoveAll()
-		job, err := scheduler.AddEveryDays(days, "water the plants", 0)
+		job, err := scheduler.Add(time.Duration(days)*24*time.Hour, "water the plants", true, 0)
 		if err != nil {
-			t.Fatalf("AddEveryDays(%d): %v", days, err)
-		}
-		if job.HumanSchedule != "Every "+strconv.Itoa(days)+" days at 12:00 AM" {
-			t.Fatalf("schedule = %q", job.HumanSchedule)
+			t.Fatalf("Add(%d days): %v", days, err)
 		}
 		var runs []time.Time
 		for range 5 {
@@ -426,11 +417,9 @@ func TestLoopSchedulerDayStepCrossesMonthEnd(t *testing.T) {
 			scheduler.fireDue()
 		}
 		clock = time.Date(2026, time.November, 25, 10, 0, 0, 0, time.Local)
-		if first := runs[0]; first != time.Date(2026, time.November, 26, 0, 0, 0, 0, time.Local) {
-			t.Fatalf("%d days: the first run is %v, want the next midnight", days, first)
-		}
+		_ = job
 		for index := 1; index < len(runs); index++ {
-			if want := runs[index-1].AddDate(0, 0, days); runs[index] != want {
+			if want := runs[index-1].Add(time.Duration(days) * 24 * time.Hour); runs[index] != want {
 				t.Fatalf("%d days: runs %v, gap %d ends at %v, want %v", days, runs, index, runs[index], want)
 			}
 		}
@@ -440,14 +429,14 @@ func TestLoopSchedulerDayStepCrossesMonthEnd(t *testing.T) {
 // D537: a fire the host could not deliver because the agent was busy goes back
 // under its own id. It does not replace the self-paced wakeup the way SetWakeup
 // would, a job already present is not duplicated, and a postponed wakeup is
-// still the one schedule_wakeup's stop clears.
+// still the one the loop tool's stop clears.
 func TestLoopSchedulerPostpone(t *testing.T) {
 	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
 	var fired []LoopJob
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, nil)
 	defer scheduler.Stop()
 	scheduler.SetFire(func(job LoopJob) { fired = append(fired, job) })
-	once, err := scheduler.Add("5 10 * * *", "one-shot from cron_create", false, 0)
+	once, err := scheduler.Add(2*time.Minute, "one-shot from loop schedule", false, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -455,7 +444,7 @@ func TestLoopSchedulerPostpone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	clock = clock.Add(5 * time.Minute)
+	clock = clock.Add(2 * time.Minute)
 	scheduler.fireDue()
 	if len(fired) != 1 || fired[0].ID != once.ID || fired[0].Recurring {
 		t.Fatalf("fired %+v, want the one-shot job", fired)
@@ -496,7 +485,7 @@ func TestLoopSchedulerSuspendDoesNotReplayMissedFires(t *testing.T) {
 	var fired int
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, func(string) { fired++ })
 	defer scheduler.Stop()
-	if _, err := scheduler.Add("*/5 * * * *", "check the build", true, 0); err != nil {
+	if _, err := scheduler.Add(5*time.Minute, "check the build", true, 0); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 

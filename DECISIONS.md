@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D568)
+# Deliberate divergences from pi (D1–D569)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -9144,21 +9144,17 @@ is done is a goal.
 Turning the loop feature off in `/features` drops every scheduled job, and its
 status names them ("Loop feature off; stopped 2 loops.").
 
-Tests: `TestParseLoopInput`, `TestLoopCronForInterval`,
+Tests: `TestParseLoopInput`, `TestLoopSchedulerAddUsesTheInterval`,
 `TestLoopSchedulerFiresAndDeletes`, `TestLoopSchedulerRecurringStays`,
 `TestLoopSchedulerRemove`, `TestLoopSchedulerRejectsBadSchedules`,
 `TestLoopSchedulerCap`, `TestLoopSchedulerStopDropsJobs`,
 `TestLoopSchedulerMaxAge`, `TestCronToolsCreateAndDelete`,
 `TestCronCreateRejectsBadInput`, `TestCronCreateOneShotAndList`,
-`TestCronListEmpty`, `TestScheduleWakeupClampsDelay`, `TestParseCronFields`,
-`TestParseCronSundayIsZero`, `TestNextCronTimeStartsAtTheNextMinute`,
-`TestNextCronTimeSkipsWholeUnits`, `TestNextCronTimeDayUnionRule`,
-`TestNextCronTimeSingleDayField`, `TestNextCronTimeReportsNoMatch`,
-`TestHumanCronSchedule`, `TestLoopCommandArmsCronJob`,
+`TestLoopSchedulerPersistsNothing`,
+`TestLoopCommandArmsCronJob`,
 `TestLoopCommandSelfPacedRunsNow`, `TestLoopCommandRejectsBadInput`,
 `TestLoopCommandReportsDisabledFeature`, `TestLoopCommandListsAndStopsJobs`,
-`TestScheduleWakeupChangesTheArmedLoopsInterval`, `TestLoopCommandSaysWhenItRounds`,
-`TestLoopSchedulerPersistsNothing`,
+`TestScheduleWakeupChangesTheArmedLoopsInterval`,
 `TestAppAdoptsLoopSchedulerOnThePrimarySession`,
 `TestAppSkipsLoopToolsWhenTheFeatureIsOff`,
 `TestEnablingTheLoopFeatureInFeaturesAddsTheTools`,
@@ -9166,8 +9162,14 @@ Tests: `TestParseLoopInput`, `TestLoopCronForInterval`,
 `TestLoopFeatureToggleRespectsToolToggle`,
 `TestLoopFeatureToggleAppliesToTheSession`, `TestFeatureSelectorFiltersAsYouType`,
 `TestScheduledSubmitKeepsTheDraft`, `TestLoopListNamesTheDayOfALaterRun`,
-`TestLoopSchedulerDayStepCrossesMonthEnd`, `TestLoopListKeepsEachJobOnOneRow`, `TestSelfPacedLoopPromptCarriesTheNote`,
-`TestTranscriptHidesTheSelfPacedLoopNote`, `TestQueuedLoopRunHidesTheNote`, `TestLoopCommandSaysWhenTheFirstRunWaits`, `TestCronListKeepsEachJobOnOneRow`, `TestSessionReplacementDropsScheduledLoops`, `TestLoopFireWaitsForAnIdleAgent`, `TestLoopSchedulerPostpone`, `TestLoopStopAllCountsInWords`, `TestLoopCommandArgumentCompletions`, `TestLoopFeatureOffNamesTheStoppedLoops`, `TestLoopStopTakesSeveralIds`, `TestLoopUsageNamesTheSubcommands`, `TestLoopToolsContributeToSystemPrompt`, `TestFooterHoldsOnlyContextModelAndDir`,
+`TestLoopSchedulerDayIntervalCrossesMonthEnd`, `TestLoopListKeepsEachJobOnOneRow`, `TestSelfPacedLoopPromptCarriesTheNote`,
+`TestTranscriptHidesTheSelfPacedLoopNote`, `TestQueuedLoopRunHidesTheNote`,
+`TestLoopCommandSaysWhenTheFirstRunWaits`, `TestCronListKeepsEachJobOnOneRow`,
+`TestSessionReplacementDropsScheduledLoops`, `TestLoopFireWaitsForAnIdleAgent`,
+`TestLoopSchedulerPostpone`, `TestLoopStopAllCountsInWords`,
+`TestLoopCommandArgumentCompletions`, `TestLoopFeatureOffNamesTheStoppedLoops`,
+`TestLoopStopTakesSeveralIds`, `TestLoopUsageNamesTheSubcommands`,
+`TestLoopToolsContributeToSystemPrompt`, `TestFooterHoldsOnlyContextModelAndDir`,
 `TestEditorLowerDividerCountsBackgroundCalls`.
 
 
@@ -10064,3 +10066,32 @@ Tests: `TestSelfPacedWakeupReArmsItself`,
 `TestLoopCommandSelfPacedRunsOnceThenReArms`,
 `TestScheduleWakeupChangesTheArmedLoopsInterval`,
 `TestLoopCommandSelfPacedRunsNow`, `TestLoopStopTakesSeveralIds`.
+
+### D569
+
+**The loop feature exposes one tool, `loop`, and schedules by interval only.**
+
+No upstream counterpart: these tools are pier-only.
+
+The feature had four tools (`schedule_wakeup`, `cron_create`, `cron_delete`,
+`cron_list`) whose names said nothing to a model that had never seen them, and
+the cron ones took an expression the model had to construct. They are now one
+tool with an `action`: `schedule` (recurring, every `interval`, or once),
+`cancel`, `list`, `pace` (when the self-paced `/loop` runs next) and `stop`. The
+parameters are `action`, `interval` (`5m`, `2h`, `1d`), `prompt`, `recurring`,
+`id`, `delay_seconds` and `reason`, all optional but the action.
+
+Intervals are exact. The cron layer (`coding/cron.go`, `ParseCron`,
+`HumanCronSchedule`, `LoopCronForInterval`, `AddEveryDays`) is deleted: it
+existed to snap an interval onto a cron step that divides its unit, so `/loop 7m`
+ran every 6 and `/loop 45m` ran hourly, and `AddEveryDays` existed only to keep a
+day step off cron's day-of-month arithmetic. A job now stores its `Interval` and
+fires `Interval` after each run, so a day step is a 24-hour step and there is no
+month-end special case. A sub-minute interval is refused rather than promoted.
+
+The lower divider's loop count reads "1 loop" / "2 loops" instead of "scheduled".
+
+Tests: `TestLoopSchedulerAddUsesTheInterval`,
+`TestLoopSchedulerDayIntervalCrossesMonthEnd`,
+`TestLoopCommandUsesTheTypedInterval`, `TestLoopToolRenderers`,
+`TestEditorLowerDividerCountsBackgroundCalls`, `TestLoopToolsContributeToSystemPrompt`.

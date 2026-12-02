@@ -19,22 +19,16 @@ import (
 // system-prompt.ts), so without them the model never saw these tools there,
 // while set_goal was listed with guidance and won every "keep doing X" request.
 var loopToolSnippets = map[string]string{
-	"cron_create":     "Schedule a prompt to run later, on a cron schedule or once",
-	"cron_list":       "List the prompts scheduled in this session",
-	"cron_delete":     "Cancel a scheduled prompt by its id",
-	"schedule_wakeup": "Set the delay before the next run of a self-paced /loop, or end it",
+	"loop": "Schedule a prompt every interval, list or cancel one, and pace or end a self-paced /loop",
 }
 
 // loopToolGuidelines are the scheduling tools' prompt bullets. The first draws
 // the line against the goal tools: repetition or a set time is a schedule, one
 // objective worked on until it is done is a goal.
 var loopToolGuidelines = map[string][]string{
-	"cron_create": {
-		"Use cron_create, not set_goal, when the user wants something repeated on an interval or done at a set time (\"every 10 minutes\", \"check again at 5pm\"); a goal is one objective worked on until it is done.",
-		"Pass recurring false for a single later run.",
-	},
-	"schedule_wakeup": {
-		"A self-paced /loop re-arms itself, so a run does not need to schedule the next one. Call schedule_wakeup to change how soon the next run starts, or with stop true to end the loop once nothing is left to do.",
+	"loop": {
+		"Use loop with action schedule, not set_goal, when the user wants something repeated on an interval (\"every 10 minutes\"), or done once later; a goal is one objective worked on until it is done.",
+		"A self-paced /loop re-arms itself, so a run does not need to schedule the next one. Use action pace to change how soon the next run starts, or action stop once nothing is left to do.",
 	},
 }
 
@@ -49,7 +43,7 @@ func loopToolDefinition(tool agent.AgentTool) AgentToolDefinition {
 // repeats or how to end it. The loop re-arms itself, so the note no longer asks
 // for a wakeup every run; it says the loop continues and how to stop.
 const loopSelfPacedNote = "(This is one run of a self-paced /loop. The loop re-arms itself, so it runs again " +
-	"after this turn without any call. Call schedule_wakeup only to change how soon the next run starts, " +
+	"after this turn without any call. Call the loop tool with action pace only to change how soon the next run starts, " +
 	"or with stop: true once nothing is left to do.)"
 
 // LoopSelfPacedPrompt appends the self-paced note to prompt, once.
@@ -57,7 +51,7 @@ func LoopSelfPacedPrompt(prompt string) string {
 	return LoopPromptWithoutNote(prompt) + "\n\n" + loopSelfPacedNote
 }
 
-// loopListedPrompt is a job's prompt on one line of cron_list: a multi-line
+// loopListedPrompt is a job's prompt on one line of the loop tool's list: a multi-line
 // prompt would otherwise read as several rows, and a wakeup's note is for the
 // run, not the listing.
 func loopListedPrompt(prompt string) string {
@@ -100,14 +94,9 @@ type LoopToolOptions struct {
 	OnStop func()
 }
 
-// LoopTools builds the scheduling tools over opts.
+// LoopTools builds the loop feature's one tool over opts.
 func LoopTools(opts LoopToolOptions) []agent.AgentTool {
-	return []agent.AgentTool{
-		scheduleWakeupTool(opts),
-		cronCreateTool(opts),
-		cronDeleteTool(opts),
-		loopListTool(opts),
-	}
+	return []agent.AgentTool{loopTool(opts)}
 }
 
 // jsonResult builds a plain-text tool result.
@@ -118,158 +107,150 @@ func loopTextResult(text string, isError bool) agent.AgentToolResult {
 	}
 }
 
-// scheduleWakeupTool lets a self-paced loop choose when to resume.
-func scheduleWakeupTool(opts LoopToolOptions) agent.AgentTool {
+// loopTool acts on this session's scheduled prompts. It is one tool with an
+// action rather than four (schedule/cancel/list/pace/stop): the model sees one
+// scheduling entry instead of four near-identical ones, and an action says what
+// is happening in the transcript frame.
+func loopTool(opts LoopToolOptions) agent.AgentTool {
 	return agent.AgentTool{
-		Name:  "schedule_wakeup",
-		Label: "Schedule Wakeup",
-		Description: "Set how soon the next run of a self-paced loop starts, one the user began with /loop. " +
-			"The loop re-arms itself, so a run that ends without calling this still runs again at the current " +
-			"interval. Pass reason to say why. To end the loop, call this with stop set to true.",
+		Name:  "loop",
+		Label: "Loop",
+		Description: "Schedule prompts to run again later, and pace the self-paced loop the user began with /loop. " +
+			"Use action schedule for something at a set time or at fixed intervals, cancel to remove one by id, " +
+			"list to see them, pace to change when the self-paced loop runs next, and stop to end that loop.",
 		Parameters: json.RawMessage(`{"type":"object","properties":{` +
-			`"delay_seconds":{"type":"number","description":"Seconds to wait before the next fire. Clamped to [60, 3600]. Ignored when stop is set."},` +
-			`"reason":{"type":"string","description":"One short sentence on why this delay was chosen."},` +
-			`"prompt":{"type":"string","description":"Optional. The loop prompt is kept from the run that started it; omit this."},` +
-			`"stop":{"type":"boolean","description":"End the loop now. Omit every other field."}` +
-			`},"additionalProperties":false}`),
+			`"action":{"type":"string","enum":["schedule","cancel","list","pace","stop"],` +
+			`"description":"schedule: add a scheduled prompt. cancel: remove one by id. list: show them. pace: set when the self-paced /loop runs next. stop: end the self-paced /loop."},` +
+			`"interval":{"type":"string","description":"schedule: how often to repeat, e.g. \"5m\", \"2h\", \"1d\". At least one minute."},` +
+			`"prompt":{"type":"string","description":"schedule: the prompt to run at each fire time."},` +
+			`"recurring":{"type":"boolean","description":"schedule: true (default) fires on every match until cancelled or expired; false fires once."},` +
+			`"id":{"type":"string","description":"cancel: the id the schedule action reported."},` +
+			`"delay_seconds":{"type":"number","description":"pace: seconds before the next run of the self-paced loop, clamped to [60, 3600]."},` +
+			`"reason":{"type":"string","description":"pace: one short sentence on why this delay was chosen."}` +
+			`},"required":["action"],"additionalProperties":false}`),
 		Execute: func(_ context.Context, _ string, params json.RawMessage, _ func(agent.AgentToolResult)) (agent.AgentToolResult, error) {
 			var input struct {
+				Action       string  `json:"action"`
+				Interval     string  `json:"interval"`
+				Prompt       string  `json:"prompt"`
+				Recurring    *bool   `json:"recurring"`
+				ID           string  `json:"id"`
 				DelaySeconds float64 `json:"delay_seconds"`
 				Reason       string  `json:"reason"`
-				Prompt       string  `json:"prompt"`
-				Stop         bool    `json:"stop"`
 			}
 			if err := json.Unmarshal(params, &input); err != nil {
 				return loopTextResult(err.Error(), true), nil
 			}
-			if input.Stop {
-				if opts.OnStop != nil {
-					opts.OnStop()
-				} else if opts.Scheduler != nil {
-					opts.Scheduler.ClearWakeup()
-				}
-				return loopTextResult("The loop has ended. No further wakeups will fire.", false), nil
+			switch strings.TrimSpace(input.Action) {
+			case "schedule":
+				return loopScheduleAction(opts, input.Interval, input.Prompt, input.Recurring), nil
+			case "cancel":
+				return loopCancelAction(opts, input.ID), nil
+			case "list":
+				return loopListAction(opts), nil
+			case "pace":
+				return loopPaceAction(opts, input.DelaySeconds, input.Prompt), nil
+			case "stop":
+				return loopStopAction(opts), nil
+			case "":
+				return loopTextResult("Pass action: schedule, cancel, list, pace or stop.", true), nil
+			default:
+				return loopTextResult(fmt.Sprintf("Unknown action %q: use schedule, cancel, list, pace or stop.", input.Action), true), nil
 			}
-			// Clamp in seconds before converting: a float past the int64
-			// nanosecond range wraps negative in the Duration conversion.
-			seconds := min(max(input.DelaySeconds, loopWakeupMinDelay.Seconds()), loopWakeupMaxDelay.Seconds())
-			delay := time.Duration(seconds * float64(time.Second))
-			if opts.OnWakeup != nil {
-				// A test seam still passes the prompt through.
-				prompt := ai.JSTrim(input.Prompt)
-				if prompt == "" {
-					return loopTextResult("Pass the loop input via prompt, or stop set to true to end the loop.", true), nil
-				}
-				opts.OnWakeup(delay, prompt)
-			} else if opts.Scheduler != nil {
-				// Only the interval changes: the armed job holds the prompt, so a
-				// new job is not armed here (D568).
-				if !opts.Scheduler.SetWakeupDelay(delay) {
-					return loopTextResult("No self-paced loop is armed. Start one with /loop <prompt>.", true), nil
-				}
-			}
-			return loopTextResult(fmt.Sprintf("The loop resumes in %s.", humanDuration(delay)), false), nil
 		},
 	}
 }
 
-// cronCreateTool arms a cron-scheduled prompt.
-func cronCreateTool(opts LoopToolOptions) agent.AgentTool {
-	return agent.AgentTool{
-		Name:  "cron_create",
-		Label: "Cron Create",
-		Description: "Schedule a prompt to run at a future time, either recurring on a cron schedule or once at a specific time. " +
-			"Use it when the user asks for something at a set time or at fixed intervals, rather than promising it in a reply.",
-		Parameters: json.RawMessage(`{"type":"object","properties":{` +
-			`"cron":{"type":"string","description":"Standard 5-field cron expression in local time: \"M H DoM Mon DoW\" (for example \"*/5 * * * *\" is every 5 minutes)."},` +
-			`"prompt":{"type":"string","description":"The prompt to enqueue at each fire time."},` +
-			`"recurring":{"type":"boolean","description":"true (default) fires on every match until deleted or expired. false fires once at the next match, then deletes itself."}` +
-			`},"required":["cron","prompt"],"additionalProperties":false}`),
-		Execute: func(_ context.Context, _ string, params json.RawMessage, _ func(agent.AgentToolResult)) (agent.AgentToolResult, error) {
-			var input struct {
-				Cron      string `json:"cron"`
-				Prompt    string `json:"prompt"`
-				Recurring *bool  `json:"recurring"`
-			}
-			if err := json.Unmarshal(params, &input); err != nil {
-				return loopTextResult(err.Error(), true), nil
-			}
-			if opts.Scheduler == nil {
-				return loopTextResult("Scheduling is not available in this session.", true), nil
-			}
-			recurring := true
-			if input.Recurring != nil {
-				recurring = *input.Recurring
-			}
-			prompt := ai.JSTrim(input.Prompt)
-			if prompt == "" {
-				return loopTextResult("Pass the prompt to enqueue at each fire time.", true), nil
-			}
-			job, err := opts.Scheduler.Add(strings.TrimSpace(input.Cron), prompt, recurring, opts.MaxAge)
-			if err != nil {
-				return loopTextResult(err.Error(), true), nil
-			}
-			if !recurring {
-				return loopTextResult(fmt.Sprintf("Scheduled one-shot task %s (%s). It will fire once then delete itself.",
-					job.ID, job.HumanSchedule), false), nil
-			}
-			return loopTextResult(fmt.Sprintf("Scheduled recurring job %s (%s). Cancel it sooner with cron_delete.",
-				job.ID, job.HumanSchedule), false), nil
-		},
+// loopScheduleAction arms a cron-scheduled prompt.
+func loopScheduleAction(opts LoopToolOptions, intervalText, prompt string, recurringFlag *bool) agent.AgentToolResult {
+	if opts.Scheduler == nil {
+		return loopTextResult("Scheduling is not available in this session.", true)
 	}
+	recurring := true
+	if recurringFlag != nil {
+		recurring = *recurringFlag
+	}
+	prompt = ai.JSTrim(prompt)
+	if prompt == "" {
+		return loopTextResult("Pass the prompt to run at each fire time.", true)
+	}
+	interval, ok := ParseLoopInterval(strings.TrimSpace(intervalText))
+	if !ok {
+		return loopTextResult(fmt.Sprintf("Invalid interval %q: use e.g. 5m, 2h or 1d, at least one minute.", intervalText), true)
+	}
+	job, err := opts.Scheduler.Add(interval, prompt, recurring, opts.MaxAge)
+	if err != nil {
+		return loopTextResult(err.Error(), true)
+	}
+	if !recurring {
+		return loopTextResult(fmt.Sprintf("Scheduled one-shot task %s (%s). It will fire once then delete itself.",
+			job.ID, job.HumanSchedule), false)
+	}
+	return loopTextResult(fmt.Sprintf("Scheduled recurring job %s (%s). Cancel it with action cancel.",
+		job.ID, job.HumanSchedule), false)
 }
 
-// cronDeleteTool cancels a job.
-func cronDeleteTool(opts LoopToolOptions) agent.AgentTool {
-	return agent.AgentTool{
-		Name:        "cron_delete",
-		Label:       "Cron Delete",
-		Description: "Cancel a scheduled prompt by its id.",
-		Parameters: json.RawMessage(`{"type":"object","properties":{` +
-			`"id":{"type":"string","description":"The id cron_create reported."}` +
-			`},"required":["id"],"additionalProperties":false}`),
-		Execute: func(_ context.Context, _ string, params json.RawMessage, _ func(agent.AgentToolResult)) (agent.AgentToolResult, error) {
-			var input struct {
-				ID string `json:"id"`
-			}
-			if err := json.Unmarshal(params, &input); err != nil {
-				return loopTextResult(err.Error(), true), nil
-			}
-			if opts.Scheduler == nil || !opts.Scheduler.Remove(strings.TrimSpace(input.ID)) {
-				return loopTextResult(fmt.Sprintf("No scheduled job with id %q.", input.ID), true), nil
-			}
-			return loopTextResult("Cancelled "+input.ID+".", false), nil
-		},
+// loopCancelAction removes one scheduled prompt.
+func loopCancelAction(opts LoopToolOptions, id string) agent.AgentToolResult {
+	id = strings.TrimSpace(id)
+	if opts.Scheduler == nil || !opts.Scheduler.Remove(id) {
+		return loopTextResult(fmt.Sprintf("No scheduled job with id %q.", id), true)
 	}
+	return loopTextResult("Cancelled "+id+".", false)
 }
 
-// loopListTool reports the session's scheduled prompts.
-func loopListTool(opts LoopToolOptions) agent.AgentTool {
-	return agent.AgentTool{
-		Name:        "cron_list",
-		Label:       "Cron List",
-		Description: "List the prompts scheduled in this session, with their schedule and next fire time.",
-		Parameters:  json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
-		Execute: func(_ context.Context, _ string, _ json.RawMessage, _ func(agent.AgentToolResult)) (agent.AgentToolResult, error) {
-			if opts.Scheduler == nil {
-				return loopTextResult("No scheduled jobs.", false), nil
-			}
-			jobs := opts.Scheduler.Jobs()
-			if len(jobs) == 0 {
-				return loopTextResult("No scheduled jobs.", false), nil
-			}
-			var lines []string
-			for _, job := range jobs {
-				kind := "recurring"
-				if !job.Recurring {
-					kind = "one-shot"
-				}
-				lines = append(lines, fmt.Sprintf("%s — %s (%s), next run %s: %s",
-					job.ID, job.HumanSchedule, kind, job.NextFire.Format(time.RFC3339), loopListedPrompt(job.Prompt)))
-			}
-			return loopTextResult(strings.Join(lines, "\n"), false), nil
-		},
+// loopListAction reports the session's scheduled prompts.
+func loopListAction(opts LoopToolOptions) agent.AgentToolResult {
+	if opts.Scheduler == nil {
+		return loopTextResult("No scheduled jobs.", false)
 	}
+	jobs := opts.Scheduler.Jobs()
+	if len(jobs) == 0 {
+		return loopTextResult("No scheduled jobs.", false)
+	}
+	var lines []string
+	for _, job := range jobs {
+		kind := "recurring"
+		if !job.Recurring {
+			kind = "one-shot"
+		}
+		lines = append(lines, fmt.Sprintf("%s — %s (%s), next run %s: %s",
+			job.ID, job.HumanSchedule, kind, job.NextFire.Format(time.RFC3339), loopListedPrompt(job.Prompt)))
+	}
+	return loopTextResult(strings.Join(lines, "\n"), false)
+}
+
+// loopPaceAction changes when the armed self-paced loop runs next.
+func loopPaceAction(opts LoopToolOptions, delaySeconds float64, prompt string) agent.AgentToolResult {
+	// Clamp in seconds before converting: a float past the int64 nanosecond
+	// range wraps negative in the Duration conversion.
+	seconds := min(max(delaySeconds, loopWakeupMinDelay.Seconds()), loopWakeupMaxDelay.Seconds())
+	delay := time.Duration(seconds * float64(time.Second))
+	if opts.OnWakeup != nil {
+		// A test seam still passes the prompt through.
+		prompt = ai.JSTrim(prompt)
+		if prompt == "" {
+			return loopTextResult("Pass the prompt the next run repeats.", true)
+		}
+		opts.OnWakeup(delay, prompt)
+	} else if opts.Scheduler != nil {
+		// Only the interval changes: the armed job holds the prompt, so a new job
+		// is not armed here (D568).
+		if !opts.Scheduler.SetWakeupDelay(delay) {
+			return loopTextResult("No self-paced loop is armed. Start one with /loop <prompt>.", true)
+		}
+	}
+	return loopTextResult(fmt.Sprintf("The loop resumes in %s.", humanDuration(delay)), false)
+}
+
+// loopStopAction ends the armed self-paced loop.
+func loopStopAction(opts LoopToolOptions) agent.AgentToolResult {
+	if opts.OnStop != nil {
+		opts.OnStop()
+	} else if opts.Scheduler != nil {
+		opts.Scheduler.ClearWakeup()
+	}
+	return loopTextResult("The loop has ended. No further wakeups will fire.", false)
 }
 
 // humanDuration renders a delay the way a person reads it.

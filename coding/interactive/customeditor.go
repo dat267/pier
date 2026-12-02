@@ -193,17 +193,17 @@ func (c *CustomEditor) actionOrder() []tui.Keybinding {
 
 // renderBottomBorder puts the counts of scheduled loops (D537) and backgrounded
 // calls (D538) in the lower divider, above the footer, which holds only the
-// context, the model and the directory. It gives way to the scroll indicator,
+// context, the model and the directory. A loop count reads "1 loop" / "2 loops". It gives way to the scroll indicator,
 // which says there is more of the draft below, and to a width too narrow for the
 // label.
 func (c *CustomEditor) renderBottomBorder(width int, hiddenLineCount int) string {
 	var parts []string
 	if c.LoopCount != nil {
-		parts = appendCount(parts, c.LoopCount(), "scheduled", "scheduled")
+		parts = appendCount(parts, c.LoopCount(), "loop", "loops")
 	}
 	if c.BackgroundCalls != nil {
-		// "N scheduled" and "N background" are the user's chosen labels: short
-		// enough to share the divider, the same word for one and many.
+		// "N loops" and "N background" are the user's chosen labels: short enough
+		// to share the divider.
 		parts = appendCount(parts, c.BackgroundCalls(), "background", "background")
 	}
 	if len(parts) == 0 || hiddenLineCount > 0 {

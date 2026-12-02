@@ -30,7 +30,7 @@ func TestLoopCommandArmsCronJob(t *testing.T) {
 	if len(jobs) != 1 {
 		t.Fatalf("jobs = %d, want 1", len(jobs))
 	}
-	if jobs[0].Prompt != "check the deploy" || jobs[0].Cron != "*/5 * * * *" {
+	if jobs[0].Prompt != "check the deploy" || jobs[0].Interval != 5*time.Minute {
 		t.Fatalf("job = %+v", jobs[0])
 	}
 	if status == "" {
@@ -118,12 +118,11 @@ func TestLoopCommandRejectsBadInput(t *testing.T) {
 		t.Fatal("an empty /loop was accepted")
 	}
 
-	// 30s and 90m are rounded now (TestLoopCommandSaysWhenItRounds); past 28
-	// days no cron day step can express the interval.
+	// A sub-minute interval has no meaning for a prompt schedule.
 	failure = ""
-	wiring.HandleLoopCommand("29d too slow")
+	wiring.HandleLoopCommand("30s too fast")
 	if failure == "" {
-		t.Fatal("a 29-day interval was accepted")
+		t.Fatal("a sub-minute interval was accepted")
 	}
 	if jobs := scheduler.Jobs(); len(jobs) != 0 {
 		t.Fatalf("a refused /loop scheduled %d jobs", len(jobs))
@@ -213,9 +212,9 @@ func TestLoopCommandListsAndStopsJobs(t *testing.T) {
 	}
 }
 
-// D537: an interval with uneven cron gaps is rounded, and the status says so,
-// so `/loop 45m` does not quietly fire at :00 and :45.
-func TestLoopCommandSaysWhenItRounds(t *testing.T) {
+// An interval runs at exactly what was typed: no cron step rounds it, and the
+// status reports it plainly.
+func TestLoopCommandUsesTheTypedInterval(t *testing.T) {
 	scheduler := coding.NewLoopScheduler(nil, nil)
 	defer scheduler.Stop()
 	var status string
@@ -224,19 +223,22 @@ func TestLoopCommandSaysWhenItRounds(t *testing.T) {
 		ShowStatus:    func(message string) { status = message },
 		ShowError:     func(message string) { t.Fatalf("unexpected error: %s", message) },
 	}
-	wiring.HandleLoopCommand("7m check the deploy")
-	if !strings.Contains(status, "Every 6 minutes") || !strings.Contains(status, "7m") {
-		t.Fatalf("a rounded interval must say what it became and from what: %q", status)
-	}
-	for input, want := range map[string]string{"30s fast": "; 30s rounded", "90m slow": "; 1h30m rounded"} {
+	for input, want := range map[string]time.Duration{
+		"7m check the deploy": 7 * time.Minute,
+		"90m slow":            90 * time.Minute,
+		"1d water the plants": 24 * time.Hour,
+	} {
 		wiring.HandleLoopCommand(input)
-		if !strings.Contains(status, want) {
-			t.Fatalf("%q: status %q lacks %q", input, status, want)
+		jobs := scheduler.Jobs()
+		if len(jobs) == 0 {
+			t.Fatalf("%q scheduled nothing", input)
 		}
-	}
-	wiring.HandleLoopCommand("5m check again")
-	if strings.Contains(status, "rounded") {
-		t.Fatalf("an even interval must not claim it was rounded: %q", status)
+		if got := jobs[len(jobs)-1].Interval; got != want {
+			t.Fatalf("%q scheduled every %v, want %v", input, got, want)
+		}
+		if !strings.Contains(status, "Every") {
+			t.Fatalf("%q: status %q does not name the schedule", input, status)
+		}
 	}
 }
 
@@ -253,18 +255,20 @@ func TestLoopListNamesTheDayOfALaterRun(t *testing.T) {
 	wiring.HandleLoopCommand("5m check the deploy")
 	wiring.HandleLoopCommand("1d water the plants")
 	wiring.HandleLoopCommand("7d send the report")
-	// A whole-day loop steps by calendar days, not by cron's day-of-month step.
+	// A whole-day loop steps by exactly that many days.
 	for _, job := range scheduler.Jobs() {
-		if want := map[string]int{"water the plants": 1, "send the report": 7}[job.Prompt]; job.EveryDays != want {
-			t.Fatalf("%q steps by %d days, want %d", job.Prompt, job.EveryDays, want)
+		want, known := map[string]time.Duration{"water the plants": 24 * time.Hour, "send the report": 7 * 24 * time.Hour}[job.Prompt]
+		if known && job.Interval != want {
+			t.Fatalf("%q steps by %v, want %v", job.Prompt, job.Interval, want)
 		}
 	}
-	// A job the agent scheduled with cron can run days away.
-	if _, err := scheduler.Add("0 9 1 * *", "pay the rent", true, 0); err != nil {
+	// A job the agent scheduled can run days away.
+	if _, err := scheduler.Add(30*24*time.Hour, "pay the rent", true, 0); err != nil {
 		t.Fatal(err)
 	}
 	wiring.HandleLoopCommand("list")
-	for _, want := range []string{"next 10:05 AM  check the deploy", "next tomorrow 12:00 AM  water the plants", "next tomorrow 12:00 AM  send the report", "next Tue Dec 1 9:00 AM  pay the rent"} {
+	// Intervals now fire from "now", so each next run is that far ahead.
+	for _, want := range []string{"next 10:05 AM  check the deploy", "next tomorrow 10:00 AM  water the plants", "next Wed Dec 2 10:00 AM  send the report", "next Fri Dec 25 10:00 AM  pay the rent"} {
 		if !strings.Contains(status, want) {
 			t.Fatalf("list lacks %q:\n%s", want, status)
 		}
@@ -280,7 +284,7 @@ func TestLoopListKeepsEachJobOnOneRow(t *testing.T) {
 	var status string
 	wiring := &CommandWiring{LoopScheduler: scheduler, OnLoopPrompt: func(string) {},
 		ShowStatus: func(message string) { status = message }, ShowError: func(string) {}}
-	if _, err := scheduler.Add("*/5 * * * *", "Check the deploy.\n\n1. Read the logs\n2. Report failures", true, 0); err != nil {
+	if _, err := scheduler.Add(5*time.Minute, "Check the deploy.\n\n1. Read the logs\n2. Report failures", true, 0); err != nil {
 		t.Fatal(err)
 	}
 	wiring.HandleLoopCommand("5m tidy up")
@@ -384,7 +388,7 @@ func TestLoopStopAllCountsInWords(t *testing.T) {
 		want string
 	}{{0, "No loops scheduled."}, {1, "Stopped 1 loop."}, {2, "Stopped 2 loops."}} {
 		for range tc.jobs {
-			if _, err := scheduler.Add("*/5 * * * *", "poll", true, 0); err != nil {
+			if _, err := scheduler.Add(5*time.Minute, "poll", true, 0); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -402,7 +406,7 @@ func TestLoopStopTakesSeveralIds(t *testing.T) {
 	scheduler := coding.NewLoopScheduler(nil, nil)
 	defer scheduler.Stop()
 	for range 3 {
-		if _, err := scheduler.Add("*/5 * * * *", "poll", true, 0); err != nil {
+		if _, err := scheduler.Add(5*time.Minute, "poll", true, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
