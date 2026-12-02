@@ -43,15 +43,15 @@ func TestCronToolsCreateAndDelete(t *testing.T) {
 	defer scheduler.Stop()
 	tools := LoopTools(LoopToolOptions{Scheduler: scheduler, MaxAge: 7 * 24 * time.Hour})
 
-	text, isError := callLoopTool(t, tools, "loop", `{"action":"schedule","interval":"5m","prompt":"poll the deploy"}`)
+	text, isError := callLoopTool(t, tools, "loop", `{"action":"every","interval":"5m","prompt":"poll the deploy"}`)
 	if isError {
-		t.Fatalf("loop schedule failed: %s", text)
+		t.Fatalf("loop every failed: %s", text)
 	}
 	if !strings.Contains(text, "Every 5 minutes") {
 		t.Fatalf("result did not report the schedule: %q", text)
 	}
 	jobs := scheduler.Jobs()
-	if len(jobs) != 1 || jobs[0].Prompt != "poll the deploy" || !jobs[0].Recurring {
+	if len(jobs) != 1 || jobs[0].Prompt != "poll the deploy" {
 		t.Fatalf("jobs = %+v, want one recurring job", jobs)
 	}
 
@@ -71,9 +71,9 @@ func TestCronCreateRejectsBadInput(t *testing.T) {
 	tools := LoopTools(LoopToolOptions{Scheduler: scheduler})
 
 	for _, params := range []string{
-		`{"action":"schedule","interval":"nope","prompt":"x"}`,
-		`{"action":"schedule","interval":"0s","prompt":"x"}`,
-		`{"action":"schedule","interval":"5m","prompt":"   "}`,
+		`{"action":"every","interval":"nope","prompt":"x"}`,
+		`{"action":"every","interval":"0s","prompt":"x"}`,
+		`{"action":"every","interval":"5m","prompt":"   "}`,
 	} {
 		text, isError := callLoopTool(t, tools, "loop", params)
 		if !isError {
@@ -82,7 +82,7 @@ func TestCronCreateRejectsBadInput(t *testing.T) {
 	}
 }
 
-// A one-shot schedule reports that it fires once, and list reports the jobs.
+// every reports the interval it scheduled, and list reports the jobs.
 func TestCronCreateOneShotAndList(t *testing.T) {
 	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, nil)
@@ -90,12 +90,16 @@ func TestCronCreateOneShotAndList(t *testing.T) {
 	tools := LoopTools(LoopToolOptions{Scheduler: scheduler})
 
 	text, isError := callLoopTool(t, tools, "loop",
-		`{"action":"schedule","interval":"30m","prompt":"remind me","recurring":false}`)
+		`{"action":"every","interval":"30m","prompt":"remind me"}`)
 	if isError {
-		t.Fatalf("loop schedule failed: %s", text)
+		t.Fatalf("loop every failed: %s", text)
 	}
-	if !strings.Contains(text, "one-shot") {
-		t.Fatalf("result did not say one-shot: %q", text)
+	if !strings.Contains(text, "Every 30 minutes") {
+		t.Fatalf("result did not name the interval: %q", text)
+	}
+	// A one-off is not expressible: every is the only scheduling action.
+	if text, isError := callLoopTool(t, tools, "loop", `{"action":"schedule","interval":"30m","prompt":"x"}`); !isError {
+		t.Fatalf("the removed one-off action was accepted: %q", text)
 	}
 	listed, isError := callLoopTool(t, tools, "loop", `{"action":"list"}`)
 	if isError || !strings.Contains(listed, "remind me") {
@@ -177,8 +181,8 @@ func TestScheduleWakeupChangesTheArmedLoopsInterval(t *testing.T) {
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, func(prompt string) { fired = append(fired, prompt) })
 	defer scheduler.Stop()
 	tools := LoopTools(LoopToolOptions{Scheduler: scheduler, MaxAge: time.Hour})
-	if _, isError := callLoopTool(t, tools, "loop", `{"action":"schedule","interval":"5m","prompt":"poll the deploy"}`); isError {
-		t.Fatal("loop schedule failed")
+	if _, isError := callLoopTool(t, tools, "loop", `{"action":"every","interval":"5m","prompt":"poll the deploy"}`); isError {
+		t.Fatal("loop every failed")
 	}
 
 	// Nothing is armed yet: the tool must say so instead of arming a job.
@@ -282,8 +286,8 @@ func TestCronListKeepsEachJobOnOneRow(t *testing.T) {
 	scheduler := NewLoopScheduler(func() time.Time { return time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC) }, nil)
 	defer scheduler.Stop()
 	tools := LoopTools(LoopToolOptions{Scheduler: scheduler, MaxAge: time.Hour})
-	if _, isError := callLoopTool(t, tools, "loop", `{"action":"schedule","interval":"5m","prompt":"check the deploy\n\n1. read the logs"}`); isError {
-		t.Fatal("loop schedule failed")
+	if _, isError := callLoopTool(t, tools, "loop", `{"action":"every","interval":"5m","prompt":"check the deploy\n\n1. read the logs"}`); isError {
+		t.Fatal("loop every failed")
 	}
 	if _, err := scheduler.SetWakeup(0, "watch the queue"); err != nil {
 		t.Fatal(err)

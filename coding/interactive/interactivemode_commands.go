@@ -917,7 +917,7 @@ func (w *CommandWiring) HandleLoopCommand(args string) {
 		w.showError("Scheduling is not available in this session.")
 		return
 	}
-	job, err := scheduler.Add(interval, prompt, true, w.LoopMaxAge)
+	job, err := scheduler.Add(interval, prompt, w.LoopMaxAge)
 	if err != nil {
 		w.showError(err.Error())
 		return
@@ -949,20 +949,20 @@ func (w *CommandWiring) listLoops() {
 	w.showStatus(strings.Join(lines, "\n"))
 }
 
-// loopBusyRetry is how soon a one-shot fire that met a busy agent is tried
+// loopBusyRetry is how soon a self-paced fire that met a busy agent is tried
 // again.
 const loopBusyRetry = 5 * time.Second
 
 // deliverLoopFire decides what a due /loop job does (D537). An idle agent gets
 // the prompt. A busy one (running or compacting) gets nothing in its message
-// queue: a recurring job skips this fire, since its next interval runs anyway,
-// and a one-shot (a self-paced loop's wakeup) is retried shortly, since skipping
-// it would end the loop.
+// queue: an interval job skips this fire, since its next interval runs anyway,
+// and the self-paced loop is retried shortly, since skipping it would end the
+// loop.
 func deliverLoopFire(job coding.LoopJob, busy bool, submit func(prompt string), retry func(job coding.LoopJob)) {
 	switch {
 	case !busy:
 		submit(job.Prompt)
-	case !job.Recurring:
+	case job.SelfPaced:
 		retry(job)
 	}
 }

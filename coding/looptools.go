@@ -115,25 +115,24 @@ func loopTool(opts LoopToolOptions) agent.AgentTool {
 	return agent.AgentTool{
 		Name:  "loop",
 		Label: "Loop",
-		Description: "Schedule prompts to run again later, and pace the self-paced loop the user began with /loop. " +
-			"Use action schedule for something at a set time or at fixed intervals, cancel to remove one by id, " +
-			"list to see them, pace to change when the self-paced loop runs next, and stop to end that loop.",
+		Description: "Repeat a prompt on an interval, and pace the self-paced loop the user began with /loop. " +
+			"Use action every for something to run repeatedly, cancel to remove one by id, list to see them, " +
+			"pace to change when the self-paced loop runs next, and stop to end that loop.",
 		Parameters: json.RawMessage(`{"type":"object","properties":{` +
-			`"action":{"type":"string","enum":["schedule","cancel","list","pace","stop"],` +
-			`"description":"schedule: add a scheduled prompt. cancel: remove one by id. list: show them. pace: set when the self-paced /loop runs next. stop: end the self-paced /loop."},` +
-			`"interval":{"type":"string","description":"schedule: how often to repeat, e.g. \"5m\", \"2h\", \"1d\". At least one minute."},` +
-			`"prompt":{"type":"string","description":"schedule: the prompt to run at each fire time."},` +
-			`"recurring":{"type":"boolean","description":"schedule: true (default) fires on every match until cancelled or expired; false fires once."},` +
+			`"action":{"type":"string","enum":["every","cancel","list","pace","stop"],` +
+			`"description":"every: repeat a prompt on an interval. cancel: remove one by id. list: show them. pace: set when the self-paced /loop runs next. stop: end the self-paced /loop."},` +
+			`"interval":{"type":"string","description":"every: how often to repeat, e.g. \"5m\", \"2h\", \"1d\". At least one minute."},` +
+			`"prompt":{"type":"string","description":"every: the prompt to run at each repetition."},` +
 			`"id":{"type":"string","description":"cancel: the id the schedule action reported."},` +
 			`"delay_seconds":{"type":"number","description":"pace: seconds before the next run of the self-paced loop, clamped to [60, 3600]."},` +
 			`"reason":{"type":"string","description":"pace: one short sentence on why this delay was chosen."}` +
 			`},"required":["action"],"additionalProperties":false}`),
 		Execute: func(_ context.Context, _ string, params json.RawMessage, _ func(agent.AgentToolResult)) (agent.AgentToolResult, error) {
 			var input struct {
-				Action       string  `json:"action"`
-				Interval     string  `json:"interval"`
-				Prompt       string  `json:"prompt"`
-				Recurring    *bool   `json:"recurring"`
+				Action   string `json:"action"`
+				Interval string `json:"interval"`
+				Prompt   string `json:"prompt"`
+
 				ID           string  `json:"id"`
 				DelaySeconds float64 `json:"delay_seconds"`
 				Reason       string  `json:"reason"`
@@ -142,8 +141,8 @@ func loopTool(opts LoopToolOptions) agent.AgentTool {
 				return loopTextResult(err.Error(), true), nil
 			}
 			switch strings.TrimSpace(input.Action) {
-			case "schedule":
-				return loopScheduleAction(opts, input.Interval, input.Prompt, input.Recurring), nil
+			case "every":
+				return loopEveryAction(opts, input.Interval, input.Prompt), nil
 			case "cancel":
 				return loopCancelAction(opts, input.ID), nil
 			case "list":
@@ -153,40 +152,34 @@ func loopTool(opts LoopToolOptions) agent.AgentTool {
 			case "stop":
 				return loopStopAction(opts), nil
 			case "":
-				return loopTextResult("Pass action: schedule, cancel, list, pace or stop.", true), nil
+				return loopTextResult("Pass action: every, cancel, list, pace or stop.", true), nil
 			default:
-				return loopTextResult(fmt.Sprintf("Unknown action %q: use schedule, cancel, list, pace or stop.", input.Action), true), nil
+				return loopTextResult(fmt.Sprintf("Unknown action %q: use every, cancel, list, pace or stop.", input.Action), true), nil
 			}
 		},
 	}
 }
 
-// loopScheduleAction arms a cron-scheduled prompt.
-func loopScheduleAction(opts LoopToolOptions, intervalText, prompt string, recurringFlag *bool) agent.AgentToolResult {
+// loopEveryAction repeats a prompt on an interval. There is no one-off form: a
+// schedule that runs once is what set_goal is for, and a job that deleted itself
+// after one fire was a second, unused shape in the same API.
+func loopEveryAction(opts LoopToolOptions, intervalText, prompt string) agent.AgentToolResult {
 	if opts.Scheduler == nil {
 		return loopTextResult("Scheduling is not available in this session.", true)
 	}
-	recurring := true
-	if recurringFlag != nil {
-		recurring = *recurringFlag
-	}
 	prompt = ai.JSTrim(prompt)
 	if prompt == "" {
-		return loopTextResult("Pass the prompt to run at each fire time.", true)
+		return loopTextResult("Pass the prompt to run at each repetition.", true)
 	}
 	interval, ok := ParseLoopInterval(strings.TrimSpace(intervalText))
 	if !ok {
 		return loopTextResult(fmt.Sprintf("Invalid interval %q: use e.g. 5m, 2h or 1d, at least one minute.", intervalText), true)
 	}
-	job, err := opts.Scheduler.Add(interval, prompt, recurring, opts.MaxAge)
+	job, err := opts.Scheduler.Add(interval, prompt, opts.MaxAge)
 	if err != nil {
 		return loopTextResult(err.Error(), true)
 	}
-	if !recurring {
-		return loopTextResult(fmt.Sprintf("Scheduled one-shot task %s (%s). It will fire once then delete itself.",
-			job.ID, job.HumanSchedule), false)
-	}
-	return loopTextResult(fmt.Sprintf("Scheduled recurring job %s (%s). Cancel it with action cancel.",
+	return loopTextResult(fmt.Sprintf("Scheduled job %s (%s). Cancel it with action cancel.",
 		job.ID, job.HumanSchedule), false)
 }
 
@@ -210,12 +203,8 @@ func loopListAction(opts LoopToolOptions) agent.AgentToolResult {
 	}
 	var lines []string
 	for _, job := range jobs {
-		kind := "recurring"
-		if !job.Recurring {
-			kind = "one-shot"
-		}
-		lines = append(lines, fmt.Sprintf("%s — %s (%s), next run %s: %s",
-			job.ID, job.HumanSchedule, kind, job.NextFire.Format(time.RFC3339), loopListedPrompt(job.Prompt)))
+		lines = append(lines, fmt.Sprintf("%s — %s, next run %s: %s",
+			job.ID, job.HumanSchedule, job.NextFire.Format(time.RFC3339), loopListedPrompt(job.Prompt)))
 	}
 	return loopTextResult(strings.Join(lines, "\n"), false)
 }

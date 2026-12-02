@@ -11,50 +11,29 @@ import (
 func TestLoopToolRenderers(t *testing.T) {
 	theme := newRendererTestTheme(t)
 
-	// schedule shows the action, the interval and the prompt, not the raw object.
+	// every shows the action, the interval and the prompt, not the raw object.
 	args, err := json.Marshal(map[string]any{
-		"action":    "schedule",
-		"interval":  "5m",
-		"prompt":    "Tell the user the current time using the bash `date` command. This is the /loop tick.",
-		"recurring": true,
+		"action":   "every",
+		"interval": "5m",
+		"prompt":   "Tell the user the current time using the bash `date` command. This is the /loop tick.",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	call := renderCall("loop", args, theme)
-	for _, want := range []string{"loop", "schedule", "interval=5m", "prompt="} {
+	for _, want := range []string{"loop", "every", "interval=5m", "prompt="} {
 		if !strings.Contains(call, want) {
-			t.Errorf("loop schedule call lacks %q:\n%s", want, call)
+			t.Errorf("loop every call lacks %q:\n%s", want, call)
 		}
 	}
 	flattened := strings.Join(strings.Fields(call), " ")
 	if !strings.Contains(flattened, "This is the /loop tick.") {
-		t.Errorf("loop schedule cut the prompt, but shell and MCP never truncate:\n%s", call)
+		t.Errorf("loop every cut the prompt, but shell and MCP never truncate:\n%s", call)
 	}
 	for _, unwanted := range []string{`"action"`, `{`, `}`} {
 		if strings.Contains(call, unwanted) {
-			t.Errorf("loop schedule call still shows raw JSON (%q):\n%s", unwanted, call)
+			t.Errorf("loop every call still shows raw JSON (%q):\n%s", unwanted, call)
 		}
-	}
-
-	// A one-shot job says so; a recurring one does not repeat the default.
-	once, err := json.Marshal(map[string]any{
-		"action": "schedule", "interval": "1d", "prompt": "remind me", "recurring": false,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := renderCall("loop", once, theme); !strings.Contains(got, "once") {
-		t.Errorf("a one-shot job is not labelled:\n%s", got)
-	}
-	recurring, err := json.Marshal(map[string]any{
-		"action": "schedule", "interval": "1d", "prompt": "remind me", "recurring": true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := renderCall("loop", recurring, theme); strings.Contains(got, "once") {
-		t.Errorf("a recurring job is labelled one-shot:\n%s", got)
 	}
 
 	// cancel names the job.
@@ -72,7 +51,7 @@ func TestLoopToolRenderers(t *testing.T) {
 	}
 	listed := &SortToolResultContent{Content: []ToolResultContent{{
 		Type: "text",
-		Text: "1 — Every 5 minutes (recurring), next run 2026-11-25T05:08:00+07:00: tell the time",
+		Text: "1 — Every 5 minutes, next run 2026-11-25T05:08:00+07:00: tell the time",
 	}}}
 	rows := renderResult("loop", listed, false, theme)
 	if !strings.Contains(rows, "Every 5 minutes") || !strings.Contains(rows, "tell the time") {

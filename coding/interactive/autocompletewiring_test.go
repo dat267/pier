@@ -420,7 +420,7 @@ func TestGoalCommandArgumentCompletions(t *testing.T) {
 func TestLoopCommandArgumentCompletions(t *testing.T) {
 	scheduler := coding.NewLoopScheduler(nil, nil)
 	defer scheduler.Stop()
-	job, err := scheduler.Add(5*time.Minute, "check the deploy", true, 0)
+	job, err := scheduler.Add(5*time.Minute, "check the deploy", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +460,7 @@ func TestLoopCommandArgumentCompletions(t *testing.T) {
 	}
 	// stop takes several ids: after one, the menu offers the others, not the
 	// ones already named.
-	second, err := scheduler.Add(10*time.Minute, "summarize the logs", true, 0)
+	second, err := scheduler.Add(10*time.Minute, "summarize the logs", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -263,7 +263,7 @@ func TestLoopListNamesTheDayOfALaterRun(t *testing.T) {
 		}
 	}
 	// A job the agent scheduled can run days away.
-	if _, err := scheduler.Add(30*24*time.Hour, "pay the rent", true, 0); err != nil {
+	if _, err := scheduler.Add(30*24*time.Hour, "pay the rent", 0); err != nil {
 		t.Fatal(err)
 	}
 	wiring.HandleLoopCommand("list")
@@ -284,7 +284,7 @@ func TestLoopListKeepsEachJobOnOneRow(t *testing.T) {
 	var status string
 	wiring := &CommandWiring{LoopScheduler: scheduler, OnLoopPrompt: func(string) {},
 		ShowStatus: func(message string) { status = message }, ShowError: func(string) {}}
-	if _, err := scheduler.Add(5*time.Minute, "Check the deploy.\n\n1. Read the logs\n2. Report failures", true, 0); err != nil {
+	if _, err := scheduler.Add(5*time.Minute, "Check the deploy.\n\n1. Read the logs\n2. Report failures", 0); err != nil {
 		t.Fatal(err)
 	}
 	wiring.HandleLoopCommand("5m tidy up")
@@ -331,7 +331,7 @@ func TestLoopCommandSaysWhenTheFirstRunWaits(t *testing.T) {
 			t.Fatalf("a busy start submitted %q into the message queue", submitted)
 		}
 		jobs := scheduler.Jobs()
-		if len(jobs) != 1 || jobs[0].Recurring || jobs[0].Prompt != coding.LoopSelfPacedPrompt("check the deploy") {
+		if len(jobs) != 1 || !jobs[0].SelfPaced || jobs[0].Prompt != coding.LoopSelfPacedPrompt("check the deploy") {
 			t.Fatalf("a busy start scheduled %+v, want one wakeup for the noted prompt", jobs)
 		}
 		if !strings.Contains(status, "once the agent is idle") {
@@ -346,13 +346,13 @@ func TestLoopCommandSaysWhenTheFirstRunWaits(t *testing.T) {
 	}
 }
 
-// D537: a fire never enters the message queue while the agent works. A
-// recurring job's fire is skipped (its next interval runs as usual); a one-shot,
-// such as a self-paced loop's wakeup, is retried shortly, since skipping it would
-// end the loop; an idle agent gets the prompt at once.
+// D537: a fire never enters the message queue while the agent works. An interval
+// job's fire is skipped (its next interval runs as usual); the self-paced loop is
+// retried shortly, since skipping it would end the loop; an idle agent gets the
+// prompt at once.
 func TestLoopFireWaitsForAnIdleAgent(t *testing.T) {
-	recurring := coding.LoopJob{Prompt: "poll", Recurring: true}
-	once := coding.LoopJob{Prompt: "resume the loop"}
+	recurring := coding.LoopJob{Prompt: "poll"}
+	once := coding.LoopJob{Prompt: "resume the loop", SelfPaced: true}
 	for _, tc := range []struct {
 		job       coding.LoopJob
 		busy      bool
@@ -388,7 +388,7 @@ func TestLoopStopAllCountsInWords(t *testing.T) {
 		want string
 	}{{0, "No loops scheduled."}, {1, "Stopped 1 loop."}, {2, "Stopped 2 loops."}} {
 		for range tc.jobs {
-			if _, err := scheduler.Add(5*time.Minute, "poll", true, 0); err != nil {
+			if _, err := scheduler.Add(5*time.Minute, "poll", 0); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -406,7 +406,7 @@ func TestLoopStopTakesSeveralIds(t *testing.T) {
 	scheduler := coding.NewLoopScheduler(nil, nil)
 	defer scheduler.Stop()
 	for range 3 {
-		if _, err := scheduler.Add(5*time.Minute, "poll", true, 0); err != nil {
+		if _, err := scheduler.Add(5*time.Minute, "poll", 0); err != nil {
 			t.Fatal(err)
 		}
 	}

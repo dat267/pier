@@ -10076,10 +10076,18 @@ No upstream counterpart: these tools are pier-only.
 The feature had four tools (`schedule_wakeup`, `cron_create`, `cron_delete`,
 `cron_list`) whose names said nothing to a model that had never seen them, and
 the cron ones took an expression the model had to construct. They are now one
-tool with an `action`: `schedule` (recurring, every `interval`, or once),
-`cancel`, `list`, `pace` (when the self-paced `/loop` runs next) and `stop`. The
-parameters are `action`, `interval` (`5m`, `2h`, `1d`), `prompt`, `recurring`,
-`id`, `delay_seconds` and `reason`, all optional but the action.
+tool with an `action`: `every` (repeat on an `interval`), `cancel`, `list`,
+`pace` (when the self-paced `/loop` runs next) and `stop`. The parameters are
+`action`, `interval` (`5m`, `2h`, `1d`), `prompt`, `id`, `delay_seconds` and
+`reason`, all optional but the action.
+
+A one-off is not expressible. `LoopJob.Recurring` and `Add`'s `recurring`
+argument are gone, and `every` has no `recurring` field: a schedule that should
+run once is a goal, not a loop, and keeping a second shape in the same tool only
+made the model pick between two similar words. Consequently every job stays
+armed after its fire, so `Postpone` retimes the one already there, and a busy
+`/loop` retries only the self-paced job (`job.SelfPaced`) rather than every
+job that is not `Recurring`.
 
 Intervals are exact. The cron layer (`coding/cron.go`, `ParseCron`,
 `HumanCronSchedule`, `LoopCronForInterval`, `AddEveryDays`) is deleted: it

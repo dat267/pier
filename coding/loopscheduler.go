@@ -13,18 +13,16 @@ import (
 	"time"
 )
 
-// LoopJob is one scheduled prompt. A recurring job fires every Interval until it
-// is cancelled or reaches its maximum age; a one-shot job fires once and deletes
-// itself.
+// LoopJob is one scheduled prompt. It fires every Interval until it is cancelled
+// or reaches its maximum age; there are no one-off jobs, so a schedule that
+// should not repeat is not expressible.
 type LoopJob struct {
 	ID     string
 	Prompt string
-	// Interval is how long after each fire the next one is due. A one-shot job
-	// has none.
+	// Interval is how long after each fire the next one is due.
 	Interval time.Duration
 	// HumanSchedule is the label the tools report for Interval.
 	HumanSchedule string
-	Recurring     bool
 	CreatedAt     time.Time
 	LastFiredAt   time.Time
 	// NextFire is when this job is next due.
@@ -81,7 +79,7 @@ type LoopScheduler struct {
 	// wakeupID names the self-paced loop's pending wakeup, "" when none.
 	wakeupID string
 	// fire, when set, receives each due job instead of enqueue receiving its
-	// prompt, so the host can tell a recurring job from a one-shot (D537).
+	// prompt, so the host can retry one whose delivery met a busy agent (D537).
 	fire func(job LoopJob)
 
 	// scheduleNudge wakes the timer loop when the job set changes.
@@ -143,7 +141,7 @@ const minLoopInterval = time.Minute
 
 // Add schedules a prompt every interval. A non-positive or sub-minute interval
 // is an error, as is a job past the cap.
-func (s *LoopScheduler) Add(interval time.Duration, prompt string, recurring bool, maxAge time.Duration) (LoopJob, error) {
+func (s *LoopScheduler) Add(interval time.Duration, prompt string, maxAge time.Duration) (LoopJob, error) {
 	if interval < minLoopInterval {
 		return LoopJob{}, errLoopInterval(interval)
 	}
@@ -162,7 +160,6 @@ func (s *LoopScheduler) Add(interval time.Duration, prompt string, recurring boo
 		Prompt:        prompt,
 		Interval:      interval,
 		HumanSchedule: "Every " + humanDuration(interval),
-		Recurring:     recurring,
 		CreatedAt:     now,
 		NextFire:      now.Add(interval),
 		MaxAge:        maxAge,
@@ -295,8 +292,8 @@ func (s *LoopScheduler) SetFire(fire func(job LoopJob)) {
 
 // Postpone puts a fired job back, due again after delay, under its own id: a fire
 // the host could not deliver yet (the agent was busy, D537) stays scheduled and
-// listed. A self-paced job is still armed after its fire, so it is pushed back in
-// place; one the loop already stopped, or a stopped scheduler, is not revived.
+// listed. The job is still armed after its fire, so it is pushed back in place;
+// one the loop already stopped, or a stopped scheduler, is not revived.
 func (s *LoopScheduler) Postpone(job LoopJob, delay time.Duration) bool {
 	now := s.now()
 	s.mu.Lock()
@@ -306,12 +303,8 @@ func (s *LoopScheduler) Postpone(job LoopJob, delay time.Duration) bool {
 	}
 	for _, existing := range s.jobs {
 		if existing.ID == job.ID {
-			// A self-paced job is still armed after it fires, so a busy delivery
-			// retries it in place rather than adding a second copy (D568).
-			if !existing.SelfPaced {
-				return false
-			}
-			now := s.now()
+			// Every job stays armed after its fire, so a busy delivery retries the
+			// one already there rather than adding a second copy.
 			existing.NextFire = now.Add(delay)
 			s.wake()
 			return true
@@ -445,11 +438,8 @@ func (s *LoopScheduler) fireDue() {
 			kept = append(kept, job)
 			continue
 		}
-		// A one-shot job is done after one fire. A recurring job advances to its
-		// next match and ends once that match falls past its maximum age.
-		if !job.Recurring {
-			continue
-		}
+		// A job advances by its interval and ends once the next run falls past
+		// its maximum age.
 		// Advance from whichever is later, the last fire or now. A wake-up can
 		// arrive long after the job was due (a suspended machine, or a timer that
 		// could not run), and one interval past the last fire leaves the job still

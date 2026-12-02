@@ -55,7 +55,7 @@ func TestLoopFeatureToggleEnablesAndDisables(t *testing.T) {
 	if !hasTool("loop") || !active("loop") {
 		t.Fatal("the scheduling tools were not registered at startup")
 	}
-	if _, err := scheduler.Add(5*time.Minute, "poll", true, 0); err != nil {
+	if _, err := scheduler.Add(5*time.Minute, "poll", 0); err != nil {
 		t.Fatalf("Add: %v", err)
 	}
 
@@ -119,7 +119,7 @@ func TestAdoptLoopSchedulerRewiresRegisteredTools(t *testing.T) {
 
 	session.AdoptLoopScheduler(second, LoopRecurringMaxAge)
 	// A job on the scheduler the session now holds.
-	job, err := second.Add(time.Minute, "tick", true, 0)
+	job, err := second.Add(time.Minute, "tick", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestAdoptLoopSchedulerDrainsTheOutgoingOne(t *testing.T) {
 	defer first.Stop()
 	second := NewLoopScheduler(nil, nil)
 	defer second.Stop()
-	stale, err := first.Add(time.Minute, "stale", true, 0)
+	stale, err := first.Add(time.Minute, "stale", 0)
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
@@ -192,7 +192,7 @@ func TestAdoptLoopSchedulerDrainsTheOutgoingOne(t *testing.T) {
 		t.Fatalf("adopting left %d jobs on the outgoing scheduler", got)
 	}
 	// And the tool acts on the new one: a job it can see, it can cancel.
-	job, err := second.Add(time.Minute, "live", true, 0)
+	job, err := second.Add(time.Minute, "live", 0)
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}

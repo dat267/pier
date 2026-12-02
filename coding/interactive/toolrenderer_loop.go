@@ -23,19 +23,10 @@ var loopRenderers = ToolRenderers{
 		title := theme.Fg("toolTitle", theme.Bold("loop"))
 		summary := ""
 		switch action {
-		case "schedule":
+		case "every":
 			interval, _ := argString(argsMap, "interval")
 			prompt, _ := argString(argsMap, "prompt")
-			recurring := true
-			if value, ok := argsMap["recurring"].(bool); ok {
-				recurring = value
-			}
-			parts := []string{"interval=" + interval}
-			if !recurring {
-				parts = append(parts, "once")
-			}
-			parts = append(parts, "prompt="+singleLine(prompt))
-			summary = strings.Join(parts, " ")
+			summary = strings.Join([]string{"interval=" + interval, "prompt=" + singleLine(prompt)}, " ")
 		case "cancel":
 			id, _ := argString(argsMap, "id")
 			summary = "job " + id
@@ -78,7 +69,7 @@ func compactJobRow(row string) string {
 	if trimmed == "" {
 		return ""
 	}
-	// "<id> — <schedule> (<kind>), next run <time>: <prompt>"
+	// "<id> — <schedule>, next run <time>: <prompt>"
 	if at := strings.Index(trimmed, ", next run "); at >= 0 {
 		rest := trimmed[at:]
 		if colon := strings.Index(rest, ": "); colon >= 0 {
