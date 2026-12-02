@@ -399,10 +399,11 @@ func (s *LoopScheduler) fireDue() {
 	}
 }
 
-// ParseLoopInput splits `/loop [interval] <prompt>` the way the command does: a
-// leading `5m`/`2h` token, else a trailing `every 20m`/`every 5 minutes` clause,
-// else no interval at all, in which case the whole input is the prompt and the
-// loop self-paces. It reports the interval (zero when none) and the prompt.
+// ParseLoopInput splits `/loop start [interval] <prompt>` the way the command
+// does: a leading `5m`/`2h` token, else a trailing `every 20m`/`every 5 minutes`
+// clause, else no interval at all, in which case the whole input is the prompt
+// and the loop self-paces. It reports the interval (zero when none) and the
+// prompt.
 //
 // Examples: `5m /babysit-prs` gives 5m and `/babysit-prs`; `check the deploy
 // every 20m` gives 20m and `check the deploy`; `check every PR` has no interval

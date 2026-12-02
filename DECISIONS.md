@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D578)
+# Deliberate divergences from pi (D1–D579)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10348,3 +10348,17 @@ one of them.
 Tests: `TestAppHidesAPausedLoopFromTheDivider`,
 `TestEditorLowerDividerCountsBackgroundCalls`,
 `TestLoopSchedulerPauseAndResume`.
+
+### D579
+
+**A bare `/loop` takes no parameter and reports the loop.**
+
+`/loop` began as `/loop [interval] <prompt>`, so its argument hint read
+`[interval] <prompt> | list | stop [id…]` and a bare `/loop` was a usage error.
+After D577 the parameterless command has nothing to say about arguments: it
+reports the loop, the way a bare `/goal` reports the goal. The hint now reads
+`start|pause|resume|status`, and `/loop <anything else>` is still a usage error,
+so an unrecognised first word is never guessed to be a prompt.
+
+Tests: `TestLoopCommandStartsPausesResumesAndShows`,
+`TestLoopUsageNamesTheSubcommands`, `TestLoopCommandRejectsBadInput`.

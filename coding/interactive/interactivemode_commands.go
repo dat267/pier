@@ -854,11 +854,12 @@ func (w *CommandWiring) HandleGoalCommand(args string) {
 	}
 }
 
-// HandleLoopCommand runs `/loop start|pause|resume|status`. `start` arms the
+// HandleLoopCommand runs `/loop [start|pause|resume|status]`. `start` arms the
 // session's one loop, replacing the one that is running or paused; `pause` stops
 // it firing without losing its prompt; `resume` re-arms it; `status` describes
-// it. A prompt is only ever read after `start`, so a word that happens to match a
-// subcommand cannot turn a prompt into a command.
+// it, and is what a bare `/loop` runs, since the base command takes no
+// parameter. A prompt is only ever read after `start`, so a word that happens to
+// match a subcommand cannot turn a prompt into a command.
 func (w *CommandWiring) HandleLoopCommand(args string) {
 	// A disabled feature reports itself rather than silently doing nothing: the
 	// row that turned it off is in /features, which is one keystroke away.
@@ -867,6 +868,10 @@ func (w *CommandWiring) HandleLoopCommand(args string) {
 		return
 	}
 	subcommand, rest, _ := strings.Cut(strings.TrimSpace(args), " ")
+	if strings.TrimSpace(args) == "" {
+		w.showLoopStatus()
+		return
+	}
 	rest = strings.TrimSpace(rest)
 	// pause, resume and status take nothing else: silently ignoring trailing
 	// text would hide a mistyped prompt.

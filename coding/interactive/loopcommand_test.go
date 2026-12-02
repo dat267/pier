@@ -101,7 +101,7 @@ func TestLoopCommandSelfPacedRunsOnceThenReArms(t *testing.T) {
 	}
 }
 
-// An empty prompt and an out-of-range interval are reported, not ignored.
+// A start with no prompt and an out-of-range interval are reported, not ignored.
 func TestLoopCommandRejectsBadInput(t *testing.T) {
 	scheduler := coding.NewLoopScheduler(nil, nil)
 	defer scheduler.Stop()
@@ -113,9 +113,9 @@ func TestLoopCommandRejectsBadInput(t *testing.T) {
 	}
 
 	failure = ""
-	wiring.HandleLoopCommand("")
+	wiring.HandleLoopCommand("start")
 	if failure == "" {
-		t.Fatal("an empty /loop was accepted")
+		t.Fatal("a start with no prompt was accepted")
 	}
 
 	// A sub-minute interval has no meaning for a prompt schedule.
@@ -175,6 +175,11 @@ func TestLoopCommandStartsPausesResumesAndShows(t *testing.T) {
 		ShowError:     func(message string) { failure = message },
 	}
 
+	// A bare /loop takes no parameter: it reports the loop, like a bare /goal.
+	wiring.HandleLoopCommand("")
+	if status != "No loop is running." {
+		t.Fatalf("a bare /loop with no loop = %q", status)
+	}
 	wiring.HandleLoopCommand("status")
 	if status != "No loop is running." {
 		t.Fatalf("status with no loop = %q", status)
@@ -496,7 +501,7 @@ func TestLoopUsageNamesTheSubcommands(t *testing.T) {
 	wiring := &CommandWiring{LoopScheduler: coding.NewLoopScheduler(nil, nil), Session: &commandTestSession{},
 		ShowStatus: func(string) {}, ShowError: func(message string) { errText = message }}
 	defer wiring.LoopScheduler.Stop()
-	for _, args := range []string{"", "   ", "5m check the deploy", "start", "stop"} {
+	for _, args := range []string{"5m check the deploy", "start", "stop", "pause now"} {
 		errText = ""
 		wiring.HandleLoopCommand(args)
 		if errText != loopUsage {
