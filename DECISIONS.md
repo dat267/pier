@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D574)
+# Deliberate divergences from pi (D1–D575)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10259,3 +10259,24 @@ would also resolve to the expected one, or rejects one it would accept, and the
 check it serves reports a paste error rather than authorizing anything.
 
 Tests: `TestOriginNormalizes`.
+
+### D575
+
+**A radix literal past 64 bits is still a finite number, as it is upstream.**
+
+`jsnum.Number` handles `0x`/`0b`/`0o` strings with `strconv.ParseUint`, which
+reports an overflow past 64 bits, so a longer literal came back unusable where
+`Number()` gives a finite value: `Number("0x1FFFFFFFFFFFFFFFF")` is 2^64 and
+`Number("0x" + "f"*40)` is 1.461501637330903e48. The digits now accumulate in a
+`big.Int` when `ParseUint` overflows, and one correctly rounded `big.Float`
+conversion gives the same double Node does; the ordinary path keeps the
+allocation-free `ParseUint`. The fallback accepts digits only, because
+`big.Int.SetString` would also take a sign and `Number("0x+10")` is NaN upstream.
+
+A differential run over 66 literals against `Number()` in Node now differs only on
+the non-finite values, which `Finite` rejects on purpose
+(`TestNumberRejectsInfinitiesLikeIsFinite`): `"Infinity"`, `"-Infinity"` and
+`"1e400"` are `ok=false` here, so a caller's `|| default` applies instead of an
+infinite timeout or expiry.
+
+Tests: `TestNumberMatchesJavaScriptCoercion`.

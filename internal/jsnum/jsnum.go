@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"math/big"
 	"slices"
 	"strconv"
 	"strings"
@@ -76,10 +77,22 @@ func Number(value any) (float64, bool) {
 			}
 			if base != 0 {
 				integer, err := strconv.ParseUint(text[2:], base, 64)
-				if err != nil {
+				if err == nil {
+					return float64(integer), true
+				}
+				// A literal past 64 bits is still a finite number upstream, so the
+				// digits are accumulated beyond uint64 and rounded once, the way the
+				// parser rounds any long decimal (Number("0x" + "f"*40) is
+				// 1.461501637330903e48). Only the overflow path pays for big.Int.
+				if !isRadixDigits(text[2:], base) {
 					return 0, false
 				}
-				return float64(integer), true
+				digits, ok := new(big.Int).SetString(text[2:], base)
+				if !ok {
+					return 0, false
+				}
+				number, _ := new(big.Float).SetInt(digits).Float64()
+				return Finite(number)
 			}
 		}
 		number, err := strconv.ParseFloat(text, 64)
@@ -102,6 +115,30 @@ func Number(value any) (float64, bool) {
 		return 0, false
 	}
 	return 0, false
+}
+
+// isRadixDigits reports a run of digits valid in base, which a radix literal
+// permits and nothing else: big.Int.SetString would also take a sign, and
+// Number("0x+10") is NaN upstream.
+func isRadixDigits(text string, base int) bool {
+	for index := 0; index < len(text); index++ {
+		c := text[index]
+		var value int
+		switch {
+		case c >= '0' && c <= '9':
+			value = int(c - '0')
+		case c >= 'a' && c <= 'f':
+			value = int(c-'a') + 10
+		case c >= 'A' && c <= 'F':
+			value = int(c-'A') + 10
+		default:
+			return false
+		}
+		if value >= base {
+			return false
+		}
+	}
+	return true
 }
 
 // ToInt converts a JavaScript number to int, truncating toward zero. A value

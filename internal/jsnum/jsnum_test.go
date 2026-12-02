@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 	"unicode"
@@ -41,6 +42,20 @@ func TestNumberMatchesJavaScriptCoercion(t *testing.T) {
 		{"binary prefix only", "0b", 0, false},
 		{"octal prefix only", "0o", 0, false},
 		{"hex zero", "0x0", 0, true},
+		// A radix literal past 64 bits is still a finite number upstream:
+		// Number("0x1FFFFFFFFFFFFFFFF") is 2^64, and 40 f digits round to the
+		// double 1.461501637330903e48. ParseUint reports an overflow for both, so
+		// the digits fall back to a correctly rounded value instead of NaN.
+		{"hex past 64 bits", "0x1FFFFFFFFFFFFFFFF", math.Float64frombits(0x4400000000000000), true},
+		{"hex past 64 bits, rounded", "0x" + strings.Repeat("f", 40), math.Float64frombits(0x49f0000000000000), true},
+		{"binary past 64 bits", "0b" + strings.Repeat("1", 65), math.Float64frombits(0x4400000000000000), true},
+		// A radix literal takes digits only: the sign and the space make it NaN
+		// upstream, so the big.Int fallback must not accept what SetString would.
+		{"hex signed overflow path", "0x+10", 0, false},
+		{"hex negative overflow path", "0x-10", 0, false},
+		{"octal signed", "0o+7", 0, false},
+		{"binary spaced", "0b 1", 0, false},
+		{"octal past 64 bits", "0o" + strings.Repeat("7", 30), math.Float64frombits(0x4590000000000000), true},
 		{"empty array", []any{}, 0, true},
 		{"single element array", []any{float64(7)}, 7, true},
 		{"nested array", []any{[]any{"8"}}, 8, true},
