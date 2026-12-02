@@ -729,6 +729,13 @@ func scanSkillTree(rootDir string, source string) map[string]*skillScanDir {
 	}
 
 	scans := map[string]*skillScanDir{}
+	// visited holds the identity of every directory this walk has scanned. A
+	// symlink may point back at an ancestor (a checked-out collection with a
+	// relative link does), and following it would walk the same subtree again
+	// for as long as the link resolves: the pinned reference recurses without a
+	// guard and never returns (D585). Identity rather than the path name is what
+	// catches it, because the link spells the same directory differently.
+	visited := map[string]bool{skillDirIdentity(rootDir): true}
 	jobs := make(chan scanJob)
 	results := make(chan scanResult)
 	for range skillScanConcurrency {
@@ -757,15 +764,43 @@ func scanSkillTree(rootDir string, source string) map[string]*skillScanDir {
 		case result := <-results:
 			scans[result.dir] = result.scan
 			active--
+			kept := result.scan.items[:0]
 			for _, item := range result.scan.items {
-				if item.subdir != "" {
-					queue = append(queue, scanJob{dir: item.subdir, inheritedRules: result.scan.rules})
+				if item.subdir == "" {
+					kept = append(kept, item)
+					continue
 				}
+				identity := skillDirIdentity(item.subdir)
+				if visited[identity] {
+					// Already scanned: drop the entry entirely so the assembly
+					// pass does not descend into it either.
+					continue
+				}
+				visited[identity] = true
+				kept = append(kept, item)
+				queue = append(queue, scanJob{dir: item.subdir, inheritedRules: result.scan.rules})
 			}
+			result.scan.items = kept
 		}
 	}
 	close(jobs)
 	return scans
+}
+
+// skillDirIdentity names the directory a path resolves to, so two spellings of
+// the same directory (a real path and a symlink to it) share one identity. The
+// device/inode pair is exact where the platform exposes it; the resolved path is
+// the fallback for the platforms that do not.
+func skillDirIdentity(path string) string {
+	if info, err := os.Stat(path); err == nil {
+		if dev, ino := statDeviceInode(info); dev != 0 || ino != 0 {
+			return fmt.Sprintf("%d:%d", dev, ino)
+		}
+	}
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
+	}
+	return path
 }
 
 // skillIgnoreRule is one parsed ignore-file line.

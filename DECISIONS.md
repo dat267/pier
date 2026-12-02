@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D584)
+# Deliberate divergences from pi (D1–D585)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10475,3 +10475,28 @@ its other handlers, and `validateWiring` does not require it: a headless wiring
 in a test has no scheduler, and an unset seam is a no-op.
 
 Test: `TestKeyWiringEscapePausesTheLoop`, `TestAppEscapePausesTheArmedLoop`.
+
+### D585
+
+**A skills walk visits each directory once, so a symlink cycle cannot hang it.**
+
+Reference: pi v1.7.0 (fb0fe823) `core/skills.ts` `loadSkillsFromDirInternal`
+recurses into every directory entry that `statSync` calls a directory, with no
+visited set.
+
+A skill collection with a relative symlink that resolves to one of its own
+ancestors (`skills/a/up -> ..`) makes the reference walk that subtree forever:
+`loadSkillsFromDir` on such a tree was still running after 20 seconds, and it
+would freeze session creation, because skills are one of the four concurrent boot
+passes. The port scans directories on a bounded pool, and that pool queued each
+repeated directory again: 41 copies of a two-skill tree in a 10-second budget
+before the fix.
+
+`scanSkillTree` now keeps a `visited` set keyed by directory identity
+(`statDeviceInode`, falling back to `filepath.EvalSymlinks` where the platform
+exposes no inode) rather than by path, because a link names the same directory
+differently. A repeated directory is dropped from the parent's entries before the
+queue is filled, so both the scan and the assembly pass stop there, and a
+legitimate symlink to a different directory is still followed.
+
+Test: `TestLoadSkillsFromDirStopsAtASymlinkCycle`.

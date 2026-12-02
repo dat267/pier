@@ -227,6 +227,40 @@ func TestLoadSkillsFromDirFollowsDirectorySymlinks(t *testing.T) {
 	}
 }
 
+// D585: a skill directory that links back to one of its own ancestors must not
+// hang the walk. The pinned reference recurses without a guard and never returns
+// on such a tree (measured: `loadSkillsFromDir` on `a/up -> ..` still running
+// after 20s), which would freeze session creation on a checked-out skill
+// collection that contains one. The port walks each directory once by its
+// device/inode pair instead, so the cycle costs one read and the skills above it
+// still load.
+func TestLoadSkillsFromDirStopsAtASymlinkCycle(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows symlink creation may require elevated privileges")
+	}
+	root := t.TempDir()
+	writeSkill(t, root, "top", "above the cycle")
+	if err := os.MkdirAll(filepath.Join(root, "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeSkill(t, filepath.Join(root, "a"), "inner", "inside the cycle")
+	// a/up resolves to root through its parent, so root is its own ancestor.
+	if err := os.Symlink("..", filepath.Join(root, "a", "up")); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan LoadSkillsResult, 1)
+	go func() { done <- LoadSkillsFromDir(root) }()
+	select {
+	case result := <-done:
+		if got := strings.Join(skillNames(result), ","); got != "inner,top" {
+			t.Fatalf("skills = %q, want inner,top", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the walk did not finish: a symlink cycle made it recurse forever")
+	}
+}
+
 // TestLoadSkillsFromDirRootSkillShortCircuits pins the one-skill-per-root rule:
 // a root SKILL.md returns just that skill and the walk does not descend.
 func TestLoadSkillsFromDirRootSkillShortCircuits(t *testing.T) {
