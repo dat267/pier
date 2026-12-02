@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D594)
+# Deliberate divergences from pi (D1–D595)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10746,3 +10746,26 @@ hit), and 3,261 differential cases against the pinned `toolPatternRegExp` agree.
 Tests: `TestToolNameMatchesPatternDoesNotLetAStarSpanALineBreak`,
 `TestMcpToolExposurePatternCannotSpanALineBreak`, and the
 `BenchmarkMatchesAnyToolPattern` note in the same file.
+
+### D595
+
+**A SigV4 canonical header value collapses JavaScript whitespace.**
+
+Reference: pi v1.7.0 (`fb0fe823`) signs Bedrock through the AWS SDK, whose
+`@smithy/signature-v4` canonicalizes each header value with
+`value.trim().replace(/\s+/g, " ")`. A JavaScript `\s` (`jsnum.Whitespace`)
+contains U+FEFF and does not contain U+0085 (NEL); Go's `strings.Fields` uses the
+Unicode space set, which is the other way round, so pier's
+`canonicalAWSHeaderValue` proved the wrong bytes for either character: a header
+carrying a BOM kept it where the reference collapses it to a space, and one
+carrying a NEL had it replaced where the reference keeps it.
+
+Both make the signature differ from the one AWS recomputes, so a request with
+such a header in `models.json` is rejected with `SignatureDoesNotMatch` while the
+reference succeeds. The value now splits on `jsnum.Whitespace`.
+
+Verified against `@smithy/signature-v4` from `./pi/node_modules`: 18 header-value
+shapes (spaces, tab, VT, FF, NBSP, U+2000, U+3000, U+2028/U+2029, U+202F,
+U+205F, U+200B, U+180E, BOM, NEL, empty and all-space) now sign byte-identically.
+
+Tests: `TestCanonicalAWSHeaderValueUsesJavaScriptWhitespace`.

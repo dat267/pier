@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/dat267/pier/internal/jsnum"
 )
 
 // AWS Signature Version 4 signing for the Bedrock Converse API. The AWS SDK
@@ -155,8 +157,14 @@ func canonicalAWSPath(path string) string {
 // canonicalAWSHeaderValue trims a header value and collapses each run of
 // whitespace to one space, as the AWS SDK does before signing
 // (@smithy/signature-v4: `value.trim().replace(/\s+/g, " ")`).
+//
+// The whitespace set is JavaScript's `\s` (jsnum.Whitespace), not the Unicode
+// space set strings.Fields uses: `\s` holds U+FEFF and does not hold U+0085,
+// where Unicode space is the other way round. Signing the wrong bytes makes the
+// server reject a request whose header carries either character (D595).
 func canonicalAWSHeaderValue(value string) string {
-	return strings.Join(strings.Fields(value), " ")
+	fields := strings.FieldsFunc(value, jsnum.Whitespace)
+	return strings.Join(fields, " ")
 }
 
 // deriveAWSSigningKey derives the SigV4 signing key.
