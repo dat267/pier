@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D599)
+# Deliberate divergences from pi (D1–D600)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10886,3 +10886,36 @@ guideline lists over `\r`, `\n`, `\r\n`, tab, NBSP, U+3000, U+2003, U+2028,
 U+2029, U+0085, U+FEFF, ZWSP and astral text, all byte-identical.
 
 `Test:` `TestToolPromptContributionsNormalizeLikeTheReference`.
+
+### D600
+
+**A synthetic resource path is merged verbatim.**
+
+Reference: pi v1.7.0 (`fb0fe823`) resolves resource paths through
+`resource-loader.ts` `mergePaths`, which calls `resolveResourcePath` and keys the
+result with `getResourcePathKey`. Both consult `source-info.ts` `isSyntheticPath`,
+which is true only for a path starting with `builtin:` or `<`; such a path is
+returned uninterpolated and appears in the merged list in its own spelling, while
+every other string, including `npm:`, `git:`, `https:` and `file:`, is resolved
+against the cwd and keyed by its canonical filesystem path.
+
+Pier's `MergeResourcePaths` decided with `IsLocalPath` instead. That helper is
+right for its own callers (`resolveCliPaths` in `main.ts`), where a package
+source must stay unresolved, but its prefix list is not `isSyntheticPath`'s: it
+excludes `builtin:` from the local set while `isSyntheticPath` includes it, and
+it has no notion of the `<...>` form at all. A `builtin:` or `<sdk:name>` resource
+path therefore came back resolved against the cwd (`/work/builtin:skills`,
+`/work/<sdk:tool>`) rather than as the identity the loader registered it under,
+and two spellings of the same synthetic path could be deduplicated against a
+real file path.
+
+`IsSyntheticResourcePath` now mirrors `isSyntheticPath` and the merge uses it;
+`IsLocalPath` is untouched for the CLI path it was written for.
+
+Verified against the pin's `resolvePath`, `isSyntheticPath` and
+`getResourcePathKey`: 3,000 merge inputs over 22 path shapes (`builtin:`,
+`<x>`, `<sdk:tool>`, `npm:`, `git:`, `https:`, `file:`, `~`, relative, absolute,
+`..` traversal, doubled slashes, non-ASCII, a Windows path) now all match, from
+2,127 mismatches before the change.
+
+`Test:` `TestMergeResourcePathsKeepsSyntheticPathsVerbatim`.

@@ -1,5 +1,7 @@
 package coding
 
+import "strings"
+
 // The CLI's resource switches have to survive a reload. Upstream re-resolves its
 // resource loader with the same options, so /reload is a re-read, not a reset:
 // without this, --no-skills would quietly come back the moment a user reloaded,
@@ -41,16 +43,26 @@ func scopedListPaths(settings *SettingsManager, pick func(*Settings) []string) [
 	return paths
 }
 
+// IsSyntheticResourcePath reports whether a resource path is synthetic rather
+// than a filesystem location: it starts with `builtin:` or `<` (port of
+// source-info.ts isSyntheticPath). A synthetic path is used verbatim, neither
+// resolved against the cwd nor canonicalized, so a tool's `<sdk:name>` identity
+// survives a round trip.
+func IsSyntheticResourcePath(value string) bool {
+	return strings.HasPrefix(value, "builtin:") || strings.HasPrefix(value, "<")
+}
+
 // MergeResourcePaths resolves and deduplicates paths in input order, like
 // upstream's resource-loader.ts mergePaths and getResourcePathKey. Canonical
-// filesystem paths compare equal across relative, absolute and symlink aliases.
+// filesystem paths compare equal across relative, absolute and symlink aliases;
+// a synthetic path keeps its own spelling.
 func MergeResourcePaths(cwd string, groups ...[]string) []string {
 	var paths []string
 	seen := make(map[string]struct{})
 	for _, group := range groups {
 		for _, raw := range group {
 			resolved, key := raw, raw
-			if IsLocalPath(raw) {
+			if !IsSyntheticResourcePath(raw) {
 				resolved = ResolvePath(raw, cwd, PathInputOptions{Trim: true})
 				key = PathComparisonKey(CanonicalizePath(resolved))
 			}

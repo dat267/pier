@@ -192,3 +192,44 @@ func TestReloadKeepsSuppression(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// pi v1.7.0 (fb0fe823) packages/coding-agent/src/core/source-info.ts treats a
+// path as synthetic only when it starts with `builtin:` or `<`, and
+// getResourcePathKey returns such a path VERBATIM; resource-loader.ts
+// resolveResourcePath likewise leaves it unresolved. Every other string,
+// including `npm:`, `git:` and `https:`, is resolved against the cwd and keyed
+// by its canonical filesystem path. MergeResourcePaths used IsLocalPath, whose
+// prefix list is the opposite of isSyntheticPath for `builtin:` and omits the
+// `<` form entirely, so a `builtin:` or `<sdk:...>` entry came back resolved
+// against the cwd and deduplicated against a same-named file path.
+func TestMergeResourcePathsKeepsSyntheticPathsVerbatim(t *testing.T) {
+	cwd := "/work"
+	for _, testCase := range []struct {
+		in   string
+		want string
+	}{
+		{"builtin:skills", "builtin:skills"},
+		{"<sdk:tool>", "<sdk:tool>"},
+		{"<builtin:read>", "<builtin:read>"},
+		{"skills/one", "/work/skills/one"},
+		{"npm:some-pkg", "/work/npm:some-pkg"},
+	} {
+		got := MergeResourcePaths(cwd, []string{testCase.in})
+		if len(got) != 1 || got[0] != testCase.want {
+			t.Errorf("MergeResourcePaths(%q) = %q, want [%q]", testCase.in, got, testCase.want)
+		}
+	}
+
+	// A synthetic path must not be deduplicated against a file path that resolves
+	// to the same spelled string: upstream keys them differently.
+	merged := MergeResourcePaths(cwd, []string{"<sdk:tool>", "<sdk:tool>", "builtin:x", "builtin:x"})
+	want := []string{"<sdk:tool>", "builtin:x"}
+	if len(merged) != len(want) {
+		t.Fatalf("merged = %q, want %q", merged, want)
+	}
+	for index := range want {
+		if merged[index] != want[index] {
+			t.Fatalf("merged = %q, want %q", merged, want)
+		}
+	}
+}
