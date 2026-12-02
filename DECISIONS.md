@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D560)
+# Deliberate divergences from pi (D1–D561)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -9838,3 +9838,25 @@ against 36.8 us.
 Test: `TestFoldedLiteralFirstBytesCoverTheFoldOrbit` and
 `TestExactFirstByteRejectionMatchesTheRegexp`; `BenchmarkHighlightXML` keeps the
 cost visible.
+
+### D561
+
+**An OSC color channel too long to scale reports black, not a theme panic.**
+
+Reference: pi v1.7.0 (`fb0fe823`) `packages/tui/src/terminal-colors.ts`
+`parseOscHexChannel`, which computes `16 ** channel.length - 1` and
+`parseInt(channel, 16) / max * 255` in JavaScript doubles.
+
+The port computed the maximum with `math.Pow` and the value in float64, which
+matches the reference only while `16**len` stays finite. Past 256 hex digits it
+is `+Inf`, so the quotient is `NaN`, and `int(math.Round(NaN))` in Go is
+`math.MinInt` where `Math.round(NaN)` in JavaScript is `NaN`. The parsed reply
+then carried `RgbColor{-9223372036854775808, ...}` with `HasRGB` true, and the
+theme's `rgbToThemeColor` feeds those channels to `tui.NewRgbColor`, which
+rejects anything outside 0..255 with an error the caller panics on. A terminal
+reply is untrusted input, so a long channel crashed the app.
+
+A channel that is not all hex digits is still rejected. A valid one now returns
+0 for each channel when the scale is not finite, which is what the reference's
+`Math.round(NaN)` converts to. `TestParseOscColorResponse` covers both the
+overflowing channel and the ordinary `rgb:`/`#rrggbb` forms.

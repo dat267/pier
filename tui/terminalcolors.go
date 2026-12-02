@@ -164,17 +164,25 @@ func parseOscHexChannel(channel string) (int, bool) {
 	if !oscHexChannelPattern.MatchString(channel) {
 		return 0, false
 	}
+	// The reference computes 16**length - 1 and parseInt(channel, 16) in JS
+	// doubles. Do the same in float64 so the two answers agree everywhere: a
+	// channel long enough to overflow that maximum makes the quotient NaN, which
+	// Math.round also turns into 0, while computing the maximum as an integer
+	// wraps it negative (rejecting a reply the reference accepts) and computing
+	// it as math.Pow reaches +Inf (NaN quotient, math.MinInt after the conversion,
+	// and a theme panic on the out-of-range channel).
 	maximum := math.Pow(16, float64(len(channel))) - 1
 	if maximum <= 0 {
 		return 0, false
 	}
-	// Scale in floating point, as the reference's parseInt/16**len does. A
-	// channel longer than 16 hex digits overflows ParseInt(...,64), and JS's
-	// parseInt merely loses precision there, so an integer parse would reject a
-	// reply the reference accepts (and drop the whole OSC 11 answer with it).
 	value := 0.0
 	for _, digit := range channel {
 		value = value*16 + float64(hexDigitValue(digit))
 	}
-	return int(math.Round(value / maximum * 255)), true
+	// A NaN quotient becomes 0, as Math.round(NaN) does.
+	scaled := math.Round(value / maximum * 255)
+	if math.IsNaN(scaled) {
+		return 0, true
+	}
+	return int(scaled), true
 }

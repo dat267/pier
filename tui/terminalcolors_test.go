@@ -230,6 +230,16 @@ func TestParseOscColorResponse(t *testing.T) {
 	if !ok || !response.Target.Background || response.HasRGB {
 		t.Fatalf("NEL-prefixed reply = %+v ok=%v", response, ok)
 	}
+	// A channel long enough to overflow 16**len has no finite maximum, so it
+	// scales to 0 like JS's NaN division. Computing the maximum in float64 made
+	// 16**256 +Inf and the quotient NaN, which converted to math.MinInt: the reply
+	// then carried rgb{-9223372036854775808 ...} and the theme's
+	// rgbToThemeColor panicked on the out-of-range channel.
+	longChannel := strings.Repeat("f", 256)
+	response, ok = ParseOscColorResponse("\x1b]11;rgb:" + longChannel + "/" + longChannel + "/" + longChannel + "\x07")
+	if !ok || !response.HasRGB || response.RGB != (RgbColor{}) {
+		t.Fatalf("overflowing channel reply = %+v ok=%v, want #000000", response, ok)
+	}
 }
 
 // waitForWritesAfter waits until the terminal has recorded more than before
