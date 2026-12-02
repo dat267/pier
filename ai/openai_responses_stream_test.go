@@ -211,6 +211,31 @@ func TestProcessResponsesStreamFunctionCallAndErrors(t *testing.T) {
 		}
 	})
 
+	// The reference wraps the whole stream in try/catch
+	// (openai-responses.ts:248), so a custom-tool-input close that contradicts
+	// the streamed value is reported as a provider error. The port called
+	// panic(err) inside the event callback. StreamOpenAIResponses happens to sit
+	// under an outer recover, but ProcessResponsesStream is also called directly
+	// (the Codex path), so the panic escaped that caller.
+	t.Run("custom tool input that contradicts the streamed value", func(t *testing.T) {
+		var body strings.Builder
+		for _, event := range []string{
+			`{"type":"response.output_item.added","output_index":0,"item":{"type":"custom_tool_call","name":"t","call_id":"c","input":""}}`,
+			`{"type":"response.custom_tool_call_input.delta","output_index":0,"delta":"abc"}`,
+			`{"type":"response.custom_tool_call_input.done","output_index":0,"input":"x"}`,
+		} {
+			body.WriteString("data: " + event + "\n\n")
+		}
+		output := &AssistantMessage{}
+		stream := NewAssistantMessageEventStream()
+		err := ProcessResponsesStream(context.Background(), strings.NewReader(body.String()),
+			output, stream, testResponsesModel(), &OpenAIResponsesOptions{},
+			map[string]string{"t": "input"})
+		if err == nil || !strings.Contains(err.Error(), "non-monotonically") {
+			t.Fatalf("err = %v, want the grammar input error", err)
+		}
+	})
+
 	t.Run("response.failed", func(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte("data: {\"type\":\"response.failed\",\"response\":{\"status\":\"failed\",\"error\":{\"code\":\"server_error\",\"message\":\"boom\"}}}\n\n"))

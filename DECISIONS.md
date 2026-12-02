@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D562)
+# Deliberate divergences from pi (D1–D563)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -9890,3 +9890,27 @@ color that does not exist and no test looked at an index outside 0-255.
 Indices 0-255 keep their exact output. A larger one now returns the black the
 table's first entry uses, which is what an undefined index visually falls back
 to. `TestAnsiToHTML` covers `38;5;1000` beside the in-range cases.
+
+### D563
+
+**A Responses event the handlers reject becomes the stream's error, not a panic
+out of `ProcessResponsesStream`.**
+
+Reference: pi v1.7.0 (`fb0fe823`)
+`packages/ai/src/api/openai-responses.ts`, whose whole stream loop sits inside
+`try { ... } catch (error) { output.stopReason = "error"; ... }`.
+
+The port reports a rejected event from inside the callback with `panic(err)`
+(`error`, `response.failed`, and a custom-tool-input close that contradicts the
+streamed value). `StreamOpenAIResponses` happens to sit under an outer `recover`,
+so the OpenAI and Azure paths survived, but `ProcessResponsesStream` is also
+called directly by the Codex adapter, which has nothing above it: a server that
+sent `response.custom_tool_call_input.done` with an input that did not extend the
+streamed deltas killed the process.
+
+The callback now recovers its own panic, records it, and makes the remaining
+events no-ops, so the failure is the error the function returns. Same idiom,
+one level closer to where the reference's `try` sits.
+
+Test: `TestProcessResponsesStreamFunctionCallAndErrors` (the "custom tool input
+that contradicts the streamed value" subtest).

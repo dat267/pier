@@ -685,7 +685,26 @@ func ProcessResponsesStream(
 		recordReasoningRemovals(output, response.InputTransformations)
 	}
 
+	// A provider event the decoder accepts can still carry a value the handlers
+	// reject; they report that with panic(err) and the reference's surrounding
+	// try/catch (openai-responses.ts:248) turns it into the stream's error. Recover
+	// it here so it becomes iterErr instead of unwinding out of this function,
+	// which the Codex path calls directly with nothing above it to recover
+	// (a custom_tool_call_input.done that contradicts the streamed input).
+	var handlerErr error
 	iterErr := iterateResponsesEvents(ctx, body, func(event *responsesStreamEvent) {
+		if handlerErr != nil {
+			return
+		}
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				if err, ok := recovered.(error); ok {
+					handlerErr = err
+				} else {
+					handlerErr = JSRecoveredError(recovered)
+				}
+			}
+		}()
 		if options != nil && options.OnProviderStreamEvent != nil {
 			options.OnProviderStreamEvent(event.Raw, model)
 		}
@@ -883,6 +902,9 @@ func ProcessResponsesStream(
 			panic(errors.New(msg))
 		}
 	})
+	if handlerErr != nil {
+		return handlerErr
+	}
 	if iterErr != nil {
 		return iterErr
 	}
