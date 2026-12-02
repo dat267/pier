@@ -591,7 +591,7 @@ func (w *SettingsWiring) featureToggles() []FeatureToggle {
 		{
 			ID:          "loop-feature",
 			Label:       "Loop",
-			Description: "Enable /loop and the scheduling tools",
+			Description: "Enable /loop and the get_loop and set_loop tools",
 			Enabled:     w.Settings.GetLoopFeatureEnabled(),
 		},
 		{

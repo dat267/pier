@@ -531,6 +531,23 @@ func TestLoopFeatureToggleAppliesToTheSession(t *testing.T) {
 	}
 }
 
+// D583: the loop row names the two tools it enables, the way the goal row names
+// get_goal and set_goal. "the scheduling tools" said nothing about what the agent
+// gains, and /features is where the user decides whether the agent may call them.
+func TestLoopFeatureRowNamesTheTools(t *testing.T) {
+	wiring, _, _, _ := newSettingsTestWiring(t)
+	for _, tc := range []struct{ id, want string }{
+		{"goal-feature", "get_goal and set_goal"},
+		{"loop-feature", "get_loop and set_loop"},
+	} {
+		for _, row := range wiring.featureToggles() {
+			if row.ID == tc.id && !strings.Contains(row.Description, tc.want) {
+				t.Errorf("%s row = %q, want it to name %s", tc.id, row.Description, tc.want)
+			}
+		}
+	}
+}
+
 // D537: turning the loop feature off drops every scheduled job, so the status
 // says how many it stopped rather than leaving them to vanish from the footer.
 func TestLoopFeatureOffNamesTheStoppedLoops(t *testing.T) {

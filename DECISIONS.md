@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D582)
+# Deliberate divergences from pi (D1–D583)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10431,3 +10431,18 @@ pause, resume or stop it, because those stay the user's `/loop` subcommands
 Tests: `TestGetLoopReportsTheArmedLoop`, `TestLoopToolsContributeToSystemPrompt`,
 `TestLoopToolsHaveRenderers`, `TestLoopGetRendererShowsTheState`,
 `TestLoopFeatureToggleEnablesAndDisables`.
+
+### D583
+
+**The loop row in `/features` names the tools it enables.**
+
+No upstream counterpart: `/features` and the loop feature are pier-only (D496,
+D537).
+
+The row read `Enable /loop and the scheduling tools`, while the goal row above it
+read `Enable /goal and the get_goal and set_goal tools`. "The scheduling tools"
+described nothing the user could check: after D582 the feature registers exactly
+`get_loop` and `set_loop`, so the row says so, and the two feature rows now read
+the same way.
+
+Test: `TestLoopFeatureRowNamesTheTools`.
