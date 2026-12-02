@@ -454,7 +454,7 @@ func NewApp(options AppOptions) *App {
 	// the backgrounded calls (D538). Read at render time through the app's
 	// scheduler and the shared *AppSession, so a session switch is followed
 	// without rewiring.
-	app.defaultEditor.LoopCount = app.loopScheduler.Count
+	app.defaultEditor.LoopActive = app.loopScheduler.Active
 	app.defaultEditor.GoalActive = app.goalArmed
 	app.defaultEditor.BackgroundCalls = func() int {
 		if app.session.AgentSession == nil {

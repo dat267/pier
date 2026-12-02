@@ -228,19 +228,21 @@ func TestEditorLowerDividerCountsBackgroundCalls(t *testing.T) {
 	newRendererTestTheme(t)
 	keybindings := NewAppKeybindingsManager(nil, "")
 	editor := NewCustomEditor(editorTestHost{}, tui.EditorTheme{BorderColor: func(s string) string { return s }}, keybindings, CustomEditorOptions{})
-	loops, running, goal := 0, 0, false
-	editor.LoopCount = func() int { return loops }
+	loop, running, goal := false, 0, false
+	editor.LoopActive = func() bool { return loop }
 	editor.BackgroundCalls = func() int { return running }
 	editor.GoalActive = func() bool { return goal }
 	for _, tc := range []struct {
-		loops, running int
-		goal           bool
-		want           string
-		width          int
+		loop, running int
+		goal          bool
+		want          string
+		width         int
 	}{
 		{0, 0, false, strings.Repeat("─", 50), 50},
 		{0, 1, false, "── 1 background " + strings.Repeat("─", 34), 50},
 		{0, 3, false, "── 3 background " + strings.Repeat("─", 34), 50},
+		// A paused loop has no row: the divider reports what is running, and
+		// /loop status says it is paused (D578).
 		{1, 0, false, "── loop " + strings.Repeat("─", 42), 50},
 		{1, 1, false, "── loop · 1 background " + strings.Repeat("─", 27), 50},
 		{0, 0, true, "── goal " + strings.Repeat("─", 42), 50},
@@ -250,7 +252,7 @@ func TestEditorLowerDividerCountsBackgroundCalls(t *testing.T) {
 		// Too narrow for the label: the plain divider, never a cut one.
 		{1, 1, false, strings.Repeat("─", 20), 20},
 	} {
-		loops, running, goal = tc.loops, tc.running, tc.goal
+		loop, running, goal = tc.loop != 0, tc.running, tc.goal
 		lines := editor.Render(tc.width)
 		if got := stripAnsiEscapes(lines[len(lines)-1]); got != tc.want {
 			t.Fatalf("%d running: lower divider = %q, want %q", tc.running, got, tc.want)
@@ -264,7 +266,7 @@ func TestEditorLowerDividerLabelTakesTheBorderColor(t *testing.T) {
 	newRendererTestTheme(t)
 	editor := NewCustomEditor(editorTestHost{}, tui.EditorTheme{BorderColor: func(s string) string { return "<" + s + ">" }},
 		NewAppKeybindingsManager(nil, ""), CustomEditorOptions{})
-	editor.LoopCount = func() int { return 1 }
+	editor.LoopActive = func() bool { return true }
 	lines := editor.Render(30)
 	if got, want := lines[len(lines)-1], "<── loop "+strings.Repeat("─", 22)+">"; got != want {
 		t.Fatalf("lower divider = %q, want %q", got, want)

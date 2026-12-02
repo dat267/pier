@@ -505,6 +505,42 @@ func TestAppShowsAnArmedGoalInTheLowerDivider(t *testing.T) {
 	}
 }
 
+// D578: the divider names a loop only while it is firing. A paused loop keeps
+// its prompt and its slot, so it is still a loop the user can resume, but the
+// divider reports what is running and /loop status is where "paused" shows.
+func TestAppHidesAPausedLoopFromTheDivider(t *testing.T) {
+	app, cleanup := newTestApp(t)
+	defer cleanup()
+	active := app.defaultEditor.LoopActive
+	if active == nil {
+		t.Fatal("the editor has no loop indicator")
+	}
+	if active() {
+		t.Fatal("the divider names a loop before one is armed")
+	}
+	if _, err := app.loopScheduler.Add(time.Minute, "poll", 0); err != nil {
+		t.Fatal(err)
+	}
+	if !active() {
+		t.Fatal("the divider does not name a running loop")
+	}
+	if !app.loopScheduler.Pause() {
+		t.Fatal("pause refused the running loop")
+	}
+	if active() {
+		t.Fatal("the divider still names a paused loop")
+	}
+	if count := app.loopScheduler.Count(); count != 1 {
+		t.Fatalf("loop count = %d, want the paused loop still armed", count)
+	}
+	if !app.loopScheduler.Resume() {
+		t.Fatal("resume refused the paused loop")
+	}
+	if !active() {
+		t.Fatal("the divider does not name a resumed loop")
+	}
+}
+
 // newTestAppWithGoalFeature builds a test app with the goal feature enabled
 // before the session is created, which is when D496 decides whether the goal
 // controller and its tools exist at all.

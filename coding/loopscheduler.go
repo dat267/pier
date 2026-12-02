@@ -223,7 +223,17 @@ func (s *LoopScheduler) Postpone(delay time.Duration) bool {
 	return true
 }
 
-// Count reports whether a loop is armed, for the divider's per-render read.
+// Active reports whether a loop is firing: armed and not paused. The divider
+// names a loop from this rather than from Count, so a paused loop has no row
+// there, and /loop status is what says it is paused (D578).
+func (s *LoopScheduler) Active() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.job != nil && !s.job.Paused
+}
+
+// Count reports whether a loop is armed, paused or not, for the /features row
+// that says how many loops turning the feature off stopped.
 func (s *LoopScheduler) Count() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()

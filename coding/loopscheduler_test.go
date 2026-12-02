@@ -284,8 +284,14 @@ func TestLoopSchedulerPauseAndResume(t *testing.T) {
 	if scheduler.Resume() {
 		t.Fatal("resume reported a running loop as paused")
 	}
+	if !scheduler.Active() {
+		t.Fatal("a running loop is not active")
+	}
 	if !scheduler.Pause() {
 		t.Fatal("pause refused a running loop")
+	}
+	if scheduler.Active() {
+		t.Fatal("a paused loop is still active")
 	}
 	if scheduler.Pause() {
 		t.Fatal("pause accepted an already paused loop")
@@ -309,6 +315,9 @@ func TestLoopSchedulerPauseAndResume(t *testing.T) {
 	job, armed = scheduler.Job()
 	if !armed || job.Paused || !job.NextFire.Equal(clock.Add(time.Minute)) {
 		t.Fatalf("loop after resume = %+v (%v), want it due one minute later", job, armed)
+	}
+	if !scheduler.Active() {
+		t.Fatal("a resumed loop is not active")
 	}
 	clock = clock.Add(time.Minute)
 	scheduler.FireDueForTest()

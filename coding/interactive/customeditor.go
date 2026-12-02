@@ -29,11 +29,11 @@ type CustomEditor struct {
 
 	keybindings            *AppKeybindingsManager
 	workingStatusIndicator *StatusIndicator
-	// LoopCount and BackgroundCalls report the scheduled /loop jobs (D537) and
-	// the backgrounded tool calls (D538), which the lower divider names; nil
+	// LoopActive and BackgroundCalls report a loop that is firing (D537, D578)
+	// and the backgrounded tool calls (D538), which the lower divider names; nil
 	// shows none. GoalActive reports an armed goal (D576), which the divider
 	// names the same way.
-	LoopCount       func() int
+	LoopActive      func() bool
 	BackgroundCalls func() int
 	GoalActive      func() bool
 
@@ -193,8 +193,8 @@ func (c *CustomEditor) actionOrder() []tui.Keybinding {
 	return c.actionOrderKeys
 }
 
-// renderBottomBorder puts the armed goal (D576), the running loop (D537) and the
-// count of backgrounded calls (D538) in the lower divider, above the footer,
+// renderBottomBorder puts the armed goal (D576), the firing loop (D537, D578) and
+// the count of backgrounded calls (D538) in the lower divider, above the footer,
 // which holds only the context, the model and the directory. The goal and the
 // loop read without a count, because a session pursues one of each (D571, D573).
 // The label gives way to the scroll indicator, which says there is more of the
@@ -204,7 +204,7 @@ func (c *CustomEditor) renderBottomBorder(width int, hiddenLineCount int) string
 	if c.GoalActive != nil && c.GoalActive() {
 		parts = append(parts, "goal")
 	}
-	if c.LoopCount != nil && c.LoopCount() > 0 {
+	if c.LoopActive != nil && c.LoopActive() {
 		parts = append(parts, "loop")
 	}
 	if c.BackgroundCalls != nil {

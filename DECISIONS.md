@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D577)
+# Deliberate divergences from pi (D1–D578)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10331,3 +10331,20 @@ Tests: `TestLoopSchedulerPauseAndResume`,
 `TestLoopCommandStartsPausesResumesAndShows`,
 `TestLoopPauseKeepsTheFirstSelfPacedRun`, `TestLoopWordsAfterASubcommand`,
 `TestLoopUsageNamesTheSubcommands`, `TestLoopCommandArgumentCompletions`.
+
+### D578
+
+**The divider drops its loop row when the loop is paused.**
+
+The lower divider read `LoopScheduler.Count()`, which reports the armed slot, so
+`/loop pause` left `── loop ──` on screen while nothing fired: the row said a
+loop was running when the only thing running was the command that stopped it. The
+editor now reads `LoopScheduler.Active()` (armed and not paused) through
+`CustomEditor.LoopActive`, so a paused loop has no row and `/loop status` is what
+says it is paused. `Count()` still reports the armed slot for the `/features` row
+that names how many loops turning the feature off stopped, and a paused loop is
+one of them.
+
+Tests: `TestAppHidesAPausedLoopFromTheDivider`,
+`TestEditorLowerDividerCountsBackgroundCalls`,
+`TestLoopSchedulerPauseAndResume`.
