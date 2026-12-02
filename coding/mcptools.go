@@ -116,9 +116,6 @@ func mcpTextOf(content []ai.Content) string {
 // becomes one text block in Codex's truncation format, followed by the path of
 // the file with the full text; images follow it (upstream limitMcpContent).
 func LimitMcpContent(content []ai.Content, saveOutput McpOutputSaver) ([]ai.Content, *string) {
-	if saveOutput == nil {
-		saveOutput = SaveMcpToTempFile
-	}
 	combined := mcpTextOf(content)
 	truncation := TruncateMiddle(combined, McpOutputMaxBytes)
 	if !truncation.Truncated {
@@ -126,14 +123,23 @@ func LimitMcpContent(content []ai.Content, saveOutput McpOutputSaver) ([]ai.Cont
 	}
 	var fullOutputPath *string
 	var where string
-	if path, err := saveOutput([]byte(combined), ".txt"); err != nil {
-		where = "[Could not save the full output: " + err.Error() + "]"
-	} else {
-		fullOutputPath = &path
-		where = "[Full output: " + path + " (read it with offset/limit)]"
+	if saveOutput != nil {
+		if path, err := saveOutput([]byte(combined), ".txt"); err != nil {
+			where = "[Could not save the full output: " + err.Error() + "]"
+		} else {
+			where = "[Full output: " + path + " (read it with offset/limit)]"
+			// Upstream spreads `...(fullOutputPath ? {fullOutputPath} : {})`, so an
+			// empty saved path keeps the notice and records no location.
+			if path != "" {
+				fullOutputPath = &path
+			}
+		}
+	}
+	if where != "" {
+		where = "\n\n" + where
 	}
 	tokens := (truncation.TotalBytes + 3) / 4
-	text := fmt.Sprintf("Warning: truncated output (original token count: %d)\nTotal output lines: %d\n\n%s\n\n%s",
+	text := fmt.Sprintf("Warning: truncated output (original token count: %d)\nTotal output lines: %d\n\n%s%s",
 		tokens, truncation.TotalLines, truncation.Content, where)
 	limited := make([]ai.Content, 0, len(content))
 	limited = append(limited, ai.TextContent{Text: text})
@@ -162,16 +168,24 @@ func ConvertMcpResult(server string, tool string, result *protocol.CallToolResul
 	if result == nil {
 		result = &protocol.CallToolResult{}
 	}
+	// Upstream defaults the saver before converting, so the block converter and
+	// the output limit see the same one.
+	saveOutput := options.SaveOutput
+	if saveOutput == nil {
+		saveOutput = SaveMcpToTempFile
+	}
 	var converted []ai.Content
 	if len(result.Content) > 0 {
-		converted = ToModelContent(server, result.Content, options)
+		converted = ToModelContent(server, result.Content, ConvertMcpResultOptions{
+			SaveOutput: saveOutput, ReadableResources: options.ReadableResources,
+		})
 	} else {
 		converted = userContentToContent(protocol.Content(result))
 	}
 	if result.IsError && mcpTextOf(converted) == "" {
 		converted = append(converted, ai.TextContent{Text: "MCP tool " + server + "/" + tool + " returned an error"})
 	}
-	content, fullOutputPath := LimitMcpContent(converted, options.SaveOutput)
+	content, fullOutputPath := LimitMcpContent(converted, saveOutput)
 	details := mcpToolDetails{Server: server, Tool: tool, FullOutputPath: fullOutputPath}
 	encodedDetails, err := ai.MarshalJSON(details)
 	if err != nil {
@@ -244,12 +258,12 @@ func mcpBlockToContent(server string, block protocol.ContentBlock, options Conve
 		if resource.MimeType != nil {
 			kind = *resource.MimeType
 		}
-		kind = kind + ", " + FormatSize(int64(len(data)))
-		saveOutput := options.SaveOutput
-		if saveOutput == nil {
-			saveOutput = SaveMcpToTempFile
+		// Upstream returns the omission note when it has no saver.
+		if options.SaveOutput == nil {
+			return userContentToContent(protocol.Content(&protocol.CallToolResult{Content: []protocol.ContentBlock{block}}))
 		}
-		path, saveErr := saveOutput(data, mcpExtensionOf(resource.URI))
+		kind = kind + ", " + FormatSize(int64(len(data)))
+		path, saveErr := options.SaveOutput(data, mcpExtensionOf(resource.URI))
 		if saveErr != nil {
 			return []ai.Content{ai.TextContent{Text: "[Binary resource " + resource.URI + " (" + kind + ") could not be saved: " + saveErr.Error() + "]"}}
 		}

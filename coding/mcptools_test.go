@@ -406,3 +406,67 @@ func TestValidateMcpServerConfigRejectsNullOAuth(t *testing.T) {
 		t.Fatalf("ValidateMcpServerConfig() error = %v, want oauth object validation error", err)
 	}
 }
+
+// pi v1.7.0 (fb0fe823) packages/mcp/src/output-limit.ts limitMcpContent: the
+// full-output notice and the saved file exist only when `saveOutput` is given.
+// Pier defaulted the argument to the temp-file saver, so a caller that passed
+// nothing still wrote a file and named it.
+func TestLimitMcpContentWithoutASaverAddsNoNotice(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	limited, path := LimitMcpContent([]ai.Content{ai.TextContent{Text: strings.Repeat("x", McpOutputMaxBytes+1)}}, nil)
+	if path != nil {
+		t.Fatalf("fullOutputPath = %q, want none without a saver", *path)
+	}
+	if len(limited) != 1 {
+		t.Fatalf("content = %+v", limited)
+	}
+	text := limited[0].(ai.TextContent).Text
+	if strings.Contains(text, "[Full output:") || strings.Contains(text, "[Could not save") {
+		t.Fatalf("text = %q", text[len(text)-120:])
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("saver ran: entries=%v err=%v", entries, err)
+	}
+}
+
+// pi v1.7.0 (fb0fe823) packages/mcp/src/output-limit.ts limitMcpContent spreads
+// `...(fullOutputPath ? { fullOutputPath } : {})`, so a saver that succeeds
+// with an empty path keeps the notice but records no location.
+func TestLimitMcpContentOmitsAnEmptySavedPath(t *testing.T) {
+	long := strings.Repeat("y", McpOutputMaxBytes+1)
+	result, _, err := ConvertMcpResult("docs", "t", &protocol.CallToolResult{
+		Content: []protocol.ContentBlock{{Type: protocol.ContentTypeText, Text: long}},
+	}, ConvertMcpResultOptions{SaveOutput: func([]byte, string) (string, error) { return "", nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := result.Content[0].(ai.TextContent).Text
+	if !strings.HasSuffix(text, "\n\n[Full output:  (read it with offset/limit)]") {
+		t.Fatalf("tail = %q", text[len(text)-80:])
+	}
+	var details map[string]any
+	if err := json.Unmarshal(result.Details, &details); err != nil {
+		t.Fatal(err)
+	}
+	if _, hasPath := details["fullOutputPath"]; hasPath {
+		t.Fatalf("details = %v, want no fullOutputPath", details)
+	}
+}
+
+// pi v1.7.0 (fb0fe823) packages/mcp/src/model-content.ts blockToContent: a
+// binary resource without a saver becomes the omission note toLlmContent writes,
+// not a temp file. Pier defaulted the saver inside the block converter, which is
+// why mcp/protocol/content.go's "[binary resource ... omitted]" was unreachable.
+func TestMcpBinaryResourceWithoutASaverIsOmitted(t *testing.T) {
+	content := ToModelContent("docs", []protocol.ContentBlock{{
+		Type:     protocol.ContentTypeResource,
+		Resource: &protocol.ResourceContents{URI: "file:///a.bin", Blob: "AAEC", BlobArm: true},
+	}}, ConvertMcpResultOptions{})
+	if len(content) != 1 {
+		t.Fatalf("content = %+v", content)
+	}
+	if text, ok := content[0].(ai.TextContent); !ok || text.Text != "[binary resource file:///a.bin (unknown type) omitted]" {
+		t.Fatalf("content = %+v, want the omission note", content[0])
+	}
+}

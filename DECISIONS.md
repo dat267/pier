@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D591)
+# Deliberate divergences from pi (D1–D592)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10669,3 +10669,28 @@ returns an absolute input cleaned and resolves a relative one against the
 session cwd. Relative cwds, `.` and an absent cwd are unchanged.
 
 Test: `TestMcpDefaultTransportResolvesAnAbsoluteCwd`.
+
+### D592
+
+**MCP output is saved only when the caller supplies a saver.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/mcp/src/output-limit.ts`
+`limitMcpContent` and `packages/mcp/src/model-content.ts` `blockToContent`. The
+truncation notice reads `if (saveOutput)`, and a binary resource without a saver
+returns `toLlmContent`'s `[binary resource <uri> (<mime>) omitted]`. Only
+`convertMcpResult` defaults the saver, before it converts: `options.saveOutput ?? saveToTempFile`.
+
+Pier defaulted inside both `LimitMcpContent` and `mcpBlockToContent`, so an
+exported helper called without a saver wrote temp files the reference never
+creates. `mcp/protocol/content.go`'s omission note was unreachable for the same
+reason. The default now lives only in `ConvertMcpResult`, which passes the
+resolved saver to both steps, matching the reference's call site.
+
+The same function spreads `...(fullOutputPath ? { fullOutputPath } : {})`, so a
+saver that succeeds with an empty path keeps the `[Full output:  (read it with
+offset/limit)]` notice and records no location. Pier always set the member.
+`LimitMcpContent` now leaves `fullOutputPath` nil for an empty path.
+
+Tests: `TestLimitMcpContentWithoutASaverAddsNoNotice`,
+`TestLimitMcpContentOmitsAnEmptySavedPath`,
+`TestMcpBinaryResourceWithoutASaverIsOmitted`.
