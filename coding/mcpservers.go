@@ -179,16 +179,25 @@ func isMcpLoopbackHost(host string) bool {
 
 // mcpToolPatternRegexp compiles a `*`-pattern into an anchored regexp (upstream
 // toolPatternRegExp). Only `*` is special.
+//
+// Upstream joins the parts with `.*`, and a JavaScript `.` excludes the four
+// line terminators (LF, CR, U+2028, U+2029), so a star cannot span a line break.
+// Go's `.` matches them, so the wildcard is spelled as a negated class instead
+// (D594).
 func mcpToolPatternRegexp(pattern string) *regexp.Regexp {
 	var builder strings.Builder
 	for index, part := range strings.Split(pattern, "*") {
 		if index > 0 {
-			builder.WriteString(".*")
+			builder.WriteString(jsDotPattern)
 		}
 		builder.WriteString(regexp.QuoteMeta(part))
 	}
 	return regexp.MustCompile("^" + builder.String() + "$")
 }
+
+// jsDotPattern is a JavaScript regular-expression `.`: every character except a
+// line terminator.
+const jsDotPattern = `[^\n\r\x{2028}\x{2029}]*`
 
 // McpToolExposure resolves one tool's exposure: an exact `toolExposure` entry,
 // else the first matching pattern in object order, else the server's exposure,

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D593)
+# Deliberate divergences from pi (D1–D594)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10712,3 +10712,37 @@ existing tests did not see it. The field is carried through with the same
 "either side reports it" rule.
 
 Tests: `TestCombineUsageKeepsImageOutput`.
+
+### D594
+
+**A `*` tool pattern cannot span a line break.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/coding-agent/src/core/mcp-servers.ts`
+`toolPatternRegExp` splits a `*`-pattern on the star, escapes each part and joins
+them with `.*`, then anchors the result. A JavaScript `.` matches every character
+except a line terminator — LF, CR, U+2028 and U+2029 — so `*` matches `a b` but
+not `a\nb`. `createToolNameMatcher` (the `--tools`/`--exclude-tools` selection)
+and `getMcpToolExposure` (`toolExposure` patterns) both match this way.
+
+Pier had two matchers over the same pattern language, and both let the star span
+a break. `ToolNameMatchesPattern` walked the segments with `strings.Index`, and
+`mcpToolPatternRegexp` joined them with Go's `.*`, which has no such exclusion.
+The two also could not agree with each other on a name containing a terminator.
+
+An MCP server names its own tools in its `tools/list` reply, so a name such as
+`run\nrm` reaches the matcher. With `"toolExposure": {"*": "direct"}` the port
+exposed that tool where the reference leaves it at the server's exposure, and an
+`--exclude-tools "*"` selection did not exclude it, so the excluded tool was
+still declared to the model.
+
+`mcpToolPatternRegexp` now spells the wildcard as `[^\n\r\x{2028}\x{2029}]*`, and
+`ToolNameMatchesPattern` runs the same compiled form. Because that matcher is
+consulted once per registered tool on every request, the compiled regexp is used
+only when the name holds a terminator; without one the two are provably the same
+and `greedyPatternMatch` keeps the previous cost. Measured over five entries and
+four realistic names: 1.7 µs before, 0.9 µs after (matching stops at the first
+hit), and 3,261 differential cases against the pinned `toolPatternRegExp` agree.
+
+Tests: `TestToolNameMatchesPatternDoesNotLetAStarSpanALineBreak`,
+`TestMcpToolExposurePatternCannotSpanALineBreak`, and the
+`BenchmarkMatchesAnyToolPattern` note in the same file.
