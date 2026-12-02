@@ -422,6 +422,10 @@ func (s *LoopScheduler) run() {
 	}
 }
 
+// fireDueForTest runs one scheduler pass. Package Tests cannot reach fireDue
+// directly from another package. The timer loop calls the same function.
+func (s *LoopScheduler) FireDueForTest() { s.fireDue() }
+
 // nextWait reports how long until the earliest job is due.
 func (s *LoopScheduler) nextWait() (time.Duration, bool) {
 	// Snapshot the clock under the lock and call it after unlocking: now is a func

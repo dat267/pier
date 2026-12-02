@@ -10052,7 +10052,15 @@ re-arm interval has a floor of `LoopDefaultWakeupDelay` (one minute, the tool's
 own minimum). Without it the job was due on every scheduler pass: the timer found
 a zero wait, fired, re-armed at zero and spun, enqueuing a prompt per pass.
 
+`/loop` on an idle agent submits the first run itself, through the same prompt
+path a fire takes, so the job it arms is the run *after* that one and is set one
+interval ahead. Arming it at zero instead started every loop with two identical
+runs, which a stub provider showed as two completions in the same second. A busy
+agent has run nothing yet, so its job stays due immediately (listed as "Once,
+when the agent is idle"), which keeps the D537 behaviour.
+
 Tests: `TestSelfPacedWakeupReArmsItself`,
 `TestSelfPacedWakeupReArmsWithAFloor`,
+`TestLoopCommandSelfPacedRunsOnceThenReArms`,
 `TestScheduleWakeupChangesTheArmedLoopsInterval`,
 `TestLoopCommandSelfPacedRunsNow`, `TestLoopStopTakesSeveralIds`.

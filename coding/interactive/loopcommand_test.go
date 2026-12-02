@@ -62,6 +62,45 @@ func TestLoopCommandSelfPacedRunsNow(t *testing.T) {
 	}
 }
 
+// D568: /loop must run the first prompt exactly once. Starting an idle loop ran
+// it through the prompt seam and also armed a zero-delay wakeup, which fired at
+// once, so every `/loop ...` began with two identical runs (confirmed live
+// against a stub provider: two completions in the same second). The armed job
+// carries the next run, one interval later.
+func TestLoopCommandSelfPacedRunsOnceThenReArms(t *testing.T) {
+	now := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
+	var fired []string
+	scheduler := coding.NewLoopScheduler(func() time.Time { return now }, func(prompt string) {
+		fired = append(fired, prompt)
+	})
+	defer scheduler.Stop()
+	var submitted []string
+	wiring := &CommandWiring{
+		LoopScheduler: scheduler,
+		OnLoopPrompt:  func(prompt string) { submitted = append(submitted, prompt) },
+		ShowStatus:    func(string) {},
+		ShowError:     func(message string) { t.Fatalf("unexpected error: %s", message) },
+	}
+	wiring.HandleLoopCommand("count this run")
+	if len(submitted) != 1 {
+		t.Fatalf("submitted %d prompts, want the first run once", len(submitted))
+	}
+	jobs := scheduler.Jobs()
+	if len(jobs) != 1 || !jobs[0].SelfPaced {
+		t.Fatalf("jobs = %+v, want one self-paced job", jobs)
+	}
+	// The armed job is the next run, not a duplicate of the first.
+	if got := jobs[0].NextFire.Sub(now); got != coding.LoopDefaultWakeupDelay {
+		t.Fatalf("next run in %v, want %v", got, coding.LoopDefaultWakeupDelay)
+	}
+	// A zero-delay job would fire on the very next scheduler pass, which is the
+	// duplicate run this guards against.
+	scheduler.FireDueForTest()
+	if len(fired) != 0 {
+		t.Fatalf("the loop fired again at once: %q", fired)
+	}
+}
+
 // An empty prompt and an out-of-range interval are reported, not ignored.
 func TestLoopCommandRejectsBadInput(t *testing.T) {
 	scheduler := coding.NewLoopScheduler(nil, nil)

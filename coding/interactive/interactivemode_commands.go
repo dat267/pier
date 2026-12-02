@@ -892,23 +892,24 @@ func (w *CommandWiring) HandleLoopCommand(args string) {
 			return
 		}
 		busy := w.Session != nil && (w.Session.IsStreaming() || w.Session.IsCompacting())
-		// With an idle agent the fire runs through the prompt seam, which does
-		// not need the scheduler's timer or its delivery hook.
-		withPromptSeam := w.OnLoopPrompt != nil
-		if !busy && withPromptSeam {
-			scheduler.SetWakeup(0, coding.LoopSelfPacedPrompt(prompt))
-			w.runLoopPrompt(coding.LoopSelfPacedPrompt(prompt), "Loop started. It re-arms itself after each run until /loop stop.")
-			return
+		// An idle agent's first run starts now through the prompt seam, so the
+		// armed job is the run after it and must not be due yet: a zero-delay
+		// wakeup fires on the next scheduler pass and made every loop start with
+		// two identical runs. A busy agent has run nothing yet, so its job is the
+		// first run and stays due now, retried until the agent is idle (D537).
+		delay := coding.LoopDefaultWakeupDelay
+		if busy {
+			delay = 0
 		}
-		if _, err := scheduler.SetWakeup(0, coding.LoopSelfPacedPrompt(prompt)); err != nil {
+		if _, err := scheduler.SetWakeup(delay, coding.LoopSelfPacedPrompt(prompt)); err != nil {
 			w.showError(err.Error())
 			return
 		}
-		if busy {
-			w.showStatus("Loop scheduled: its first run starts once the agent is idle; it re-arms itself after each run until /loop stop.")
+		if !busy {
+			w.runLoopPrompt(coding.LoopSelfPacedPrompt(prompt), "Loop started. It re-arms itself after each run until /loop stop.")
 			return
 		}
-		w.showStatus("Loop started. It re-arms itself after each run until /loop stop.")
+		w.showStatus("Loop scheduled: its first run starts once the agent is idle; it re-arms itself after each run until /loop stop.")
 		return
 	}
 	cron, used, ok := coding.LoopCronForInterval(interval)
