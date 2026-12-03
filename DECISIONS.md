@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D659)
+# Deliberate divergences from pi (D1–D660)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12534,3 +12534,23 @@ now decodes `error.message` and applies the same `typeof === "string"` guard, so
 a missing, non-string or unparsable message reads as none.
 
 Test: `TestAnthropicMessageThreadsReadTheErrorMessageNotTheBody`.
+
+### D660
+
+**A `required` member must be a JSON string, not a value that decodes as one.**
+
+Reference: pi v1.5.2 (b4afdddf)
+`packages/ai/src/api/constrained-sampling.ts` `makeJsonSchemaNodeStrict` rejects
+`required` with `!Array.isArray(schema.required) || schema.required.some((key) => typeof key !== "string")`,
+so a JSON `null` member is rejected whatever the schema's properties are.
+
+Pier decoded the array into `[]string`, and `encoding/json` turns a `null` into
+`""` without an error. A schema with a property named `""` therefore accepted
+`"required": [null]` and sent it to the provider, which rejects the whole
+request; with differently named properties the same input produced "required
+contains an unknown property" instead of the real reason. `schemaRequiredMembers`
+now requires each member's own JSON type to be a string, as `schemaTypes` does
+for `type`, and reports the reference's message. A genuine `""` member is still
+valid.
+
+Test: `TestStrictSchemaRejectsANonStringRequiredMember`.

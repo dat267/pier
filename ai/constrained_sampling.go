@@ -154,6 +154,31 @@ func jsonStringifySchemaValue(raw json.RawMessage) string {
 	return string(encoded)
 }
 
+// schemaRequiredMembers reads a `required` array, requiring every member to be
+// a JSON string. It reports false for a non-array, a null array, or any non-string
+// member, which is what the reference's
+// `!Array.isArray(...) || some((key) => typeof key !== "string")` rejects.
+func schemaRequiredMembers(data json.RawMessage) ([]string, bool) {
+	var members []json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil || members == nil {
+		return nil, false
+	}
+	required := make([]string, 0, len(members))
+	for _, member := range members {
+		// encoding/json decodes a JSON null or a number into a string without
+		// an error, so require the member's own JSON type to be a string.
+		if len(member) == 0 || member[0] != '"' {
+			return nil, false
+		}
+		var key string
+		if err := json.Unmarshal(member, &key); err != nil {
+			return nil, false
+		}
+		required = append(required, key)
+	}
+	return required, true
+}
+
 func makeSchemaNodeStrict(node *orderedJSONFields, check UnsupportedStrictSchemaKeywordCheck) error {
 	for _, key := range unsupportedStrictSchemaKeys {
 		if _, ok := node.raw(key); ok {
@@ -235,9 +260,15 @@ func makeSchemaNodeStrict(node *orderedJSONFields, check UnsupportedStrictSchema
 	}
 	var required []string
 	if reqData, ok := node.raw("required"); ok {
-		if err := json.Unmarshal(reqData, &required); err != nil || required == nil {
+		// Each member must be a JSON string: the reference tests
+		// `typeof key !== "string"`. Decoding into []string would turn a JSON
+		// null into "" without an error, so a null member would pass as long as
+		// the schema has a property named "" (D660).
+		members, ok := schemaRequiredMembers(reqData)
+		if !ok {
 			return &strictSchemaError{msg: "object required must be a string array"}
 		}
+		required = members
 	}
 
 	// Object.keys uses numeric-index order before other insertion-ordered keys.

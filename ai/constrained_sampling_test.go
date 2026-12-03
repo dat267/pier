@@ -150,3 +150,38 @@ func TestStrictSchemaRejectsAnUntypedNode(t *testing.T) {
 		})
 	}
 }
+
+// D660: `required` members are checked with `typeof key !== "string"`, so a JSON
+// null member is rejected as "object required must be a string array". Go
+// decodes a null array member into a string as "" without an error, so a schema
+// that also has a property named "" slipped through: it was accepted and sent to
+// the provider, which rejects the whole request.
+//
+// Reference: pi v1.5.2 (b4afdddf) api/constrained-sampling.ts
+// makeJsonSchemaNodeStrict, `schema.required.some((key) => typeof key !== "string")`.
+func TestStrictSchemaRejectsANonStringRequiredMember(t *testing.T) {
+	cases := []struct {
+		name   string
+		schema string
+	}{
+		{"null member with an empty property", `{"type":"object","properties":{"":{"type":"string"}},"required":[null]}`},
+		{"null member beside an empty property", `{"type":"object","properties":{"":{"type":"string"}},"required":["",null]}`},
+		{"null member with a named property", `{"type":"object","properties":{"a":{"type":"string"}},"required":[null]}`},
+		{"number member", `{"type":"object","properties":{"a":{"type":"string"}},"required":["a",1]}`},
+		{"object member", `{"type":"object","properties":{"a":{"type":"string"}},"required":[["a"]]}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := MakeStrictJSONSchema(json.RawMessage(tc.schema))
+			if err == nil || !strings.Contains(err.Error(), "object required must be a string array") {
+				t.Fatalf("err = %v, want the non-string-member rejection", err)
+			}
+		})
+	}
+
+	// A property genuinely named "" is a string member and stays valid.
+	schema := `{"type":"object","properties":{"":{"type":"string"}},"required":[""]}`
+	if _, err := MakeStrictJSONSchema(json.RawMessage(schema)); err != nil {
+		t.Fatalf("an empty-string required member was rejected: %v", err)
+	}
+}
