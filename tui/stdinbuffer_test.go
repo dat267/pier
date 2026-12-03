@@ -612,6 +612,50 @@ func TestResolveEscapeTimeoutMsUsesJSNumberParsing(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.7.0 fb0fe823 tui/src/terminal.ts resolveEscapeTimeoutMs
+// returns the raw Number, which reaches setTimeout. Node clamps a delay outside
+// 1..2^31-1 ms to 1 ms, so `0.5` fires at ~1 ms and `1e300` at ~1 ms. The port
+// truncated to an int first: a fractional value became 0, which the buffer's
+// `EscapeTimeout != 0` guard read as "not configured" and replaced with the
+// 10 ms default, and a large finite value wrapped to a negative int. Both now
+// clamp before the conversion (D614).
+func TestResolveEscapeTimeoutMsClampsLikeSetTimeout(t *testing.T) {
+	bufferTimeout := func(value string) int {
+		ms := ResolveEscapeTimeoutMs(func(key string) string {
+			if key == "PI_TUI_ESC_TIMEOUT" {
+				return value
+			}
+			return ""
+		})
+		// Production passes only EscapeTimeout, without the Set flag, so a 0 here
+		// would fall back to the default.
+		return NewStdinBuffer(StdinBufferOptions{EscapeTimeout: ms}).escapeTimeoutMS
+	}
+	for _, testCase := range []struct {
+		value string
+		want  int
+	}{
+		// A sub-millisecond delay fires at ~1 ms in Node, not at the 10 ms default.
+		{"0.5", 1},
+		{"1e-9", 1},
+		{"0.999", 1},
+		// The largest delay setTimeout honours is still honoured exactly.
+		{"2147483647", 2147483647},
+		// One past it clamps to 1 ms, as Node's TimeoutOverflowWarning does.
+		{"2147483648", 1},
+		{"1e19", 1},
+		{"1e300", 1},
+		{"9223372036854775808", 1},
+		// Ordinary values are unchanged.
+		{"250", 250},
+		{"1000", 1000},
+	} {
+		if got := bufferTimeout(testCase.value); got != testCase.want {
+			t.Errorf("PI_TUI_ESC_TIMEOUT=%q -> %d ms, want %d", testCase.value, got, testCase.want)
+		}
+	}
+}
+
 func TestNormalizeNativeShiftEnterInput(t *testing.T) {
 	// Some Apple Terminal setups send ESC+CR for Shift+Enter (pi v1.5.0
 	// terminal.ts #11559).

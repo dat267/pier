@@ -119,6 +119,14 @@ func ResolveEscapeTimeoutMs(env func(string) string) int {
 		// and > 0, so "1e1", "0x10", "10.5" and a padded " 5 " all configure a
 		// timeout. strconv.Atoi rejected every one of those.
 		if configured, ok := ai.ParseJSNumberString(env("PI_TUI_ESC_TIMEOUT")); ok && configured > 0 && !math.IsInf(configured, 0) {
+			// The value reaches setTimeout, which clamps a delay outside 1..2^31-1
+			// ms to 1 ms. Apply that clamp to the float before converting: a
+			// fractional value truncated to 0 became "no value configured" and the
+			// 10 ms default applied (Node fires at ~1 ms), and a large finite value
+			// wrapped to a negative int (D614).
+			if configured > float64(jsnum.MaxTimeoutMS) || configured < 1 {
+				return 1
+			}
 			return int(configured)
 		}
 		if env("SSH_CONNECTION") != "" || env("SSH_TTY") != "" {

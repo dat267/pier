@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D613)
+# Deliberate divergences from pi (D1–D614)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11356,3 +11356,33 @@ on its own still applies.
 
 `Test:` `TestGetBetaFeaturesResolvesAFoldedHeaderDeterministically`,
 `TestMergeHeadersIsDeterministicAcrossCaseSpellings`.
+
+### D614
+
+**An escape timeout outside the timer's range clamps before it is converted to an integer.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/tui/src/terminal.ts`
+`resolveEscapeTimeoutMs` returns `Number(env.PI_TUI_ESC_TIMEOUT)` unchanged, and
+that value goes to `setTimeout`. Node rejects a delay outside 1..2^31-1 ms by
+clamping it to 1 ms (`TimeoutOverflowWarning: ... does not fit into a 32-bit
+signed integer. Timeout duration was set to 1.`), so a fractional delay fires at
+~1 ms and a huge one fires at ~1 ms.
+
+The port's `ResolveEscapeTimeoutMs` returns an `int`, and converted the float
+before any clamp, which broke two inputs. `PI_TUI_ESC_TIMEOUT=0.5` truncated to
+`0`, and the buffer reads a zero `EscapeTimeout` as "not configured", so it fell
+back to the 10 ms default; Node fires at ~1 ms. A value past int64 wrapped to a
+negative number. The range check now runs on the float, so both land on 1 ms like
+Node, and the largest delay the timer honours (`2147483647`) is still honoured
+exactly while `2147483648` clamps to 1.
+
+The large-value half was invisible before the fix: the wrapped negative reached
+`jsnum.TimeoutDuration`, whose own range check turned it back into 1 ms, so only
+the sub-millisecond case changed user-visible behaviour. It is fixed anyway so
+the returned value is meaningful rather than a wrapped integer.
+
+A value both engines can represent and that the timer honours, which is every
+ordinary setting, resolves exactly as before; `10.5` still reports `10` because
+the signature is an integer.
+
+`Test:` `TestResolveEscapeTimeoutMsClampsLikeSetTimeout`.
