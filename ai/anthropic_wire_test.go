@@ -2,6 +2,7 @@ package ai
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -662,5 +663,44 @@ func TestAnthropicMessageThreadsDefaultByEndpoint(t *testing.T) {
 	})
 	if compat.SupportsMessageThreads {
 		t.Fatal("an explicit false was ignored")
+	}
+}
+
+// Reference: pi v1.7.0 fb0fe823 api/anthropic-messages.ts getBetaFeatures walks
+// `[model.headers, options.headers]` with `Object.entries`, so when one headers
+// object carries two spellings of `anthropic-beta` the last one in the JSON
+// document wins. The port decodes headers into a Go map, which has no document
+// order, so iterating it made the answer depend on map order: one config
+// returned "a" on some runs, "b" on others. A tool argument's beta set must not
+// flap between runs, so the port now visits the spellings in its own fixed
+// order and the exact lower-case spelling wins (D613).
+func TestGetBetaFeaturesResolvesAFoldedHeaderDeterministically(t *testing.T) {
+	model := testAnthropicModel()
+	first, second := "a", "b"
+	for _, tc := range []struct {
+		name    string
+		headers ProviderHeaders
+		want    []string
+	}{
+		{"one spelling", ProviderHeaders{"anthropic-beta": &first}, []string{"a"}},
+		{"exact spelling beats a cased sibling", ProviderHeaders{"anthropic-beta": &first, "Anthropic-Beta": &second}, []string{"a"}},
+		{"exact spelling beats an upper sibling", ProviderHeaders{"ANTHROPIC-BETA": &second, "anthropic-beta": &first}, []string{"a"}},
+		{"exact spelling beats a nil sibling", ProviderHeaders{"anthropic-beta": &first, "Anthropic-Beta": nil}, []string{"a"}},
+		{"a cased spelling still applies alone", ProviderHeaders{"Anthropic-Beta": &second}, []string{"b"}},
+		{"a nil cased spelling suppresses alone", ProviderHeaders{"Anthropic-Beta": nil}, []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Whatever the rule, the answer must not depend on how Go iterates the
+			// map: fifty runs agree.
+			first := GetBetaFeatures(model, TranscriptContext{}, false, false, false, &AnthropicOptions{Headers: tc.headers})
+			for attempt := 0; attempt < 50; attempt++ {
+				if got := GetBetaFeatures(model, TranscriptContext{}, false, false, false, &AnthropicOptions{Headers: tc.headers}); !slices.Equal(got, first) {
+					t.Fatalf("run %d gave %v, run 0 gave %v", attempt, got, first)
+				}
+			}
+			if !slices.Equal(first, tc.want) {
+				t.Fatalf("GetBetaFeatures = %v, want %v", first, tc.want)
+			}
+		})
 	}
 }

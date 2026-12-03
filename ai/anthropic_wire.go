@@ -812,17 +812,21 @@ func GetBetaFeatures(model *Model, context TranscriptContext, isOAuthToken, nati
 	}
 	// A configured anthropic-beta header overrides the defaults; null
 	// suppresses all betas. Later header sources win (model.headers, then
-	// options.headers).
+	// options.headers), and within one source every case spelling is a
+	// candidate. The reference reads them with Object.entries, so the last
+	// spelling in the JSON document wins; a Go map has no document order, so
+	// the spellings are visited in sorted order and the later one in that
+	// order wins. That keeps a config with two spellings from deciding the
+	// beta set by map iteration (D613).
 	var configured *string
 	configuredNull := false
 	for _, headers := range []ProviderHeaders{headersOf(model.Headers), options.Headers} {
-		for name, value := range headers {
-			if strings.EqualFold(name, "anthropic-beta") {
-				if value == nil {
-					configured, configuredNull = nil, true
-				} else {
-					configured, configuredNull = value, false
-				}
+		for _, name := range sortedHeaderNames(headers, "anthropic-beta") {
+			value := headers[name]
+			if value == nil {
+				configured, configuredNull = nil, true
+			} else {
+				configured, configuredNull = value, false
 			}
 		}
 	}
@@ -878,6 +882,28 @@ func GetBetaFeatures(model *Model, context TranscriptContext, isOAuthToken, nati
 		add(MessageThreadsBeta)
 	}
 	return features
+}
+
+// sortedHeaderNames returns the keys of headers that name target, compared
+// case-insensitively, in the order a case-folded lookup should try them: the
+// exact lower-case spelling last, since that is the one the caller most likely
+// meant, and the remaining spellings before it in ascending byte order. A Go
+// map has no document order, so this is the port's own rule for choosing among
+// several spellings of one header instead of map order (D613).
+func sortedHeaderNames(headers ProviderHeaders, target string) []string {
+	var names []string
+	for name := range headers {
+		if strings.EqualFold(name, target) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	// The exact spelling is the most specific intent, so visit it last and let
+	// it win over a differently-cased sibling.
+	if index := slices.Index(names, target); index >= 0 {
+		names = append(append(names[:index:index], names[index+1:]...), target)
+	}
+	return names
 }
 
 // anthropicBuildFlags are the per-request build flags (upstream's

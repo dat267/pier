@@ -1124,7 +1124,12 @@ func MergeHeaders(base, override ProviderHeaders) ProviderHeaders {
 	}
 	merged := ProviderHeaders{}
 	maps.Copy(merged, base)
-	for name, value := range override {
+	// The override is a Go map, so two spellings of one header would be applied
+	// in map order and the survivor would change between runs. Visit them in a
+	// fixed order with the exact lower-case spelling last, as GetBetaFeatures
+	// does (D613).
+	for _, name := range sortedByFold(override) {
+		value := override[name]
 		lower := lowerName(name)
 		for existing := range merged {
 			if lowerName(existing) == lower {
@@ -1134,6 +1139,18 @@ func MergeHeaders(base, override ProviderHeaders) ProviderHeaders {
 		merged[name] = value
 	}
 	return merged
+}
+
+// sortedByFold returns a header map's keys in ascending byte order. A caller
+// that deletes case-variant siblings while merging must visit the keys in a
+// fixed order, because Go map iteration is randomized (D613).
+func sortedByFold(headers ProviderHeaders) []string {
+	names := make([]string, 0, len(headers))
+	for name := range headers {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
 }
 
 func lowerName(s string) string {

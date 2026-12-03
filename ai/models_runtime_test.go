@@ -254,6 +254,33 @@ func TestMergeHeadersCaseInsensitive(t *testing.T) {
 	}
 }
 
+// A merge whose override carries two spellings of one header used to apply
+// them in Go map order, so the surviving spelling (and its value) changed
+// between runs. The keys are now visited in a fixed order, so the result is
+// stable even though a Go map cannot carry the JSON document order the
+// reference reads (D613).
+func TestMergeHeadersIsDeterministicAcrossCaseSpellings(t *testing.T) {
+	a, b := "a", "b"
+	override := ProviderHeaders{"Anthropic-Beta": &b, "anthropic-beta": &a}
+	first := MergeHeaders(nil, override)
+	for attempt := 0; attempt < 200; attempt++ {
+		merged := MergeHeaders(nil, override)
+		if len(merged) != len(first) {
+			t.Fatalf("run %d kept %d keys, run 0 kept %d", attempt, len(merged), len(first))
+		}
+		for name, value := range first {
+			got, ok := merged[name]
+			if !ok || (got == nil) != (value == nil) || (got != nil && *got != *value) {
+				t.Fatalf("run %d has %s = %v, run 0 had %v", attempt, name, got, value)
+			}
+		}
+	}
+	// One spelling survived, not both.
+	if len(first) != 1 {
+		t.Fatalf("merged %v, want exactly one spelling", first)
+	}
+}
+
 // capturingStreams records the options a Models request reaches the provider
 // with (the ai-layer counterpart of the coding ModelRuntime contract tests).
 type capturingStreams struct {

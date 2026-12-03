@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D612)
+# Deliberate divergences from pi (D1–D613)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11324,3 +11324,35 @@ mismatches. The 192 checked-in goldens regenerate byte for byte, so the fix only
 reaches inputs the goldens did not cover.
 
 `Test:` `TestLanguageParityRegressions`.
+
+### D613
+
+**A header named in several case spellings resolves in a fixed order, not map order.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/ai/src/api/anthropic-messages.ts`
+`getBetaFeatures` walks `[model.headers, options.headers]` with
+`Object.entries` and keeps the last `anthropic-beta` it sees. A JSON object keeps
+document order, so two spellings in one object have a defined winner: the later
+one. The port decodes headers into a Go map, which drops that order, and iterated
+the map directly. The same config therefore returned different beta sets on
+different runs: with `{"anthropic-beta":"a","Anthropic-Beta":"b"}` the answer was
+`[a]` on some runs and `[b]` on others, and a `null` sibling sometimes suppressed
+the betas and sometimes did not. `MergeHeaders` had the same flaw one level down:
+merging an override that carried two spellings left a different survivor each
+run.
+
+Go cannot recover document order from a map, so the port now applies its own
+fixed rule and both places use it. In `GetBetaFeatures` the spellings are visited
+in ascending byte order with the exact lower-case `anthropic-beta` moved last, so
+the canonical spelling wins when a caller wrote both; in `MergeHeaders` the keys
+are visited in ascending byte order, which is enough for one stable survivor.
+Either way the reply no longer depends on map iteration, which is the property
+that matters: a beta set or a credential header must not flap between two runs of
+the same request.
+
+This only changes input that names one header several ways. A single spelling,
+the ordinary case, resolves exactly as before, and a differently-cased spelling
+on its own still applies.
+
+`Test:` `TestGetBetaFeaturesResolvesAFoldedHeaderDeterministically`,
+`TestMergeHeadersIsDeterministicAcrossCaseSpellings`.
