@@ -4755,24 +4755,9 @@ data-only output; `TestImageCatalogCarriesTheV150Refresh` pins the refreshed
 OpenRouter image entry and the existing flux model. The generator commands in
 `AGENTS.md` and the scripts now name `catalog/generate.ts`.
 
-### D366
+### D366/D367
 
-**Finite Mistral usage saturates at the int64 representation boundary.**
-
-Reference: pi v1.5.0 (`f9a26365`),
-`packages/ai/src/api/mistral-conversations.ts` `consumeChatStream` preserves
-provider token counts as JavaScript Numbers. Pier stores them as int64, so
-finite out-of-range prompt, completion and total counts saturate instead of
-wrapping negative or losing input usage. This extends the representation rule
-in D313/D334 to this parser. Ordinary in-range conversion still truncates.
-
-Reproducer: `TestMistralStreamSaturatesFiniteUsageBeyondInt64` serves finite
-`1e308` usage fields through the HTTP streaming boundary. Before the fix, input
-became zero and output/total became MinInt64.
-
-### D367
-
-**Provider usage arithmetic saturates at the int64 boundary.**
+**Provider usage arithmetic saturates at the int64 boundary, Mistral included.**
 
 Reference: pi v1.5.0 (`f9a26365`), `packages/ai/src/api/`:
 `openai-completions.ts` `parseChunkUsage`, `anthropic-messages.ts` usage updates,
@@ -4783,7 +4768,12 @@ folding, `openai-responses-shared.ts` `processResponsesStream`,
 Number arithmetic. Pier performs their token additions and multi-cache
 subtraction in float space, then saturates results outside its int64 usage
 representation instead of wrapping. Ordinary token counts are unchanged, and
-larger in-range results follow JavaScript rounding, as in D313.
+larger in-range results follow JavaScript rounding, as in D313. This extends the
+representation rule in D313/D334 to every usage parser listed here.
+
+Mistral has its own reproducer: `TestMistralStreamSaturatesFiniteUsageBeyondInt64`
+serves finite `1e308` usage fields through the HTTP streaming boundary, where
+before the fix input became zero and output/total became MinInt64.
 
 Reproducers: `TestParseChunkUsageDoesNotWrapHugeCacheOrTotalCounts` and
 `ai/provider_usage_arithmetic_test.go` supply representable `6e18` counts whose
@@ -10406,9 +10396,9 @@ asked for and what is armed after the call; the previous schedule is visible in
 Tests: `TestLoopCommandStartsPausesResumesAndShows`,
 `TestLoopToolRetunesTheArmedLoop`.
 
-### D582
+### D582/D583
 
-**The loop feature exposes `get_loop` and `set_loop`, following the goal tools.**
+**The loop feature exposes `get_loop` and `set_loop`, and its row names them.**
 
 No upstream counterpart: the goal feature is pier-only (D496) and so is `/loop`.
 
@@ -10428,25 +10418,15 @@ Read-only means read-only: `get_loop` never changes the loop, and neither tool c
 pause, resume or stop it, because those stay the user's `/loop` subcommands
 (D569, D577).
 
+The `/features` row names the two tools for the same reason: it read `Enable
+/loop and the scheduling tools`, while the goal row above it read `Enable /goal
+and the get_goal and set_goal tools`. "The scheduling tools" described nothing the
+user could check, so after this split the row says `get_loop` and `set_loop`, and
+the two feature rows read the same way.
+
 Tests: `TestGetLoopReportsTheArmedLoop`, `TestLoopToolsContributeToSystemPrompt`,
 `TestLoopToolsHaveRenderers`, `TestLoopGetRendererShowsTheState`,
-`TestLoopFeatureToggleEnablesAndDisables`.
-
-### D583
-
-**The loop row in `/features` names the tools it enables.**
-
-No upstream counterpart: `/features` and the loop feature are pier-only (D496,
-D537).
-
-The row read `Enable /loop and the scheduling tools`, while the goal row above it
-read `Enable /goal and the get_goal and set_goal tools`. "The scheduling tools"
-described nothing the user could check: after D582 the feature registers exactly
-`get_loop` and `set_loop`, so the row says so, and the two feature rows now read
-the same way.
-
-Test: `TestLoopFeatureRowNamesTheTools`.
-
+`TestLoopFeatureToggleEnablesAndDisables`, `TestLoopFeatureRowNamesTheTools`.
 ### D584
 
 **Escape pauses a firing loop.**
