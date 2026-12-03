@@ -291,26 +291,38 @@ func GitHubCopilotProvider() *ai.Provider {
 			ai.APITypeSafeSystemOne: copilotSystemOneClassifier{inner: ai.TypeSafeSystemOne{}},
 		},
 		FilterModels: func(models []*ai.Model, credential *ai.Credential) []*ai.Model {
-			if credential == nil || credential.Type != ai.CredentialOAuth || credential.OAuth == nil {
+			available := copilotCredentialModelIDs(credential, ai.CopilotAvailableModelKey)
+			if available == nil {
 				return models
 			}
-			// The OAuth credential carries the account's available model ids in
-			// its extra fields (upstream credential.availableModelIds).
-			raw, ok := credential.OAuth.Extra["availableModelIds"]
-			if !ok {
-				return models
-			}
-			var ids []string
-			if err := jsonUnmarshalLenient(raw, &ids); err != nil || len(ids) == 0 {
-				return models
-			}
-			available := map[string]bool{}
-			for _, id := range ids {
-				available[id] = true
-			}
-			var filtered []*ai.Model
+			filtered := make([]*ai.Model, 0, len(models))
 			for _, model := range models {
 				if available[model.ID] {
+					filtered = append(filtered, model)
+				}
+			}
+			return filtered
+		},
+		// The reference's filterAllModels gates chat models on the picker list and
+		// classifier models on their own list, because decision models are never
+		// picker-enabled and so never appear in availableModelIds
+		// (providers/github-copilot.ts). Without this, an account that recorded
+		// one decision model was still offered every classifier the catalog
+		// ships. A list the credential does not carry leaves that type
+		// unfiltered, as upstream's `!available ||` does.
+		FilterAllModels: func(models []*ai.Model, credential *ai.Credential) []*ai.Model {
+			chat := copilotCredentialModelIDs(credential, ai.CopilotAvailableModelKey)
+			classifiers := copilotCredentialModelIDs(credential, ai.CopilotAvailableClassifierModelKey)
+			if chat == nil && classifiers == nil {
+				return models
+			}
+			filtered := make([]*ai.Model, 0, len(models))
+			for _, model := range models {
+				available := chat
+				if model.Type == "classifier" {
+					available = classifiers
+				}
+				if available == nil || available[model.ID] {
 					filtered = append(filtered, model)
 				}
 			}
@@ -504,4 +516,27 @@ func (piMessagesStreams) Stream(model *ai.Model, context ai.TranscriptContext, o
 
 func (piMessagesStreams) StreamSimple(model *ai.Model, context ai.TranscriptContext, options *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
 	return ai.StreamPiMessagesSimple(model, context, options)
+}
+
+// copilotCredentialModelIDs reads one model-id list an OAuth login recorded in
+// the credential's extra fields (upstream accountModelIds). It reports nil when
+// there is no usable list, which both callers read as "no filter for this
+// type", matching the reference's `!Array.isArray(...) || !every(string)` test.
+func copilotCredentialModelIDs(credential *ai.Credential, key string) map[string]bool {
+	if credential == nil || credential.Type != ai.CredentialOAuth || credential.OAuth == nil {
+		return nil
+	}
+	raw, ok := credential.OAuth.Extra[key]
+	if !ok {
+		return nil
+	}
+	var ids []string
+	if err := jsonUnmarshalLenient(raw, &ids); err != nil {
+		return nil
+	}
+	available := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		available[id] = true
+	}
+	return available
 }

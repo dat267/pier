@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -71,6 +72,29 @@ func TestGitHubCopilotURLsAndBaseURL(t *testing.T) {
 	if _, ok := GetBaseURLFromCopilotToken("tid=abc"); ok {
 		t.Fatal("no proxy-ep must not resolve")
 	}
+	// The reference matches /proxy-ep=([^;]+)/, which skips an empty value and
+	// keeps looking: "proxy-ep=;proxy-ep=host;" resolves to host, and a token
+	// with only empty values resolves to nothing (D626).
+	for _, tc := range []struct{ token, want string }{
+		{"proxy-ep=;proxy-ep=real.example.com;x", "https://real.example.com"},
+		{"proxy-ep=;", ""},
+		{"proxy-ep=", ""},
+		{"proxy-ep=;proxy-ep=;proxy.corp;", ""},
+		{"xproxy-ep=a;", "https://a"},
+		{"proxy-ep=proxy.;", "https://api."},
+		{"proxy-ep=a;;", "https://a"},
+	} {
+		got, ok := GetBaseURLFromCopilotToken(tc.token)
+		if tc.want == "" {
+			if ok {
+				t.Fatalf("%q resolved to %q, want no endpoint", tc.token, got)
+			}
+			continue
+		}
+		if !ok || got != tc.want {
+			t.Fatalf("%q = %q ok = %v, want %q", tc.token, got, ok, tc.want)
+		}
+	}
 	if got := GetGitHubCopilotBaseURL(token, ""); got != "https://api.individual.githubcopilot.com" {
 		t.Fatalf("base = %s", got)
 	}
@@ -104,6 +128,26 @@ func TestParseGitHubCopilotModelCatalog(t *testing.T) {
 	// fixture ids (which are not real catalog models) qualify.
 	if len(catalog.PolicyModelIDs) != 0 {
 		t.Fatalf("policy = %#v", catalog.PolicyModelIDs)
+	}
+
+	// Decision models are never picker-enabled, so the reference collects them
+	// separately from capabilities.type (D626).
+	classifierRaw := map[string]any{"data": []any{
+		map[string]any{"id": "chat", "model_picker_enabled": true},
+		map[string]any{"id": "decision-ok", "policy": map[string]any{"state": "enabled"},
+			"capabilities": map[string]any{"type": "decisions"}},
+		map[string]any{"id": "decision-disabled", "policy": map[string]any{"state": "disabled"},
+			"capabilities": map[string]any{"type": "decisions"}},
+		// Unconfigured still counts: the reference excludes only "disabled".
+		map[string]any{"id": "decision-unconfigured", "policy": map[string]any{"state": "unconfigured"},
+			"capabilities": map[string]any{"type": "decisions"}},
+	}}
+	catalog, err = ParseGitHubCopilotModelCatalog(classifierRaw, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"decision-ok", "decision-unconfigured"}; !slices.Equal(catalog.ClassifierModelIDs, want) {
+		t.Fatalf("classifiers = %#v, want %v", catalog.ClassifierModelIDs, want)
 	}
 
 	// The Individual-account fallback applies only when allowed and when the
@@ -181,6 +225,25 @@ func TestGitHubCopilotDeviceFlow(t *testing.T) {
 		token, err := PollForGitHubAccessToken(context.Background(), domain, device)
 		if err != nil || token != "gho_token" {
 			t.Fatalf("token = %q err = %v", token, err)
+		}
+	})
+
+	// The reference's field test is typeof, not a non-empty check, so an empty
+	// device_code or user_code is accepted and only fails later at the token
+	// endpoint (D626). An empty verification_uri still fails the trusted-URL
+	// check, as URL.canParse("") is false upstream too.
+	emptyServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"device_code":"","user_code":"","verification_uri":"https://github.com/login/device","expires_in":900}`))
+	}))
+	defer emptyServer.Close()
+	withGitHubDomain(t, emptyServer.URL, func(domain string) {
+		device, err := StartGitHubDeviceFlow(context.Background(), domain)
+		if err != nil {
+			t.Fatalf("an empty device_code must pass the typeof field check: %v", err)
+		}
+		if device.DeviceCode != "" || device.UserCode != "" {
+			t.Fatalf("device = %+v", device)
 		}
 	})
 

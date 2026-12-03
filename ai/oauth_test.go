@@ -451,7 +451,11 @@ func TestGitHubCopilotCredentialExtraFieldsMatchTheReference(t *testing.T) {
 		case "/copilot_internal/v2/token":
 			_, _ = writer.Write([]byte(`{"token":"tid=1;proxy-ep=proxy.individual.githubcopilot.com;","expires_at":1000000}`))
 		case "/models":
-			_, _ = writer.Write([]byte(`{"data":[]}`))
+			// One picker model and one decision model: the reference records
+			// them in separate credential fields (D626).
+			_, _ = writer.Write([]byte(`{"data":[{"id":"picker","model_picker_enabled":true},` +
+				`{"id":"gpt-6-luna-decisions","policy":{"state":"enabled"},` +
+				`"capabilities":{"type":"decisions"}}]}`))
 		default:
 			writer.WriteHeader(http.StatusNotFound)
 		}
@@ -469,8 +473,11 @@ func TestGitHubCopilotCredentialExtraFieldsMatchTheReference(t *testing.T) {
 		if raw, ok := credential.Extra[CopilotEnterpriseURLKey]; ok {
 			t.Fatalf("github.com login stored enterpriseUrl %s", raw)
 		}
-		if got := string(credential.Extra[CopilotAvailableModelKey]); got != "[]" {
+		if got := string(credential.Extra[CopilotAvailableModelKey]); got != `["picker"]` {
 			t.Fatalf("login availableModelIds = %s", got)
+		}
+		if got := string(credential.Extra[CopilotAvailableClassifierModelKey]); got != `["gpt-6-luna-decisions"]` {
+			t.Fatalf("login availableClassifierModelIds = %s", got)
 		}
 
 		refreshed, err := RefreshGitHubCopilotToken(context.Background(), "gho_token", "")
@@ -480,8 +487,11 @@ func TestGitHubCopilotCredentialExtraFieldsMatchTheReference(t *testing.T) {
 		if raw, ok := refreshed.Extra[CopilotEnterpriseURLKey]; ok {
 			t.Fatalf("github.com refresh stored enterpriseUrl %s", raw)
 		}
-		if got := string(refreshed.Extra[CopilotAvailableModelKey]); got != "[]" {
+		if got := string(refreshed.Extra[CopilotAvailableModelKey]); got != `["picker"]` {
 			t.Fatalf("refresh availableModelIds = %s", got)
+		}
+		if got := string(refreshed.Extra[CopilotAvailableClassifierModelKey]); got != `["gpt-6-luna-decisions"]` {
+			t.Fatalf("refresh availableClassifierModelIds = %s", got)
 		}
 	})
 }

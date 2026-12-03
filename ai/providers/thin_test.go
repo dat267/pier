@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -437,3 +438,57 @@ type thinAuthCtx map[string]string
 
 func (c thinAuthCtx) Env(name string) (string, bool) { v, ok := c[name]; return v, ok }
 func (c thinAuthCtx) FileExists(string) bool         { return false }
+
+// TestGitHubCopilotGatesClassifiersOnTheirOwnList: the reference's
+// githubCopilotProvider has both filterModels and filterAllModels. The second
+// exists because decision models are never picker-enabled, so they never appear
+// in availableModelIds: a classifier model is available only when the
+// credential's availableClassifierModelIds lists it. Without that hook the port
+// fell back to the chat list for every type, which left classifier models
+// unfiltered and offered a model the account had not recorded.
+// Reference: pi v1.7.0 fb0fe823, providers/github-copilot.ts filterAllModels and
+// test/github-copilot-oauth.test.ts (D626).
+func TestGitHubCopilotGatesClassifiersOnTheirOwnList(t *testing.T) {
+	provider := GitHubCopilotProvider()
+	all := provider.GetAllModels()
+	credential := func(extra map[string]json.RawMessage) *ai.Credential {
+		return &ai.Credential{Type: ai.CredentialOAuth, OAuth: &ai.OAuthCredential{Extra: extra}}
+	}
+	idsOf := func(models []*ai.Model) []string {
+		out := make([]string, 0, len(models))
+		for _, model := range models {
+			out = append(out, model.ID)
+		}
+		return out
+	}
+
+	// The reference's own case: the login recorded one chat model and one
+	// decision model, so only those two survive across both types.
+	rawChat, _ := json.Marshal([]string{"claude-fable-5"})
+	rawClassifiers, _ := json.Marshal([]string{"microsoft-decision-1"})
+	got := provider.FilterAllModels(all, credential(map[string]json.RawMessage{
+		"availableModelIds":           rawChat,
+		"availableClassifierModelIds": rawClassifiers,
+	}))
+	if want := []string{"claude-fable-5", "microsoft-decision-1"}; !slices.Equal(idsOf(got), want) {
+		t.Fatalf("filtered = %v, want %v", idsOf(got), want)
+	}
+
+	// A credential with no classifier list leaves the classifiers alone, the
+	// way upstream's `!available ||` does; the chat list still applies.
+	got = provider.FilterAllModels(all, credential(map[string]json.RawMessage{"availableModelIds": rawChat}))
+	var classifiers int
+	for _, model := range got {
+		if model.Type == "classifier" {
+			classifiers++
+		}
+	}
+	if len(got) != 1+classifiers || classifiers == 0 {
+		t.Fatalf("filtered = %v: the chat list must apply and the classifiers must stay", idsOf(got))
+	}
+
+	// No credential at all: nothing is filtered.
+	if got := provider.FilterAllModels(all, nil); len(got) != len(all) {
+		t.Fatalf("filtered without a credential = %d, want %d", len(got), len(all))
+	}
+}

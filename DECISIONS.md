@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D625)
+# Deliberate divergences from pi (D1–D626)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11737,3 +11737,66 @@ level it just resolved, `SetThinkingLevel` writes the effective one), so an empt
 durable entry needs a hand-edited session file.
 
 `Test:` `TestRestoreUsesTheBranchSelectionNotTheLastResponse`.
+
+### D626
+
+**A Copilot account's decision models are recorded and gated on their own list.**
+
+Reference: pi v1.7.0 (`fb0fe823`). `auth/oauth/github-copilot.ts` keeps two lists
+apart, because a decision model is never picker-enabled and so never appears in
+the picker catalog:
+
+```js
+const classifierModelIds = accountModels
+	.filter((model) => model.type === "decisions" && model.policyState !== "disabled")
+	.map((model) => model.id);
+```
+
+The login stores it as `availableClassifierModelIds` alongside
+`availableModelIds`, and `providers/github-copilot.ts` has a second filter that
+uses it:
+
+```js
+filterAllModels: (models, credential) => {
+	const chat = accountModelIds(credential, "availableModelIds");
+	const classifiers = accountModelIds(credential, "availableClassifierModelIds");
+	return models.filter((model) => {
+		const available = isModelType(model, "classifier") ? classifiers : chat;
+		return !available || available.has(model.id);
+	});
+},
+```
+
+The port parsed only `availableModelIds`, stored only that, and set only
+`FilterModels`. `GetAllAvailable` therefore fell back to applying the chat list to
+every type, which left classifiers unfiltered: an account that recorded
+`microsoft-decision-1` was still offered `gpt-6-luna-decisions`. The reference's
+own test pins the difference (`expect(await models.getAvailableOfType("classifier",
+"github-copilot")).map(m => m.id)).toEqual(["gpt-6-luna-decisions"])`).
+
+`ParseGitHubCopilotModelCatalog` now collects `capabilities.type == "decisions"`
+with any state but `disabled` into `CopilotModelCatalog.ClassifierModelIDs`; both
+credential paths store it under `CopilotAvailableClassifierModelKey`; and the
+Copilot provider sets `FilterAllModels` so chat models keep the picker list while
+classifier models use their own, with a list the credential does not carry
+leaving that type alone, as `!available ||` does. One helper,
+`copilotCredentialModelIDs`, serves both hooks and reads a list the way
+`accountModelIds` does, so a malformed or missing list means "no filter" rather
+than "nothing available".
+
+Two smaller field-shape differences in the same file were fixed with it, both the
+same kind of Go-value test standing in for a JavaScript `typeof`:
+
+- `getBaseUrlFromToken` matches `/proxy-ep=([^;]+)/`, which skips an empty value
+  and keeps looking. The port cut at the first `proxy-ep=` and gave up when the
+  value was empty, so `"proxy-ep=;proxy-ep=host;"` resolved to nothing and fell
+  back to the public or enterprise host instead of `host`.
+- `startDeviceFlow` tests `typeof x !== "string"`, so an empty `device_code` or
+  `user_code` passes; the port rejected an empty field. Only a missing or
+  wrong-typed member is rejected now. An empty `verification_uri` still fails,
+  because the trusted-URL check rejects it on both sides.
+
+`Test:` `TestGitHubCopilotGatesClassifiersOnTheirOwnList`; the tables of
+`TestParseGitHubCopilotModelCatalog`, `TestGitHubCopilotDeviceFlow` and
+`TestGitHubCopilotCredentialExtraFieldsMatchTheReference` gained the classifier
+list, the empty device fields and the `proxy-ep` fall-through.

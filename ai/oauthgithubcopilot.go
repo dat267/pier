@@ -40,6 +40,10 @@ var GitHubCopilotHeaders = map[string]string{
 const (
 	CopilotEnterpriseURLKey  = "enterpriseUrl"
 	CopilotAvailableModelKey = "availableModelIds"
+	// CopilotAvailableClassifierModelKey records the decision models the
+	// account may call, kept apart from the picker list (upstream
+	// credential.availableClassifierModelIds).
+	CopilotAvailableClassifierModelKey = "availableClassifierModelIds"
 )
 
 // NormalizeGitHubDomain turns a URL or bare domain into a hostname.
@@ -119,13 +123,23 @@ func GitHubCopilotURLsFor(domain string) GitHubCopilotURLs {
 // GetBaseURLFromCopilotToken extracts the proxy endpoint from a Copilot token
 // (`proxy-ep=proxy.individual.githubcopilot.com;` -> https://api.individual...).
 func GetBaseURLFromCopilotToken(token string) (string, bool) {
-	_, after, ok := strings.Cut(token, "proxy-ep=")
-	if !ok {
-		return "", false
-	}
-	proxyHost, _, _ := strings.Cut(after, ";")
-	if proxyHost == "" {
-		return "", false
+	// The reference matches /proxy-ep=([^;]+)/, which skips an empty value and
+	// keeps looking, so "proxy-ep=;proxy-ep=host;" resolves to host. Cutting at
+	// the first occurrence and giving up on an empty value lost that endpoint
+	// and fell back to the public host or the enterprise one (D626).
+	rest := token
+	var proxyHost string
+	for {
+		_, after, ok := strings.Cut(rest, "proxy-ep=")
+		if !ok {
+			return "", false
+		}
+		host, _, _ := strings.Cut(after, ";")
+		if host != "" {
+			proxyHost = host
+			break
+		}
+		rest = after
 	}
 	// proxy.xxx -> api.xxx
 	apiHost := proxyHost
@@ -152,7 +166,11 @@ func GetGitHubCopilotBaseURL(token, enterpriseDomain string) string {
 // CopilotModelCatalog is the parsed account model list.
 type CopilotModelCatalog struct {
 	AvailableModelIDs []string
-	PolicyModelIDs    []string
+	// ClassifierModelIDs are the decision models the account may call. The
+	// reference keeps them apart from the picker list, because they are never
+	// picker-enabled (upstream classifierModelIds).
+	ClassifierModelIDs []string
+	PolicyModelIDs     []string
 }
 
 // builtinCopilotModelIDs is the set of catalog model ids the policy fallback
@@ -188,9 +206,10 @@ func ParseGitHubCopilotModelCatalog(raw map[string]any, allowPolicyFallback bool
 		return nil, errors.New("Invalid Copilot models response")
 	}
 	type accountModel struct {
-		id            string
-		pickerEnabled bool
-		policyState   string
+		id             string
+		capabilityType string
+		pickerEnabled  bool
+		policyState    string
 	}
 	var accountModels []accountModel
 	for _, item := range data {
@@ -202,24 +221,35 @@ func ParseGitHubCopilotModelCatalog(raw map[string]any, allowPolicyFallback bool
 		if !ok {
 			continue
 		}
+		capabilityType := ""
 		if capabilities, ok := record["capabilities"].(map[string]any); ok {
 			if supports, ok := capabilities["supports"].(map[string]any); ok {
 				if toolCalls, present := supports["tool_calls"].(bool); present && !toolCalls {
 					continue
 				}
 			}
+			capabilityType, _ = capabilities["type"].(string)
 		}
 		state := ""
 		if policy, ok := record["policy"].(map[string]any); ok {
 			state, _ = policy["state"].(string)
 		}
 		accountModels = append(accountModels, accountModel{
-			id:            id,
-			pickerEnabled: record["model_picker_enabled"] == true,
-			policyState:   state,
+			id:             id,
+			capabilityType: capabilityType,
+			pickerEnabled:  record["model_picker_enabled"] == true,
+			policyState:    state,
 		})
 	}
 
+	// Decision models are never picker-enabled; the catalog lists the ones the
+	// account can call under capabilities.type "decisions".
+	var classifierModelIDs []string
+	for _, model := range accountModels {
+		if model.capabilityType == "decisions" && model.policyState != "disabled" {
+			classifierModelIDs = append(classifierModelIDs, model.id)
+		}
+	}
 	var pickerModelIDs []string
 	for _, model := range accountModels {
 		if model.pickerEnabled && model.policyState != "disabled" {
@@ -254,7 +284,11 @@ func ParseGitHubCopilotModelCatalog(raw map[string]any, allowPolicyFallback bool
 			policyModelIDs = append(policyModelIDs, model.id)
 		}
 	}
-	return &CopilotModelCatalog{AvailableModelIDs: available, PolicyModelIDs: policyModelIDs}, nil
+	return &CopilotModelCatalog{
+		AvailableModelIDs:  available,
+		ClassifierModelIDs: classifierModelIDs,
+		PolicyModelIDs:     policyModelIDs,
+	}, nil
 }
 
 // CopilotRetryPolicy bounds the rate-limit retry loop.
@@ -413,12 +447,16 @@ func StartGitHubDeviceFlow(ctx context.Context, domain string) (*GitHubDeviceCod
 	if err := json.Unmarshal(raw, &data); err != nil {
 		return nil, errors.New("Invalid device code response")
 	}
-	deviceCode, _ := data["device_code"].(string)
-	userCode, _ := data["user_code"].(string)
-	verificationURI, _ := data["verification_uri"].(string)
+	// The reference's field test is `typeof x !== "string"`, so an empty string
+	// is a valid field; only a missing or wrong-typed member is rejected. An
+	// empty verification_uri is caught by the trusted-URL check just below
+	// (URL.canParse("") is false), as it is upstream (D626).
+	deviceCode, deviceCodeOK := data["device_code"].(string)
+	userCode, userCodeOK := data["user_code"].(string)
+	verificationURI, verificationURIOK := data["verification_uri"].(string)
 	expiresIn, hasExpiry := data["expires_in"].(float64)
 	intervalRaw, hasInterval := data["interval"]
-	if deviceCode == "" || userCode == "" || verificationURI == "" || !hasExpiry {
+	if !deviceCodeOK || !userCodeOK || !verificationURIOK || !hasExpiry {
 		return nil, errors.New("Invalid device code response fields")
 	}
 	_, trustedVerificationURI, trusted := normalizeOAuthHTTPURL(verificationURI)
@@ -563,6 +601,7 @@ func RefreshGitHubCopilotToken(ctx context.Context, refreshToken, enterpriseDoma
 		credentials.Extra = map[string]json.RawMessage{}
 	}
 	credentials.Extra[CopilotAvailableModelKey] = jsonRawStringSlice(catalog.AvailableModelIDs)
+	credentials.Extra[CopilotAvailableClassifierModelKey] = jsonRawStringSlice(catalog.ClassifierModelIDs)
 	return credentials, nil
 }
 
@@ -691,6 +730,7 @@ func LoginGitHubCopilot(interaction *AuthInteraction) (*OAuthCredential, error) 
 		credentials.Extra = map[string]json.RawMessage{}
 	}
 	credentials.Extra[CopilotAvailableModelKey] = jsonRawStringSlice(merged)
+	credentials.Extra[CopilotAvailableClassifierModelKey] = jsonRawStringSlice(catalog.ClassifierModelIDs)
 	if enterpriseDomain != "" {
 		credentials.Extra[CopilotEnterpriseURLKey] = jsonRawString(enterpriseDomain)
 	}
