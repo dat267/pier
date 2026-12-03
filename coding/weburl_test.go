@@ -41,3 +41,24 @@ func TestWebURLPreprocessesLikeWHATWG(t *testing.T) {
 		}
 	}
 }
+
+// web-url.ts:9 uses `new URL(value).href`, and the WHATWG query encoder
+// percent-encodes a space, a non-ASCII rune and `"`, `<`, `>` in the query
+// (it leaves `|`, `^`, backtick and `+` alone). Go's url.Parse keeps the raw
+// query, so the sign-in URL handed to the browser and printed in the dialog was
+// not the normalized form the reference produces. D685.
+func TestWebURLEncodesTheQueryLikeWHATWG(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"https://x/?q=a b", "https://x/?q=a%20b"},
+		{"https://x/?q=\u00e9", "https://x/?q=%C3%A9"},
+		{`https://x/?q="<>` + "`", "https://x/?q=%22%3C%3E`"},
+		// Characters the WHATWG query set leaves alone.
+		{"https://x/?q=a+b", "https://x/?q=a+b"},
+		{"https://x/?q=a|b", "https://x/?q=a|b"},
+		{"https://x/?q=a^b", "https://x/?q=a^b"},
+	} {
+		if got, ok := WebURL(tc.in); !ok || got != tc.want {
+			t.Errorf("WebURL(%q) = %q, %v; want %q", tc.in, got, ok, tc.want)
+		}
+	}
+}

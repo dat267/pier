@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D684)
+# Deliberate divergences from pi (D1–D685)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13158,3 +13158,43 @@ all six CI targets build.
 Test: `TestProcessSignalNameUsesNodeNamesOnLinux` in
 `coding/processsignal_linux_test.go` (the file is tagged `linux || android`
 because it names the two Linux-only constants; the CI suite runs it on Linux).
+
+### D685
+
+**A web URL's query is percent-encoded with WHATWG's set, not left raw.**
+
+Reference: pi v1.7.0 (fb0fe823) `utils/web-url.ts:9` returns
+`new URL(value).href`. The WHATWG serializer runs a component-specific encode
+set over the query, which percent-encodes a space, `"`, `<`, `>` and every
+non-ASCII rune, while deliberately leaving `|`, `^`, backtick, `+`, `%` and `/`
+alone. Probed against the pinned module:
+
+| input | reference | pier before |
+|---|---|---|
+| `https://x/?q=a b` | `https://x/?q=a%20b` | `https://x/?q=a b` |
+| `https://x/?q=é` | `https://x/?q=%C3%A9` | `https://x/?q=é` |
+| `` https://x/?q="<>` `` | `` https://x/?q=%22%3C%3E` `` | raw |
+| `https://x/?q=a+b` | unchanged | unchanged |
+| `https://x/?q=a\|b` | unchanged | unchanged |
+
+Go's `url.Parse` accepts a raw space and a raw non-ASCII byte in the query, so
+`WebURL` returned them as-is. That string is what
+`coding/interactive/logindialog.go` prints and what
+`coding.OpenBrowser`/`xdg-open` receives, so the browser got an unnormalized URL
+and the dialog showed one that differed from upstream's.
+
+The fix adds `whatwgEncodeQuery`, applied to `normalized.RawQuery`. `RawQuery` is
+the *undecoded* query, so a percent-escape already in the input is never
+double-encoded — verified on `%20`, `%C3%A9`, `%25`, `%zz` and `100%`, all of
+which the reference also leaves untouched. The fragment needs no change: Go's
+`URL.String()` already encodes it, and probed `https://x/#a b` agreed with the
+reference on both sides.
+
+The rest of `WebURL`'s documented gaps stand and are unchanged: pier rejects
+`https:x/y`, `https:/x/y` and `https://x/%zz`, which the WHATWG parser accepts,
+and keeps host case and a default port (`https://x:443/`) where the reference
+lowercases and drops them. Every such difference fails closed — the browser opens
+nothing where the reference opens something, and on every input both accept the
+hosts agree — so it is a strictness gap, not a security one.
+
+Test: `TestWebURLEncodesTheQueryLikeWHATWG` in `coding/weburl_test.go`.

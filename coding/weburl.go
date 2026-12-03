@@ -32,7 +32,38 @@ func WebURL(value string) (string, bool) {
 	if normalized.Path == "" {
 		normalized.Path = "/"
 	}
+	// WHATWG's query encoder percent-encodes a space, a non-ASCII rune and
+	// `"`/`<`/`>`/`` ` `` in the query; Go keeps the raw bytes (D685).
+	normalized.RawQuery = whatwgEncodeQuery(normalized.RawQuery)
 	return normalized.String(), true
+}
+
+// whatwgEncodeQuery applies the WHATWG query percent-encode set. Go's url.Parse
+// only rejects a parse error, so a raw space or an accented letter survived into
+// the URL handed to the browser. The set is the C0 controls, space, `"`, `<`,
+// `>` and every non-ASCII rune; `#` cannot appear (it starts the fragment), and
+// `|`, `^`, backtick, `+`, `%` and `/` are deliberately left alone.
+func whatwgEncodeQuery(query string) string {
+	needsEscape := false
+	for index := 0; index < len(query); index++ {
+		if c := query[index]; c <= 0x20 || c >= 0x7f || c == '"' || c == '<' || c == '>' {
+			needsEscape = true
+			break
+		}
+	}
+	if !needsEscape {
+		return query
+	}
+	var builder strings.Builder
+	for index := 0; index < len(query); index++ {
+		c := query[index]
+		if c <= 0x20 || c >= 0x7f || c == '"' || c == '<' || c == '>' {
+			fmt.Fprintf(&builder, "%%%02X", c)
+			continue
+		}
+		builder.WriteByte(c)
+	}
+	return builder.String()
 }
 
 // whatwgPreprocess applies the URL parser's input cleanup: trim C0 controls
