@@ -153,11 +153,14 @@ func SupportsNativeXhighEffort(model *Model) bool {
 }
 
 // MapThinkingLevelToBedrockEffort maps a level to Bedrock's effort control.
+//
+// As in the Anthropic mapper, a mapped value that is any string wins, the empty
+// string included: the reference tests `typeof mapped === "string"` (D617).
 func MapThinkingLevelToBedrockEffort(model *Model, level ThinkingLevel) string {
 	if level == ThinkXHigh && SupportsNativeXhighEffort(model) {
 		return "xhigh"
 	}
-	if mapped, ok := model.ThinkingLevelMap[level]; ok && mapped != nil && *mapped != "" {
+	if mapped, ok := model.ThinkingLevelMap[level]; ok && mapped != nil {
 		return *mapped
 	}
 	switch level {

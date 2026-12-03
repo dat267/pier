@@ -993,9 +993,14 @@ func StreamAnthropicSimple(model *Model, context TranscriptContext, options *Sim
 }
 
 // mapThinkingLevelToEffort maps a pi thinking level to an Anthropic effort.
+//
+// A mapped value is returned whenever it is a string, including the empty
+// string: the reference tests `typeof mapped === "string"`, not truthiness, so
+// a models.json entry like "thinkingLevelMap": {"high": ""} sends an empty
+// effort rather than falling back to the level's default (D617).
 func mapThinkingLevelToEffort(model *Model, level ThinkingLevel) AnthropicEffort {
 	if level != "" {
-		if mapped, ok := model.ThinkingLevelMap[level]; ok && mapped != nil && *mapped != "" {
+		if mapped, ok := model.ThinkingLevelMap[level]; ok && mapped != nil {
 			return *mapped
 		}
 	}

@@ -29,11 +29,19 @@ func TestMapThinkingLevelToEffort(t *testing.T) {
 	if got := mapThinkingLevelToEffort(model, ThinkHigh); got != AnthropicEffortMax {
 		t.Fatalf("mapped level = %q, want max", got)
 	}
-	// An empty mapped value falls back to the default.
+	// An empty mapped value wins like any other string. Reference: pi v1.7.0
+	// fb0fe823 api/anthropic-messages.ts mapThinkingLevelToEffort tests
+	// `typeof mapped === "string"`, not truthiness, so "" is returned and the
+	// switch default never runs (D617).
 	empty := ""
 	model.ThinkingLevelMap = ThinkingLevelMap{ThinkHigh: &empty}
+	if got := mapThinkingLevelToEffort(model, ThinkHigh); got != "" {
+		t.Fatalf("empty mapped level = %q, want the empty string", got)
+	}
+	// A nil entry still falls through to the default.
+	model.ThinkingLevelMap = ThinkingLevelMap{ThinkHigh: nil}
 	if got := mapThinkingLevelToEffort(model, ThinkHigh); got != AnthropicEffortHigh {
-		t.Fatalf("empty mapped level = %q, want high", got)
+		t.Fatalf("nil mapped level = %q, want high", got)
 	}
 }
 

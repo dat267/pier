@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D616)
+# Deliberate divergences from pi (D1–D617)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11444,3 +11444,34 @@ arrangement the test builds, and it is also what the session tree's second root
 produces after a fork.
 
 `Test:` `TestCreateBranchedSessionRecomputesWhetherItHasAConversation`.
+
+### D617
+
+**A mapped thinking effort is used whenever it is a string, the empty string included.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `api/anthropic-messages.ts`
+`mapThinkingLevelToEffort` and `api/bedrock-converse-stream.ts`
+`mapThinkingLevelToEffort` both read
+
+```ts
+const mapped = level ? model.thinkingLevelMap?.[level] : undefined;
+if (typeof mapped === "string") return mapped;
+```
+
+`typeof "" === "string"`, so a mapping to the empty string is returned as-is and
+the level's default never runs.
+
+The port required a non-empty value (`mapped != nil && *mapped != ""`) at both
+sites and fell through to the default. A `models.json` model with
+`"thinkingLevelMap": {"high": ""}` therefore sent `"effort": "high"` to Anthropic
+and to Bedrock where the reference sends `"effort": ""`. The map is user-editable
+through `models.json`, so the empty string is reachable; nothing in the generated
+catalog uses one, which is why this never showed in a golden.
+
+A nil entry still means "not mapped" and keeps the level default, which is the
+reference's `undefined` case. The neighbouring Bedrock OpenAI reasoning path
+already read the value without the emptiness test and was correct.
+
+`Test:` `TestBedrockEmptyMappedEffortMatchesReference`. The Anthropic half is
+pinned by `TestMapThinkingLevelToEffort`, which already asserted the wrong
+fallback (added without a D-row) and is corrected rather than added.

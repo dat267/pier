@@ -119,3 +119,33 @@ func TestBedrockOpenAIReasoningEffortMatchesReference(t *testing.T) {
 		t.Fatalf("name-only profile = %#v, want %#v", fields, want)
 	}
 }
+
+// Reference: pi v1.7.0 fb0fe823 api/bedrock-converse-stream.ts
+// mapThinkingLevelToEffort reads `const mapped = level ?
+// model.thinkingLevelMap?.[level] : undefined` and then `if (typeof mapped ===
+// "string") return mapped`. A string is returned whatever its content, so a
+// models.json entry like "thinkingLevelMap": {"high": ""} puts an empty effort
+// in output_config. The port also required the string to be non-empty and fell
+// back to the level's default, sending "high" where the reference sends "" (D617).
+func TestBedrockEmptyMappedEffortMatchesReference(t *testing.T) {
+	empty := ""
+	model := *bedrockCatalogModel(t, "anthropic.claude-opus-4-6-v1")
+	model.ThinkingLevelMap = ThinkingLevelMap{ThinkHigh: &empty}
+	if got := MapThinkingLevelToBedrockEffort(&model, ThinkHigh); got != "" {
+		t.Fatalf("mapped effort = %q, want the empty string", got)
+	}
+	fields := BuildBedrockAdditionalModelRequestFields(&model, &BedrockOptions{Reasoning: ThinkHigh})
+	want := map[string]any{
+		"thinking":      map[string]any{"type": "adaptive", "display": "summarized"},
+		"output_config": map[string]any{"effort": ""},
+	}
+	if !reflect.DeepEqual(fields, want) {
+		t.Fatalf("fields = %#v, want %#v", fields, want)
+	}
+
+	// A nil entry is "not mapped" and keeps the level default.
+	model.ThinkingLevelMap = ThinkingLevelMap{ThinkHigh: nil}
+	if got := MapThinkingLevelToBedrockEffort(&model, ThinkHigh); got != "high" {
+		t.Fatalf("nil mapped effort = %q, want high", got)
+	}
+}
