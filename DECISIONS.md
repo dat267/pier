@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D683)
+# Deliberate divergences from pi (D1–D684)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13117,3 +13117,44 @@ image stores `imageUnsupportedByModel: ""`.
 
 Test: `TestReadCardStaysQuietWhenTheModelIDIsEmpty` in
 `coding/interactive/toolrenderer_read_test.go`.
+
+### D684
+
+**SIGSTKFLT and SIGPWR keep Node's names by living in a platform-gated map.**
+
+Reference: pi v1.7.0 (fb0fe823) reports a child's death through Node's
+`child.signalCode`, which libuv fills by reverse-looking-up its own signal table
+(the same one behind `os.constants.signals`). On Linux that table names signal 16
+`SIGSTKFLT` and signal 30 `SIGPWR`. Probed a real child on this machine:
+
+```
+node -e 'spawnSync("sh",["-c","kill -16 $$"]).signal'  -> "SIGSTKFLT"
+node -e 'spawnSync("sh",["-c","kill -30 $$"]).signal'  -> "SIGPWR"
+```
+
+Pier's `platformSignalNames` lives in `coding/processsignal_unix.go` under one
+`//go:build unix` tag, but `syscall.SIGSTKFLT` and `syscall.SIGPWR` are **not
+defined on darwin, freebsd or windows** (verified per target), so neither could be
+named there and both fell back to Go's prose:
+
+| signal | reference | pier before |
+|---|---|---|
+| 16 | `SIGSTKFLT` | `stack fault` |
+| 30 | `SIGPWR` | `power failure` |
+
+That string reaches `coding/rpcclient/client.go:663`'s
+`Agent process exited (code=null signal=...)` and
+`coding/interactive/externaleditor.go:107`. A child killed by either signal
+reported prose where upstream reports the Node name.
+
+The fix splits the two names into a tagged pair of twins:
+`coding/processsignal_extra_linux.go` (`//go:build linux || android`) holds them,
+`coding/processsignal_extra_other.go` (`//go:build !linux && !android`) declares
+the map empty, and `ProcessSignalName` consults the second map after the shared
+one. Both constants were confirmed to exist on linux/amd64, linux/arm64 and
+android/arm64 and to be absent on windows/{amd64,arm64} and darwin/{amd64,arm64};
+all six CI targets build.
+
+Test: `TestProcessSignalNameUsesNodeNamesOnLinux` in
+`coding/processsignal_linux_test.go` (the file is tagged `linux || android`
+because it names the two Linux-only constants; the CI suite runs it on Linux).

@@ -16,5 +16,10 @@ func ProcessSignalName(signal syscall.Signal) string {
 	if name, ok := platformSignalNames[signal]; ok {
 		return name
 	}
+	// SIGSTKFLT and SIGPWR exist only on linux/android, so they live in a
+	// platform-gated map instead of the shared one (D684).
+	if name, ok := extraSignalNames[signal]; ok {
+		return name
+	}
 	return signal.String()
 }
