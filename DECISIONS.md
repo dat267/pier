@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D645)
+# Deliberate divergences from pi (D1–D646)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12510,3 +12510,49 @@ do run.
 
 Tests: `TestCodeExchangeRejectsAnotherRedirectURI`,
 `TestCodeExchangeMissingClientNamesBothCauses`.
+
+### D646
+
+**A faux stream recovers a throwing callback, and concurrent fetches of one deferred handle resolve once.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/ai/src/providers/faux.ts`:531-606.
+
+Two defects from the same file, both invisible until the scripted provider is driven the
+way a parallel tool batch drives it.
+
+**A throwing callback killed the process.** Both entry points wrap their whole
+`queueMicrotask` body in `try { ... } catch (error) { outer.push({ type: "error", ... }) }`
+(faux.ts:531 for `stream`, :597 for `fetchDeferred`), so a `onResponse` hook or a
+scripted factory that throws becomes the stream's error event. The port ran that body
+on a bare goroutine with no `recover`, so the same throw escaped the goroutine and
+terminated the test binary; a faux provider is test infrastructure, and a hook under
+test that throws should fail one response, not the run. Both goroutines now recover and
+report the panic through `ai.JSRecoveredError`, the same idiom as D563: the recover sits
+where the reference's `try` sits.
+
+**Concurrent fetches of one handle raced.** `fetchDeferred` lazily resolves
+`entry.final` and then streams it. Under Go the fetches are goroutines, so the port
+wrote `entry.final` under `FauxCore.mu` and read it back outside the lock: the race
+detector reports the read at `faux.go:886` against the write at `:898` the moment two
+fetches of one handle overlap, and the scripted factory ran once per overlapping fetch
+where the reference runs it once. The resolve now happens under a per-entry
+`resolveMu`, so it runs once and the field is only touched under the lock.
+
+`FauxCore.mu` cannot be that lock: `resolveResponse` calls a scripted factory that may
+call back into the core, so holding the core mutex across it would deadlock.
+
+Each fetch still streams its own copy, because `Push` stamps `DurationMs` onto the
+message it ends with and `streamWithDeltas` mutates its content; sharing one
+`entry.final` between two consumers would race exactly as the first defect did. The
+copy reproduces what upstream's single consumer observes by writing the first stamp
+back onto the shared message, so a later fetch of the same handle sees the same
+`durationMs` the reference hands back.
+
+Not findings, each probed against the running reference: the `pendingFetches` drain
+(`pending=0` streams the response every fetch, `pending=2` returns the handle twice then
+the response, and a cancel between fetches makes every later fetch an error), the
+`cancelled` flag being read under the core mutex, `cloneMessage`'s re-attribution of
+`api`/`provider`/`model`, and the token-size split.
+
+Tests: `TestFauxStreamRecoversAThrowingCallback`,
+`TestFauxDeferredConcurrentFetchesResolveOnce`.

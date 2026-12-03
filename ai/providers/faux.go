@@ -121,6 +121,13 @@ type fauxDeferredEntry struct {
 	pendingFetches int
 	cancelled      bool
 	final          *ai.AssistantMessage
+	// resolveMu serializes the lazy resolve. Upstream runs fetchDeferred in a
+	// queueMicrotask on JavaScript's single thread, so two fetches of one
+	// handle never overlap; in Go each fetch is a goroutine, so the resolve
+	// runs once and final is read and written under this lock instead of
+	// FauxCore.mu (which resolveResponse must not hold: a scripted factory can
+	// call back into the core).
+	resolveMu sync.Mutex
 }
 
 // NewFauxCore builds a faux provider core.
@@ -784,6 +791,16 @@ func (c *FauxCore) Stream(requestModel *ai.Model, context ai.TranscriptContext, 
 	go func() {
 		ctx := ctxOf(streamOptionsOf(options))
 		streamOpts := streamOptionsOf(options)
+		// The reference's whole microtask sits in a try/catch (faux.ts:531), so a
+		// throwing OnResponse hook or scripted factory becomes the stream's error
+		// event instead of escaping the goroutine.
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				msg := fauxCreateErrorMessage(ai.JSRecoveredError(recovered), c.api, c.provider, requestModel.ID)
+				outer.Push(ai.AssistantMessageEvent{Type: ai.EventError, Reason: ai.StopError, Error: msg})
+				outer.End(&msg)
+			}
+		}()
 		if streamOpts != nil && streamOpts.OnResponse != nil {
 			streamOpts.OnResponse(ai.ProviderResponse{Status: 200, Headers: map[string]string{}}, requestModel)
 		}
@@ -849,6 +866,16 @@ func (c *FauxCore) FetchDeferred(requestModel *ai.Model, handle *ai.DeferredHand
 
 	go func() {
 		ctx := ctxOfSimple(fetchOptions)
+		// The reference's fetch microtask is inside the same try/catch
+		// (faux.ts:597), so a throwing OnResponse hook or scripted factory is the
+		// stream's error event.
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				msg := fauxCreateErrorMessage(ai.JSRecoveredError(recovered), c.api, c.provider, requestModel.ID)
+				outer.Push(ai.AssistantMessageEvent{Type: ai.EventError, Reason: ai.StopError, Error: msg})
+				outer.End(&msg)
+			}
+		}()
 		if fetchOptions != nil && fetchOptions.OnResponse != nil {
 			fetchOptions.OnResponse(ai.ProviderResponse{Status: 200, Headers: map[string]string{}}, requestModel)
 		}
@@ -883,6 +910,7 @@ func (c *FauxCore) FetchDeferred(requestModel *ai.Model, handle *ai.DeferredHand
 		}
 		c.mu.Unlock()
 
+		entry.resolveMu.Lock()
 		if entry.final == nil {
 			// Submission options minus deferred/signal/onResponse (upstream
 			// destructures them away).
@@ -894,11 +922,28 @@ func (c *FauxCore) FetchDeferred(requestModel *ai.Model, handle *ai.DeferredHand
 			if err != nil {
 				msg = fauxCreateErrorMessage(err, c.api, c.provider, entry.model.ID)
 			}
-			c.mu.Lock()
+			// Resolve once, so a scripted factory runs once however many fetches
+			// of this handle overlap (upstream's queueMicrotask never overlaps).
 			entry.final = msg
-			c.mu.Unlock()
 		}
-		c.streamWithDeltas(ctx, outer, entry.final)
+		// Each fetch streams its own copy: Push stamps DurationMs onto the
+		// message it ends with and streamWithDeltas mutates its content, so two
+		// consumers of one entry.final would race. A later fetch therefore starts
+		// from the shared message and re-clones it, which keeps the timestamp and
+		// usage upstream hands back.
+		final := fauxCloneMessage(entry.final)
+		entry.resolveMu.Unlock()
+		c.streamWithDeltas(ctx, outer, final)
+		// Upstream streams entry.final itself, so a second fetch of the same
+		// handle observes the durationMs the first one stamped. Record it on the
+		// shared message instead of sharing the mutable one.
+		if final.DurationMs != nil {
+			entry.resolveMu.Lock()
+			if entry.final.DurationMs == nil {
+				entry.final.DurationMs = final.DurationMs
+			}
+			entry.resolveMu.Unlock()
+		}
 	}()
 
 	return outer

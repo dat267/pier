@@ -3,7 +3,11 @@ package providers
 import (
 	"context"
 	"encoding/json"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/dat267/pier/ai"
 )
@@ -145,5 +149,128 @@ func TestFauxDeferredSubmissionCarriesPollAfterMs(t *testing.T) {
 		if _, ok := probe[key]; !ok {
 			t.Fatalf("handle JSON missing %q: %s", key, enc)
 		}
+	}
+}
+
+// pi v1.7.0 (fb0fe823) providers/faux.ts `fetchDeferred` runs its body in a
+// queueMicrotask, and JavaScript has one thread, so two fetches of one handle
+// can never observe each other's `entry.final` write. In Go each fetch is a
+// goroutine: the lazy resolve wrote entry.final under FauxCore.mu and then read
+// it back outside the lock, which the race detector reports the moment two
+// fetches of the same handle overlap (one resolving, one reading the field).
+// The resolve also ran once per overlapping fetch, so a scripted factory step
+// fired twice where the reference runs it once.
+func TestFauxDeferredConcurrentFetchesResolveOnce(t *testing.T) {
+	core := NewFauxCore(FauxOptions{})
+	var factoryCalls atomic.Int64
+	core.SetResponses([]FauxResponseStep{{Factory: func(
+		_ ai.TranscriptContext, _ *ai.SimpleStreamOptions, _ *FauxProviderState, _ *ai.Model,
+	) (*ai.AssistantMessage, error) {
+		factoryCalls.Add(1)
+		time.Sleep(2 * time.Millisecond)
+		return FauxAssistantMessage("final", FauxMessageOptions{}), nil
+	}}})
+	model := core.GetModel("")
+	submission := fauxComplete(t, core, model, ai.Context{Messages: []ai.Message{fauxUserMsg("hi", 1)}}, fauxDeferredOpts())
+	handle := submission.Deferred
+
+	const fetches = 8
+	results := make([]*ai.AssistantMessage, fetches)
+	var wait sync.WaitGroup
+	for index := range fetches {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			result, err := core.FetchDeferred(model, handle, nil).Result(context.Background())
+			if err != nil {
+				t.Errorf("fetch %d: %v", index, err)
+				return
+			}
+			results[index] = result
+		}()
+	}
+	wait.Wait()
+	// Every fetch gets the one resolved response.
+	for index, result := range results {
+		if result == nil || result.StopReason != ai.StopStop {
+			t.Fatalf("fetch %d = %+v", index, result)
+		}
+		if len(result.Content) != 1 || result.Content[0].(ai.TextContent).Text != "final" {
+			t.Fatalf("fetch %d content = %v", index, result.Content)
+		}
+	}
+	if got := factoryCalls.Load(); got != 1 {
+		t.Fatalf("the factory ran %d times, want once", got)
+	}
+	// Upstream streams entry.final itself, so the first fetch's durationMs is
+	// visible to a later fetch of the same handle; a clone per fetch must not
+	// drop it.
+	time.Sleep(2 * time.Millisecond)
+	again, err := core.FetchDeferred(model, handle, nil).Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if results[0].DurationMs == nil || again.DurationMs == nil {
+		t.Fatalf("durationMs = %v then %v; want both set", results[0].DurationMs, again.DurationMs)
+	}
+	if *again.DurationMs < 0 {
+		t.Fatalf("durationMs = %d, want non-negative", *again.DurationMs)
+	}
+	if got := factoryCalls.Load(); got != 1 {
+		t.Fatalf("the factory ran %d times after a later fetch, want once", got)
+	}
+}
+
+// pi v1.7.0 (fb0fe823) providers/faux.ts wraps the whole stream and
+// fetchDeferred microtask in `try { ... } catch (error) { outer.push({ type:
+// "error", ... }) }` (lines 531 and 597), so a callback that throws becomes the
+// stream's error event. The port ran the OnResponse hook, the scripted factory
+// and the streaming loop on a bare goroutine, so the same throw panicked out of
+// the goroutine and killed the test process instead of failing the response.
+func TestFauxStreamRecoversAThrowingCallback(t *testing.T) {
+	panicHook := func(ai.ProviderResponse, *ai.Model) { panic("hook exploded") }
+	core := NewFauxCore(FauxOptions{})
+	model := core.GetModel("")
+	core.SetResponses([]FauxResponseStep{{Message: FauxAssistantMessage("x", FauxMessageOptions{})}})
+	opts := &ai.SimpleStreamOptions{StreamOptions: ai.StreamOptions{OnResponse: panicHook}}
+	result, err := core.Stream(model, ai.TranscriptContext{}, opts).Result(context.Background())
+	if err != nil {
+		t.Fatalf("Stream: %v", err)
+	}
+	if result.StopReason != ai.StopError || result.ErrorMessage == nil ||
+		!strings.Contains(*result.ErrorMessage, "hook exploded") {
+		t.Fatalf("stream result = %s / %v; want an error naming the panic", result.StopReason, result.ErrorMessage)
+	}
+
+	// The same hook on a deferred fetch.
+	core2 := NewFauxCore(FauxOptions{})
+	model2 := core2.GetModel("")
+	core2.SetResponses([]FauxResponseStep{{Message: FauxAssistantMessage("y", FauxMessageOptions{})}})
+	submission := fauxComplete(t, core2, model2, ai.Context{Messages: []ai.Message{fauxUserMsg("hi", 1)}}, fauxDeferredOpts())
+	fetchOpts := &ai.SimpleStreamOptions{StreamOptions: ai.StreamOptions{OnResponse: panicHook}}
+	fetched, err := core2.FetchDeferred(model2, submission.Deferred, fetchOpts).Result(context.Background())
+	if err != nil {
+		t.Fatalf("FetchDeferred: %v", err)
+	}
+	if fetched.StopReason != ai.StopError || fetched.ErrorMessage == nil ||
+		!strings.Contains(*fetched.ErrorMessage, "hook exploded") {
+		t.Fatalf("fetch result = %s / %v; want an error naming the panic", fetched.StopReason, fetched.ErrorMessage)
+	}
+
+	// A scripted factory that panics is the same shape.
+	core3 := NewFauxCore(FauxOptions{})
+	model3 := core3.GetModel("")
+	core3.SetResponses([]FauxResponseStep{{Factory: func(
+		ai.TranscriptContext, *ai.SimpleStreamOptions, *FauxProviderState, *ai.Model,
+	) (*ai.AssistantMessage, error) {
+		panic("factory exploded")
+	}}})
+	factoryResult, err := core3.Stream(model3, ai.TranscriptContext{}, nil).Result(context.Background())
+	if err != nil {
+		t.Fatalf("factory Stream: %v", err)
+	}
+	if factoryResult.StopReason != ai.StopError || factoryResult.ErrorMessage == nil ||
+		!strings.Contains(*factoryResult.ErrorMessage, "factory exploded") {
+		t.Fatalf("factory result = %s / %v", factoryResult.StopReason, factoryResult.ErrorMessage)
 	}
 }
