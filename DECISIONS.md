@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D653)
+# Deliberate divergences from pi (D1–D654)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12396,3 +12396,30 @@ A failed attempt leaves it set, so the next save claims again and
 `SessionFileAppeared` stays truthful.
 
 Tests: `TestFailedFirstWriteKeepsTheFileAbsent`.
+
+### D654
+
+**Folding a legacy `oldText`/`newText` into `edits` moves `edits` to the end.**
+
+Reference: pi v1.7.0 (`fb0fe823`),
+`packages/coding-agent/src/core/tools/edit.ts` `prepareEditArguments`: after
+appending the legacy pair it returns `{ ...rest, edits }`. The spread keeps every
+remaining key at its original position and then re-adds `edits` last, so the
+prepared object's key order depends on the fold, not only on the caller's order.
+The prepared JSON is what RPC `tool_execution_start` shows as the call's
+arguments, and key order is observable there.
+
+The port rebuilt the ordered key list by overwriting `edits` in place, which kept
+it at its original index. Every case in
+`TestPrepareEditArgumentsPreservesKeyOrder` happened to have `edits` last
+already, so the difference never showed. A caller that sends `edits` before
+`path` and also sends the legacy pair produced
+`{"edits":[...],"path":"f"}` where the reference produces
+`{"path":"f","edits":[...]}`.
+
+The legacy fold now removes `edits` from the order before re-adding it, matching
+`{ ...rest, edits }`. The non-legacy paths are unchanged: with no legacy pair
+upstream returns `args` untouched, so `edits` keeps its index there, and
+`{"edits":{"oldText":…,"newText":…},"path":"f"}` still keeps `edits` first.
+
+Tests: `TestPrepareEditArgumentsMovesEditsLastWhenFoldingLegacyFields`.

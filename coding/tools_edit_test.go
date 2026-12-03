@@ -252,6 +252,26 @@ func TestPrepareEditArgumentsPreservesKeyOrder(t *testing.T) {
 	}
 }
 
+// D654: upstream returns { ...rest, edits }, so folding a legacy oldText/newText
+// into edits moves edits to the end even when the caller sent it earlier.
+func TestPrepareEditArgumentsMovesEditsLastWhenFoldingLegacyFields(t *testing.T) {
+	cases := []struct{ input, want string }{
+		{`{"edits":[{"oldText":"a","newText":"b"}],"path":"f","oldText":"c","newText":"d"}`,
+			`{"path":"f","edits":[{"oldText":"a","newText":"b"},{"oldText":"c","newText":"d"}]}`},
+		{`{"edits":{"oldText":"a","newText":"b"},"path":"f","oldText":"c","newText":"d"}`,
+			`{"path":"f","edits":[{"oldText":"a","newText":"b"},{"oldText":"c","newText":"d"}]}`},
+		// Without a legacy pair upstream returns args untouched, so edits keeps
+		// its original index.
+		{`{"edits":{"oldText":"a","newText":"b"},"path":"f"}`,
+			`{"edits":[{"oldText":"a","newText":"b"}],"path":"f"}`},
+	}
+	for _, test := range cases {
+		if got := string(PrepareEditArguments(json.RawMessage(test.input))); got != test.want {
+			t.Errorf("PrepareEditArguments(%s) = %s; want %s", test.input, got, test.want)
+		}
+	}
+}
+
 // pi v1.5.0 edit.ts replaces the four v1.4.0 edit guidelines with two.
 func TestEditToolPromptGuidelinesMatchV150(t *testing.T) {
 	want := []string{

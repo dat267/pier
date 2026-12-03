@@ -188,12 +188,15 @@ func PrepareEditArguments(input json.RawMessage) json.RawMessage {
 			edits = append(edits, list...)
 		}
 	}
-	// Upstream builds { oldText, newText } in that order.
+	// Upstream builds { oldText, newText } and returns { ...rest, edits }: the
+	// spread keeps every other key in place and re-adds edits last, so a legacy
+	// fold moves edits to the end even when it arrived earlier.
 	editJSON := `{"oldText":` + ai.QuoteJSON(*legacy.OldText) + `,"newText":` + ai.QuoteJSON(*legacy.NewText) + "}"
 	edits = append(edits, json.RawMessage(editJSON))
-	setValue("edits", mustMarshalJSON(edits))
+	removeValue("edits")
 	removeValue("oldText")
 	removeValue("newText")
+	setValue("edits", mustMarshalJSON(edits))
 	return marshalOrderedObject(order, args)
 }
 
