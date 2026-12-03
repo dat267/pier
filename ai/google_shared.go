@@ -218,6 +218,16 @@ func (p *GooglePart) UnmarshalJSON(data []byte) error {
 	}
 	*p = GooglePart(decoded)
 	p.textPresent = len(probe.Text) > 0
+	if p.textPresent && p.Text == "" {
+		// The reference tests `part.text !== undefined` and concatenates the
+		// value, so a text member of another JSON type is String()-coerced
+		// rather than dropped (D624). A Go string field only accepts a JSON
+		// string, which leaves "" for null, a number, a bool or a container.
+		var value any
+		if json.Unmarshal(probe.Text, &value) == nil {
+			p.Text = JSValueToString(value)
+		}
+	}
 	return nil
 }
 

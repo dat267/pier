@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D623)
+# Deliberate divergences from pi (D1–D624)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11662,3 +11662,36 @@ tail shapes are pinned by table rows. The scan is linear on a pathological input
 of 32,000 rejected closers, 1.7 ns/byte.
 
 `Test:` `TestParseSkillBlockExtraction`.
+
+### D624
+
+**A streamed Google text member of any JSON type is coerced the way `+=` coerces it.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `api/google-generative-ai.ts` tests
+`part.text !== undefined` and then does `currentBlock.text += part.text` (or
+`currentBlock.thinking += part.text`). `+=` string-concatenates, so a text member
+that is null, a number, a boolean or a container is added as its `String()`
+form: `"null"`, `"7"`, `"7.5"`, `"true"`, `"1,2"`, `"[object Object]"`. The
+member is present to the reference whether or not it is a string, because only
+`undefined` fails that test.
+
+The port decoded `text` into a Go string, which accepts a JSON string and
+nothing else, so every other type left the field empty. A null or numeric text
+part therefore produced an empty block where the reference produced `"null"` or
+`"7"`, and `{"text":"a"},{"text":null}` produced `"a"` where the reference
+produces `"anull"`. The member was already tracked as present
+(`GooglePart.textPresent`), so only the value was wrong.
+
+`GooglePart.UnmarshalJSON` now decodes the raw member as `any` when the typed
+decode left it empty and renders it with `ai.JSValueToString`, the package's
+`String()` port. That function already matches JavaScript on the number
+spellings this can carry: `7.5`, `-0` → `"0"`, `1e21` → `"1e+21"`,
+`1e-7` → `"1e-7"`, `2^53+1` → `"9007199254740992"`, and a past-float64 integer
+to its exponent form. The coercion runs only on the decode path, so a request
+part built as a struct literal is unaffected, and an absent member still leaves
+the block unopened.
+
+The same `V8`-shaped coercion covers the `thought` text, since the reference
+concatenates `part.text` into the thinking block too.
+
+`Test:` `TestGooglePartTextCoercesLikeJavaScript`.

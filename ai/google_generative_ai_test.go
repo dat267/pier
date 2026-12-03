@@ -664,3 +664,44 @@ func TestGoogleXHighThinkingLevel(t *testing.T) {
 		t.Fatalf("xhigh budget = %d, want the high budget", got)
 	}
 }
+
+// TestGooglePartTextCoercesLikeJavaScript: the reference tests
+// `part.text !== undefined` and then does `currentBlock.text += part.text`, so a
+// text member of any JSON type is string-concatenated. The port decoded it into
+// a Go string, where a non-string member fails the field and leaves "", so a
+// null or numeric text vanished instead of reading "null" or "7". Reference:
+// pi v1.7.0 fb0fe823, api/google-generative-ai.ts (D624).
+func TestGooglePartTextCoercesLikeJavaScript(t *testing.T) {
+	cases := []struct{ label, wire, want string }{
+		{"string", `{"text":"a"}`, "a"},
+		{"empty string", `{"text":""}`, ""},
+		{"null", `{"text":null}`, "null"},
+		{"number", `{"text":7}`, "7"},
+		{"fraction", `{"text":7.5}`, "7.5"},
+		{"true", `{"text":true}`, "true"},
+		{"false", `{"text":false}`, "false"},
+		{"array", `{"text":[1,2]}`, "1,2"},
+		{"object", `{"text":{"a":1}}`, "[object Object]"},
+		{"absent", `{}`, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.label, func(t *testing.T) {
+			var part GooglePart
+			if err := part.UnmarshalJSON([]byte(tc.wire)); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if part.Text != tc.want {
+				t.Fatalf("Text = %q, want %q", part.Text, tc.want)
+			}
+		})
+	}
+	// A null text still opens a text block in the reference, since
+	// `null !== undefined`.
+	var nullPart GooglePart
+	if err := nullPart.UnmarshalJSON([]byte(`{"text":null}`)); err != nil {
+		t.Fatal(err)
+	}
+	if !nullPart.HasText() {
+		t.Fatal("a null text member must count as present")
+	}
+}
