@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D615)
+# Deliberate divergences from pi (D1–D616)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11416,3 +11416,31 @@ that re-enters `HandleTerminalInput` gets its own copy, because the array is
 per-call rather than a shared scratch buffer.
 
 `Test:` `TestRendererInputDispatchSurvivesSelfRemoval`.
+
+### D616
+
+**A branched session recomputes whether it has a conversation.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `core/session-manager.ts`
+`createBranchedSession` ends with `if (this._hasConversation()) this._rewriteFile();
+else this.flushed = false;`, and `_hasConversation()` is a fresh
+`fileEntries.some(...)` scan with no memo, so it always describes the list that
+was just installed.
+
+The port memoizes that answer in `hasConversationCached`, refreshed only when
+`hasConversationKnown` is cleared. `NewSession` and `loadEntries` clear it;
+`CreateBranchedSession` replaced `fileEntries` without clearing it. A source
+session that had already answered `true` therefore reported `true` for a branch
+whose retained path holds no message, and `hasConversation()` is what decides
+whether to write. The branch got a file on disk that a later append would not
+have created: measured with `ResetLeaf` and a custom entry, the branch wrote a
+350-byte file where the reference leaves none and sets `flushed = false`.
+
+The repopulated entry list now clears the memo before the write decision runs.
+The stale answer was only reachable through a detached root (`ResetLeaf`
+followed by an append), because every ordinary append chains under the current
+leaf and so keeps the source's conversation on the retained path; that is the
+arrangement the test builds, and it is also what the session tree's second root
+produces after a fork.
+
+`Test:` `TestCreateBranchedSessionRecomputesWhetherItHasAConversation`.

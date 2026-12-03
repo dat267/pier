@@ -169,3 +169,51 @@ func TestCreateBranchedSessionRecordsTheParentFile(t *testing.T) {
 		t.Fatalf("parentSession = %v, want %q", header.ParentSession, original)
 	}
 }
+
+// Reference: pi v1.7.0 fb0fe823 core/session-manager.ts createBranchedSession
+// ends with `if (this._hasConversation()) this._rewriteFile(); else
+// this.flushed = false;`, and `_hasConversation()` is a fresh
+// `fileEntries.some(...)` scan with no memo. The branched list is the source
+// path up to the chosen entry, so a branch taken at a custom/state entry has no
+// user or assistant message and must leave the file for a later append to
+// create.
+//
+// The port memoizes the answer in hasConversationCached and only recomputes it
+// when hasConversationKnown is cleared, which NewSession does but
+// CreateBranchedSession did not. A session that had already answered `true`
+// therefore reported `true` for the new list and wrote a file for a branch with
+// no conversation (D616).
+func TestCreateBranchedSessionRecomputesWhetherItHasAConversation(t *testing.T) {
+	source := NewSessionManager(t.TempDir(), &SessionManagerOptions{SessionDir: t.TempDir()})
+	source.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "hello"}})
+	if !source.hasConversation() {
+		t.Fatal("the source session has a user message, so hasConversation must be true")
+	}
+	// A branch point whose retained path holds no message. Every ordinary
+	// append chains under the current leaf, so its path always keeps the
+	// conversation; dropping the leaf first is what makes a detached root.
+	source.ResetLeaf()
+	customID := source.AppendCustomEntry("note", []byte(`{"text":"hi"}`))
+
+	file, err := source.CreateBranchedSession(customID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file == "" {
+		t.Fatal("a persisted branch should have a session file name")
+	}
+	if source.hasConversation() {
+		t.Fatal("the branched path has no user or assistant message, so hasConversation must be false")
+	}
+	// The visible half of the bug: the source's answer also decided whether to
+	// write, so the stale memo left a file on disk for a conversation-free
+	// branch. The reference sets flushed = false and writes nothing.
+	if _, statErr := os.Stat(file); !os.IsNotExist(statErr) {
+		t.Fatalf("branch file %q exists (stat err %v), want no file until an append", file, statErr)
+	}
+	for _, entry := range source.GetEntries() {
+		if entry.Type != "custom" {
+			t.Fatalf("branched entry %q should not exist", entry.Type)
+		}
+	}
+}

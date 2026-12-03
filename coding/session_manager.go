@@ -1458,6 +1458,10 @@ func (m *SessionManager) CreateBranchedSession(leafID string) (string, error) {
 
 	m.fileEntries = append([]FileEntry{{Header: &header}}, newEntries...)
 	m.closePayloadsLocked()
+	// The branch replaced the entry list: drop the conversation memo the source
+	// session answered, or hasConversation below reports the source's answer and
+	// writes a file for a path that has no conversation (D616).
+	m.invalidateConversationMemo()
 	m.sessionID = newSessionID
 	m.writeState = unwrittenWriteState()
 	// In-memory sessions branch with no file, as upstream does.
