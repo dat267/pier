@@ -80,7 +80,9 @@ func goalEventFor(op byte, step int, now int64, goal *GoalView) GoalEvent {
 	}
 }
 
-// compareMachineAndFold asserts the durable fields match after each step.
+// compareMachineAndFold asserts every durable field matches after each step:
+// the whole snapshot, so a stop reason, a budget or a timestamp that the view
+// updates without persisting fails here too.
 func compareMachineAndFold(t *testing.T, step int, live, folded *GoalView) {
 	t.Helper()
 	if (live == nil) != (folded == nil) {
@@ -89,9 +91,15 @@ func compareMachineAndFold(t *testing.T, step int, live, folded *GoalView) {
 	if live == nil {
 		return
 	}
-	if live.ID != folded.ID || live.Revision != folded.Revision || live.Phase != folded.Phase ||
-		live.Objective != folded.Objective || live.TurnsStarted != folded.TurnsStarted ||
-		live.UsedTokens != folded.UsedTokens || live.UsedCostUsd != folded.UsedCostUsd {
-		t.Fatalf("step %d: live %+v, folded %+v", step, *live, *folded)
+	liveJSON, err := ai.MarshalJSON(ToSnapshot(live.GoalSnapshot))
+	if err != nil {
+		t.Fatalf("step %d: marshal live: %v", step, err)
+	}
+	foldedJSON, err := ai.MarshalJSON(ToSnapshot(folded.GoalSnapshot))
+	if err != nil {
+		t.Fatalf("step %d: marshal folded: %v", step, err)
+	}
+	if string(liveJSON) != string(foldedJSON) {
+		t.Fatalf("step %d: live %s, folded %s", step, liveJSON, foldedJSON)
 	}
 }

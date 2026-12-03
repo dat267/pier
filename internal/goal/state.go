@@ -187,11 +187,31 @@ func ToSnapshot(goal GoalSnapshot) GoalSnapshot {
 		CreatedAt:     goal.CreatedAt,
 		UpdatedAt:     goal.UpdatedAt,
 	}
-	if goal.Budget != nil {
-		budget := *goal.Budget
-		snapshot.Budget = &budget
-	}
+	snapshot.Budget = cloneBudget(goal.Budget)
 	return snapshot
+}
+
+// cloneBudget copies a budget and the limits it points at, so a caller of
+// Snapshot (which the divider reads on every render frame) cannot write into
+// the machine's state through GoalBudget.TimeLimitMs and its siblings.
+func cloneBudget(budget *GoalBudget) *GoalBudget {
+	if budget == nil {
+		return nil
+	}
+	copied := *budget
+	if budget.TimeLimitMs != nil {
+		value := *budget.TimeLimitMs
+		copied.TimeLimitMs = &value
+	}
+	if budget.TokenLimit != nil {
+		value := *budget.TokenLimit
+		copied.TokenLimit = &value
+	}
+	if budget.CostLimitUsd != nil {
+		value := *budget.CostLimitUsd
+		copied.CostLimitUsd = &value
+	}
+	return &copied
 }
 
 // CreateGoalState builds a revision-1 active goal.

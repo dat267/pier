@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D621)
+# Deliberate divergences from pi (D1–D622)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11601,3 +11601,29 @@ payload fields do not. A 25-case table covers the accepted and rejected forms,
 including the whitespace-padded nulls.
 
 `Test:` `TestIsOpenAIReasoningDetailRejectsNullPayloads`.
+
+### D622
+
+**A goal snapshot is copied, including the pointers its budget and stop reason hold.**
+
+Reference: pi v1.7.0 (`fb0fe823`) has no equivalent, because the goal machine is
+a builtin re-port (D223) and the extension's state is a plain JavaScript object
+whose snapshot the caller reads and never writes.
+
+`GoalMachine.Snapshot` copied the `GoalView` struct but kept the machine's own
+`*GoalBudget` and `*BlockedReason`, and copying `GoalBudget` still shares its
+three limit pointers. The returned view is read on every render frame: the lower
+divider's `GoalActive` (`customeditor.go` `renderBottomBorder`) reaches
+`GoalController.Snapshot`, so a caller that wrote through a snapshot's
+`Budget.TokenLimit` or `BlockedReason` changed the live goal, and the tampered
+value reached both the persisted change entry and the `get_goal` payload.
+
+`Snapshot` now copies the reason and runs the budget through `cloneBudget`, which
+copies each limit it points at; `ToSnapshot` uses the same helper. Measured, the
+copy costs nothing: 5.5 ns/op and 0 allocs before, 3.0 ns plain and 3.9 ns
+budgeted after, still 0 allocs, because the snapshot does not escape on the
+read-only path. That is why the fix is a copy rather than a documented
+read-only contract: the caller that would break it is a future one, and the
+guard is free.
+
+`Test:` `TestSnapshotIsolationFromCallerWrites`.

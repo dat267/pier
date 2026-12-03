@@ -247,3 +247,31 @@ func TestBeforeSettleWithoutPendingMessagesContinues(t *testing.T) {
 		t.Fatalf("unexpected result: %+v", result)
 	}
 }
+
+// TestSnapshotIsolationFromCallerWrites: Snapshot handed out the machine's own
+// Budget and BlockedReason, and the divider reads it on every render frame
+// (customeditor.go GoalActive), so a caller writing through the result mutated
+// the live goal and the tampered value reached the persisted entry and the
+// model-visible payload. Reference: the builtin goal re-port (D223), D622.
+func TestSnapshotIsolationFromCallerWrites(t *testing.T) {
+	m, clock := testMachine()
+	tokenLimit := int64(500)
+	m.Dispatch(GoalCreateEvent{Objective: "do it", Budget: &GoalBudget{TokenLimit: &tokenLimit}})
+	clock.ms += 10
+	m.Dispatch(GoalPauseEvent{})
+
+	snapshot := m.Snapshot()
+	if snapshot.Goal.Budget == nil || snapshot.Goal.BlockedReason == nil {
+		t.Fatalf("expected a budgeted, paused goal: %+v", snapshot.Goal)
+	}
+	*snapshot.Goal.Budget.TokenLimit = 999999
+	*snapshot.Goal.BlockedReason = BlockedReason{Code: "tampered", Message: "tampered"}
+
+	live := m.Snapshot()
+	if got := *live.Goal.Budget.TokenLimit; got != 500 {
+		t.Fatalf("caller write reached the machine's budget: tokenLimit = %d, want 500", got)
+	}
+	if got := *live.Goal.BlockedReason; got.Code != "human-paused" {
+		t.Fatalf("caller write reached the machine's stop reason: %+v", got)
+	}
+}
