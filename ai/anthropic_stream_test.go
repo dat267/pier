@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -385,5 +386,104 @@ func TestStreamAnthropicOpenBlocksFollowBlockIndex(t *testing.T) {
 	want := `[{"type":"text","text":"a"},{"type":"toolCall","id":"toolu_1","name":"lookup","arguments":{"z":"q"}},{"type":"thinking","thinking":"","thinkingSignature":""},{"type":"text","text":""},{"type":"text","text":"bc"}]`
 	if string(content) != want {
 		t.Fatalf("content = %s\nwant %s", content, want)
+	}
+}
+
+// TestUsageWireOrderAppendsSplitsAfterCost pins where the optional usage splits
+// sit in the serialized message. In pi v1.7.0 (fb0fe823) every stream builds a
+// usage literal with exactly input, output, cacheRead, cacheWrite, totalTokens,
+// cost (api/anthropic-messages.ts:710-718 and the same literal in
+// openai-completions.ts, openai-responses.ts, bedrock-converse-stream.ts,
+// mistral-conversations.ts) and then assigns the splits onto that object:
+//
+//	output.usage.cacheWrite1h = ...
+//	output.usage.reasoning = ...
+//
+// JS keeps an assigned key wherever it already sits and appends a new one, so
+// both land AFTER `cost`. Running the pinned stream on the events below prints
+// `["input","output","cacheRead","cacheWrite","totalTokens","cost",
+// "cacheWrite1h","reasoning"]`. The port's struct declared both split fields
+// before `totalTokens`, so a persisted message and every wire frame carrying it
+// ordered the members differently. Google is the one exception, recorded as
+// D642: its stream assigns a fresh literal with `reasoning` before
+// `totalTokens`.
+func TestUsageWireOrderAppendsSplitsAfterCost(t *testing.T) {
+	model := testAnthropicModel()
+	model.BaseURL = "placeholder"
+	events := []string{
+		"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"model\":\"claude-opus-4-5\",\"usage\":{\"input_tokens\":12,\"output_tokens\":1,\"cache_read_input_tokens\":7,\"cache_creation_input_tokens\":5,\"cache_creation\":{\"ephemeral_1h_input_tokens\":4},\"output_tokens_details\":{\"thinking_tokens\":3}}}}\n\n",
+		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"hi\"}}\n\n",
+		"event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
+		"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":6}}\n\n",
+		"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+	}
+	server := sseServer(t, events, func(r *http.Request, body []byte) {})
+	defer server.Close()
+	model.BaseURL = server.URL
+
+	stream := StreamAnthropic(model, NormalizeContext(Context{
+		Messages: []Message{&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1}},
+	}), &AnthropicOptions{APIKey: "test-key"})
+	var usage Usage
+	for {
+		event, ok := stream.Next(context.Background())
+		if !ok {
+			break
+		}
+		if event.Type == EventDone {
+			usage = event.Message.Usage
+		}
+	}
+	enc, err := MarshalJSON(usage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"input", "output", "cacheRead", "cacheWrite", "totalTokens", "cost", "cacheWrite1h", "reasoning"}
+	if got := jsonKeysInOrder(t, enc); !slices.Equal(got, want) {
+		t.Fatalf("usage keys = %v\nwant        %v\njson: %s", got, want, enc)
+	}
+}
+
+// TestUsageWireOrderWritesSplitsBeforeTotal pins the other shape (D642): the
+// producers that build the whole usage record as one literal put the splits
+// before `totalTokens`. The pinned Google stream prints
+// `["input","output","cacheRead","cacheWrite","reasoning","totalTokens","cost"]`
+// (api/google-generative-ai.ts:242-257), the OpenAI Completions literal does the
+// same (openai-completions.ts:1489-1497), and the OpenRouter image literal puts
+// `imageOutput` right after `reasoning` (openrouter-images.ts:245-258).
+func TestUsageWireOrderWritesSplitsBeforeTotal(t *testing.T) {
+	reasoning, imageOutput := int64(3), int64(4)
+	cases := []struct {
+		name  string
+		usage Usage
+		want  []string
+	}{
+		{
+			name:  "a single-literal producer",
+			usage: UsageWithSplitsBeforeTotal(Usage{Input: 10, Output: 9, CacheRead: 2, TotalTokens: 19, Reasoning: &reasoning}),
+			want:  []string{"input", "output", "cacheRead", "cacheWrite", "reasoning", "totalTokens", "cost"},
+		},
+		{
+			name:  "with an image split",
+			usage: UsageWithSplitsBeforeTotal(Usage{Input: 1, Output: 2, TotalTokens: 3, Reasoning: &reasoning, ImageOutput: &imageOutput}),
+			want:  []string{"input", "output", "cacheRead", "cacheWrite", "reasoning", "imageOutput", "totalTokens", "cost"},
+		},
+		{
+			name:  "unmarked keeps the assignment shape",
+			usage: Usage{Input: 1, Output: 2, TotalTokens: 3, Reasoning: &reasoning, CacheWrite1h: &imageOutput},
+			want:  []string{"input", "output", "cacheRead", "cacheWrite", "totalTokens", "cost", "cacheWrite1h", "reasoning"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			enc, err := MarshalJSON(tc.usage)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := jsonKeysInOrder(t, enc); !slices.Equal(got, tc.want) {
+				t.Fatalf("keys = %v\nwant   %v\njson: %s", got, tc.want, enc)
+			}
+		})
 	}
 }

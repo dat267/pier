@@ -10,6 +10,8 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"math"
+	"strconv"
 )
 
 // KnownApi enumerates the APIs with concrete implementations upstream.
@@ -216,10 +218,15 @@ type SimpleStreamOptions struct {
 
 // Usage is token usage and cost for one assistant message.
 type Usage struct {
-	Input      int64 `json:"input"`
-	Output     int64 `json:"output"`
-	CacheRead  int64 `json:"cacheRead"`
-	CacheWrite int64 `json:"cacheWrite"`
+	Input       int64     `json:"input"`
+	Output      int64     `json:"output"`
+	CacheRead   int64     `json:"cacheRead"`
+	CacheWrite  int64     `json:"cacheWrite"`
+	TotalTokens int64     `json:"totalTokens"`
+	Cost        UsageCost `json:"cost"`
+	// The optional splits follow Cost here, which is the shape the Anthropic
+	// and Bedrock streams reach by assigning onto a finished literal (D641).
+	//
 	// CacheWrite1h is the subset of CacheWrite written with 1h retention.
 	// Only Anthropic reports this split.
 	CacheWrite1h *int64 `json:"cacheWrite1h,omitempty"`
@@ -228,9 +235,34 @@ type Usage struct {
 	Reasoning *int64 `json:"reasoning,omitempty"`
 	// ImageOutput is the image output token count when the provider reports
 	// it. A subset of Output (pi v1.7.0 types.ts Usage.imageOutput).
-	ImageOutput *int64    `json:"imageOutput,omitempty"`
-	TotalTokens int64     `json:"totalTokens"`
-	Cost        UsageCost `json:"cost"`
+	ImageOutput *int64 `json:"imageOutput,omitempty"`
+
+	// splitOrder records where the producer wrote the optional splits.
+	// A stream that assigns them onto a finished literal leaves them after
+	// cost (the zero value); one that builds the whole record as a single
+	// literal puts `reasoning` before `totalTokens` (D641, D642).
+	splitOrder usageSplitOrder
+}
+
+// usageSplitOrder is where a producer's literal wrote the optional splits.
+type usageSplitOrder uint8
+
+const (
+	// usageSplitsAfterCost is the assignment shape: the base literal, then
+	// `cost`, then the splits appended in assignment order. Anthropic, Bedrock
+	// and Mistral reach it this way.
+	usageSplitsAfterCost usageSplitOrder = iota
+	// usageSplitsBeforeTotal is the one-literal shape with `reasoning` between
+	// `cacheWrite` and `totalTokens`: Google, OpenAI Completions, OpenAI
+	// Responses and the OpenRouter image API.
+	usageSplitsBeforeTotal
+)
+
+// UsageWithSplitsBeforeTotal marks a usage whose producer writes `reasoning`
+// before `totalTokens`, as those single-literal producers do.
+func UsageWithSplitsBeforeTotal(u Usage) Usage {
+	u.splitOrder = usageSplitsBeforeTotal
+	return u
 }
 
 // UsageCost is the dollar cost breakdown of a Usage.
@@ -271,4 +303,73 @@ type DeferredHandle struct {
 	// Data is provider conversion data required to reconstruct the final
 	// assistant message.
 	Data json.RawMessage `json:"data,omitempty"`
+}
+
+// MarshalJSON emits the members in the order the reference's producer assigns
+// them: the base six, then the splits appended by an assignment (D641), or
+// `reasoning` inserted before `totalTokens` for the providers whose literal
+// writes it there (D642).
+func (u Usage) MarshalJSON() ([]byte, error) {
+	buf := make([]byte, 0, 200)
+	buf = append(buf, `{"input":`...)
+	buf = strconv.AppendInt(buf, u.Input, 10)
+	buf = append(buf, `,"output":`...)
+	buf = strconv.AppendInt(buf, u.Output, 10)
+	buf = append(buf, `,"cacheRead":`...)
+	buf = strconv.AppendInt(buf, u.CacheRead, 10)
+	buf = append(buf, `,"cacheWrite":`...)
+	buf = strconv.AppendInt(buf, u.CacheWrite, 10)
+	early := u.splitOrder == usageSplitsBeforeTotal
+	if early && u.Reasoning != nil {
+		buf = append(buf, `,"reasoning":`...)
+		buf = strconv.AppendInt(buf, *u.Reasoning, 10)
+	}
+	if early && u.ImageOutput != nil {
+		buf = append(buf, `,"imageOutput":`...)
+		buf = strconv.AppendInt(buf, *u.ImageOutput, 10)
+	}
+	buf = append(buf, `,"totalTokens":`...)
+	buf = strconv.AppendInt(buf, u.TotalTokens, 10)
+	buf = append(buf, `,"cost":{"input":`...)
+	buf = appendJSNumberString(buf, u.Cost.Input)
+	buf = append(buf, `,"output":`...)
+	buf = appendJSNumberString(buf, u.Cost.Output)
+	buf = append(buf, `,"cacheRead":`...)
+	buf = appendJSNumberString(buf, u.Cost.CacheRead)
+	buf = append(buf, `,"cacheWrite":`...)
+	buf = appendJSNumberString(buf, u.Cost.CacheWrite)
+	buf = append(buf, `,"total":`...)
+	buf = appendJSNumberString(buf, u.Cost.Total)
+	if u.Cost.TotalFromProvider != nil {
+		buf = append(buf, `,"totalFromProvider":`...)
+		buf = strconv.AppendBool(buf, *u.Cost.TotalFromProvider)
+	}
+	buf = append(buf, '}')
+	if u.CacheWrite1h != nil {
+		buf = append(buf, `,"cacheWrite1h":`...)
+		buf = strconv.AppendInt(buf, *u.CacheWrite1h, 10)
+	}
+	if u.Reasoning != nil && !early {
+		buf = append(buf, `,"reasoning":`...)
+		buf = strconv.AppendInt(buf, *u.Reasoning, 10)
+	}
+	if u.ImageOutput != nil && !early {
+		buf = append(buf, `,"imageOutput":`...)
+		buf = strconv.AppendInt(buf, *u.ImageOutput, 10)
+	}
+	return append(buf, '}'), nil
+}
+
+// appendJSNumberString writes a number the way JavaScript's String(number)
+// writes it, which is what JSON.stringify emits for a double. The common range
+// appends straight into buf; only the exponential form needs JSNumberToString,
+// whose string building would otherwise allocate on every usage serialized.
+func appendJSNumberString(buf []byte, f float64) []byte {
+	if f != 0 && !math.IsInf(f, 0) && !math.IsNaN(f) {
+		abs := math.Abs(f)
+		if abs >= 1e-6 && abs < 1e21 {
+			return strconv.AppendFloat(buf, f, 'f', -1, 64)
+		}
+	}
+	return append(buf, JSNumberToString(f)...)
 }

@@ -640,6 +640,9 @@ func ProcessResponsesStream(
 				reasoning = *response.Usage.OutputTokensDetails.ReasoningTokens
 			}
 			output.Usage.Reasoning = &reasoning
+			// The reference builds this usage as one literal with
+			// `reasoning` before `totalTokens` (D642).
+			output.Usage = UsageWithSplitsBeforeTotal(output.Usage)
 		}
 		CalculateCost(model, &output.Usage)
 		serviceTier := ""

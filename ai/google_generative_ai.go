@@ -528,6 +528,9 @@ func streamGoogle(model *Model, context TranscriptContext, options *GoogleOption
 				}
 				reasoning := deref(usage.ThoughtsTokenCount)
 				output.Usage.Reasoning = &reasoning
+				// The reference builds this usage as one literal with
+				// `reasoning` before `totalTokens` (D642).
+				output.Usage = UsageWithSplitsBeforeTotal(output.Usage)
 				CalculateCost(model, &output.Usage)
 			}
 			return nil

@@ -522,6 +522,9 @@ func ParseChunkUsage(raw []byte, model *Model) Usage {
 		reasoning = jsnum.ToInt64(*u.ReasoningTokens)
 	}
 	usage.Reasoning = &reasoning
+	// The reference builds this usage as one literal with `reasoning` before
+	// `totalTokens` (D642).
+	usage = UsageWithSplitsBeforeTotal(usage)
 	CalculateCost(model, &usage)
 	if IsOpenRouterModel(model) {
 		var accounting OpenRouterUsageAccounting

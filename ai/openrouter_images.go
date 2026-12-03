@@ -428,6 +428,9 @@ func parseOpenRouterImagesUsage(raw openRouterImagesUsage, model *ImagesModel) U
 		}
 	}
 	usage.Reasoning = &reasoning
+	// The reference builds this usage as one literal with `reasoning` and then
+	// `imageOutput` before `totalTokens` (D642).
+	usage = UsageWithSplitsBeforeTotal(usage)
 	CalculateCost(&Model{Cost: model.Cost}, &usage)
 	ApplyOpenRouterReportedCost(&usage, raw.OpenRouterUsageAccounting)
 	return usage

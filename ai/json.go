@@ -54,6 +54,17 @@ func MarshalJSON(v any) ([]byte, error) {
 		return strconv.AppendUint(nil, uint64(value), 10), nil
 	case uint8:
 		return strconv.AppendUint(nil, uint64(value), 10), nil
+	case Usage:
+		// Usage emits its own bytes in the reference's assignment order and is
+		// already canonical (integral counts, JS number spelling), so it skips
+		// the encoder-plus-canonicalize pair that dominated message
+		// marshaling (D641).
+		return value.MarshalJSON()
+	case *Usage:
+		if value == nil {
+			return []byte("null"), nil
+		}
+		return value.MarshalJSON()
 	case json.RawMessage:
 		if value == nil {
 			return []byte("null"), nil
