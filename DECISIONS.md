@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D630)
+# Deliberate divergences from pi (D1–D631)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11937,3 +11937,55 @@ id".
 
 `Test:` `TestDecodeJWTMatchesAtobOnPadding`, and the corrected rows in
 `TestGetOpenAICodexAccountID`.
+
+### D631
+
+**A number conversion reads the raw string for its `true`, `false` and `12n`
+arms, and respects `Number.MAX_SAFE_INTEGER`.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/schema/src/coerce.ts`:
+
+```js
+function tryNumber(value) {
+	...
+	const coerced = +value;
+	if (Number.isFinite(coerced)) return { value: coerced };
+	const lowercase = value.toLowerCase();
+	if (lowercase === "false") return { value: 0 };
+	if (lowercase === "true") return { value: 1 };
+	const big = bigIntOfString(value);
+	return big !== undefined && big <= MAX_BIGINT && big >= MIN_BIGINT ? { value: Number(big) } : undefined;
+}
+```
+
+`+value` trims and reads an all-whitespace string as `+0`, but the three
+fallbacks that follow it compare the **untrimmed** string. The port trimmed once
+and applied every arm to the trimmed text, so `" true "` became `1` and `" 12n "`
+became `12` where the reference leaves both as strings and the check then
+rejects them.
+
+The `bigIntOfString` result is also bounded by `Number.MAX_SAFE_INTEGER` on both
+sides. The port converted a `n`-suffixed string through `int64` and cast it to
+`float64` with no bound, so `"9223372036854775807n"` became `9223372036854776000`
+and passed a `{"type":"number"}` check: a conversion that silently loses
+precision, where the reference refuses the string and reports it.
+
+Two related shapes in the same helper family were wrong too:
+
+- `tryPiNumber` had a `null` arm but no `undefined` arm, though TypeBox writes
+  `value === null || value === undefined` as one. A reachable path exists
+  through `allOf`, which hands each member the previous member's output: with
+  `[{"type":"undefined"},{"type":"number"}]` the reference converts the input to
+  undefined and then to `0`. The port left it undefined, so the check reported
+  "expected undefined, got undefined" where the reference reports "expected
+  undefined, got integer" from the coerced `0`. `tryPiBigInt` needed the same
+  arm and yields `0n`.
+- `bigIntDigitsOfString` kept the sign of a negated zero, so `"-0n"` and `"-0"`
+  produced the digit string `"-0"` and serialized as `"-0n"` for a bigint
+  schema. The reference builds a real `BigInt`, which has one zero, so both are
+  `0n`. This one reaches the wire.
+
+`Test:` `TestValidateToolArgumentsNumberConversionDoesNotTrim`,
+`TestValidateToolArgumentsNumberConversionRespectsMaxSafeInteger`,
+`TestValidateToolArgumentsBigIntHasOneZero` and
+`TestValidateToolArgumentsNumberConvertsUndefined`.

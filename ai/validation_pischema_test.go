@@ -56,6 +56,117 @@ func TestValidateToolArgumentsCoercesPiSchemaValues(t *testing.T) {
 	}
 }
 
+// TestValidateToolArgumentsNumberConversionDoesNotTrim pins TypeBox's tryNumber
+// to the reference on the two fallbacks that read the UNTRIMMED string. Coercer
+// reads `+value`, which trims for the numeric grammar, but the "true"/"false"
+// and "12n" arms compare `value.toLowerCase()` and `bigIntOfString(value)` on the
+// raw input, so a padded spelling stays a string and fails the check. The port
+// trimmed once and applied all three arms to the trimmed text, so `" true "`
+// became 1 (D631).
+func TestValidateToolArgumentsNumberConversionDoesNotTrim(t *testing.T) {
+	number := `{"type":"object","properties":{"value":{"type":"number"}}}`
+	// The untrimmed spellings convert.
+	for _, tc := range []struct{ args, want string }{
+		{`{"value":"true"}`, `{"value":1}`},
+		{`{"value":"false"}`, `{"value":0}`},
+		{`{"value":"12n"}`, `{"value":12}`},
+		{`{"value":" 5 "}`, `{"value":5}`},
+		{`{"value":" 0x10 "}`, `{"value":16}`},
+		{`{"value":""}`, `{"value":0}`},
+	} {
+		if got := mustValidate(t, number, tc.args); got != tc.want {
+			t.Errorf("args=%s got %s want %s", tc.args, got, tc.want)
+		}
+	}
+	// A padded "true", "false" or "12n" is not a number to the reference, so the
+	// validation fails rather than rounding a string into one.
+	for _, args := range []string{
+		`{"value":" true "}`, `{"value":" false "}`, `{"value":" 12n "}`,
+	} {
+		if _, err := ValidateToolArguments(Tool{Name: "t", Parameters: json.RawMessage(number)}, ToolCall{Name: "t", Arguments: json.RawMessage(args)}); err == nil {
+			t.Errorf("args=%s must not convert; the reference leaves it a string", args)
+		}
+	}
+}
+
+// TestValidateToolArgumentsNumberConversionRespectsMaxSafeInteger pins TypeBox's
+// tryNumber bigint bound. bigIntOfString reads a "12n" or "12.5" suffix, then
+// the result is only converted when it is within Number.MAX_SAFE_INTEGER
+// (2^53-1); a larger magnitude has no exact double, so the reference leaves the
+// string alone and the check rejects it. The port converted it through int64 and
+// produced a rounded number, so "9223372036854775807n" became
+// 9223372036854776000 and passed (D631).
+func TestValidateToolArgumentsNumberConversionRespectsMaxSafeInteger(t *testing.T) {
+	number := `{"type":"object","properties":{"value":{"type":"number"}}}`
+	for _, tc := range []struct{ args, want string }{
+		{`{"value":"9007199254740991n"}`, `{"value":9007199254740991}`},
+		{`{"value":"-9007199254740991n"}`, `{"value":-9007199254740991}`},
+		{`{"value":"9007199254740991"}`, `{"value":9007199254740991}`},
+	} {
+		if got := mustValidate(t, number, tc.args); got != tc.want {
+			t.Errorf("args=%s got %s want %s", tc.args, got, tc.want)
+		}
+	}
+	// One past the safe range, either sign, and a full int64 stay strings.
+	// "12.5n" is not reached at all: tryNumber calls bigIntOfString on the raw
+	// string, which matches a "Nn" or plain digit form, never a fraction, so the
+	// fraction rule only applies on the tryBigInt path.
+	for _, args := range []string{
+		`{"value":"9007199254740992n"}`,
+		`{"value":"-9007199254740992n"}`,
+		`{"value":"9223372036854775807n"}`,
+		`{"value":"12.5n"}`,
+	} {
+		if _, err := ValidateToolArguments(Tool{Name: "t", Parameters: json.RawMessage(number)}, ToolCall{Name: "t", Arguments: json.RawMessage(args)}); err == nil {
+			t.Errorf("args=%s is past Number.MAX_SAFE_INTEGER and must not convert", args)
+		}
+	}
+}
+
+// TestValidateToolArgumentsBigIntHasOneZero pins TypeBox's bigIntOfString through
+// bigIntDigitsOfString. The reference builds a real BigInt, which has a single
+// zero, so "-0n" and "-0" both become 0n. The port kept the sign in its digit
+// string and emitted "-0n" for a schema that declares a bigint (D631).
+func TestValidateToolArgumentsBigIntHasOneZero(t *testing.T) {
+	bigint := `{"type":"object","properties":{"value":{"type":"bigint"}}}`
+	for _, args := range []string{`{"value":"-0n"}`, `{"value":"-0"}`, `{"value":"0n"}`, `{"value":"0"}`} {
+		if got := mustValidate(t, bigint, args); got != `{"value":"0n"}` {
+			t.Errorf("args=%s got %s want {\"value\":\"0n\"}", args, got)
+		}
+	}
+}
+
+// TestValidateToolArgumentsNumberConvertsUndefined pins the arm TypeBox's
+// tryNumber writes as `value === null || value === undefined`. An allOf hands
+// each member the previous member's output, so a leading `{"type":"undefined"}`
+// converts the input to undefined and the following number member must turn it
+// into 0. The port's tryPiNumber had a null arm but no undefined arm, so the
+// value stayed undefined and the check reported "expected undefined" where the
+// reference reports "expected number, got integer" from the coerced 0 (D631).
+func TestValidateToolArgumentsNumberConvertsUndefined(t *testing.T) {
+	// The reference converts, then rejects on its own first allOf member, so the
+	// message names undefined and the value it saw is the coerced 0.
+	schema := `{"type":"object","properties":{"value":{"allOf":[{"type":"undefined"},{"type":"number"}]}}}`
+	for _, args := range []string{`{"value":"undefined"}`, `{"value":"null"}`, `{"value":""}`} {
+		tool := Tool{Name: "t", Parameters: json.RawMessage(schema)}
+		_, err := ValidateToolArguments(tool, ToolCall{Name: "t", Arguments: json.RawMessage(args)})
+		if err == nil {
+			t.Fatalf("args=%s must fail the undefined member", args)
+		}
+		if !strings.Contains(err.Error(), "expected undefined, got integer") {
+			t.Errorf("args=%s error = %v; the coerced value is 0, an integer", args, err)
+		}
+	}
+	// Reached directly, the undefined arm is 0 for a number schema and 0n for a
+	// bigint schema, exactly as TypeBox's single null-or-undefined arm reads.
+	if converted, ok := tryPiNumber(&schemaValue{IsUndefined: true}); !ok || converted.Number != 0 {
+		t.Errorf("tryPiNumber(undefined) = %+v, %v", converted, ok)
+	}
+	if converted, ok := tryPiBigInt(&schemaValue{IsUndefined: true}); !ok || converted.BigInt != "0" {
+		t.Errorf("tryPiBigInt(undefined) = %+v, %v", converted, ok)
+	}
+}
+
 // Reference: pi v1.5.0 packages/schema/src/coerce.ts dropOptionalNulls. The
 // optional-null pass crosses patternProperties and additionalProperties, not
 // only declared properties.

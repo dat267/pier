@@ -5,7 +5,6 @@ import (
 	"math/big"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -445,7 +444,7 @@ func tryPiBigInt(value *schemaValue) (*schemaValue, bool) {
 		truncated := math.Trunc(value.Number)
 		exact, _ := new(big.Float).SetFloat64(truncated).Int(nil)
 		return &schemaValue{IsBigInt: true, BigInt: exact.String()}, true
-	case value.Null:
+	case value.Null, value.IsUndefined:
 		return &schemaValue{IsBigInt: true, BigInt: "0"}, true
 	case value.IsString:
 		if digits, ok := bigIntDigitsOfString(value.String); ok {
@@ -470,15 +469,23 @@ var (
 // bigIntDigitsOfString is TypeBox's bigIntOfString: "12n", "12.5" (truncated)
 // and "12", as decimal digits.
 func bigIntDigitsOfString(text string) (string, bool) {
+	digits := ""
 	switch {
 	case bigIntSuffixPattern.MatchString(text):
-		return text[:len(text)-1], true
+		digits = text[:len(text)-1]
 	case bigIntFractionPattern.MatchString(text):
-		return text[:strings.IndexByte(text, '.')], true
+		digits = text[:strings.IndexByte(text, '.')]
 	case bigIntPlainPattern.MatchString(text):
-		return text, true
+		digits = text
+	default:
+		return "", false
 	}
-	return "", false
+	// The reference builds a real BigInt, which has one zero: "-0n" and "-0"
+	// become 0n, so a negated zero must not keep its sign (D631).
+	if digits == "-0" {
+		return "0", true
+	}
+	return digits, true
 }
 
 // tryPiUndefined is TypeBox's TryUndefined: 0n, false, 0, null, "undefined",
@@ -508,10 +515,19 @@ func tryPiUndefined(value *schemaValue) (*schemaValue, bool) {
 	return nil, false
 }
 
+// maxSafeIntegerBigInt is JavaScript's Number.MAX_SAFE_INTEGER, the bound
+// TypeBox's tryNumber puts on a bigint it converts back to a number.
+var maxSafeIntegerBigInt = big.NewInt(9007199254740991)
+
 func tryPiNumber(value *schemaValue) (*schemaValue, bool) {
 	switch {
 	case value.IsNumber:
 		return value, true
+	case value.IsUndefined:
+		// TypeBox reads `value === null || value === undefined` as one arm. An
+		// allOf can hand this an undefined produced by an earlier member, which
+		// the reference then converts to 0 (D631).
+		return &schemaValue{IsNumber: true, Number: 0}, true
 	case value.Null:
 		return &schemaValue{IsNumber: true, Number: 0}, true
 	case value.IsBool:
@@ -520,21 +536,29 @@ func tryPiNumber(value *schemaValue) (*schemaValue, bool) {
 		}
 		return &schemaValue{IsNumber: true, Number: 0}, true
 	case value.IsString:
-		text := JSTrim(value.String)
-		if text == "" {
+		// TypeBox reads `+value`, which trims and turns an all-whitespace string
+		// into +0, but only for the numeric grammar: the "true"/"false" and "12n"
+		// fallbacks compare the UNTRIMMED string, so " true " and " 12n " stay
+		// unconverted (D631).
+		if text := JSTrim(value.String); text == "" {
 			return &schemaValue{IsNumber: true, Number: 0}, true
-		}
-		if parsed, ok := ParseJSNumberString(text); ok {
+		} else if parsed, ok := ParseJSNumberString(text); ok {
 			return &schemaValue{IsNumber: true, Number: parsed}, true
 		}
-		if lower := strings.ToLower(text); lower == "true" {
+		if lower := strings.ToLower(value.String); lower == "true" {
 			return &schemaValue{IsNumber: true, Number: 1}, true
 		} else if lower == "false" {
 			return &schemaValue{IsNumber: true, Number: 0}, true
 		}
-		if before, ok := strings.CutSuffix(text, "n"); ok {
-			if n, err := strconv.ParseInt(before, 10, 64); err == nil {
-				return &schemaValue{IsNumber: true, Number: float64(n)}, true
+		if before, ok := strings.CutSuffix(value.String, "n"); ok {
+			// bigIntOfString, then TypeBox's MAX_SAFE_INTEGER bound: a magnitude
+			// past 2^53-1 has no exact double and is left unconverted, so the
+			// check reports it instead of accepting a rounded value (D631).
+			if n, ok := bigIntDigitsOfString(before + "n"); ok {
+				if scaled, ok := new(big.Int).SetString(n, 10); ok && maxSafeIntegerBigInt.Cmp(new(big.Int).Abs(scaled)) >= 0 {
+					converted, _ := new(big.Float).SetInt(scaled).Float64()
+					return &schemaValue{IsNumber: true, Number: converted}, true
+				}
 			}
 		}
 	}
