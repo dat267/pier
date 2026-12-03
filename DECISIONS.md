@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D662)
+# Deliberate divergences from pi (D1–D663)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12601,3 +12601,21 @@ reference sent it. `googleDeveloperImageConfig` now copies no members from a
 non-object, which serializes as `{}`.
 
 Test: `TestGoogleNonObjectImageConfigSerializesAsNoConfig`.
+
+### D663
+
+**A percent-encoded dot segment collapses like a literal one.**
+
+Reference: pi v1.5.2 (b4afdddf)
+`packages/ai/src/api/azure-openai-config.ts` `normalizeAzureBaseUrl` serializes with
+the WHATWG `URL`, and that parser decodes a percent-encoded dot before applying
+the dot-segment rules: `new URL("https://h/a/%2e%2e/b")` is `https://h/b`, and
+`/%2e/b` is `/b`.
+
+Pier resolved dot segments on the escaped path, and its fast path skipped the
+work when the escaped form held no `/.`, so `%2e%2e` and `%2e` survived into the
+request URL. An operator-supplied `AZURE_OPENAI_BASE_URL` therefore sent the
+request to a different path than the reference's, with a traversal carried
+through to the endpoint. The resolver now runs on the decoded path.
+
+Tests: `TestNormalizeAzureBaseURLResolvesEncodedDotSegments`.

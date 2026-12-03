@@ -113,10 +113,13 @@ func NormalizeAzureBaseURL(baseURL string) (string, error) {
 	}
 	// The WHATWG parser resolves "." and ".." path segments while parsing, so
 	// `/a/../v1` is `/v1` and a trailing `/v1/..` ends at the root. Go keeps the
-	// segments as written, which would send the request to a different path.
-	if resolved := resolveDotSegments(parsed.EscapedPath()); resolved != parsed.EscapedPath() {
-		if unescaped, err := url.PathUnescape(resolved); err == nil {
-			parsed.Path = unescaped
+	// segments as written, which would send the request to a different path. The
+	// parser also decodes a percent-encoded dot before deciding, so `/a/%2e%2e/b`
+	// collapses the same way (D663); resolveDotSegments therefore runs on the
+	// decoded path, and only the segments the parser treats as dots collapse.
+	if unescaped, err := url.PathUnescape(parsed.EscapedPath()); err == nil {
+		if resolved := resolveDotSegments(unescaped); resolved != unescaped {
+			parsed.Path = resolved
 			parsed.RawPath = ""
 		}
 	}

@@ -383,3 +383,31 @@ func TestAzureResponsesOmitsServiceTier(t *testing.T) {
 		t.Errorf("azure max_output_tokens = %s, want 1000; body %s", decoded["max_output_tokens"], azure)
 	}
 }
+
+// D663: the WHATWG URL parser resolves percent-encoded dot segments, so
+// `/a/%2e%2e/b` normalizes to `/b` before the path is ever used. The port
+// decoded the escaped path through resolveDotSegments only when the escaped form
+// visibly contained "/.", so `%2e%2e` survived: the request went to a different
+// path than the reference's, and an operator-supplied base URL could carry a
+// traversal through to the endpoint.
+//
+// Reference: pi v1.5.2 (b4afdddf) api/azure-openai-config.ts normalizeAzureBaseUrl,
+// which serializes with the WHATWG `URL` (`new URL(trimmed).toString()`).
+func TestNormalizeAzureBaseURLResolvesEncodedDotSegments(t *testing.T) {
+	cases := []struct{ input, want string }{
+		{"https://my-proxy.example.com/a/%2e%2e/b", "https://my-proxy.example.com/b"},
+		{"https://my-proxy.example.com/%2e/b", "https://my-proxy.example.com/b"},
+		{"https://my-proxy.example.com/a/%2E%2E/b", "https://my-proxy.example.com/b"},
+		{"https://my-proxy.example.com/a/%2e/b", "https://my-proxy.example.com/a/b"},
+	}
+	for _, testCase := range cases {
+		got, err := NormalizeAzureBaseURL(testCase.input)
+		if err != nil {
+			t.Errorf("NormalizeAzureBaseURL(%q) errored: %v", testCase.input, err)
+			continue
+		}
+		if got != testCase.want {
+			t.Errorf("NormalizeAzureBaseURL(%q) = %q, want %q", testCase.input, got, testCase.want)
+		}
+	}
+}
