@@ -670,11 +670,21 @@ func (t *Renderer) HandleTerminalInput(data string) {
 	if t.queries.ConsumeInput(data) {
 		return
 	}
-	// Listeners are user code and may call back into the renderer. They run
-	// from a snapshot; the listener registry itself only changes during setup
-	// and teardown (loop goroutine).
+	// Listeners are user code and may call back into the renderer, including
+	// unsubscribing themselves (an extension handler whose command finished).
+	// Ranging the live slice let RemoveInputListener's in-place shift skip the
+	// next listener and call a later one twice, where Node's Set iterator steps
+	// past a deleted entry (D615). Dispatch from a snapshot instead. It is a
+	// stack array so the per-keystroke dispatch still allocates nothing and a
+	// listener that re-enters with more input gets its own copy.
+	var inline [8]TuiInputListener
+	snapshot := inline[:]
+	if len(t.inputListeners) > len(inline) {
+		snapshot = make([]TuiInputListener, len(t.inputListeners))
+	}
+	snapshot = snapshot[:copy(snapshot, t.inputListeners)]
 	current := data
-	for _, listener := range t.inputListeners {
+	for _, listener := range snapshot {
 		result := listener(current)
 		if result.Consume {
 			return

@@ -343,6 +343,49 @@ func TestRendererFocus(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.7.0 fb0fe823 tui/src/tui.ts handleInput iterates the live
+// `Set` of input listeners (`for (const listener of this.inputListeners)`).
+// Node's Set iterator is resilient to a deletion of the entry it is visiting:
+// it steps to the next one, so a listener that unsubscribes itself during
+// dispatch does not disturb the others.
+//
+// The port ranged over the live slice directly, so RemoveInputListener's
+// `append(t.inputListeners[:i], t.inputListeners[i+1:]...)` shifted every later
+// listener down one index while the loop still advanced, skipping the next
+// listener and calling a later one twice with the same input. The comment above
+// the loop already said listeners "run from a snapshot"; now they do (D615).
+func TestRendererInputDispatchSurvivesSelfRemoval(t *testing.T) {
+	renderer := NewRenderer(&fakeTerminal{width: 20, height: 6})
+	var calls []string
+	var removeSelf func()
+	removeSelf = renderer.AddInputListener(func(data string) TuiInputListenerResult {
+		calls = append(calls, "A")
+		removeSelf()
+		return TuiInputListenerResult{}
+	})
+	renderer.AddInputListener(func(data string) TuiInputListenerResult {
+		calls = append(calls, "B")
+		return TuiInputListenerResult{}
+	})
+	renderer.AddInputListener(func(data string) TuiInputListenerResult {
+		calls = append(calls, "C")
+		return TuiInputListenerResult{}
+	})
+	renderer.HandleTerminalInput("x")
+	if got := strings.Join(calls, " "); got != "A B C" {
+		t.Fatalf("dispatch = %q, want %q", got, "A B C")
+	}
+	// The listener really was removed: a second input reaches only B and C.
+	calls = nil
+	renderer.HandleTerminalInput("y")
+	if got := strings.Join(calls, " "); got != "B C" {
+		t.Fatalf("second dispatch = %q, want %q", got, "B C")
+	}
+	if len(renderer.inputListeners) != 2 {
+		t.Fatalf("listeners = %d, want 2", len(renderer.inputListeners))
+	}
+}
+
 // TestRendererInputRouting verifies listeners, the debug key, and forwarding.
 func TestRendererInputRouting(t *testing.T) {
 	renderer := NewRenderer(&fakeTerminal{width: 20, height: 6})

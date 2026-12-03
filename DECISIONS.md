@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D614)
+# Deliberate divergences from pi (D1–D615)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11386,3 +11386,33 @@ ordinary setting, resolves exactly as before; `10.5` still reports `10` because
 the signature is an integer.
 
 `Test:` `TestResolveEscapeTimeoutMsClampsLikeSetTimeout`.
+
+### D615
+
+**Input listeners are dispatched from a snapshot, so one may unsubscribe itself.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/tui/src/tui.ts` `handleInput`
+iterates `for (const listener of this.inputListeners)` over a live `Set`. Node's
+`Set` iterator steps to the next entry after the one it is visiting, so a
+listener that calls its own unsubscribe during dispatch does not disturb the
+others; the reference yields every listener once (`A B C`).
+
+The port ranged the live `[]TuiInputListener` directly, and
+`RemoveInputListener` removes in place with
+`append(t.inputListeners[:i], t.inputListeners[i+1:]...)`. That shifts every
+later listener down one index while the loop still advances, so a
+self-unsubscribing listener skipped the next one and called a later one twice:
+`A C C`. The comment above that loop already claimed listeners run "from a
+snapshot", so the copy was intended and never written.
+
+Extension terminal input handlers are the reachable case: they are user code
+(`AddExtensionTerminalInputListener`) and can unsubscribe from inside a handler.
+
+Dispatch copies into a stack array, growing to the heap only past eight
+listeners. Copying into a fresh slice on every call was correct but cost an
+allocation per keystroke (47 ns -> 78 ns, 0 -> 1 alloc); the stack array keeps
+it at 53 ns and 0 allocs, about 5 ns over the unsnapshotted version. A listener
+that re-enters `HandleTerminalInput` gets its own copy, because the array is
+per-call rather than a shared scratch buffer.
+
+`Test:` `TestRendererInputDispatchSurvivesSelfRemoval`.
