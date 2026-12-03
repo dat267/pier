@@ -478,7 +478,7 @@ func (r *Renderer) renderList(list *Block, depth int, width int, styleContext *i
 	var lines []string
 	indent := strings.Repeat("    ", depth)
 	// The reference uses the token's numeric start, which zero satisfies;
-	// 1 is only the fallback for a list without one (A440).
+	// 1 is only the fallback for a list without one.
 	startNumber := 1
 	if list.Ordered {
 		startNumber = list.StartNumber

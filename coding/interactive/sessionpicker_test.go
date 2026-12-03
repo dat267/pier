@@ -156,7 +156,7 @@ func TestSelectSessionLoadsConfiguredApplicationKeybindings(t *testing.T) {
 	}
 	// The picker must install the app keybindings itself, so the test starts from
 	// a manager without app ids; restore the previous one, not another TUI-only
-	// manager, or every later test in the process renders empty key labels (A543).
+	// manager, or every later test in the process renders empty key labels.
 	previousBindings := tui.GetKeybindings()
 	tui.SetKeybindings(tui.NewKeybindingsManager(tui.TUIKeybindings, nil))
 	t.Cleanup(func() { tui.SetKeybindings(previousBindings) })

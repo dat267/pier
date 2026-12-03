@@ -95,7 +95,7 @@ func TestThemePathsPreTrustReadTheGlobalScopeOnly(t *testing.T) {
 	}
 
 	// Post-trust both scopes register: the project's file and the agent's
-	// (A398; upstream package-manager.ts resolve adds both to one path map).
+	// Upstream package-manager.ts resolve adds both to one path map.
 	boot.ApplySources(interactive.ThemeSources{
 		AgentDir:   agentDir,
 		Cwd:        cwd,

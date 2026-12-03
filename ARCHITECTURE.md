@@ -339,7 +339,7 @@ process, so none relies on another test's leftover global state.
 None of these gates sees a logical race: a lock released correctly, followed by
 a write to shared state that a successor goroutine can already own. That shape
 is neither unsynchronized memory (so the race detector is silent) nor a callback
-under a lock (so `lockcall` is silent). A481 was one, in `runWithLifecycle`'s
+under a lock (so `lockcall` is silent). One was in `runWithLifecycle`'s
 teardown: it published `activeRun = nil` and unlocked before deleting the run's
 process-wide context entry, so a run starting in that window lost its context
 and a later `context.WithCancel(nil)` panicked. The guard is the rule below.
@@ -367,7 +367,7 @@ caller-supplied defer predicate (`AgentOptions.DeferFollowUp`) runs outside the
 mutex on a snapshot, and the drain re-checks a change counter before applying.
 An enqueue, another drain, a clear or a mode switch meanwhile makes it decide
 again, so a predicate that reenters the queue, and the UI thread's clear or
-restore racing a drain, can neither deadlock nor double deliver (A425).
+restore racing a drain, can neither deadlock nor double deliver.
 
 `ai.InMemoryCredentialStore.mu` protects the credential map and per-provider
 completion-chain tails, never callback execution. Callbacks receive deep owned

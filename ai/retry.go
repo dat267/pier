@@ -284,7 +284,7 @@ const maxSafeInteger = 1<<53 - 1
 // reference's `Math.min(Number.isSafeInteger(delay) ? delay :
 // Number.MAX_SAFE_INTEGER, maxAgentDelayMs ?? default)`: a delay beyond the
 // safe-integer range clamps to 2^53-1, and a configured zero or negative cap is
-// honored rather than replaced by the default (A447).
+// honored rather than replaced by the default.
 func RetryDelayMS(policy RetryPolicy, attempt int) int64 {
 	delay := float64(policy.BaseDelayMS) * math.Pow(2, float64(max(0, attempt-1)))
 	safeDelay := delay

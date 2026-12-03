@@ -29,7 +29,7 @@ import (
 // ("0", "12") sorts before the other keys, ascending. An object that receives
 // such a key stops being contiguous in canonical order: its members stay in
 // arrival order in the buffer, a snapshot emits them in JS order, and closing
-// the object rewrites its bytes in that order once (A424).
+// the object rewrites its bytes in that order once.
 type streamingJSONParser struct {
 	out   []byte
 	stack []sjFrame

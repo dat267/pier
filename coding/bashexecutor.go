@@ -114,7 +114,7 @@ func ExecuteBashWithOperations(ctx context.Context, command, cwd string, operati
 
 	// abandonTempFile discards a spill file that could not be written and
 	// latches the failure, so the result names no path and a later attempt does
-	// not leave an empty file in its place (A505).
+	// not leave an empty file in its place.
 	abandonTempFile := func(failure error) {
 		if tempErr == nil {
 			tempErr = failure
@@ -180,7 +180,7 @@ func ExecuteBashWithOperations(ctx context.Context, command, cwd string, operati
 			for _, chunk := range outputChunks[flushedChunks:] {
 				if _, err := tempOutputWriteString(tempFile, chunk); err != nil {
 					// The file holds only part of the output: discard it rather
-					// than offer a truncated file as the full output (A505).
+					// than offer a truncated file as the full output.
 					abandonTempFile(err)
 					break
 				}
@@ -606,7 +606,7 @@ func tempFileID() string {
 }
 
 // tempOutputWriteString appends a chunk to the full-output temp file; tests
-// replace it to exercise a failing disk (ENOSPC) without one (A505).
+// replace it to exercise a failing disk (ENOSPC) without one.
 var tempOutputWriteString = func(file *os.File, text string) (int, error) {
 	return file.WriteString(text)
 }

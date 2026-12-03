@@ -14,7 +14,7 @@ import (
 // D341 caps a successful remote JSON body and fails as a protocol error once it
 // exceeds the limit. The Radius gateway config and the OpenRouter image
 // response are such documents; both read a silent prefix and accepted the
-// document whenever its JSON ended before the cap (A429).
+// document whenever its JSON ended before the cap.
 func TestRadiusGatewayConfigOverTheCapIsAProtocolError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
@@ -32,7 +32,7 @@ func TestRadiusGatewayConfigOverTheCapIsAProtocolError(t *testing.T) {
 }
 
 // The image generation response is capped at 8 MiB and must fail at that cap
-// rather than parse a silent prefix (A429).
+// rather than parse a silent prefix.
 func TestOpenRouterImagesResponseOverTheCapIsAProtocolError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")

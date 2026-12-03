@@ -11,7 +11,7 @@ import (
 // strings are marked's tokens projected by referenceShape.
 func TestContainerTokenizersMatchMarked(t *testing.T) {
 	for _, testCase := range []struct{ src, want string }{
-		// A410: the chunk loop keeps lexing the lines after a lazy chunk inside
+		// the chunk loop keeps lexing the lines after a lazy chunk inside
 		// the quote, and stops only after a code block.
 		{"> a\n| x |\n| - |\n", `quote[p:"a",table:1x0]`},
 		{"> a\n<br>\n", `quote[p:"a",html]`},
@@ -20,7 +20,7 @@ func TestContainerTokenizersMatchMarked(t *testing.T) {
 		{"> > a\nb\n> c\n", `quote[quote[p:"a\nb\nc"]]`},
 		{"> - a\nb\n> - c\n", `quote[ul[(p:"a\nb")],ul[(p:"c")]]`},
 
-		// A412: blank lines stay inside an item, so two of them between items
+		// blank lines stay inside an item, so two of them between items
 		// keep one list (the first item ends in a space token).
 		{"- a\n\n\n- b\n", `ul[(p:"a",space),(p:"b")]`},
 		{"- a\n\n- b\n", `ul[(p:"a"),(p:"b")]`},

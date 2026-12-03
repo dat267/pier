@@ -638,7 +638,7 @@ func TestTreeRenderSanitizesStoredRowFields(t *testing.T) {
 	}
 }
 
-// TestTreeRenderDoesNotDecodeRowsAgain pins A496: a row displays a 200-character
+// TestTreeRenderDoesNotDecodeRowsAgain pins: a row displays a 200-character
 // preview, so a render must not decode the whole message again. With 20 visible
 // rows of 400 KB content the decode allocated 16.2 MB and took 21 ms per frame,
 // once per keystroke and animation tick.

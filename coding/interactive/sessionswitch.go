@@ -37,7 +37,7 @@ func (a *App) switchSessionAsync(_ context.Context, sessionPath string, cwdOverr
 // the manager. Projection() caches by version, so the rebind that runs on the
 // owner loop reads the cache instead of decoding every entry: at 12,500 turns
 // that decode was 151 ms of a 204 ms rebind, and warming it in the worker cut the
-// loop half from 204 ms to 67 ms (A494). The manager is new here, so no reader
+// loop half from 204 ms to 67 ms. The manager is new here, so no reader
 // can be racing this pass.
 func warmSessionProjection(manager *coding.SessionManager) *coding.SessionManager {
 	if manager != nil {
@@ -243,7 +243,7 @@ func (a *App) sessionNew() (*SessionSwitchResult, error) {
 // createRuntime + rebindCurrentSession; the extension lifecycle events are
 // no-ops in this port, D41).
 func (a *App) applySessionReplacement(sessionManager *coding.SessionManager) (*SessionSwitchResult, error) {
-	// A485: every replacement path (switch, fork, import, new) must keep the
+	// every replacement path (switch, fork, import, new) must keep the
 	// write queue. OpenSession builds a manager without one, and nil means the
 	// session file is written synchronously on the calling goroutine, which for
 	// this path is the owner loop. cmd/main.go wires the queue for the same

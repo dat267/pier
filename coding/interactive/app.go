@@ -1554,7 +1554,7 @@ func (a *App) applyReloadedMCPManager(next *coding.McpManager) {
 		// D444: the retired manager closes on the session queue. ReloadMCPExchange
 		// would do it inline, and its Close blocks for a transport's whole
 		// grace-and-kill sequence (2.50 s for a server that ignores stdin close and
-		// SIGTERM, A492) while this rebind runs on the owner loop.
+		// SIGTERM) while this rebind runs on the owner loop.
 		a.retireMCPManager(a.mcpManager)
 	}
 	a.mcpManager = next

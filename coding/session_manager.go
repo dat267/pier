@@ -44,7 +44,7 @@ type SessionManager struct {
 	writeStarted bool
 	// hasConversationCached memoizes hasConversation so persistEntry does not
 	// re-decode every entry on each append before the first user or assistant
-	// message exists (A484). It is exact, not a hint: only a "message" entry can
+	// message exists. It is exact, not a hint: only a "message" entry can
 	// start a conversation, so appendEntry recomputes it for those and leaves it
 	// alone for every other type.
 	hasConversationCached bool
@@ -52,7 +52,7 @@ type SessionManager struct {
 	writeState            *sessionWriteState
 	// holdWrite is set for the duration of one held append (under mu), and
 	// heldWrites are the synchronous file writes those appends left for
-	// FlushHeldWrites; see AppendMessageHeld (A483).
+	// FlushHeldWrites; see AppendMessageHeld.
 	holdWrite  bool
 	heldWrites []heldSessionWrite
 
@@ -96,7 +96,7 @@ type SessionManager struct {
 	// projection is the cached session projection for the branch above; see
 	// session_projection.go.
 	projection projectionCache
-	// projectionBuilds counts uncached projections, for tests (A494).
+	// projectionBuilds counts uncached projections, for tests.
 	projectionBuilds int
 	// projected caches the compaction window and its token estimate for the same
 	// version, so status reads stop re-walking the transcript (M139).
@@ -764,7 +764,7 @@ func (m *SessionManager) appendEntry(entry *SessionEntry) string {
 	} else {
 		m.cacheScan.consume(entry)
 	}
-	// A484: keep the conversation memo exact without rescanning. An entry that
+	// keep the conversation memo exact without rescanning. An entry that
 	// starts a conversation makes the answer true from here on; any other entry
 	// leaves the previous answer correct, because the scan only ever looks for
 	// a user or assistant message.
@@ -793,7 +793,7 @@ func (m *SessionManager) AppendMessage(message ai.Message) string {
 // AppendMessageHeld appends like AppendMessage, but with no write queue wired
 // it leaves the synchronous file write for FlushHeldWrites. A caller that
 // appends under its own lock uses it to keep the entry order decided under
-// that lock without holding the lock across disk I/O (A483); it must call
+// that lock without holding the lock across disk I/O; it must call
 // FlushHeldWrites once it has unlocked. Any other synchronous write performs
 // the held ones first, so the file order never changes.
 func (m *SessionManager) AppendMessageHeld(message ai.Message) string {

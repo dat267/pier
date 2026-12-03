@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// A544: the animation walk starts at the mounted roots, and the alt screen is
+// the animation walk starts at the mounted roots, and the alt screen is
 // the renderer rather than a child, so its own AnimationFrame (flash deadline
 // and selection auto-scroll) was never evaluated. Upstream's TuiBase owns the
 // timers for those two, so the screen has to take part in the walk.

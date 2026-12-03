@@ -135,7 +135,7 @@ func TruncateMiddle(content string, maxBytes int) MiddleTruncationResult {
 	}
 	// Math.floor, not Go's truncating division: for a negative maxBytes the
 	// reference's headEnd is negative, which subarray then resolves from the
-	// end (A467).
+	// end.
 	headEnd := floorDiv2(maxBytes)
 	for headEnd > 0 && !isBoundary(headEnd) {
 		headEnd--
@@ -351,7 +351,7 @@ func truncateStringToBytesFromEnd(str string, maxBytes int) string {
 	}
 	// Buffer.prototype.slice clamps both ends, so a start past the end (which a
 	// negative maxBytes produces) yields an empty string instead of an
-	// out-of-range Go slice (A468).
+	// out-of-range Go slice.
 	start := resolveSubarrayIndex(len(str)-maxBytes, len(str))
 	// Find a valid UTF-8 boundary.
 	for start < len(str) && (str[start]&0xc0) == 0x80 {

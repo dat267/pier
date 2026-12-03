@@ -78,7 +78,7 @@ func NewFooterDataProvider(cwd string, options FooterDataProviderOptions) *Foote
 			provider.watchDone = make(chan struct{})
 			// The baseline is read here, not in the goroutine: a switch made
 			// before the scheduler first runs it must still differ from it
-			// (A482).
+			// .
 			baseline := provider.readGitState()
 			go provider.watchLoop(provider.stopWatch, provider.watchDone, interval, baseline)
 		}

@@ -12,7 +12,7 @@ import (
 // parse `[docs](https://x.example/a b)` as a link whose destination was
 // `https://x.example/a` and whose title was `b`, so the URL was rewritten and
 // the message showed `docs (https://x.example/a)` instead of the literal text
-// with a bare autolink inside it (A437).
+// with a bare autolink inside it.
 func TestMarkdownKeepsNonLinkTextVisible(t *testing.T) {
 	theme := mdTestTheme()
 	rendered := strings.Join(mdTrimmedLines(NewMarkdown("see [docs](https://x.example/a b) now", 0, 0, theme, nil, MarkdownOptions{}), 200), "\n")
@@ -29,7 +29,7 @@ func TestMarkdownKeepsNonLinkTextVisible(t *testing.T) {
 }
 
 // A well-formed link still renders as one, with the escaped punctuation in its
-// destination resolved (A438).
+// destination resolved.
 func TestMarkdownRendersLinkWithUnescapedDestination(t *testing.T) {
 	theme := mdTestTheme()
 	rendered := strings.Join(mdTrimmedLines(NewMarkdown("[t](u\\)v)", 0, 0, theme, nil, MarkdownOptions{}), 40), "\n")

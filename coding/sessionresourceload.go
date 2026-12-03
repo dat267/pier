@@ -28,7 +28,7 @@ type resourceOptions struct {
 // agent scope. The merged view cannot be used for a list: deep-merge replaces
 // arrays, so a project value would hide the agent's, while upstream
 // core/package-manager.ts resolve() adds project overrides only when trusted and
-// user overrides always, both into one path map (A398).
+// user overrides always, both into one path map.
 func scopedListPaths(settings *SettingsManager, pick func(*Settings) []string) []string {
 	if settings == nil {
 		return nil

@@ -336,7 +336,7 @@ func vertexADCTokenAccess(t *testing.T, tokenURL string) (string, error) {
 // exceeds the limit: 1 MiB for OAuth documents. The authorized-user token
 // response is such a document, so an oversized one must report the size limit
 // instead of reading a silent 1 MiB prefix, which accepts the token when the
-// JSON ends before the cap (A426).
+// JSON ends before the cap.
 func TestVertexADCTokenResponseOverTheLimitIsAProtocolError(t *testing.T) {
 	tokenServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
@@ -356,7 +356,7 @@ func TestVertexADCTokenResponseOverTheLimitIsAProtocolError(t *testing.T) {
 
 // A token response cut off mid-body must surface the transport error, as the
 // instance-metadata path in the same file does, instead of a JSON parse error
-// that hides whether the network dropped or the server sent garbage (A426).
+// that hides whether the network dropped or the server sent garbage.
 func TestVertexADCTokenResponseCutOffSurfacesTheReadError(t *testing.T) {
 	tokenServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")

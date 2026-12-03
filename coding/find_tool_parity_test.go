@@ -142,7 +142,7 @@ var fdQuotedPath = []*regexp.Regexp{
 // normalizeFdQuotedPath strips the quotes fd puts around an offending search
 // path, whose character changed between fd releases: the golden pinned single
 // quotes and fd 10.5 prints double quotes, so `just goldens` and this test
-// failed against an updated fd (A434).
+// failed against an updated fd.
 func normalizeFdQuotedPath(message string) string {
 	for _, pattern := range fdQuotedPath {
 		message = pattern.ReplaceAllStringFunc(message, func(match string) string {

@@ -13,7 +13,7 @@ import (
 	"github.com/dat267/pier/internal/jsnum"
 )
 
-// unmarshalMessageJSONText decodes persisted or replayed message JSON. A486:
+// unmarshalMessageJSONText decodes persisted or replayed message JSON:
 // json/v2 rejects unpaired surrogate escapes and duplicate member names, both of
 // which JSON.parse accepts (pi v1.5.0 f9a26365 decodes session lines with
 // JSON.parse). Turning both rules off can only admit input that failed before;

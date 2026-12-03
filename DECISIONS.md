@@ -4333,7 +4333,7 @@ byte-doubling schedule, 1.2 ms in the reference, and 0.81 ms and 1.1 MB now; a
 reference's freshness copied 30 MB for the 100 KiB write (10 ms), and none that
 beat it kept the preview within a few KiB.
 
-Keys out of order (A424) were first spliced into the buffer by copying every
+Keys out of order were first spliced into the buffer by copying every
 member after the insertion point, and placed by a linear rescan of the frame,
 so `BenchmarkStreamingArgumentsKeyShapes` (2,000 members, about 22 KB) took
 1.1 ms for named keys, 12.6 ms for ascending index keys and 123 ms for
@@ -6654,8 +6654,8 @@ transcript and then the session, under that same lock, so a run cannot start in
 between and two appends land in the same order in memory and on disk. Only the
 entry's place is fixed under the lock: on a session with no write queue the
 synchronous file write is held and made after the unlock, and any other
-synchronous write makes the held ones first, so the file keeps that order
-(A483). The run's
+synchronous write makes the held ones first, so the file keeps that order.
+The run's
 end delivers anything deferred after its own flush before clearing the flag.
 A prompt flushes deferred messages only while idle, under the same lock. Tree
 navigation claims the session under it too, so a run and a navigation never
@@ -7280,7 +7280,7 @@ encoder sorts its keys. Nothing in pier sets packages (the package manager is ou
 of scope), and a faithful fix needs an order-preserving input such as raw JSON or
 an ordered object, which changes the public API, so the current shape is pinned
 instead. A settings file that already carries a filter keeps its key order: the
-save path re-uses the file's element order (D468's neighbour, A541).
+save path re-uses the file's element order (D468's neighbour).
 
 Test: `TestSettingsPackageFilterKeysAreSorted`.
 
@@ -10940,7 +10940,7 @@ ends on the zero-width lookahead `end: '(?=\\end\\{' + envname + '\\})'`, so
 the string closes *before* `\\end` and the outer mode then colors `\\end` as a
 keyword. The port matched the terminator with `ExcludeEnd`, which closes the mode
 *after* it, so the terminator had already been consumed and `\\end` stayed plain
-text. The end now uses `ReturnEnd`, the same translation A449 records for python's
+text. The end now uses `ReturnEnd`, the same translation used for python's
 `(?=#)|$`: the mode closes before the match and the scanner resumes there. All 11
 verbatim environments (`verbatim`, `Verbatim`, `BVerbatim`, `LVerbatim`, their `*`
 forms, `filecontents`, and `minted`) carried the same mistake.
@@ -12006,7 +12006,7 @@ response.
 event that starts at index 3 leaves three holes. `JSON.stringify` writes each
 hole as `null`, so the reference persists
 `"content":[null,null,null,{"type":"text","text":""}]`. The port grows a Go
-slice the same way (`grow`, bounded at 4096 blocks by A463), but
+slice the same way (`grow`, bounded at 4096 blocks), but
 `marshalContentBlock` had no `nil` case and returned
 `ai: unknown content block <nil>` for the whole list, so a proxied message with a
 sparse index could not be saved or sent at all. `ContentList` now emits `null`
@@ -12025,8 +12025,8 @@ kept deliberately rather than copied, and is why the port needs no
 
 Probed and found matching: SSE framing (a final event with no trailing newline,
 CRLF line endings, `data:` without a space, a non-`data:` prefix, empty and
-whitespace-only `data:` lines); the negative and over-limit content indexes
-(A463); terminal-event handling and post-terminal pushes; the tool-call
+whitespace-only `data:` lines); the negative and over-limit content indexes;
+terminal-event handling and post-terminal pushes; the tool-call
 accumulator with and without an `end` payload; the request builder's
 `options` object for the pointer members.
 

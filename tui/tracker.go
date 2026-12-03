@@ -228,7 +228,7 @@ const maxSGRParameter = 1 << 20
 
 // parseSGRNumber parses one SGR parameter field. Clamping instead of wrapping
 // matters: a wrapped value could land on 0, the reset code, which dropped the
-// tracked style across the wrap (A435).
+// tracked style across the wrap.
 func parseSGRNumber(part string) (int, bool) {
 	if part == "" {
 		return 0, false

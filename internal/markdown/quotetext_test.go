@@ -36,7 +36,7 @@ func TestBlockquoteTextKeepsLazyContinuations(t *testing.T) {
 // pi v1.5.2 (b4afdddf): marked's blockquote tokenizer strips the marker from
 // every line, so a marker line with no content after it contributes neither
 // text nor a separator newline to the quote's token text. Lexing such a quote
-// panicked with an index out of range (A531) when an unmarked line followed.
+// panicked with an index out of range when an unmarked line followed.
 func TestQuoteContentlessChunkContributesNothing(t *testing.T) {
 	cases := []struct {
 		src   string

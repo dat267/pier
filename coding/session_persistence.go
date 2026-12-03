@@ -215,7 +215,7 @@ func openPrivateSessionFile(path string, flags int) (*os.File, error) {
 
 // writePrivateSessionFile replaces a session file. The new content is published
 // by a rename, so a rewrite that fails partway leaves the previous transcript
-// readable (A506, D454).
+// readable (D454).
 func writePrivateSessionFile(path string, data []byte) error {
 	return replaceFileAtomically(path, data, 0o600)
 }

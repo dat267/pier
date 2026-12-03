@@ -165,8 +165,7 @@ func FindWordBackward(text string, cursor int) int {
 // normalizeWordCursor moves a cursor that falls inside a supplementary code
 // point to that code point's end, the boundary byteOffsetForUTF16Index already
 // rounds to. The pin would segment the lone surrogate instead, which Go cannot
-// represent, so an out-of-contract cursor answers as the pair's end (A509,
-// D455).
+// represent, so an out-of-contract cursor answers as the pair's end (D455).
 func normalizeWordCursor(text string, cursor int) int {
 	if cursor <= 0 {
 		return 0

@@ -266,7 +266,7 @@ func TestEditToolPromptGuidelinesMatchV150(t *testing.T) {
 // edit.ts checks the target with fsAccess(R_OK|W_OK) before reading, so an
 // existing file the process may not read or write is refused as
 // "Could not edit file: <path>. Error code: EACCES." rather than with the
-// platform's read/write error (A433).
+// platform's read/write error.
 func TestEditReportsPermissionRefusalLikeUpstream(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root bypasses the permission check")

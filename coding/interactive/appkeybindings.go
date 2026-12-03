@@ -344,7 +344,7 @@ func MigrateKeybindingsFile(path string) bool {
 		return false
 	}
 	// Published by a rename, so a failed migration cannot truncate the user's
-	// bindings (A507, D454).
+	// bindings (D454).
 	return coding.ReplaceFileAtomically(path, encoded, 0o644) == nil
 }
 

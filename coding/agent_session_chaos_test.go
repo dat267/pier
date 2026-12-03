@@ -331,7 +331,7 @@ func runSessionChaosGoal(t *testing.T, extra func(*AgentSession) []func(int), di
 		}
 	}
 	// The file lists the entries in the order the session holds them, whether
-	// each write was synchronous, held past the run lock (A483) or queued.
+	// each write was synchronous, held past the run lock or queued.
 	if err := manager.FlushWrites(); err != nil {
 		t.Fatal(err)
 	}

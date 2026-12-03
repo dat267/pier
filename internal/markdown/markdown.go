@@ -34,7 +34,7 @@ const (
 	BlockLatex
 	BlockSpace
 	// BlockLinkDef is a link reference definition (`[x]: /u`). It renders
-	// nothing (marked 18.0.11 def, A414); Text (tag), Href and Title carry the
+	// nothing (marked 18.0.11 def); Text (tag), Href and Title carry the
 	// registered value for the later link resolution.
 	BlockLinkDef
 )

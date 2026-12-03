@@ -65,7 +65,7 @@ func EditFileErrorMessage(path string, err error) string {
 
 // editFileRefusalError matches edit.ts's access preflight: a file the process
 // may not read or write is refused with `Could not edit file: <path>. Error
-// code: <code>.` instead of the platform's read or write error (A433). Other
+// code: <code>.` instead of the platform's read or write error. Other
 // failures stay raw, as they do upstream when access succeeds and the read or
 // write itself fails.
 func editFileRefusalError(path string, err error) error {

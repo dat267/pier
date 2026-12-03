@@ -445,7 +445,7 @@ func (s *AgentSession) flushDeferredIfIdle() {
 
 // endRun clears the run flag and delivers what was deferred to the run after
 // its own flushes, before a new run can start. The session-file writes those
-// appends held are made once the lock is released (A483); the flush is
+// appends held are made once the lock is released; the flush is
 // deferred, so a panic part-way through the appends still writes the entries
 // already accepted.
 //
@@ -497,7 +497,7 @@ func (s *AgentSession) appendCustomMessageWhileIdle(state *promptState, message 
 // flushDeferredLocked appends the bash and custom messages deferred to the
 // run and returns the custom ones for the caller to emit after unlocking.
 // The caller holds state.mu and calls Sessions.FlushHeldWrites after
-// unlocking: the appends leave their synchronous file writes for it (A483).
+// unlocking: the appends leave their synchronous file writes for it.
 func (s *AgentSession) flushDeferredLocked(state *promptState) []*ai.CustomMessage {
 	s.bashMu.Lock()
 	bash := s.pendingBashMessages
@@ -639,7 +639,7 @@ func (s *AgentSession) AppendCustomMessage(message *ai.CustomMessage) {
 // appendCustomMessageEntry adds the message to the agent transcript and the
 // session; it calls no listeners, so it may run under the prompt-state lock.
 // Such a caller passes held and calls Sessions.FlushHeldWrites after
-// unlocking, so the synchronous file write is not made under the lock (A483).
+// unlocking, so the synchronous file write is not made under the lock.
 func (s *AgentSession) appendCustomMessageEntry(message *ai.CustomMessage, held bool) {
 	s.Agent.AppendMessages(message)
 	customType, content, display, details := message.Role, message.Content, false, json.RawMessage(nil)

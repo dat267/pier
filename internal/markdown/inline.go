@@ -696,13 +696,13 @@ func findLinkTargetClosing(src string, start int) int {
 // (`^\(\s*(href)(?:(?:[ \t]+(?:\n[ \t]*)?|\n[ \t]*)(title))?\s*\)`), and reports
 // false when the text is not a link at all: pier used to split on the first
 // space and trim quotes, which turned `[t](u v)` into a link with the title
-// `v` and silently dropped ` v` from the rendered message (A437).
+// `v` and silently dropped ` v` from the rendered message.
 //
 // A destination is an angle span `<...>` (no newline, `<` or `>` inside) or a
 // run of bytes above U+0020 (no ASCII space, tab, newline or control), and
 // may be empty. An optional title follows whitespace in one of three forms:
 // double quoted, single quoted, or parenthesized. Escaped punctuation in
-// either is unescaped, as marked's `anyPunctuation` replacement does (A438).
+// either is unescaped, as marked's `anyPunctuation` replacement does.
 func splitLinkTarget(target string) (dest, title string, ok bool) {
 	rest := target
 	if dest, rest, ok = angleLinkDestination(rest); !ok {

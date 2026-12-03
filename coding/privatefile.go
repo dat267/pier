@@ -46,14 +46,14 @@ func WritePrivateFile(path string, data []byte) error { return writePrivateFile(
 
 // ReplaceFileAtomically publishes data at path by renaming a fully written temp
 // file into place, so a failed write leaves the previous content readable. mode
-// has os.WriteFile's meaning (A507, D454).
+// has os.WriteFile's meaning (D454).
 func ReplaceFileAtomically(path string, data []byte, mode os.FileMode) error {
 	return replaceFileAtomically(path, data, mode)
 }
 
 // replaceFileAtomically writes data to a new file beside path, flushes it, and
 // renames it over the target, so a failed or interrupted write leaves the
-// previous content readable (A506). Upstream truncates the target in place
+// previous content readable. Upstream truncates the target in place
 // (`writeFileSync`), which is why a full disk during a session rewrite loses the
 // transcript; see D454.
 //

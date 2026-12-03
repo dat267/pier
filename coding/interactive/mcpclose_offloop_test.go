@@ -27,7 +27,7 @@ func (t *blockingCloseTransport) Close(ctx context.Context) error {
 	return t.InMemoryTransport.Close(ctx)
 }
 
-// TestMCPReplacementDoesNotWaitForTheClose pins A492: retiring the manager a
+// TestMCPReplacementDoesNotWaitForTheClose pins: retiring the manager a
 // session replacement leaves behind is shutdown work nothing waits on, and its
 // Close can block for seconds on a server that ignores stdin close and SIGTERM
 // (measured 2.50 s). The rebind must not sit inside that.

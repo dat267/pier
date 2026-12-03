@@ -812,7 +812,7 @@ func Latex() *Language {
 						// `(?=\\end\\{...\\})`, so the string closes before the
 						// terminator and the outer mode colors `\\end` as a keyword.
 						// RE2 has no lookahead: ReturnEnd closes the mode before the
-						// match and resumes the scanner there (A449).
+						// match and resumes the scanner there.
 						End:       "\\\\end\\{verbatim\\}",
 						ReturnEnd: true,
 					},
@@ -1020,7 +1020,7 @@ func Latex() *Language {
 								// `(?=\\end\\{...\\})`, so the string closes before the
 								// terminator and the outer mode colors `\\end` as a keyword.
 								// RE2 has no lookahead: ReturnEnd closes the mode before the
-								// match and resumes the scanner there (A449).
+								// match and resumes the scanner there.
 								End:       "\\\\end\\{filecontents\\}",
 								ReturnEnd: true,
 							},
@@ -1416,7 +1416,7 @@ func Latex() *Language {
 								// `(?=\\end\\{...\\})`, so the string closes before the
 								// terminator and the outer mode colors `\\end` as a keyword.
 								// RE2 has no lookahead: ReturnEnd closes the mode before the
-								// match and resumes the scanner there (A449).
+								// match and resumes the scanner there.
 								End:       "\\\\end\\{Verbatim\\}",
 								ReturnEnd: true,
 							},
@@ -1812,7 +1812,7 @@ func Latex() *Language {
 								// `(?=\\end\\{...\\})`, so the string closes before the
 								// terminator and the outer mode colors `\\end` as a keyword.
 								// RE2 has no lookahead: ReturnEnd closes the mode before the
-								// match and resumes the scanner there (A449).
+								// match and resumes the scanner there.
 								End:       "\\\\end\\{BVerbatim\\}",
 								ReturnEnd: true,
 							},
@@ -2208,7 +2208,7 @@ func Latex() *Language {
 								// `(?=\\end\\{...\\})`, so the string closes before the
 								// terminator and the outer mode colors `\\end` as a keyword.
 								// RE2 has no lookahead: ReturnEnd closes the mode before the
-								// match and resumes the scanner there (A449).
+								// match and resumes the scanner there.
 								End:       "\\\\end\\{LVerbatim\\}",
 								ReturnEnd: true,
 							},
@@ -2601,7 +2601,7 @@ func Latex() *Language {
 						// `(?=\\end\\{...\\})`, so the string closes before the
 						// terminator and the outer mode colors `\\end` as a keyword.
 						// RE2 has no lookahead: ReturnEnd closes the mode before the
-						// match and resumes the scanner there (A449).
+						// match and resumes the scanner there.
 						End:       "\\\\end\\{verbatim\\*\\}",
 						ReturnEnd: true,
 					},
@@ -2809,7 +2809,7 @@ func Latex() *Language {
 								// `(?=\\end\\{...\\})`, so the string closes before the
 								// terminator and the outer mode colors `\\end` as a keyword.
 								// RE2 has no lookahead: ReturnEnd closes the mode before the
-								// match and resumes the scanner there (A449).
+								// match and resumes the scanner there.
 								End:       "\\\\end\\{filecontents\\*\\}",
 								ReturnEnd: true,
 							},
@@ -3205,7 +3205,7 @@ func Latex() *Language {
 								// `(?=\\end\\{...\\})`, so the string closes before the
 								// terminator and the outer mode colors `\\end` as a keyword.
 								// RE2 has no lookahead: ReturnEnd closes the mode before the
-								// match and resumes the scanner there (A449).
+								// match and resumes the scanner there.
 								End:       "\\\\end\\{Verbatim\\*\\}",
 								ReturnEnd: true,
 							},
@@ -3601,7 +3601,7 @@ func Latex() *Language {
 								// `(?=\\end\\{...\\})`, so the string closes before the
 								// terminator and the outer mode colors `\\end` as a keyword.
 								// RE2 has no lookahead: ReturnEnd closes the mode before the
-								// match and resumes the scanner there (A449).
+								// match and resumes the scanner there.
 								End:       "\\\\end\\{BVerbatim\\*\\}",
 								ReturnEnd: true,
 							},
@@ -3997,7 +3997,7 @@ func Latex() *Language {
 								// `(?=\\end\\{...\\})`, so the string closes before the
 								// terminator and the outer mode colors `\\end` as a keyword.
 								// RE2 has no lookahead: ReturnEnd closes the mode before the
-								// match and resumes the scanner there (A449).
+								// match and resumes the scanner there.
 								End:       "\\\\end\\{LVerbatim\\*\\}",
 								ReturnEnd: true,
 							},
@@ -4396,7 +4396,7 @@ func Latex() *Language {
 										// `(?=\\end\\{...\\})`, so the string closes before the
 										// terminator and the outer mode colors `\\end` as a keyword.
 										// RE2 has no lookahead: ReturnEnd closes the mode before the
-										// match and resumes the scanner there (A449).
+										// match and resumes the scanner there.
 										End:       "\\\\end\\{minted\\}",
 										ReturnEnd: true,
 									},

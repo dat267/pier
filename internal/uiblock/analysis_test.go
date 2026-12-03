@@ -48,7 +48,7 @@ func (*PointerSurface) Invalidate() { os.Stat("pointer receiver root") }
 func (Surface) Invalidate() { go helper.Background() }
 // A pointer-receiver method is pier code, so the walk must descend into it: the
 // descent guard spelled only the value-receiver form, which skipped nearly every
-// method in this module (A493).
+// method in this module.
 type MethodSurface struct{}
 func (MethodSurface) HandleEvent() { (&MethodSurface{}).TouchFile() }
 func (*MethodSurface) TouchFile() { os.Stat("method") }

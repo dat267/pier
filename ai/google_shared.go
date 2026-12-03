@@ -277,7 +277,7 @@ func ConvertGoogleMessages(model *Model, context TranscriptContext) ([]GoogleCon
 	collapsed := CollapseSystemMessages(context)
 	conversation := WithoutInitialSystemMessage(collapsed.Messages)
 	// The reference builds `const contents: Content[] = []`, so an empty
-	// transcript writes `"contents": []`, not `null` (A419).
+	// transcript writes `"contents": []`, not `null`.
 	contents := []GoogleContent{}
 
 	normalizeToolCallID := func(id string, _ *Model, _ *AssistantMessage) string {

@@ -11,7 +11,7 @@ import (
 	"github.com/dat267/pier/coding"
 )
 
-// TestSessionReplacementDoesNotRebuildTheProjectionOnTheLoop pins A494: the
+// TestSessionReplacementDoesNotRebuildTheProjectionOnTheLoop pins: the
 // worker that opens a session also derives its projection, so the posted rebind
 // does not decode every entry on the owner loop. At 12,500 turns that decode was
 // 151 ms of a 204 ms rebind.

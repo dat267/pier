@@ -667,7 +667,7 @@ func TestInputPasteCannotEmitTerminalControls(t *testing.T) {
 	}
 }
 
-// TestWordNavigationNormalizesItsCursor pins A509. The functions take UTF-16
+// TestWordNavigationNormalizesItsCursor pins. The functions take UTF-16
 // code-unit offsets; a cursor inside a surrogate pair is not a boundary, and
 // the pin would answer from a lone surrogate, which Go cannot represent. Pier
 // normalizes such a cursor to the pair's end and always returns a valid offset.

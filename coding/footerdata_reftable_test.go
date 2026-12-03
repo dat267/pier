@@ -34,7 +34,7 @@ func TestFooterDataProviderSeesBranchSwitchInReftableRepo(t *testing.T) {
 // baseline the poll compares against is the state at construction, like
 // upstream's fs.watch, which is armed synchronously in the constructor
 // (core/footer-data-provider.ts). Taking it when the goroutine started missed
-// the switch whenever the scheduler ran the goroutine late (A482: one CPU or a
+// the switch whenever the scheduler ran the goroutine late (one CPU or a
 // loaded machine), and the footer kept the startup branch.
 func TestFooterDataProviderSeesASwitchMadeBeforeTheWatcherRuns(t *testing.T) {
 	for _, format := range []string{"files", "reftable"} {

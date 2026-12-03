@@ -189,7 +189,7 @@ type TreeList struct {
 	foldedNodes         map[string]bool
 	// contentPreviews and contentTexts cache a decoded row preview and a decoded
 	// full content per entry id. Content is immutable after append, and a render
-	// shows only a preview of it, so decoding per frame was pure waste (A496).
+	// shows only a preview of it, so decoding per frame was pure waste.
 	contentPreviews map[string]string
 	contentTexts    map[string]string
 
@@ -944,7 +944,7 @@ func (t *TreeList) Render(width int) []string {
 		label := ""
 		if flatNode.Node.HasLabel {
 			// A label is stored in the session file, so a planted or shared
-			// session chooses these bytes (D342, A498).
+			// session chooses these bytes (D342).
 			label = theme.Fg("warning", "["+tui.SanitizeUntrustedText(flatNode.Node.Label)+"] ")
 		}
 		labelTimestamp := ""
@@ -1094,7 +1094,7 @@ func (t *TreeList) extractContent(content json.RawMessage) string {
 
 // entryPreview is extractContent for a known entry, decoded once: a row renders
 // the same 200-character preview on every frame, and decoding the whole message
-// per frame cost 16 MB and 21 ms for 20 rows of 400 KB (A496).
+// per frame cost 16 MB and 21 ms for 20 rows of 400 KB.
 func (t *TreeList) entryPreview(entryID string, content json.RawMessage) string {
 	if entryID == "" {
 		return t.extractContent(content)

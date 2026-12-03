@@ -9,7 +9,7 @@ import (
 // Reference: pi v1.5.0 (f9a26365) core/event-bus.ts wraps a Node EventEmitter,
 // which invokes the listeners of one event in subscription order. The port
 // kept its subscribers in a map, so the same channel dispatched its handlers in
-// Go's randomized map order (A428).
+// Go's randomized map order.
 func TestEventBusDispatchesInSubscriptionOrder(t *testing.T) {
 	bus := CreateEventBus()
 	var order []string

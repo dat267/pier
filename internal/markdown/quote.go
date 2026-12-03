@@ -239,7 +239,7 @@ func lexQuoteChunks(lines []string) ([]*Block, string, int) {
 		if chunk == "" && len(chunkBlocks) == 0 {
 			// A chunk of blank marker lines contributes no text and no blocks. It
 			// must not add a separator newline to the quote's text, and it has no
-			// last block for a continuation to attach to (A531).
+			// last block for a continuation to attach to.
 			if len(rest) == 0 {
 				break
 			}

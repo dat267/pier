@@ -48,7 +48,7 @@ func TestFinishedRunReleasesParentCancellation(t *testing.T) {
 	}
 }
 
-// A481: runWithLifecycle used to publish activeRun = nil and unlock before it
+// runWithLifecycle used to publish activeRun = nil and unlock before it
 // called runContexts.Delete(a) on a process-wide map. A run that started in
 // that window stored its own context, and the older run's Delete then removed
 // it, so a live run observed a nil context. The context now lives on activeRun

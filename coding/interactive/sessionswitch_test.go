@@ -228,7 +228,7 @@ func TestSessionReplacementStillQueuesEventsForTheUIOwner(t *testing.T) {
 	}
 }
 
-// A485: a session switch must keep the write queue. OpenSession builds a
+// a session switch must keep the write queue. OpenSession builds a
 // manager with no queue, so without forwarding it the new session writes its
 // file synchronously on the calling goroutine — for the interactive path the
 // owner loop. cmd/main.go:343-351 wires the queue for exactly this reason and
@@ -259,7 +259,7 @@ func TestSwitchSessionKeepsTheWriteQueue(t *testing.T) {
 	}
 }
 
-// A485 covers every replacement path, not only switchSession: sessionNew and
+// Every replacement path is covered, not only switchSession: sessionNew and
 // import also build a manager through OpenSession/NewSessionManager.
 func TestSessionNewKeepsTheWriteQueue(t *testing.T) {
 	app, cleanup := newTestApp(t)

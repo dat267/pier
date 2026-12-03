@@ -1862,7 +1862,7 @@ func (s *AltScreen) handleSelectionMouseEventLocked(event sgrMouseEvent) {
 				// the OSC 52 fallback is synchronous (upstream fires and
 				// forgets the promise).
 				if s.copySelection != nil {
-					// A418: the copy continuation runs off-loop (upstream's
+					// the copy continuation runs off-loop (upstream's
 					// async copySelection resumes on the single-threaded event
 					// loop, so its flash was safe there). Marshal the flash
 					// through Post, which holds postMu, instead of mutating

@@ -6,7 +6,7 @@ import (
 	"github.com/dat267/pier/ai"
 )
 
-// A484: the memo must agree with a fresh scan in every order, including when
+// the memo must agree with a fresh scan in every order, including when
 // the first conversation-starting message arrives late, and after a load.
 func TestConversationMemoMatchesAFreshScan(t *testing.T) {
 	bash := CreateBashExecutionMessage("echo", "x", nil, false, false, "", false, 0, nil)

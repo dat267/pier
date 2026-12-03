@@ -107,7 +107,7 @@ type pendingMessageQueue struct {
 	mode     QueueMode
 	// gen counts changes to messages or mode. The defer predicate is caller
 	// code, so drainDeferring and hasDeliverable decide on a snapshot with the
-	// lock released and re-decide when gen moved meanwhile (A425).
+	// lock released and re-decide when gen moved meanwhile.
 	gen uint64
 }
 
@@ -142,7 +142,7 @@ func (q *pendingMessageQueue) hasItems() bool {
 // isDeferred is caller code, so it never runs under q.mu: the decision is made
 // on a snapshot, and a queue change while it ran re-decides on the new state
 // (ARCHITECTURE.md: caller-supplied predicates run outside the mutex and may
-// reenter; a self-lock here hung the process, A425).
+// reenter; a self-lock here hung the process).
 func (q *pendingMessageQueue) drainDeferring(isDeferred func(ai.Message) bool) []ai.Message {
 	if isDeferred == nil {
 		q.mu.Lock()
@@ -892,7 +892,7 @@ func (a *Agent) runWithLifecycle(ctx context.Context, executor func(ctx context.
 		a.state.StreamingMessage = nil
 		a.state.PendingToolCalls = map[string]bool{}
 		// The run's context lives on activeRun, so clearing it here cannot
-		// remove a newer run's context (A481: a process-wide map keyed by the
+		// remove a newer run's context: a process-wide map keyed by the
 		// agent could, when its Delete ran outside this critical section).
 		a.activeRun = nil
 		a.mu.Unlock()

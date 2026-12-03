@@ -575,7 +575,7 @@ func isPier(fn *ssa.Function) bool {
 	// are "(github.com/dat267/pier/...Type).Method" (receiver first).
 	// Almost every type here is used through a pointer, so the pointer form is
 	// the common one: "(*github.com/dat267/pier/...Type).Method". Missing it made
-	// the walk skip those methods, which hid a real stall (A493).
+	// the walk skip those methods, which hid a real stall.
 	return strings.HasPrefix(rel, "github.com/dat267/pier/") ||
 		strings.HasPrefix(rel, "(github.com/dat267/pier/") ||
 		strings.HasPrefix(rel, "(*github.com/dat267/pier/")

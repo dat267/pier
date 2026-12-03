@@ -308,7 +308,7 @@ type LoadPromptTemplatesOptions struct {
 	// PromptPaths are the explicitly enabled template paths; they always load.
 	PromptPaths     []string
 	IncludeDefaults bool
-	// ProjectTrusted gates the project's own prompts directory. A487: upstream
+	// ProjectTrusted gates the project's own prompts directory.: upstream
 	// resolves project resources inside `if (projectTrusted)`, and prompts are
 	// one of them (pi v1.5.0 f9a26365 core/package-manager.ts).
 	ProjectTrusted bool
@@ -359,7 +359,7 @@ func LoadPromptTemplatesWithDiagnostics(options LoadPromptTemplatesOptions) Load
 
 	if options.IncludeDefaults {
 		addResult(loadTemplatesWithDiagnostics(globalPromptsDir, getSourceInfo))
-		// A487: the project's own prompts need trust, as skills and themes do
+		// the project's own prompts need trust, as skills and themes do
 		// (pi v1.5.0 f9a26365 core/package-manager.ts gates every project
 		// resource on projectTrusted).
 		if options.ProjectTrusted {

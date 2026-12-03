@@ -5,7 +5,7 @@ import "testing"
 // The SGR field reader clamps a field wider than an int at maxSGRParameter
 // instead of wrapping. `parseInt(p, 10) || 0` in the reference yields a huge
 // Number that matches no SGR branch, so a clamp is the same observable
-// outcome; a wrap can land on 0, the reset code (A435).
+// outcome; a wrap can land on 0, the reset code.
 func TestAnsiSGRParameterClampsWideFields(t *testing.T) {
 	for _, test := range []struct {
 		in   string

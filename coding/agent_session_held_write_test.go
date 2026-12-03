@@ -9,7 +9,7 @@ import (
 	"github.com/dat267/pier/internal/offloop"
 )
 
-// A483: an idle bash append fixes the entry's place under the run-lifecycle
+// an idle bash append fixes the entry's place under the run-lifecycle
 // lock (D438) but makes the synchronous session-file write, on a session with
 // no write queue, after releasing it, so a slow disk cannot stall a run start
 // or an abort. Upstream recordBashResult (core/agent-session.ts, pi v1.5.0

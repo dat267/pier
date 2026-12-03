@@ -100,7 +100,7 @@ func BuildOpenAIResponsesParamsWithProviders(
 	}
 	// The azure dialect has no service-tier option (azure-openai-responses.ts
 	// declares AzureOpenAIResponsesOptions without one), so it never sends the
-	// field even when a caller shares the responses options (A453).
+	// field even when a caller shares the responses options.
 	if options.ServiceTier != "" && model.API != APIAzureOpenAIResponses {
 		tier := options.ServiceTier
 		params.ServiceTier = &tier

@@ -284,7 +284,7 @@ func TestMistralStreamSaturatesFiniteUsageBeyondInt64(t *testing.T) {
 // buildChatPayload builds `messages: toChatMessages(...)` unconditionally
 // (array, never null), and toChatMessages returns an empty array when no
 // message survives the conversion (an assistant whose only content is an
-// empty-text block is one such input). A423: pier marshalled the nil slice,
+// empty-text block is one such input).: pier marshalled the nil slice,
 // so the wire writes `"messages": null` where the reference writes `[]`.
 func TestMistralMessagesIsAnArrayEvenWhenEmpty(t *testing.T) {
 	messages := []Message{

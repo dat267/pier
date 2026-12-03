@@ -124,7 +124,7 @@ func Python() *Language {
 	// The reference's end is `(?=#)|$`. RE2 has no lookahead, so the `#`
 	// alternative matches the character itself with ReturnEnd: the mode closes
 	// before it and the scanner resumes at it, which is the zero-width end's
-	// effect and lets the comment rule color a trailing comment (A449).
+	// effect and lets the comment rule color a trailing comment.
 	decorator := &Mode{
 		ClassName: "meta",
 		Begin:     `^[\t ]*@`,

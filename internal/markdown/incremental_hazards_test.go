@@ -11,8 +11,8 @@ import (
 // for every prefix of a growing source. These fragments are the block-level
 // constructs whose interaction with an append is not obvious: an unfinished
 // block can be reinterpreted (a pending `$$` block reaching back over a blank
-// line, A528; a setext underline absorbing a line an interrupt already claimed,
-// A529), and the combinations below cover them in short documents.
+// line; a setext underline absorbing a line an interrupt already claimed,
+// ), and the combinations below cover them in short documents.
 var incrementalHazardFragments = []string{
 	"$$",
 	"\\[",

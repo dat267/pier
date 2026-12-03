@@ -2859,7 +2859,7 @@ func (m *SettingsManager) SetProjectPackages(packages []any) {
 
 // GetExtensionPaths returns the merged extension paths. Merged arrays are
 // project-replaces-agent (deepMergeObjects), so a resource loader must read the
-// scopes through GetProjectSettings and GetGlobalSettings instead (A398).
+// scopes through GetProjectSettings and GetGlobalSettings instead.
 func (m *SettingsManager) GetExtensionPaths() []string {
 	settings := m.merged.Load()
 	return append([]string{}, settings.Extensions...)
@@ -2915,7 +2915,7 @@ func (m *SettingsManager) SetProjectPromptTemplatePaths(paths []string) {
 
 // The array settings (themes, skills, prompts, extensions) have no merged-view
 // getter on purpose: deep-merge replaces arrays, so a project list would hide
-// the agent's (A398). Read the scopes through GetProjectSettings and
+// the agent's. Read the scopes through GetProjectSettings and
 // GetGlobalSettings.
 
 // SetThemePaths stores the global theme paths.

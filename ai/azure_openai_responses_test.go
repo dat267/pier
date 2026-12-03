@@ -337,7 +337,7 @@ func TestAzureResponsesOmitsSessionAffinityHeaders(t *testing.T) {
 // one, so the azure request body never carries `service_tier`. The port embeds
 // the shared OpenAIResponsesOptions in AzureOpenAIResponsesOptions, so a caller
 // that set ServiceTier made the shared builder send a field the reference does
-// not (A453).
+// not.
 func TestAzureResponsesOmitsServiceTier(t *testing.T) {
 	temp := 0.3
 	options := func() *OpenAIResponsesOptions {

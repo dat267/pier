@@ -15,7 +15,7 @@ import (
 // internal/boundedio and to fail as a protocol error once it exceeds its limit:
 // 1 MiB for OAuth documents. The provider OAuth flows built their own bounded
 // read and discarded its error, so an oversized document whose JSON ends before
-// the cap was accepted and a cut-off one reported a JSON parse error (A427).
+// the cap was accepted and a cut-off one reported a JSON parse error.
 func TestOAuthDocumentOverTheCapIsAProtocolError(t *testing.T) {
 	fastDeviceCodeFlows(t)
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
@@ -38,7 +38,7 @@ func TestOAuthDocumentOverTheCapIsAProtocolError(t *testing.T) {
 }
 
 // A document cut off mid-body must surface the transport error instead of a
-// JSON parse error that hides whether the network dropped (A427).
+// JSON parse error that hides whether the network dropped.
 func TestOAuthDocumentCutOffSurfacesTheReadError(t *testing.T) {
 	fastDeviceCodeFlows(t)
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {

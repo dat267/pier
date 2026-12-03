@@ -83,7 +83,7 @@ func oauthPostForm(ctx context.Context, requestURL string, fields map[string]str
 	ok := response.StatusCode < 400
 	if ok && readErr != nil {
 		// D341: a successful document fails at its cap and surfaces a read
-		// error instead of being read as a silent prefix (A427).
+		// error instead of being read as a silent prefix.
 		if ctx != nil && ctx.Err() != nil {
 			return oauthHTTPResponse{}, errLoginCancelled
 		}

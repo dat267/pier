@@ -215,7 +215,7 @@ func TestHyperlinkKeepsControlCharactersOutOfTheFraming(t *testing.T) {
 // “ ```${token.lang}“, and marked's fences tokenizer produces
 // `lang: text.trim().replace(anyPunctuation, "$1")`. A backslash-escaped
 // punctuation byte therefore reaches the fence header and the highlighter
-// without its backslash (A441).
+// without its backslash.
 func TestMarkdownFenceInfoUnescapesPunctuation(t *testing.T) {
 	theme := mdTestTheme()
 	got := mdTrimmedLines(NewMarkdown("```js\\/ts\nx\n```", 0, 0, theme, nil, MarkdownOptions{}), 20)
@@ -235,7 +235,7 @@ func TestMarkdownFenceInfoUnescapesPunctuation(t *testing.T) {
 // with marked, whose `table` rule takes a trailing whitespace-only line that
 // has no newline after it, as long as it does not begin an indented code line
 // (`(?: {4}| {0,3}\t)[^\n]`); `tableRowBlankLine` then drops it from the rows.
-// The line renders as nothing, and pier rendered it as an empty line (A439).
+// The line renders as nothing, and pier rendered it as an empty line.
 func TestMarkdownTableSwallowsTrailingWhitespaceLine(t *testing.T) {
 	theme := mdTestTheme()
 	table := "| a |\n| - |\n| 1 |"

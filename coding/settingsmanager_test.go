@@ -636,7 +636,7 @@ func TestSettingsFullscreenWheelScrollLines(t *testing.T) {
 // configured zero cap (`policy.maxAgentDelayMs ?? default`), so a settings file
 // with `maxAgentDelayMs: 0` retries without a backoff delay. The policy the
 // session builds from those settings must therefore carry the zero through
-// instead of falling back to the 60 s default (A447).
+// instead of falling back to the 60 s default.
 func TestSettingsRetryZeroMaxAgentDelayReachesThePolicy(t *testing.T) {
 	zero := int64(0)
 	manager := NewInMemorySettingsManager(&Settings{Retry: &SettingsRetry{MaxAgentDelayMS: &zero}}, SettingsManagerCreateOptions{})

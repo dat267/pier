@@ -18,7 +18,7 @@ func readOnlyDir(t *testing.T, dir string) {
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 }
 
-// TestSessionRewriteKeepsThePreviousFileOnFailure pins A506: a whole-file
+// TestSessionRewriteKeepsThePreviousFileOnFailure pins: a whole-file
 // session rewrite truncates the target before writing it, so a write that
 // cannot complete leaves an empty or half-written session — the transcript is
 // gone. The rewrite must publish a new file instead, leaving the previous one
@@ -76,7 +76,7 @@ func TestPrivateFileWriteKeepsThePreviousContentOnFailure(t *testing.T) {
 	}
 }
 
-// TestAuthWriteKeepsThePreviousFileOnFailure pins A507 for auth.json: the store
+// TestAuthWriteKeepsThePreviousFileOnFailure pins for auth.json: the store
 // opened it with O_TRUNC, so a failed save emptied the credentials first. OAuth
 // refresh tokens cannot be derived again, so the previous file must survive.
 func TestAuthWriteKeepsThePreviousFileOnFailure(t *testing.T) {

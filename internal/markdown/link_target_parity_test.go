@@ -10,7 +10,7 @@ import (
 // `^!?\[(label)\]\(\s*(href)(?:(?:[ \t]+(?:\n[ \t]*)?|\n[ \t]*)(title))?\s*\)`
 // with `href = <(?:\\.|[^\n<>\\])+>|[^ \t\n\x00-\x1f]+|(?=\))` and
 // `title = "(?:\\"?|[^"\\])*"|'(?:\\'?|[^'\\])*'|\((?:\\\)?|[^)\\])*\)`.
-// A target that does not match leaves the whole text literal (A437).
+// A target that does not match leaves the whole text literal.
 func TestInlineLinkTargetMatchesMarkedGrammar(t *testing.T) {
 	for _, item := range []struct {
 		input string
@@ -69,7 +69,7 @@ func TestInlineLinkTargetRejectsUnquotedTitle(t *testing.T) {
 }
 
 // Escaped punctuation in a destination or title is unescaped, matching marked's
-// `replace(anyPunctuation, '$1')` on both fields (A438). The reference link
+// `replace(anyPunctuation, '$1')` on both fields. The reference link
 // definitions already did this through the same helper.
 func TestInlineLinkTargetUnescapesPunctuation(t *testing.T) {
 	for _, item := range []struct {

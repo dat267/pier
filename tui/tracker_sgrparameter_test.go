@@ -5,7 +5,7 @@ import "testing"
 // The tracker's SGR field reader clamps a field wider than an int at
 // maxSGRParameter instead of wrapping. The reference reads the field with
 // Number.parseInt, which yields a huge Number that matches no tracked code, so
-// a clamp keeps the same state; a wrap can land on 0, the reset code (A435).
+// a clamp keeps the same state; a wrap can land on 0, the reset code.
 func TestParseSGRNumberClampsWideFields(t *testing.T) {
 	for _, test := range []struct {
 		in   string

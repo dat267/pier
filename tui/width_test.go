@@ -340,7 +340,7 @@ func TestGraphemeGroupsEndTheEmojiChainAtASpacingMark(t *testing.T) {
 	}
 }
 
-// TestSegmentGraphemesAttachesHalfwidthVoicingMarks pins A508 against the pin's
+// TestSegmentGraphemesAttachesHalfwidthVoicingMarks pins against the pin's
 // segmentation. Reference: pi v1.5.0 (f9a26365) packages/tui/src/utils.ts
 // `visibleWidth` segments with `Intl.Segmenter`, whose cluster keeps a
 // halfwidth katakana voiced (U+FF9E) or semi-voiced (U+FF9F) sound mark in the

@@ -392,7 +392,7 @@ func TestMarshalMessageKeepsRoleFirst(t *testing.T) {
 // Reference: pi v1.5.0 (f9a26365) reads session lines with JSON.parse, which
 // accepts an unpaired surrogate escape inside a tool definition. json/v2 rejects
 // it by default, and Tool has its own UnmarshalJSON, so one such tool took the
-// whole system message (and its tool set) down with it (A486, D439).
+// whole system message (and its tool set) down with it (D439).
 func TestSystemMessageKeepsToolWithLoneSurrogate(t *testing.T) {
 	data := json.RawMessage(`{"role":"system","content":[{"type":"text","text":"sys"}],` +
 		`"toolsAdded":[{"name":"t","description":"\ud83d","parameters":{"type":"object"}}]}`)

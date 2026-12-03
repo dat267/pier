@@ -1031,7 +1031,7 @@ func entryTypeFast(line string) (string, bool) {
 	return before, true
 }
 
-// decodeSessionLine decodes one session JSONL line. A486: json/v2 rejects
+// decodeSessionLine decodes one session JSONL line.: json/v2 rejects
 // unpaired surrogate escapes and duplicate member names, both of which
 // JSON.parse accepts (pi v1.5.0 f9a26365 reads session lines with JSON.parse), so
 // the two rules are turned off here. That can only admit lines that failed

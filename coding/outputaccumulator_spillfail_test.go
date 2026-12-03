@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// TestOutputAccumulatorDropsAFailedSpill pins A505: when the temp file that
+// TestOutputAccumulatorDropsAFailedSpill pins: when the temp file that
 // holds oversized output cannot be written, the result must not claim a
 // full-output file. Publishing the path before the data is durable, and
 // dropping the write error at every call site, told the model to read a partial
@@ -81,7 +81,7 @@ func TestOutputAccumulatorDropsAFailedSpill(t *testing.T) {
 // TestBashExecutorDropsAFailedSpill covers the same root cause in the executor
 // that streams a shell command's output: it already recorded a failed spill
 // write in tempErr and then ignored it, so the result still named a partial
-// file (A505).
+// file.
 func TestBashExecutorDropsAFailedSpill(t *testing.T) {
 	tempDir := t.TempDir()
 	t.Setenv("TMPDIR", tempDir)

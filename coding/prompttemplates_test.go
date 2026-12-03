@@ -531,7 +531,7 @@ func TestPromptTemplateArgsMatchTheReference(t *testing.T) {
 // resources inside `if (projectTrusted)`, and prompts are one of them
 // (`addResources("prompts", collectAutoPromptEntries(projectDirs.prompts), ...)`).
 // `prompts` is also in TRUST_REQUIRING_PROJECT_CONFIG_RESOURCES, which is what
-// raises the question. A487: the port gated skills, themes, MCP config and the
+// raises the question.: the port gated skills, themes, MCP config and the
 // system/append prompt files but loaded the project's prompts in both states.
 func promptTemplateNames(templates []PromptTemplate) []string {
 	names := make([]string, 0, len(templates))

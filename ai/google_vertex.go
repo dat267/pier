@@ -30,7 +30,7 @@ import (
 // server's or an authorized-user file's refresh endpoint. A real response is a
 // fraction of a KB; the cap stops a misconfigured or hostile host from
 // buffering without bound, and failing at the cap reports the protocol error
-// D341 promises instead of accepting a truncated body (A426).
+// D341 promises instead of accepting a truncated body.
 const vertexTokenBodyLimit = 1 << 20
 
 // Port of api/google-vertex.ts and the Google Application Default Credentials
@@ -415,7 +415,7 @@ func refreshAuthorizedUserToken(ctx ctxpkg.Context, cacheKey string, credentials
 		}
 	}
 	// A successful token document fails at the cap and surfaces a read error,
-	// as D341 requires of the other OAuth documents (A426).
+	// as D341 requires of the other OAuth documents.
 	raw, err := boundedio.ReadAll(resp.Body, vertexTokenBodyLimit)
 	if err != nil {
 		return "", err

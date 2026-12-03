@@ -53,10 +53,10 @@ type OutputAccumulator struct {
 	tempFilePath             string
 	tempFile                 *os.File
 	// spillWrite writes to the temp file; nil means the file's own Write. Tests
-	// replace it to exercise a failing disk (ENOSPC) without one (A505).
+	// replace it to exercise a failing disk (ENOSPC) without one.
 	spillWrite func(*os.File, []byte) error
 	// spillErr latches a failed spill so no later call publishes a path for a
-	// file that could not be written (A505).
+	// file that could not be written.
 	spillErr error
 }
 
@@ -144,7 +144,7 @@ func (o *OutputAccumulator) Append(data []byte) error {
 		}
 		if err := o.writeSpill(o.tempFile, data); err != nil {
 			// The file now holds only part of the output: discard it rather
-			// than offer a truncated file as the full output (A505).
+			// than offer a truncated file as the full output.
 			o.abandonSpillLocked(o.tempFilePath, o.tempFile, err)
 			o.tempFilePath, o.tempFile = "", nil
 			return err
@@ -439,7 +439,7 @@ func (o *OutputAccumulator) ensureTempFileLocked() error {
 	}
 	// Write the buffered backlog before publishing the path: a spill that
 	// cannot be written must not tell the caller a full-output file exists
-	// (A505).
+	// .
 	for _, chunk := range o.rawChunks {
 		if err := o.writeSpill(file, chunk); err != nil {
 			o.abandonSpillLocked(path, file, err)
@@ -456,7 +456,7 @@ func (o *OutputAccumulator) ensureTempFileLocked() error {
 
 // abandonSpillLocked discards a spill file that could not be written and
 // latches the failure, so no later call publishes a path for a partial file
-// (A505). Best effort: scratch must never fail a tool call twice.
+// . Best effort: scratch must never fail a tool call twice.
 func (o *OutputAccumulator) abandonSpillLocked(path string, file *os.File, failure error) {
 	_ = file.Close()
 	unregisterActiveTempOutput(path)

@@ -17,7 +17,7 @@ type Mode struct {
 	// `className: ""` or `className: null`. Go cannot tell that from an omitted
 	// field, and expandOrCloneMode would otherwise give the variant its
 	// wrapper's class: python's empty-parameter variant rendered an empty
-	// `hljs-params` span (A444).
+	// `hljs-params` span.
 	NoClassName    bool
 	Begin          string
 	End            string

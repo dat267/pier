@@ -34,7 +34,7 @@ func numericKeyDoc(n int, numeric, descending bool) string {
 }
 
 // BenchmarkStreamingArgumentsKeyShapes measures a streamed tool call's
-// arguments at 16-byte deltas for the three member shapes A424 distinguishes:
+// arguments at 16-byte deltas for the three member shapes distinguished here:
 // named keys (an ordinary call), ascending index keys, and descending index
 // keys, which JS orders before every member already read. D353 records the
 // numbers against pi v1.5.0 packages/ai/src/utils/streaming-json.ts.
@@ -63,7 +63,7 @@ func BenchmarkStreamingArgumentsKeyShapes(b *testing.B) {
 	}
 }
 
-// A424: keys JS orders before earlier ones (descending and mixed index keys,
+// keys JS orders before earlier ones (descending and mixed index keys,
 // a duplicate, a nested object) render in pi v1.5.0
 // packages/ai/src/utils/streaming-json.ts order at every piece; the expected
 // previews are that reference's output for these pieces.
@@ -88,7 +88,7 @@ func TestStreamingJSONOutOfOrderKeysMatchReference(t *testing.T) {
 	}
 }
 
-// A424: index keys arriving out of order cost no copy of the members already
+// index keys arriving out of order cost no copy of the members already
 // read, so streaming them allocates like named keys do (it was quadratic).
 func TestStreamingArgumentsDescendingIndexKeysStayLinear(t *testing.T) {
 	fakeStreamingJSONClock(t, 1)

@@ -12,7 +12,7 @@ import (
 // and cannot race the render clock. The port runs the continuation on a
 // goroutine (the CopySelectionFn hint cannot express completion), so the
 // follow-up Flash has to marshal through Renderer.Post (postMu) instead of
-// mutating the flash container from the goroutine. A418: without that, a copy
+// mutating the flash container from the goroutine.: without that, a copy
 // released while the owner flashes or renders races
 // AltScreenFlashContainer.entries.
 func TestReleaseCopyFlashMarshalsThroughPost(t *testing.T) {

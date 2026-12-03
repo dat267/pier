@@ -320,7 +320,7 @@ func isGraphemeExtend(r rune) bool {
 		return true
 	}
 	// U+FF9E/U+FF9F are letters, not Marks, but UCD GraphemeBreakProperty lists
-	// them as Extend, so they join the preceding character's cluster (A508).
+	// them as Extend, so they join the preceding character's cluster.
 	if r == 0xFF9E || r == 0xFF9F {
 		return true
 	}
@@ -858,7 +858,7 @@ func IsWhitespaceRune(r rune) bool { return isWhitespaceRune(r) }
 // A caller may hand it more than one character (a multi-character insertion, or
 // a word segment that groups a space with the combining mark after it), so this
 // mirrors the reference exactly: `/<whitespace>/.test(char)` is true when the
-// string contains a whitespace character anywhere (A448).
+// string contains a whitespace character anywhere.
 func IsWhitespaceChar(char string) bool {
 	return strings.ContainsFunc(char, isWhitespaceRune)
 }

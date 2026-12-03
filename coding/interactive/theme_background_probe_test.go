@@ -47,7 +47,7 @@ func (r *recordingTerminal) joinedWrites() string {
 func TestBackgroundProbeRoundTripThroughRenderer(t *testing.T) {
 	// The OSC 11 replies below store a background in the process-wide system
 	// theme state; leaving it set made a later test's "pending" system theme
-	// render from that background (A482, reproduced with -shuffle).
+	// render from that background (reproduced with -shuffle).
 	t.Cleanup(func() {
 		SetSystemTerminalColors(tui.TerminalColors{})
 		SetSystemTerminalColorScheme(nil)

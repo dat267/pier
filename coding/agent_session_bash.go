@@ -107,7 +107,7 @@ func (s *AgentSession) recordBashResultAt(command string, result BashResult, exc
 	// start between "idle" and the append, and two appends land in the same
 	// order in the agent's transcript and the session file.
 	// The entry order is fixed under the lock; the synchronous file write (a
-	// session with no write queue) runs after it is released (A483).
+	// session with no write queue) runs after it is released.
 	state := s.prompt()
 	defer s.Sessions.FlushHeldWrites()
 	state.mu.Lock()

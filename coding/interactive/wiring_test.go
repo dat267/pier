@@ -450,7 +450,7 @@ func TestKeyWiringCopyBound(t *testing.T) {
 	}
 }
 
-// TestKeybindingMigrationKeepsTheFileOnFailure pins A507 for keybindings.json:
+// TestKeybindingMigrationKeepsTheFileOnFailure pins this for keybindings.json:
 // the migration wrote the file with os.WriteFile, so a failed migration could
 // leave the user's bindings truncated.
 func TestKeybindingMigrationKeepsTheFileOnFailure(t *testing.T) {

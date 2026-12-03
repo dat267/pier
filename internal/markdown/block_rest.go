@@ -682,7 +682,7 @@ func markerEndIndex(line string) int {
 // orderedStart reads an ordered list's start number the way marked's list
 // tokenizer does (`start: +bull.slice(0, -1)`): the marker digits themselves,
 // so `0. a` starts at zero. The renderer picks 1 only for a list with no
-// number at all (A440).
+// number at all.
 func orderedStart(line string) int {
 	i, _ := skipIndent(line)
 	n := 0
@@ -878,7 +878,7 @@ func (l *blockLexer) tryTable(start int) (*Block, bool) {
 			// has no newline after it and does not begin an indented code line
 			// (`(?! *\n|...code...)`), so the line joins the token raw and is
 			// dropped from the rows by `tableRowBlankLine`. Pier used to end
-			// the table there and render the line as an extra blank line (A439).
+			// the table there and render the line as an extra blank line.
 			if ln.next == len(src) && ln.next > at && src[ln.next-1] != '\n' && !tableRowExcluded(ln.text) {
 				at = ln.next
 			}

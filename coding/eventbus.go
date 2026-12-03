@@ -29,7 +29,7 @@ type EventBusController interface {
 }
 
 // eventSubscription is one handler with its id, kept in subscription order so a
-// channel dispatches like the Node EventEmitter its reference wraps (A428).
+// channel dispatches like the Node EventEmitter its reference wraps.
 type eventSubscription struct {
 	id      int
 	handler EventHandler
@@ -55,7 +55,7 @@ func (b *eventBus) SetHandlerErrorReporter(reporter func(channel string, err err
 }
 
 // Emit dispatches to the channel's handlers in subscription order, the order
-// the reference's EventEmitter uses (A428).
+// the reference's EventEmitter uses.
 func (b *eventBus) Emit(channel string, data any) {
 	b.mu.Lock()
 	subscriptions := b.subscribers[channel]

@@ -81,7 +81,7 @@ type proxyWireEvent struct {
 // proxyToolCallPatch is the `toolCall` field of a toolcall_end event, held
 // field by field because upstream merges it into the accumulated call with
 // `Object.assign(content, proxyEvent.toolCall)` and an omitted field must keep
-// the accumulated value (A442).
+// the accumulated value.
 type proxyToolCallPatch struct {
 	ID               *string          `json:"id"`
 	Name             *string          `json:"name"`
@@ -316,7 +316,7 @@ func startBuilder(builders *map[int]*strings.Builder, index int) {
 // slot in between, and the server is untrusted (it can be a remote endpoint), so
 // one event must not be able to size the partial message. A real answer holds a
 // few dozen blocks (text, thinking, tool calls); this leaves three orders of
-// magnitude of room and still bounds the allocation (A463).
+// magnitude of room and still bounds the allocation.
 const maxProxyContentBlocks = 4096
 
 // processProxyEvent applies one server event to the partial message and returns

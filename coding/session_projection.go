@@ -80,7 +80,7 @@ func (m *SessionManager) Projection() SessionContext {
 
 // ProjectionBuilds reports how many times an uncached projection was derived.
 // A worker that opens a session warms it so the posted rebind does not pay it on
-// the owner loop (A494); tests pin that with this count.
+// the owner loop; tests pin that with this count.
 func (m *SessionManager) ProjectionBuilds() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()

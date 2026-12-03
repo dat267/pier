@@ -789,7 +789,7 @@ func themePathsFor(args *coding.Args, settings *coding.SettingsManager, cwd stri
 		// Project then agent scope, not the merged view: deep-merge replaces
 		// arrays, so a project `themes` would hide the agent list, while
 		// upstream core/package-manager.ts resolve() adds both into one path
-		// map (project entries only when trusted) (A398).
+		// map (project entries only when trusted).
 		if project := settings.GetProjectSettings(); project != nil {
 			paths = append(paths, project.Themes...)
 		}

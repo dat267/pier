@@ -157,7 +157,7 @@ const maxSGRParameter = 1 << 20
 
 // ansiSGRParameter parses one SGR field. Clamping instead of wrapping matters:
 // a wrapped value could land on 0, the reset code, which dropped the styling of
-// the rest of the line (A435).
+// the rest of the line.
 func ansiSGRParameter(part string) int {
 	value := 0
 	for index := range len(part) {
@@ -668,8 +668,8 @@ func ExportFromFile(inputPath string, outputPath string, themeName string) (stri
 		outputPath = coding.AppName + "-session-" + base + ".html"
 	}
 	// The shared atomic replace keeps a failed export from truncating a file
-	// the user already had, and writes the document as it is produced (A506,
-	// D454, D489).
+	// the user already had, and writes the document as it is produced (D454,
+	// D489).
 	if err := coding.WritePrivateFileStream(outputPath, func(w io.Writer) error {
 		return WriteSessionHTML(w, data, sessionManager.EachEntry, themeName)
 	}); err != nil {
@@ -739,8 +739,8 @@ func ExportSessionToHTML(session *coding.AgentSession, outputPath string, themeN
 		outputPath = coding.AppName + "-session-" + base + ".html"
 	}
 	// The shared atomic replace keeps a failed export from truncating a file
-	// the user already had, and writes the document as it is produced (A506,
-	// D454, D489).
+	// the user already had, and writes the document as it is produced (D454,
+	// D489).
 	if err := coding.WritePrivateFileStream(outputPath, func(w io.Writer) error {
 		return WriteSessionHTML(w, data, sessionManager.EachEntry, themeName)
 	}); err != nil {

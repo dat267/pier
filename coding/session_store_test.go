@@ -479,7 +479,7 @@ func BenchmarkSessionJSONStringScanPlain(b *testing.B) {
 
 // Reference: pi v1.5.0 (f9a26365) reads a session line with JSON.parse, which
 // accepts an unpaired surrogate escape and re-emits it from JSON.stringify.
-// encoding/json/v2 rejects one at the lexer (A486), so a line the reference
+// encoding/json/v2 rejects one at the lexer, so a line the reference
 // keeps was dropped here, and a v1/v2-to-v3 migration then rewrote the file
 // without it. Relaxing the decode cannot change input that already decoded.
 const (
@@ -558,7 +558,7 @@ func TestDuplicateMemberNameEntrySurvivesLoad(t *testing.T) {
 // user or assistant message exists. That is O(n^2) in the number of entries
 // before the first such message, and it runs under SessionManager.mu, so it
 // also lengthens the run-lifecycle lock hold that an idle bash append takes
-// (A483).
+// .
 //
 // Reference: pi v1.5.0 f9a26365 core/session-manager.ts:1167 _hasConversation
 // reads `e.message.role` from the already-parsed entry, so it never decodes;

@@ -606,7 +606,7 @@ func TestExportThemeVarsAreSorted(t *testing.T) {
 	}
 }
 
-// TestExportWritePublishesAtomically pins A506: /export wrote its target with
+// TestExportWritePublishesAtomically pins: /export wrote its target with
 // O_TRUNC, so exporting over an existing file destroyed that file before the new
 // HTML was durable. The write now goes through coding.WritePrivateFile, which
 // renames a fully written temp file into place.
