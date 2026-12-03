@@ -10,9 +10,12 @@ import { join, resolve } from "node:path";
 
 const root = resolve(process.argv[2] ?? "./pi");
 const require = createRequire(join(root, "package.json"));
-// supports-color caches the FORCE_COLOR level it saw first in module state, so
-// every case loads a fresh module instance through a cache-busting query.
-const modulePath = pathToFileURL(require.resolve("supports-color")).href;
+// chalk 6.0.0 vendors its own supports-color and never consults the standalone
+// package, so the pinned decision is the VENDORED one: it returns a numeric
+// FORCE_COLOR level before the TERM/TEAMCITY/CI branches and requires
+// FORCE_COLOR to be all digits. Resolving "supports-color" from the root picks
+// the standalone package and pins the wrong answers.
+const modulePath = pathToFileURL(join(root, "node_modules/chalk/source/vendor/supports-color/index.js")).href;
 let instance = 0;
 const loadSupportsColor = async () => (await import(`${modulePath}?case=${instance++}`)).createSupportsColor;
 

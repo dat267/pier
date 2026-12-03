@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D601)
+# Deliberate divergences from pi (D1–D602)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10956,3 +10956,44 @@ the int64 range is now refused: 3 mismatches before the change, 0 after.
 as the reference accepts it.
 
 `Test:` `TestToleratedNumberMembersRefuseAValueOutsideTheIntRange`.
+
+### D602
+
+**CLI diagnostic color follows the supports-color chalk actually vendors.**
+
+Reference: pi v1.7.0 (`fb0fe823`) is pinned to `chalk` 6.0.0, which imports its
+own `node_modules/chalk/source/vendor/supports-color/index.js` and never consults
+the standalone `supports-color` package that also sits in `node_modules`. The two
+disagree on two rules, and `coding/clicolor.go` ported the standalone one:
+
+- A numeric `FORCE_COLOR` names an EXACT level and answers before every detection
+  branch (`forceColor !== undefined && hasNumericForceColor()`), so
+  `FORCE_COLOR=3 TEAMCITY_VERSION=8.0.0` colors. The standalone package treats the
+  number as a floor and keeps detecting, so pier returned plain text.
+- `FORCE_COLOR` must be entirely digits (`/^\d+$/`) to count. `FORCE_COLOR=2abc`
+  is ignored there, where the standalone package parses its leading digits and
+  treats it as 2, so pier colored a redirected output the reference left plain.
+
+The `--color=16m`, `--color=full`, `--color=truecolor` and `--color=256` argv
+flags are a third rule with the same shape: the vendored `sniffFlags` block
+answers them before Azure DevOps and the terminal check, while the port folded
+them into the on/off flag level where a later detection branch could still win.
+
+`resolveForceColorLevel` now reports whether `FORCE_COLOR` was all digits and
+whether a level flag was passed, and `ResolveCLIColors` answers both before
+detection. The all-digits scan also replaces the old "parse the leading digits"
+loop, which was quadratic in the length of a malformed value.
+
+The committed `coding/testdata/clicolor/golden.json` was generated from the
+standalone package through `require.resolve("supports-color")`, so it pinned the
+wrong answers for eleven cases (`FORCE_COLOR=2abc`, and the numeric levels 3, 9,
+`99999999999999999999`, `9223372036854775808` on the win32 branch).
+`generate.mjs` now resolves the vendored module and the fixture regenerates
+byte-identically.
+
+Verified against the vendored module itself: 36,000 environments over argv sets,
+TTY states and the linux/win32/darwin branches, 1,020 mismatches before the change
+and 0 after. The earlier `TestResolveCLIColorsMatchesTheReference` golden passes
+against the corrected fixture.
+
+`Test:` `TestResolveCLIColorsHonoursTheVendoredSupportsColor`.

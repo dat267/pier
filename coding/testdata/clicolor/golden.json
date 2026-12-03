@@ -2174,8 +2174,8 @@
 		"isTTY": true,
 		"args": [],
 		"goos": "linux",
-		"level": 2,
-		"colored": true
+		"level": false,
+		"colored": false
 	},
 	{
 		"env": {
@@ -2194,8 +2194,8 @@
 		"isTTY": false,
 		"args": [],
 		"goos": "linux",
-		"level": 2,
-		"colored": true
+		"level": false,
+		"colored": false
 	},
 	{
 		"env": {
@@ -2204,8 +2204,8 @@
 		"isTTY": false,
 		"args": [],
 		"goos": "win32",
-		"level": 1,
-		"colored": true
+		"level": false,
+		"colored": false
 	},
 	{
 		"env": {
@@ -2304,16 +2304,6 @@
 		"isTTY": true,
 		"args": [],
 		"goos": "win32",
-		"level": 1,
-		"colored": true
-	},
-	{
-		"env": {
-			"FORCE_COLOR": "9"
-		},
-		"isTTY": false,
-		"args": [],
-		"goos": "linux",
 		"level": 3,
 		"colored": true
 	},
@@ -2323,8 +2313,18 @@
 		},
 		"isTTY": false,
 		"args": [],
+		"goos": "linux",
+		"level": 3,
+		"colored": true
+	},
+	{
+		"env": {
+			"FORCE_COLOR": "9"
+		},
+		"isTTY": false,
+		"args": [],
 		"goos": "win32",
-		"level": 1,
+		"level": 3,
 		"colored": true
 	},
 	{
@@ -2344,7 +2344,7 @@
 		"isTTY": true,
 		"args": [],
 		"goos": "win32",
-		"level": 1,
+		"level": 3,
 		"colored": true
 	},
 	{
@@ -2364,7 +2364,7 @@
 		"isTTY": false,
 		"args": [],
 		"goos": "win32",
-		"level": 1,
+		"level": 3,
 		"colored": true
 	},
 	{
@@ -2384,7 +2384,7 @@
 		"isTTY": true,
 		"args": [],
 		"goos": "win32",
-		"level": 1,
+		"level": 3,
 		"colored": true
 	},
 	{
@@ -2404,7 +2404,7 @@
 		"isTTY": false,
 		"args": [],
 		"goos": "win32",
-		"level": 1,
+		"level": 3,
 		"colored": true
 	},
 	{
@@ -2424,7 +2424,7 @@
 		"isTTY": true,
 		"args": [],
 		"goos": "win32",
-		"level": 1,
+		"level": 3,
 		"colored": true
 	},
 	{
@@ -2444,7 +2444,7 @@
 		"isTTY": false,
 		"args": [],
 		"goos": "win32",
-		"level": 1,
+		"level": 3,
 		"colored": true
 	},
 	{

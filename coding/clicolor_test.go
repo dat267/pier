@@ -47,6 +47,61 @@ func TestResolveCLIColorsMatchesTheReference(t *testing.T) {
 	}
 }
 
+// pi v1.7.0 (fb0fe823) is pinned to chalk 6.0.0, which vendors its own
+// supports-color (node_modules/chalk/source/vendor/supports-color/index.js)
+// rather than the standalone supports-color package. Two rules differ there:
+//
+//   - a numeric FORCE_COLOR requests an EXACT level and is returned before the
+//     TEAMCITY_VERSION, TERM=dumb and CI branches run, while the standalone
+//     package only turns the number into a minimum;
+//   - FORCE_COLOR must be entirely digits (`/^\d+$/`) to count, so "2abc" is
+//     ignored, while the standalone package parses its leading digits with
+//     parseInt and treats it as 2.
+//
+// The committed testdata/clicolor golden was generated from the standalone
+// package, so it pinned the wrong answers for these shapes; the expected values
+// below come from running the vendored module itself.
+func TestResolveCLIColorsHonoursTheVendoredSupportsColor(t *testing.T) {
+	lookup := func(env map[string]string) func(string) (string, bool) {
+		return func(name string) (string, bool) { value, ok := env[name]; return value, ok }
+	}
+	for _, testCase := range []struct {
+		name  string
+		env   map[string]string
+		args  []string
+		isTTY bool
+		want  bool
+	}{
+		// A numeric level short-circuits before TERM and TEAMCITY.
+		{"3 with TERM=dumb", map[string]string{"FORCE_COLOR": "3", "TERM": "dumb"}, nil, true, true},
+		{"3 with TeamCity 8", map[string]string{"FORCE_COLOR": "3", "TEAMCITY_VERSION": "8.0.0"}, nil, true, true},
+		{"1 with TERM=dumb", map[string]string{"FORCE_COLOR": "1", "TERM": "dumb"}, nil, true, true},
+		{"9 clamps to 3 and still colors", map[string]string{"FORCE_COLOR": "9", "TEAMCITY_VERSION": "8.0.0"}, nil, true, true},
+		// FORCE_COLOR must be all digits.
+		{"2abc is ignored", map[string]string{"FORCE_COLOR": "2abc"}, nil, true, false},
+		{"2abc with TERM=xterm stays detected", map[string]string{"FORCE_COLOR": "2abc", "TERM": "xterm"}, nil, true, true},
+		// `true` enables without naming a level, so TERM=dumb keeps the minimum
+		// it established (min = forceColor || 0 = 1), the same as the standalone
+		// package.
+		{"true with a dumb terminal keeps the minimum", map[string]string{"FORCE_COLOR": "true", "TERM": "dumb"}, nil, true, true},
+		{"true with an unknown terminal", map[string]string{"FORCE_COLOR": "true", "TERM": "unknown"}, nil, true, true},
+		// The argv level flags short-circuit the same way, before TEAMCITY/TERM.
+		{"--color=16m with TeamCity 8", map[string]string{"TEAMCITY_VERSION": "8.0.0"}, []string{"--color=16m"}, true, true},
+		{"--color=256 with TERM=dumb", map[string]string{"TERM": "dumb"}, []string{"--color=256"}, true, true},
+		// Controls: these must keep their old answers.
+		{"plain dumb terminal", map[string]string{"TERM": "dumb"}, nil, true, false},
+		{"TeamCity 8", map[string]string{"TEAMCITY_VERSION": "8.0.0"}, nil, true, false},
+		{"numeric level on a pipe", map[string]string{"FORCE_COLOR": "2"}, nil, false, true},
+		{"FORCE_COLOR=false on a terminal", map[string]string{"FORCE_COLOR": "false"}, nil, true, false},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			if got := ResolveCLIColors(testCase.isTTY, lookup(testCase.env), testCase.args, "linux"); got != testCase.want {
+				t.Fatalf("%v tty=%v: got %v, want %v", testCase.env, testCase.isTTY, got, testCase.want)
+			}
+		})
+	}
+}
+
 func TestFormatCLIDiagnosticDropsColorWhenDisabled(t *testing.T) {
 	previous := CLIColorsEnabled()
 	SetCLIColorsEnabled(false)
