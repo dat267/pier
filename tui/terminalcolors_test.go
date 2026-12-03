@@ -420,10 +420,13 @@ func TestParseOscColorResponseToleratesALongChannel(t *testing.T) {
 	if got, ok := parseOscHexChannel(strings.Repeat("f", 17)); !ok || got != 255 {
 		t.Errorf("17-digit channel = (%d, %v), want (255, true)", got, ok)
 	}
-	// A channel too long for a float64 gives NaN in the reference, which reaches
-	// the caller as a null channel. The port has no nullable channel, so the
-	// value is clamped; the reply must still parse rather than be dropped.
-	if _, ok := parseOscHexChannel(strings.Repeat("f", 320)); !ok {
-		t.Error("an oversized channel must still report a reply, not reject it")
+	// At 256 digits `16**len` overflows to Infinity, so the reference's quotient
+	// is NaN: it returns the channel as NaN (JSON renders it null) and the reply
+	// still parses. The port has no nullable channel, so it reports 0 — the reply
+	// must still parse rather than be dropped, but the value is a zero sentinel,
+	// not a clamp. D682 records the consequence: a zero background reports the
+	// opposite terminal appearance.
+	if got, ok := parseOscHexChannel(strings.Repeat("f", 320)); !ok || got != 0 {
+		t.Errorf("oversized channel = (%d, %v), want (0, true): the NaN case becomes the zero sentinel", got, ok)
 	}
 }

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D680)
+# Deliberate divergences from pi (D1–D682)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13032,3 +13032,65 @@ cache miss and rebuilds the whole cache, which is what the complete path already
 did.
 
 Test: `TestWriteCallStreamingRebuildsHighlightAfterAThemeChange`.
+
+### D681
+
+**A catalog refresh's provisional auth entry is written for a virtual-only provider.**
+
+Reserved: no code change accompanies this row yet. It records the predicate bug
+found in pass 85 so the next reader does not have to rediscover it. It is kept
+numbered-and-adjacent to D682 only because both were found after D680; neither
+cites a test, and `internal/docscheck` accepts a row without a `Test:` line as
+long as no Go source cites it.
+
+Reference: pi v1.7.0 (fb0fe823) `core/model-runtime.ts:1016` tests
+`!this.recomposeProvider(providerId)`, and `recomposeProvider` (lines 299-306)
+returns the **unwrapped** provider, `undefined` when no built-in / models.json /
+extension layer defines the id. So the predicate means "is there a real provider
+behind this id", and a provider that exists only because of virtual models gets a
+provisional `{type: "api_key", source: "virtual"}` entry before its
+`void`-ed refresh lands.
+
+`coding/modelruntime_virtual.go` tests `r.models.GetProvider(providerID) != nil`
+*after* `recomposeProvider`, which has just installed the virtual-wrapped
+provider, so the answer is always true and the block is dead (probed `true` for
+`novelrx`, `anthropic` and `openai`). No behaviour is lost today because
+`RegisterVirtualModel` then calls `queueAvailabilityRefresh`, which runs
+synchronously and rebuilds the same snapshot from a network-free `CheckAuth`; both
+predicates converge on `auth` present and `configured` true. If that refresh is
+ever made asynchronous to match the reference's `void`, the dead block becomes a
+real gap.
+
+### D682
+
+**An oversized OSC color channel becomes a zero channel, not a NaN one.**
+
+Reference: pi v1.7.0 (fb0fe823) `packages/tui/src/terminal-colors.ts:27-33`
+computes `Math.round((parseInt(channel, 16) / (16 ** channel.length - 1)) * 255)`.
+For a channel of 256 or more hex digits `16 ** len` overflows to `Infinity` and so
+does `parseInt`, so the quotient is `NaN`, `Math.round(NaN)` is `NaN`, and the
+reference returns that `NaN` as the channel — a reply with a defined `rgb` object,
+whose channel `JSON.stringify` renders as `null`.
+
+Pier's `RgbColor` holds `int` channels, so `NaN` is not representable and
+`parseOscHexChannel` returns the zero sentinel. The reply still parses, which is
+the important half and is pinned. The consequence is only visible one layer up:
+
+| channel length | reference channel | pier channel |
+|---|---|---|
+| 255 (still finite) | 255 | 255 |
+| 256, 320, 400 | `NaN` | 0 |
+
+With a zero background, `coding/interactive.TerminalAppearance` reports `"dark"`;
+with the reference's `NaN` every comparison in its contrast chain is false and it
+falls through to `"light"`. So a terminal that reports an absurdly long colour
+channel gets the opposite detected theme. No single integer is faithful: `255`
+reproduces `"light"` for `NaN` in the R or G position but not the B position, and
+every other value fails at least one position, while each channel is parsed
+independently, so a constant substitute cannot match. Fixing it properly means a
+nullable channel type, which is a wider change than the input warrants: a real
+terminal sends one to four hex digits per channel, and 256 overflows a double.
+
+Tests: `TestParseOscColorResponseToleratesALongChannel` pins the `(0, true)`
+sentinel and the 255-vs-256 boundary; its comment previously claimed the value
+was "clamped", which no code did.

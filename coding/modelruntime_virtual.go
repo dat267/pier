@@ -73,6 +73,14 @@ func (r *ModelRuntime) RegisterVirtualModel(definition VirtualModelDefinition) e
 	if !composed && !r.HasConfiguredAuth(providerID) {
 		// A provider of only virtual models needs no credentials, so mark it
 		// configured now: session restore checks auth before a refresh lands.
+		//
+		// D681: this branch cannot run. `composed` is read from the catalog after
+		// recompose installed the virtual-wrapped provider, so it is always true
+		// once a virtual model exists. The reference asks whether a BASE layer
+		// backs the id instead. Nothing is lost today because
+		// queueAvailabilityRefresh below runs synchronously and rebuilds the same
+		// snapshot; if that is ever made asynchronous, this must switch to a
+		// base-layer test.
 		r.mu.Lock()
 		if r.snapshot.Auth == nil {
 			r.snapshot.Auth = map[string]*ai.AuthCheck{}
