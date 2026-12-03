@@ -106,3 +106,64 @@ func TestThemeValidationBoundsPaletteIndices(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.7.0 (fb0fe823), theme-schema.ts:24-27 ColorValueSchema's numeric arm is
+// Type.Integer({minimum: 0, maximum: 255}). JSON Schema's "integer" is any
+// number whose value is integral, so 1.0, 2.0 and 1e2 are integers and 1.5 is
+// not; pier decoded the index with encoding/json's int target, which rejects
+// every one of those spellings and reported the whole document as malformed.
+// D679.
+func TestThemeValidationAcceptsIntegralFloatsAsPaletteIndices(t *testing.T) {
+	valid, err := os.ReadFile("themes/dark.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// build splices a raw JSON scalar in for the accent token, so 1.0 stays 1.0
+	// instead of being normalised to 1 by a decode/encode round trip.
+	build := func(raw string) json.RawMessage {
+		t.Helper()
+		var document map[string]json.RawMessage
+		if err := json.Unmarshal(valid, &document); err != nil {
+			t.Fatal(err)
+		}
+		var colors map[string]json.RawMessage
+		if err := json.Unmarshal(document["colors"], &colors); err != nil {
+			t.Fatal(err)
+		}
+		colors["accent"] = json.RawMessage(raw)
+		encodedColors, err := json.Marshal(colors)
+		if err != nil {
+			t.Fatal(err)
+		}
+		document["colors"] = encodedColors
+		encoded, err := json.Marshal(document)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return encoded
+	}
+
+	for _, raw := range []string{"1.0", "2.0", "1e2", "1E2", "0.0", "1"} {
+		theme, err := ValidateThemeJSON("probe", build(raw))
+		if err != nil {
+			t.Fatalf("palette index %s was rejected: %v", raw, err)
+		}
+		accent := theme.Colors["accent"]
+		want := 1
+		if raw == "1e2" || raw == "1E2" {
+			want = 100
+		} else if raw == "0.0" {
+			want = 0
+		} else if raw == "2.0" {
+			want = 2
+		}
+		if !accent.IsIndex || accent.Index != want {
+			t.Fatalf("palette index %s decoded to %+v, want index %d", raw, accent, want)
+		}
+	}
+
+	// A genuinely fractional value is still not an integer.
+	if _, err := ValidateThemeJSON("probe", build("1.5")); err == nil {
+		t.Fatal("1.5 was accepted as a palette index; JSON Schema's integer excludes it")
+	}
+}

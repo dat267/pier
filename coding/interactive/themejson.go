@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 )
@@ -38,11 +39,14 @@ func (c *ColorValue) UnmarshalJSON(data []byte) error {
 		c.IsIndex = false
 		return nil
 	}
-	index := 0
-	if err := json.Unmarshal(data, &index); err != nil || trimmed == "null" {
+	// JSON Schema's "integer" is any number with an integral value, so 1.0 and
+	// 1e2 are palette indices while 1.5, true and null are not. Decoding into an
+	// int would reject every fractional spelling of a whole number.
+	var number float64
+	if err := json.Unmarshal(data, &number); err != nil || trimmed == "null" || number != math.Trunc(number) {
 		return errors.New("theme color must be a string or an integer")
 	}
-	c.Index = index
+	c.Index = int(number)
 	c.IsIndex = true
 	return nil
 }

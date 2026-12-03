@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D678)
+# Deliberate divergences from pi (D1–D679)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12978,3 +12978,29 @@ against Node on nine shapes, including a nested object, an unknown-case
 neighbour, an empty key and repeated array-index keys).
 
 Test: `TestMcpToolCallShowsEveryArgument`.
+
+### D679
+
+**A theme palette index may be spelled as a JSON float.**
+
+Reference: pi v1.7.0 (fb0fe823)
+`modes/interactive/theme/theme-schema.ts:14-31` declares a color value as
+`Type.Union([Type.String(), Type.Integer({minimum: 0, maximum: 255})])`. JSON
+Schema's `integer` is any number whose value is integral, so `1.0`, `2.0` and
+`1e2` are valid palette indices and `1.5` is not; typebox's compiled check
+confirms all four answers.
+
+`ColorValue.UnmarshalJSON` decoded the numeric arm straight into a Go `int`,
+which `encoding/json` refuses for any spelling carrying a fraction or an
+exponent. A theme written by a JS producer (where `JSON.stringify(1.0)` is `1`
+but a hand-edited or generated file may still carry `1.0` or `1e2`) was
+therefore rejected, and the failure surfaced as the whole-document error
+`Invalid theme "…": expected an object with a "colors" map.` rather than as
+anything about the offending value.
+
+The numeric arm now decodes as a `float64` and requires an integral value, so
+`1.0`, `2.0`, `1e2`, `1E2` and `0.0` become palette indices while `1.5`, `true`
+and `null` are still refused. The `0..255` bound check in `ValidateThemeJSON`
+reads the resulting `Index` and is unchanged.
+
+Test: `TestThemeValidationAcceptsIntegralFloatsAsPaletteIndices`.
