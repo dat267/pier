@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D672)
+# Deliberate divergences from pi (D1–D673)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12824,3 +12824,29 @@ both paths go through `warnTrustSave`, and `app.go` wires it to
 is installed, so an embedder that only sets `ShowError` still sees the message.
 
 Test: `TestImplicitTrustSaveFailureIsAWarning`.
+
+### D673
+
+**A model-catalog refresh is reported as a timeout only when this caller's own
+deadline expired.**
+
+Reference: pi v1.7.0 (fb0fe823) `interactive-mode.ts:5516` tests
+`result.aborted && timedOut`, where `timedOut` is set only by the 15-second timer
+it starts around `refreshModelCatalogs`. Any other abort therefore falls through
+to the `result.errors.size` branch.
+
+The port folded the abort into the timeout signal
+(`timedOut := refreshCtx.Err() == context.DeadlineExceeded || result.Aborted`),
+so a refresh aborted for an unrelated reason told the user
+"Model refresh timed out; searching cached models." Two such reasons exist:
+
+- `ModelCatalogRefreshCoordinator` runs the shared refresh on its own background
+  context and cancels it when the last waiter gives up, so a refresh aborted by
+  another caller is reported to every other waiter as `Aborted` with no error.
+- `/model` may be invoked with an already-cancelled parent context, which
+  `ai.Models.Refresh` reports the same way.
+
+Neither is a timeout, and neither produced a warning upstream. `timedOut` now
+tests only `refreshCtx.Err() == context.DeadlineExceeded`, matching the timer.
+
+Test: `TestHandleModelCommandReportsOnlyItsOwnTimeout`.

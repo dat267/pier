@@ -127,15 +127,19 @@ func (w *ModelWiring) HandleModelCommand(ctx context.Context, searchTerm string)
 		// Snapshot the deadline before cancel(): a 15-second timeout surfaces as
 		// ctx.Err(), and the reference reports it as a timeout rather than as the
 		// error's text (interactive-mode.ts findExactModelMatch's catch).
-		timedOut := refreshCtx.Err() == context.DeadlineExceeded || result.Aborted
+		//
+		// Only this caller's own deadline counts as a timeout. The reference tests
+		// `result.aborted && timedOut`, with `timedOut` set by its 15-second timer
+		// alone; a refresh aborted for another reason (an inherited cancellation,
+		// or a shared in-flight refresh cancelled by a different waiter) is not a
+		// timeout, so it falls through to the provider-error branch (D673).
+		timedOut := refreshCtx.Err() == context.DeadlineExceeded
 		cancel()
 		switch {
 		case err != nil && timedOut:
 			w.showWarning("Model refresh timed out; searching cached models.")
 		case err != nil:
 			w.showWarning("Could not refresh model catalogs: " + err.Error())
-		case result.Aborted:
-			w.showWarning("Model refresh timed out; searching cached models.")
 		case len(result.Errors) > 0:
 			w.showWarning("Could not refresh " + strings.Join(errorProviders(result.Errors), ", ") + "; searching cached models.")
 		}

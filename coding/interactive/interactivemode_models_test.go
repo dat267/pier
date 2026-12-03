@@ -427,3 +427,48 @@ func TestHandleModelCommandReportsATimeout(t *testing.T) {
 		t.Fatalf("warnings = %q, want the error text", got)
 	}
 }
+
+// D673: an aborted refresh is a timeout only when this caller's own deadline
+// expired.
+// Reference: pi v1.7.0 (fb0fe823) interactive-mode.ts:5516 tests
+// `result.aborted && timedOut`, where `timedOut` is set only by the 15-second
+// timer. The port folded `result.aborted` into `timedOut`, so a refresh aborted
+// for any other reason (a parent context cancelled, or a shared in-flight
+// refresh cancelled by another waiter) reported "Model refresh timed out" even
+// though no deadline had passed. The reference then falls through to the
+// `errors.size` branch, which reports nothing when there are no provider errors
+// and the cached search simply continues.
+func TestHandleModelCommandReportsOnlyItsOwnTimeout(t *testing.T) {
+	// A live context, no deadline: the refresh reports an abort with no error.
+	aborted := &modelTestRuntime{
+		models:  []*ai.Model{{ID: "a", Provider: "p"}},
+		refresh: func() (ai.ModelsRefreshResult, error) { return ai.ModelsRefreshResult{Aborted: true}, nil },
+	}
+	wiring, _, _ := newModelTestWiring(t, aborted)
+	var warnings []string
+	wiring.ShowWarning = func(message string) { warnings = append(warnings, message) }
+
+	if err := wiring.HandleModelCommand(context.Background(), "zzz"); err != nil {
+		t.Fatal(err)
+	}
+	if len(warnings) != 0 {
+		t.Fatalf("warnings = %q; want none, because no deadline expired", warnings)
+	}
+
+	// With provider errors it reports those, not a timeout.
+	withErrors := &modelTestRuntime{
+		models: []*ai.Model{{ID: "a", Provider: "p"}},
+		refresh: func() (ai.ModelsRefreshResult, error) {
+			return ai.ModelsRefreshResult{Aborted: true, Errors: map[string]error{"q": errors.New("offline")}}, nil
+		},
+	}
+	errWiring, _, _ := newModelTestWiring(t, withErrors)
+	var errWarnings []string
+	errWiring.ShowWarning = func(message string) { errWarnings = append(errWarnings, message) }
+	if err := errWiring.HandleModelCommand(context.Background(), "zzz"); err != nil {
+		t.Fatal(err)
+	}
+	if len(errWarnings) != 1 || errWarnings[0] != "Could not refresh q; searching cached models." {
+		t.Fatalf("warnings = %q; want the provider-error message", errWarnings)
+	}
+}
