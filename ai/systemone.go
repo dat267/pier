@@ -13,8 +13,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dat267/pier/internal/jsnum"
-
 	"github.com/dat267/pier/internal/boundedio"
 )
 
@@ -168,6 +166,21 @@ func classifySystemOne(transport systemOneTransport, model *Model, classifierCon
 	answersRaw, _ := responseFields.raw("answers")
 	usageRaw, _ := responseFields.raw("usage")
 	result.Usage = parseSystemOneUsage(usageRaw, model)
+	// OpenRouter reports what it billed, which replaces the catalog estimate
+	// (system-one-shared.ts: "if (isOpenRouterModel(model)) applyOpenRouterReportedCost").
+	if result.Usage != nil && IsOpenRouterModel(model) {
+		var accounting OpenRouterUsageAccounting
+		if json.Unmarshal(usageRaw, &accounting) == nil {
+			ApplyOpenRouterReportedCost(result.Usage, accounting)
+		}
+	}
+	// A response that carries an id reports it (system-one-shared.ts:
+	// "if (typeof result.id === 'string' && result.id) output.responseId = result.id").
+	if idRaw, ok := responseFields.raw("id"); ok {
+		if id, isString := classifierString(idRaw); isString && id != "" {
+			result.ResponseID = &id
+		}
+	}
 	reportResponse(options.OnResponse, response, model)
 	answers, order, err := parseSystemOneAnswers(answersRaw, classifierContext.Questions, transport.label)
 	if err != nil {
@@ -514,18 +527,14 @@ func systemOneNumber(object *orderedJSONFields, key, field, label string) (float
 }
 
 func parseSystemOneUsage(raw json.RawMessage, model *Model) *Usage {
-	values, err := decodeOrderedJSONFields(raw)
-	if err != nil {
+	var values map[string]json.RawMessage
+	if json.Unmarshal(raw, &values) != nil || values == nil {
 		return nil
 	}
-	inputRaw, hasInput := values.raw("input_tokens")
-	outputRaw, hasOutput := values.raw("output_tokens")
-	if !hasInput && !hasOutput {
-		return nil
+	if _, hasInput := values["input_tokens"]; !hasInput {
+		if _, hasOutput := values["output_tokens"]; !hasOutput {
+			return nil
+		}
 	}
-	input := classifierTokenCount(inputRaw)
-	output := classifierTokenCount(outputRaw)
-	usage := &Usage{Input: input, Output: output, TotalTokens: jsnum.ToInt64(float64(input) + float64(output))}
-	CalculateCost(model, usage)
-	return usage
+	return classifierUsage(values, model)
 }

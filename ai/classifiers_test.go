@@ -2,7 +2,10 @@ package ai
 
 import (
 	"encoding/json"
+	"io"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -133,5 +136,229 @@ func TestClassifierUsageSaturatesHugeFiniteCounts(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// pi v1.7.0 (fb0fe823) api/classifier-shared.ts parseClassifierUsage splits
+// input_tokens_details out of input_tokens:
+//
+//	cacheRead  = Math.min(tokenCount(details.cached_tokens), totalInput)
+//	cacheWrite = Math.min(tokenCount(details.cache_write_tokens), totalInput - cacheRead)
+//	input      = totalInput - cacheRead - cacheWrite
+//
+// so a classifier that reports cached input is billed at the cache rate instead
+// of the full input rate. Both Go parsers read input_tokens alone, which priced
+// every cached token as a fresh one: the numbers come straight from running the
+// reference's parseClassifierUsage on each body.
+func TestClassifierUsageSplitsInputTokenDetails(t *testing.T) {
+	model := &Model{Cost: ModelCost{ModelCostRates: ModelCostRates{Input: 1, Output: 2, CacheRead: 0.5, CacheWrite: 3}}}
+	tests := []struct {
+		name                                 string
+		raw                                  string
+		input, output, cacheRead, cacheWrite int64
+	}{
+		{name: "cached", raw: `{"input_tokens":100,"output_tokens":10,"input_tokens_details":{"cached_tokens":40}}`,
+			input: 60, output: 10, cacheRead: 40, cacheWrite: 0},
+		{name: "cache write", raw: `{"input_tokens":100,"output_tokens":10,"input_tokens_details":{"cache_write_tokens":20}}`,
+			input: 80, output: 10, cacheRead: 0, cacheWrite: 20},
+		{name: "both", raw: `{"input_tokens":100,"output_tokens":10,"input_tokens_details":{"cached_tokens":40,"cache_write_tokens":30}}`,
+			input: 30, output: 10, cacheRead: 40, cacheWrite: 30},
+		// Each split is clamped to what input_tokens leaves, in order, so the
+		// three parts still sum to input_tokens.
+		{name: "both over", raw: `{"input_tokens":100,"output_tokens":10,"input_tokens_details":{"cached_tokens":90,"cache_write_tokens":50}}`,
+			input: 0, output: 10, cacheRead: 90, cacheWrite: 10},
+		// A negative or non-numeric count is 0, not a credit.
+		{name: "negative cached", raw: `{"input_tokens":100,"output_tokens":10,"input_tokens_details":{"cached_tokens":-5}}`,
+			input: 100, output: 10},
+		{name: "details not a record", raw: `{"input_tokens":100,"output_tokens":10,"input_tokens_details":5}`,
+			input: 100, output: 10},
+		{name: "details null", raw: `{"input_tokens":100,"output_tokens":10,"input_tokens_details":null}`,
+			input: 100, output: 10},
+		// The details alone still produce usage.
+		{name: "details only", raw: `{"input_tokens":100,"input_tokens_details":{"cached_tokens":40}}`,
+			input: 60, cacheRead: 40},
+	}
+	parsers := []struct {
+		label string
+		run   func(json.RawMessage, *Model) *Usage
+	}{
+		{label: "openai-decisions", run: parseOpenAIDecisionsUsage},
+		{label: "system-one", run: parseSystemOneUsage},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			for _, parser := range parsers {
+				usage := parser.run(json.RawMessage(test.raw), model)
+				if usage == nil {
+					t.Fatalf("%s usage was not parsed", parser.label)
+				}
+				got := [4]int64{usage.Input, usage.Output, usage.CacheRead, usage.CacheWrite}
+				want := [4]int64{test.input, test.output, test.cacheRead, test.cacheWrite}
+				if got != want {
+					t.Errorf("%s usage = input %d output %d cacheRead %d cacheWrite %d, want %d %d %d %d",
+						parser.label, got[0], got[1], got[2], got[3], want[0], want[1], want[2], want[3])
+				}
+				// The cache rate must reach the bill, not just the counters.
+				if test.cacheRead > 0 && usage.Cost.CacheRead == 0 {
+					t.Errorf("%s priced %d cache-read tokens at zero", parser.label, test.cacheRead)
+				}
+			}
+		})
+	}
+}
+
+// pi v1.7.0 (fb0fe823) api/system-one-shared.ts classifySystemOne applies
+// applyOpenRouterReportedCost to the usage it just priced:
+//
+//	if (usage) {
+//		if (isOpenRouterModel(model)) {
+//			applyOpenRouterReportedCost(usage, result.usage as OpenRouterUsageAccounting);
+//		}
+//		output.usage = usage;
+//	}
+//
+// Every chat port already does this (anthropic_stream.go, openai_completions.go,
+// openrouter_images.go), but the classifier path skipped it, so an OpenRouter
+// classifier kept the catalog estimate and never reported the billed total.
+func TestSystemOneOpenRouterClassifierAppliesReportedCost(t *testing.T) {
+	tests := []struct {
+		name        string
+		usage       string
+		wantTotal   float64
+		wantFromPay bool
+	}{
+		{
+			name:      "charged on the user account",
+			usage:     `{"input_tokens":100,"output_tokens":10,"cost":0.5,"is_byok":false}`,
+			wantTotal: 0.5, wantFromPay: true,
+		},
+		{
+			// BYOK adds the upstream inference cost to the charged amount.
+			name: "byok with a null upstream total adds the parts",
+			usage: `{"input_tokens":100,"output_tokens":10,"cost":0.1,"is_byok":true,
+				"cost_details":{"upstream_inference_cost":null,
+					"upstream_inference_prompt_cost":0.2,"upstream_inference_completions_cost":0.3}}`,
+			wantTotal: 0.6, wantFromPay: true,
+		},
+		{
+			// No accounting keeps the catalog estimate.
+			name:      "no accounting keeps the estimate",
+			usage:     `{"input_tokens":100,"output_tokens":10}`,
+			wantTotal: 0.00011999999999999999, wantFromPay: false,
+		},
+		{
+			// is_byok absent satisfies neither branch, as upstream.
+			name:      "byok absent keeps the estimate",
+			usage:     `{"input_tokens":100,"output_tokens":10,"cost":0.5}`,
+			wantTotal: 0.00011999999999999999, wantFromPay: false,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				writer.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(writer, `{"answers":{"approved":{"type":"noul","noul":0.95}},"usage":`+test.usage+`}`)
+			}))
+			defer server.Close()
+			model := &Model{
+				ID: "typesafe/jev-1.13", Name: "Jev", API: APITypeSafeSystemOne,
+				Provider: "openrouter", BaseURL: server.URL + "/v1", Type: "classifier",
+				Input: []string{"text"},
+				Cost:  ModelCost{ModelCostRates: ModelCostRates{Input: 1, Output: 2}},
+			}
+			context := ClassifierContext{
+				State: []byte(`{"text":"hello"}`),
+				Questions: []ClassifierQuestion{{
+					Name: "approved", Type: "bool", Instructions: "Approve?",
+					BoolCriteria: ClassifierBoolCriteria{True: "yes", False: "no"},
+				}},
+			}
+			result := (TypeSafeSystemOne{}).Classify(model, context, &ClassifierOptions{APIKey: "secret"})
+			if result.StopReason != ClassifierStopStop || result.Usage == nil {
+				t.Fatalf("classify = %+v", result)
+			}
+			if result.Usage.Cost.Total != test.wantTotal {
+				t.Errorf("cost total = %v, want %v", result.Usage.Cost.Total, test.wantTotal)
+			}
+			fromProvider := result.Usage.Cost.TotalFromProvider != nil && *result.Usage.Cost.TotalFromProvider
+			if fromProvider != test.wantFromPay {
+				t.Errorf("totalFromProvider = %v, want %v", fromProvider, test.wantFromPay)
+			}
+		})
+	}
+}
+
+// pi v1.7.0 (fb0fe823) api/system-one-shared.ts assigns output.responseId
+// before it assigns output.usage, and both after the object literal that ends
+// with stopReason and timestamp, so JSON.stringify writes
+// "...timestamp,responseId,usage,errorMessage" — confirmed by running the
+// reference's classifySystemOne on a response carrying an id.
+func TestSystemOneResponseIDKeyOrder(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(writer, `{"id":"resp_abc","answers":{"approved":{"type":"noul","noul":0.5}},`+
+			`"usage":{"input_tokens":10,"output_tokens":2}}`)
+	}))
+	defer server.Close()
+	model := &Model{
+		ID: "typesafe/jev-1.13", Name: "Jev", API: APITypeSafeSystemOne,
+		Provider: "typesafe", BaseURL: server.URL, Type: "classifier", Input: []string{"text"},
+		Cost: ModelCost{ModelCostRates: ModelCostRates{Input: 1, Output: 2}},
+	}
+	context := ClassifierContext{
+		State: []byte(`{"text":"hello"}`),
+		Questions: []ClassifierQuestion{{
+			Name: "approved", Type: "bool", Instructions: "Approve?",
+			BoolCriteria: ClassifierBoolCriteria{True: "yes", False: "no"},
+		}},
+	}
+	result := (TypeSafeSystemOne{}).Classify(model, context, &ClassifierOptions{APIKey: "secret"})
+	if result.StopReason != ClassifierStopStop {
+		t.Fatalf("classify = %+v", result)
+	}
+	if result.ResponseID == nil || *result.ResponseID != "resp_abc" {
+		t.Fatalf("responseId = %v, want resp_abc", result.ResponseID)
+	}
+	encoded, err := MarshalJSON(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idIndex := strings.Index(string(encoded), `"responseId":"resp_abc"`)
+	usageIndex := strings.Index(string(encoded), `"usage":`)
+	if idIndex < 0 {
+		t.Fatalf("responseId missing: %s", encoded)
+	}
+	if usageIndex < 0 || usageIndex < idIndex {
+		t.Fatalf("responseId does not precede usage: %s", encoded)
+	}
+}
+
+// A response with no usable id leaves responseId out rather than writing "".
+func TestSystemOneResponseIDOmitsAnEmptyID(t *testing.T) {
+	for _, body := range []string{
+		`{"answers":{"a":{"type":"noul","noul":0.5}}}`,
+		`{"id":"","answers":{"a":{"type":"noul","noul":0.5}}}`,
+		`{"id":null,"answers":{"a":{"type":"noul","noul":0.5}}}`,
+		`{"id":7,"answers":{"a":{"type":"noul","noul":0.5}}}`,
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(writer, body)
+		}))
+		model := &Model{
+			ID: "typesafe/jev", API: APITypeSafeSystemOne, Provider: "typesafe",
+			BaseURL: server.URL, Type: "classifier", Input: []string{"text"},
+		}
+		context := ClassifierContext{
+			State: []byte(`{}`),
+			Questions: []ClassifierQuestion{{
+				Name: "a", Type: "bool", Instructions: "?", BoolCriteria: ClassifierBoolCriteria{True: "y", False: "n"},
+			}},
+		}
+		result := (TypeSafeSystemOne{}).Classify(model, context, &ClassifierOptions{APIKey: "k"})
+		server.Close()
+		if result.ResponseID != nil {
+			t.Errorf("body %s: responseId = %q, want absent", body, *result.ResponseID)
+		}
 	}
 }

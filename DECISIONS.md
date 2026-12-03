@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D643)
+# Deliberate divergences from pi (D1–D644)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12420,3 +12420,52 @@ typed union upstream that excludes `""` and the agent maps `off` to
 reverted an earlier edit that removed it.
 
 Test: `TestContentListMarshalsANilSlotAsNull`.
+
+### D644
+
+**A classifier result splits cached input out of its token counts, applies OpenRouter's billed cost, and reports the response id.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/ai/src/api/classifier-shared.ts`:40-58, `packages/ai/src/api/system-one-shared.ts`:229-243 and `packages/ai/src/types.ts`:757-772.
+
+Found by running the reference's `parseClassifierUsage` and `classifySystemOne` over probe bodies and comparing with `parseSystemOneUsage`/`parseOpenAIDecisionsUsage` and `(TypeSafeSystemOne{}).Classify`. Three separate gaps, all in the classifier path, which no earlier pass had audited.
+
+**Cached input was billed at the full input rate.** `parseClassifierUsage` reads
+`input_tokens_details.cached_tokens` and `cache_write_tokens` and takes them back out
+of `input_tokens`, clamping each in order so the three parts still sum:
+
+```ts
+const cacheRead = Math.min(tokenCount(details?.cached_tokens), totalInput);
+const cacheWrite = Math.min(tokenCount(details?.cache_write_tokens), totalInput - cacheRead);
+const usage = { input: totalInput - cacheRead - cacheWrite, output, cacheRead, cacheWrite, ... };
+```
+
+Both Go parsers read `input_tokens` alone, so a classifier that reports cached input
+charged every cached token as a fresh one: `{"input_tokens":100,...,"cached_tokens":40}`
+came out as input 100 / cacheRead 0 where the reference reports 60 / 40. Both now share
+one `classifierUsage` helper. A negative or non-numeric count is 0, as `tokenCount`
+does, and `details` that is absent, `null` or not an object leaves the split at zero.
+Fractional token counts remain truncated to `int64` (D512), the documented divergence.
+
+**OpenRouter's billed cost was ignored.** `classifySystemOne` applies
+`applyOpenRouterReportedCost` whenever `isOpenRouterModel(model)`, exactly as the chat
+APIs do. The classifier path skipped it, so an OpenRouter classifier always reported the
+catalog estimate: `{"cost":0.5,"is_byok":false}` left `cost.total` at the 0.00012 estimate
+instead of the billed 0.5. `TypeSafeSystemOne` and `CloudflareWorkersAISystemOne` now apply
+it after the estimate, which is the order the reference uses (the rate split is priced
+first, then replaced).
+
+**`responseId` had nowhere to go.** The reference's `ClassifierResult` declares
+`responseId?: string` and `classifySystemOne` sets it when the response carries a non-empty
+string `id`. The Go struct had no field, so the identifier was dropped. It is now
+`ResponseID *string`, and because the reference assigns it *before* `usage` — both after
+the object literal that ends with `stopReason` and `timestamp` — `ClassifierResult.MarshalJSON`
+writes it between `timestamp` and `usage`. Running the reference confirmed that order twice:
+`api,provider,model,answers,stopReason,timestamp,responseId,usage` on success and
+`...,responseId,usage,errorMessage` on a malformed answer.
+
+`openai-decisions.ts` reports no `responseId` and does not apply OpenRouter cost, so
+`ai/openai_decisions.go` gains only the shared `input_tokens_details` split.
+
+Tests: `TestClassifierUsageSplitsInputTokenDetails`,
+`TestSystemOneOpenRouterClassifierAppliesReportedCost`, `TestSystemOneResponseIDKeyOrder`,
+`TestSystemOneResponseIDOmitsAnEmptyID`.

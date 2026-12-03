@@ -411,9 +411,31 @@ func parseOpenAIDecisionsUsage(raw json.RawMessage, model *Model) *Usage {
 	if json.Unmarshal(raw, &values) != nil || values == nil || (values["input_tokens"] == nil && values["output_tokens"] == nil) {
 		return nil
 	}
-	input := classifierTokenCount(values["input_tokens"])
+	return classifierUsage(values, model)
+}
+
+// classifierUsage reads a classifier's {input_tokens, output_tokens,
+// input_tokens_details} object (api/classifier-shared.ts parseClassifierUsage,
+// pi v1.7.0). The details' cached_tokens and cache_write_tokens are part of
+// input_tokens, as in the Responses API, so they are split back out of it and
+// billed at the model's cache rates instead of the full input rate. Each split
+// is clamped in order, so the three parts still sum to input_tokens.
+func classifierUsage(values map[string]json.RawMessage, model *Model) *Usage {
+	totalInput := classifierTokenCount(values["input_tokens"])
 	output := classifierTokenCount(values["output_tokens"])
-	usage := &Usage{Input: input, Output: output, TotalTokens: jsnum.ToInt64(float64(input) + float64(output))}
+	var cacheRead, cacheWrite int64
+	if detailsRaw, ok := values["input_tokens_details"]; ok {
+		var details map[string]json.RawMessage
+		if json.Unmarshal(detailsRaw, &details) == nil && details != nil {
+			cacheRead = min(classifierTokenCount(details["cached_tokens"]), totalInput)
+			cacheWrite = min(classifierTokenCount(details["cache_write_tokens"]), totalInput-cacheRead)
+		}
+	}
+	usage := &Usage{
+		Input: totalInput - cacheRead - cacheWrite, Output: output,
+		CacheRead: cacheRead, CacheWrite: cacheWrite,
+	}
+	usage.TotalTokens = jsnum.ToInt64(float64(totalInput) + float64(output))
 	CalculateCost(model, usage)
 	return usage
 }

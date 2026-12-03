@@ -112,15 +112,17 @@ func orderedClassifierValues[V float64 | ClassifierAnswer](values map[string]V, 
 
 // ClassifierResult is the non-rejecting result of a classifier request.
 type ClassifierResult struct {
-	API          string                      `json:"api"`
-	Provider     ProviderId                  `json:"provider"`
-	Model        string                      `json:"model"`
-	Answers      map[string]ClassifierAnswer `json:"answers"`
-	AnswerOrder  []string                    `json:"-"`
-	Usage        *Usage                      `json:"usage,omitempty"`
-	StopReason   string                      `json:"stopReason"`
-	ErrorMessage *string                     `json:"errorMessage,omitempty"`
-	Timestamp    int64                       `json:"timestamp"`
+	API         string                      `json:"api"`
+	Provider    ProviderId                  `json:"provider"`
+	Model       string                      `json:"model"`
+	Answers     map[string]ClassifierAnswer `json:"answers"`
+	AnswerOrder []string                    `json:"-"`
+	Usage       *Usage                      `json:"usage,omitempty"`
+	// ResponseID is the provider's response identifier when it reports one.
+	ResponseID   *string `json:"responseId,omitempty"`
+	StopReason   string  `json:"stopReason"`
+	ErrorMessage *string `json:"errorMessage,omitempty"`
+	Timestamp    int64   `json:"timestamp"`
 }
 
 // MarshalJSON retains upstream insertion order, including fields appended to
@@ -132,6 +134,12 @@ func (result ClassifierResult) MarshalJSON() ([]byte, error) {
 		"stopReason": result.StopReason, "timestamp": result.Timestamp,
 	}
 	keys := []string{"api", "provider", "model", "answers", "stopReason", "timestamp"}
+	// responseId precedes usage: the reference assigns it before the usage that
+	// follows its object literal, so JSON.stringify writes it first.
+	if result.ResponseID != nil {
+		values["responseId"] = *result.ResponseID
+		keys = append(keys, "responseId")
+	}
 	if result.Usage != nil {
 		values["usage"] = result.Usage
 		keys = append(keys, "usage")
