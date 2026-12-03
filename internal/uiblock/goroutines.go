@@ -52,7 +52,18 @@ func FindGoroutines(dir string) ([]Finding, error) {
 			for _, instr := range b.Instrs {
 				if goIns, isGo := instr.(*ssa.Go); isGo {
 					callee := goIns.Common().StaticCallee()
-					if callee != nil && isPier(callee) && goroutineBlocks(callee, m) {
+					// A goroutine started straight on a blocking callee (`go
+					// os.ReadFile(...)`) has no pier body to walk, so classify the
+					// callee itself; Find declines every `go` statement (D664).
+					blocks := false
+					if callee != nil {
+						if isPier(callee) {
+							blocks = goroutineBlocks(callee, m)
+						} else if k, ok := blockingCallee(callee); ok && k != Channel && k != Sleep {
+							blocks = true
+						}
+					}
+					if blocks {
 						chain := append(append([]string{}, n.chain...), "go "+callee.RelString(nil))
 						findings = append(findings, Finding{Kind: Goroutine, Pos: pos(m.prog, goIns), Chain: chain})
 					}

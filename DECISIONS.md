@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D663)
+# Deliberate divergences from pi (D1–D664)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12619,3 +12619,26 @@ request to a different path than the reference's, with a traversal carried
 through to the endpoint. The resolver now runs on the decoded path.
 
 Tests: `TestNormalizeAzureBaseURLResolvesEncodedDotSegments`.
+
+### D664
+
+**A `go` statement is never a loop-blocking finding; its body is a goroutine
+finding.**
+
+The package contract in `internal/uiblock/analysis.go` says traversal does not
+follow `go` statements, because they run on another goroutine, and that
+`FindGoroutines` reports a bare goroutine whose body blocks instead.
+
+`Find` classified the callee before its `isGo` skip, so `go os.ReadFile(...)`
+inside a UI-loop root was recorded as a syscall/io loop finding, and
+`FindGoroutines` stayed silent: its goroutine check required a pier callee, and a
+stdlib call is not pier. The pair was exactly backwards — the loop analysis
+flagged work that runs elsewhere, and the advisory that exists for it reported
+nothing. No instance exists in the tree today, so the failure was latent, but an
+allowlist entry would have hidden the false positive permanently.
+
+`Find` now skips every `go` statement before classification, and
+`FindGoroutines` classifies a non-pier callee directly (still excluding Channel
+and Sleep, which only block the caller).
+
+Test: `TestGoToABlockingCallIsNotALoopFinding`.

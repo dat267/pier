@@ -353,14 +353,19 @@ func Find(dir string) ([]Finding, error) {
 						findings = append(findings, Finding{Channel, pos(prog, ins), n.chain})
 					}
 				case ssa.CallInstruction:
+					// A `go` statement runs its call on another goroutine, so it is
+					// never loop-blocking work: FindGoroutines reports the body
+					// instead (D664). Checked before classification, because a `go`
+					// straight to a blocking callee has no pier body to descend
+					// into and would otherwise be recorded here.
+					if _, isGo := ins.(*ssa.Go); isGo {
+						continue
+					}
 					com := ins.Common()
 					callee := com.StaticCallee()
 					if callee != nil {
 						if k, ok := blockingCallee(callee); ok {
 							findings = append(findings, Finding{k, pos(prog, ins), n.chain})
-						}
-						if _, isGo := ins.(*ssa.Go); isGo {
-							continue
 						}
 						if !isPier(callee) {
 							continue

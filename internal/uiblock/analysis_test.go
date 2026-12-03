@@ -194,3 +194,60 @@ func TestRootSeedsAreOrdered(t *testing.T) {
 		}
 	}
 }
+
+// D664: a `go` statement is not a loop-blocking path. The package contract says
+// so, and FindGoroutines exists to report the goroutine body instead. Find
+// recorded the blocking callee before its isGo skip, so `go os.ReadFile(...)`
+// inside a root was reported as a loop finding, and FindGoroutines reported
+// nothing (its gate required a pier callee, and a stdlib call is not pier).
+// The pair was exactly backwards: the loop analysis flagged work that runs on
+// another goroutine, and the goroutine advisory stayed silent.
+//
+// Reference: the package doc in analysis.go, "`go` statements are not followed
+// during that traversal — they run on other goroutines — but a separate advisory
+// pass (FindGoroutines) lists a bare goroutine whose body blocks".
+func TestGoToABlockingCallIsNotALoopFinding(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"go.mod": "module github.com/dat267/pier/fixture\n\ngo 1.27\n",
+		"surface.go": `package fixture
+import "os"
+type Surface struct{}
+func (Surface) Render() { go os.ReadFile("goroutine-only") }
+func (Surface) Invalidate() { os.Stat("direct") }
+`,
+	}
+	for name, content := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	findings, err := Find(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range findings {
+		if strings.Contains(f.Pos, "surface.go:4") {
+			t.Fatalf("the go os.ReadFile call was reported as loop-blocking: %+v", f)
+		}
+	}
+	// The direct call is still a loop finding.
+	if len(findings) != 1 || findings[0].Kind != Syscall || !strings.Contains(findings[0].Pos, "surface.go:5") {
+		t.Fatalf("loop findings = %+v, want only the direct os.Stat", findings)
+	}
+
+	// The goroutine advisory reports the blocking goroutine instead.
+	goroutines, err := FindGoroutines(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(goroutines) != 1 || goroutines[0].Kind != Goroutine ||
+		!strings.Contains(strings.Join(goroutines[0].Chain, " "), "os.ReadFile") {
+		t.Fatalf("goroutine findings = %+v, want the go os.ReadFile worker", goroutines)
+	}
+}
