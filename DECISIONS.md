@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D661)
+# Deliberate divergences from pi (D1–D662)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12580,3 +12580,24 @@ or an unbounded loop is still the wrong failure for untrusted bytes, and D563 an
 D564 fixed the same class the same way: an error where the reference throws.
 
 Test: `TestValidateToolArgumentsRejectsMalformedSchemas`.
+
+### D662
+
+**A non-object `imageConfig` serializes as an empty config, not an error.**
+
+Reference: pi v1.5.2 (b4afdddf)
+`@google/genai` `generateContentConfigToMldev` copies `imageConfig` only
+`if (fromImageConfig != null)`, and `imageConfigToMldev` reads each member with
+`getValueByPath`, which returns `undefined` when the value is not an object. So
+`[]`, `"s"`, `0` and `true` produce `"imageConfig": {}` and send normally, while
+`null` is dropped at the call site. Only the five Vertex-only members
+(`personGeneration`, `outputMimeType`, `outputCompressionQuality`,
+`imageOutputOptions`, `prominentPeople`) are rejected, and only a real object can
+carry them.
+
+Pier's decoder failed for every non-object, so an `onPayload` hook returning a
+non-object `imageConfig` failed the request with "not an object" where the
+reference sent it. `googleDeveloperImageConfig` now copies no members from a
+non-object, which serializes as `{}`.
+
+Test: `TestGoogleNonObjectImageConfigSerializesAsNoConfig`.

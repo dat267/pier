@@ -156,7 +156,15 @@ func googleValidateReplacements(config map[string]json.RawMessage, api Api) erro
 func googleDeveloperImageConfig(raw json.RawMessage) (json.RawMessage, error) {
 	source, err := decodeOrderedJSONFields(raw)
 	if err != nil {
-		return nil, err
+		// The SDK reads each member with getValueByPath, which returns undefined
+		// for a non-object, so an array, string, number or boolean has no members
+		// to copy and nothing to reject (D662). Only a JSON object can carry a
+		// Vertex-only member, so anything else serializes as no config.
+		var probe any
+		if json.Unmarshal(raw, &probe) != nil {
+			return nil, err
+		}
+		return (&orderedJSONFields{}).marshal()
 	}
 	var config orderedJSONFields
 	for _, key := range []string{"aspectRatio", "imageSize"} {

@@ -546,3 +546,43 @@ func TestGoogleDeveloperRequestCarriesLabels(t *testing.T) {
 		}
 	}
 }
+
+// D662: a non-object imageConfig is not an error. The SDK's imageConfigToMldev
+// reads its members through getValueByPath, which returns undefined when the
+// value is not an object, so `[]`, `"s"`, `0` and `true` serialize as an empty
+// config rather than failing; only null-ish is skipped at the call site, and
+// only the five Vertex-only members are rejected. The port's decoder reported
+// "not an object" for every non-object, so an onPayload hook that returned one
+// failed a request the reference sent.
+//
+// Reference: pi v1.5.2 (b4afdddf) @google/genai generateContentConfigToMldev
+// (`if (fromImageConfig != null)`) and imageConfigToMldev (getValueByPath).
+func TestGoogleNonObjectImageConfigSerializesAsNoConfig(t *testing.T) {
+	// Every non-null value reaches the body as an empty config: the SDK's
+	// member copy finds nothing in a non-object. null is dropped at the call
+	// site instead.
+	for _, imageConfig := range []string{`[]`, `"s"`, `0`, `true`, `{}`} {
+		t.Run(imageConfig, func(t *testing.T) {
+			replacement := json.RawMessage(`{"model":"gemini-2.0-flash","contents":[{"role":"user","parts":[{"text":"hi"}]}],"config":{"imageConfig":` + imageConfig + `}}`)
+			_, body, err := googleSDKRequest(replacement, APIGoogleGenerativeAI)
+			if err != nil {
+				t.Fatalf("imageConfig %s rejected: %v", imageConfig, err)
+			}
+			if !strings.Contains(string(body), `"imageConfig":{}`) {
+				t.Fatalf("imageConfig %s body = %s, want an empty imageConfig", imageConfig, body)
+			}
+		})
+	}
+	// null is omitted entirely.
+	nullConfig := json.RawMessage(`{"model":"gemini-2.0-flash","contents":[],"config":{"imageConfig":null}}`)
+	if _, body, err := googleSDKRequest(nullConfig, APIGoogleGenerativeAI); err != nil || strings.Contains(string(body), "imageConfig") {
+		t.Fatalf("null imageConfig: body = %s err = %v", body, err)
+	}
+
+	// A Vertex-only member inside a real object is still rejected.
+	withMember := json.RawMessage(`{"model":"gemini-2.0-flash","contents":[],"config":{"imageConfig":{"personGeneration":"ALLOW"}}}`)
+	if _, _, err := googleSDKRequest(withMember, APIGoogleGenerativeAI); err == nil ||
+		!strings.Contains(err.Error(), "personGeneration") {
+		t.Fatalf("err = %v, want the personGeneration rejection", err)
+	}
+}
