@@ -146,11 +146,10 @@ func (c *ModelCatalogRefreshCoordinator) Refresh(ctx context.Context, runtime Mo
 		c.releaseWaiter(runtime, active)
 		return ai.ModelsRefreshResult{}, ctx.Err()
 	case <-active.done:
+		// run stores the outcome before closing done, and nothing else closes
+		// it, so the outcome is always published by now.
 		outcome := active.outcome.Load()
 		c.releaseWaiter(runtime, active)
-		if outcome == nil {
-			return ai.ModelsRefreshResult{}, nil
-		}
 		return outcome.result, outcome.err
 	}
 }
