@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D606)
+# Deliberate divergences from pi (D1–D607)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11144,3 +11144,29 @@ one, and the test exists so a future comparator edit cannot silently alter the
 order.
 
 `Test:` `TestSortCaseInsensitiveMatchesNodeLocaleCompare`.
+
+### D607
+
+**A `/loop` interval whose duration does not fit is not an interval.**
+
+No upstream counterpart: `/loop` is pier-only (D571).
+
+`parseLoopInterval` and `parseEveryClause` read a decimal count and a unit, then
+multiplied them as `time.Duration(value) * time.Hour` and so on. Go's int64
+multiplication wraps silently, so a count near or past the limit produced a
+duration unrelated to the one typed. `999999999999h` became 2,003,763 hours
+instead of 114 million, and `2000000d` became 1,883,139 hours; both stayed
+positive, so `/loop start` armed a loop that fired far sooner than asked and
+`/loop status` reported the wrapped schedule (`Every 7213547538 seconds`).
+`10000000d` and `2562048h` wrapped negative, which `Add` then rejected through
+its sub-minute check, so the whole prompt was silently not a schedule.
+
+`checkedDuration` multiplies only after confirming the count fits
+(`int64(value) > math.MaxInt64/scale`), and returns false otherwise. Both parsers
+share it. An interval that does not fit is now treated exactly like any other
+unrecognised token: `ParseLoopInput` finds no interval and the input becomes the
+whole prompt. The boundary is exact per unit, verified by probe: 9,223,372,036s,
+153,722,867m, 2,562,047h and 106,751d are accepted without wrapping, and one more
+of each is refused.
+
+`Test:` `TestParseLoopIntervalRejectsADurationThatOverflows`.

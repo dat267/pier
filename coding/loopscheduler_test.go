@@ -48,6 +48,46 @@ func TestParseLoopInput(t *testing.T) {
 	}
 }
 
+// The interval token multiplies an integer by a unit, and go's int64
+// multiplication wraps silently. "999999999999h" therefore became a positive
+// 2,003,763 hours instead of 114 million, and "10000000d" became negative, so
+// /loop start armed a loop that fired far sooner than the user asked (or was
+// rejected as a sub-minute interval). A token whose duration does not fit is not
+// an interval: the input is then the whole prompt, exactly as for any other
+// unrecognised token.
+func TestParseLoopIntervalRejectsADurationThatOverflows(t *testing.T) {
+	for _, test := range []struct {
+		token string
+		want  time.Duration
+		ok    bool
+	}{
+		{"1d", 24 * time.Hour, true},
+		{"106751d", 106751 * 24 * time.Hour, true},
+		{"2562047h", 2562047 * time.Hour, true},
+		{"9223372036s", 9223372036 * time.Second, true},
+		{"106752d", 0, false},
+		{"2562048h", 0, false},
+		{"9223372037s", 0, false},
+		{"999999999999h", 0, false},
+		{"2000000d", 0, false},
+		{"10000000d", 0, false},
+	} {
+		t.Run(test.token, func(t *testing.T) {
+			got, ok := ParseLoopInterval(test.token)
+			if ok != test.ok || got != test.want {
+				t.Fatalf("ParseLoopInterval(%q) = %v, %v; want %v, %v", test.token, got, ok, test.want, test.ok)
+			}
+		})
+	}
+	// A trailing "every" clause goes through the same parser, so it refuses too,
+	// and the input stays a prompt rather than arming a wrapped interval.
+	for _, input := range []string{"sync every 2562048h", "sync every 2000000 days"} {
+		if interval, prompt := ParseLoopInput(input); interval != 0 || prompt != input {
+			t.Fatalf("ParseLoopInput(%q) = %v, %q; want no interval and the whole prompt", input, interval, prompt)
+		}
+	}
+}
+
 // D568: a self-paced /loop must not depend on the run remembering to arm the
 // next one. Before this the wakeup was a plain one-shot: it fired once, left no
 // job behind, and a run that ended without re-arming silently

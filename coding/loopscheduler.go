@@ -11,6 +11,7 @@ package coding
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -441,17 +442,32 @@ func parseLoopInterval(token string) (time.Duration, bool) {
 	if !ok {
 		return 0, false
 	}
+	var scale time.Duration
 	switch unit {
 	case 's':
-		return time.Duration(value) * time.Second, true
+		scale = time.Second
 	case 'm':
-		return time.Duration(value) * time.Minute, true
+		scale = time.Minute
 	case 'h':
-		return time.Duration(value) * time.Hour, true
+		scale = time.Hour
 	case 'd':
-		return time.Duration(value) * 24 * time.Hour, true
+		scale = 24 * time.Hour
+	default:
+		return 0, false
 	}
-	return 0, false
+	return checkedDuration(value, scale)
+}
+
+// checkedDuration multiplies a positive count by a unit, reporting false when the
+// product does not fit in a time.Duration. Go's int64 multiplication wraps
+// silently, so "999999999999h" became a positive 2,003,763 hours instead of 114
+// million and "10000000d" became negative: /loop would arm a loop that fired far
+// sooner than the user asked, or reject it as a sub-minute interval.
+func checkedDuration(value int, scale time.Duration) (time.Duration, bool) {
+	if int64(value) > int64(math.MaxInt64/scale) {
+		return 0, false
+	}
+	return time.Duration(value) * scale, true
 }
 
 // stripTrailingEvery reads a trailing `every <N><unit>` or `every <N> <word>`.
@@ -497,17 +513,20 @@ func parseEveryClause(fields []string) (time.Duration, bool) {
 	if trimmed, found := strings.CutSuffix(unit, "s"); found && trimmed != "" {
 		unit = trimmed
 	}
+	var scale time.Duration
 	switch unit {
 	case "second":
-		return time.Duration(value) * time.Second, true
+		scale = time.Second
 	case "minute":
-		return time.Duration(value) * time.Minute, true
+		scale = time.Minute
 	case "hour":
-		return time.Duration(value) * time.Hour, true
+		scale = time.Hour
 	case "day":
-		return time.Duration(value) * 24 * time.Hour, true
+		scale = 24 * time.Hour
+	default:
+		return 0, false
 	}
-	return 0, false
+	return checkedDuration(value, scale)
 }
 
 // parsePositiveInt reads a decimal integer above zero.
