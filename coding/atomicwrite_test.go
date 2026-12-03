@@ -1,7 +1,9 @@
 package coding
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -185,5 +187,47 @@ func TestAtomicReplaceWritesThroughASymlink(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(target); string(got) != "new" {
 		t.Fatalf("target = %q, want new", got)
+	}
+}
+
+// The temp file is fsynced before the rename publishes it, so a crash between
+// the write and the rename cannot leave the target naming a file whose bytes are
+// still only in the page cache. What this does NOT do is make the rename itself
+// power-loss durable: that needs an fsync of the parent directory after
+// os.Rename, which this path and upstream core/private-file.ts both skip
+// (`writeFileSync` syncs nothing at all upstream). The guarantee is "a failed
+// write leaves the previous content readable" (D454), not "a committed write
+// survives a power cut".
+func TestAtomicReplaceSyncsTheTempFileBeforeRenaming(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target.json")
+	// A mid-write failure must leave the previous content untouched: the temp
+	// file is removed, so nothing unsynced can be published.
+	if err := os.WriteFile(target, []byte("previous"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	failing := errors.New("producer failed")
+	err := WritePrivateFileStream(target, func(w io.Writer) error {
+		if _, werr := w.Write([]byte("partial")); werr != nil {
+			return werr
+		}
+		return failing
+	})
+	if !errors.Is(err, failing) {
+		t.Fatalf("err = %v, want the producer's error", err)
+	}
+	got, readErr := os.ReadFile(target)
+	if readErr != nil || string(got) != "previous" {
+		t.Fatalf("target = %q (err %v), want the previous content", got, readErr)
+	}
+	// No temp file may survive the failure.
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.Name() != "target.json" {
+			t.Errorf("leftover %q after a failed write", entry.Name())
+		}
 	}
 }

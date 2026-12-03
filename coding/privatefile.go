@@ -104,8 +104,11 @@ func replaceFileAtomicallyWith(path string, mode os.FileMode, write func(io.Writ
 	tempPath := temp.Name()
 	writeErr := write(temp)
 	if writeErr == nil {
-		// Without this a power loss can publish the rename while the data is
-		// still only in the page cache, leaving an empty file.
+		// Sync the data before the rename publishes it, so a crash cannot leave the
+		// target naming a file whose bytes are still only in the page cache. This is
+		// not full power-loss durability: the rename itself is made durable by
+		// fsync-ing the parent directory afterwards, which this path does not do
+		// (neither does upstream's writeFileSync, which syncs nothing).
 		writeErr = temp.Sync()
 	}
 	if closeErr := temp.Close(); writeErr == nil {
