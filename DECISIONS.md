@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D686)
+# Deliberate divergences from pi (D1–D687)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13236,3 +13236,29 @@ and someone reading the two implementations side by side would otherwise assume
 they agree.
 
 Test: `TestTimingsMatchesDateNowFlooring` in `coding/timings_test.go`.
+
+### D687
+
+**A custom session entry takes the configured output pad.**
+
+Reference: pi v1.7.0 (fb0fe823) `modes/interactive/components/custom-entry.ts:19`
+takes `outputPad = 1` as its third constructor argument, stores it, exposes
+`setOutputPad` (line 38) and puts it on the panic-fallback `Box` (line 57);
+`interactive-mode.ts:4084` passes `this.outputPad`.
+
+Pier's `NewCustomEntryComponent` took only `(entry, renderer)`, so the pad could
+not reach it and a custom entry whose renderer threw always drew its
+`[<type>] renderer failed: …` box at one space of left margin, whatever the
+user's `outputPad` setting was. `outputPad` is a real setting here too
+(`coding/settingsmanager.go:570`) and `DisplayOptions.OutputPad` already carried
+it to the transcript, so only the component was missing it.
+
+The constructor now takes the pad (a negative value keeps the default of 1), the
+component exposes `SetOutputPad`, and the fallback Box uses it —
+`coding/interactive/transcript.go:318` passes `r.Display.OutputPad`. The
+renderer's own component is unchanged, matching upstream, where `outputPad`
+reaches nothing but the fallback box: an earlier version of this fix also tried
+to pad the renderer's output and was wrong to.
+
+Test: `TestCustomEntryTakesTheConfiguredOutputPad` in
+`coding/interactive/components_test.go`.

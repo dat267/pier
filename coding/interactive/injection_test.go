@@ -45,7 +45,7 @@ func TestCustomEntryFallbackSanitizesItsText(t *testing.T) {
 	renderer := func(CustomEntry, EntryRenderOptions, *Theme) tui.Component {
 		panic("boom\x1b]0;pwned\x07")
 	}
-	component := NewCustomEntryComponent(CustomEntry{CustomType: "note\x1b]0;typed\x07"}, renderer)
+	component := NewCustomEntryComponent(CustomEntry{CustomType: "note\x1b]0;typed\x07"}, renderer, 1)
 	rendered := strings.Join(component.Render(100), "\n")
 	for _, sequence := range []string{"\x1b]0;pwned", "\x1b]0;typed"} {
 		if strings.Contains(rendered, sequence) {
@@ -118,7 +118,7 @@ func TestCustomEntryFallbackRendersNonErrorPanics(t *testing.T) {
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			renderer := func(CustomEntry, EntryRenderOptions, *Theme) tui.Component { panic(test.recovered) }
-			component := NewCustomEntryComponent(CustomEntry{CustomType: "note"}, renderer)
+			component := NewCustomEntryComponent(CustomEntry{CustomType: "note"}, renderer, 1)
 			rendered := strings.Join(component.Render(100), "\n")
 			if !strings.Contains(rendered, "renderer failed: "+test.want) {
 				t.Fatalf("fallback = %q, want it to contain %q", rendered, "renderer failed: "+test.want)

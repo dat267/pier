@@ -116,7 +116,7 @@ func TestComponentsAgainstUpstreamGolden(t *testing.T) {
 		return tui.NewText("custom:"+entry.CustomType+":"+state, 0, 0, nil)
 	}
 	for index, spec := range corpus.CustomEntries {
-		component := NewCustomEntryComponent(CustomEntry{CustomType: spec.Type}, renderer)
+		component := NewCustomEntryComponent(CustomEntry{CustomType: spec.Type}, renderer, 1)
 		checkGolden(t, golden, "custom"+strconv.Itoa(index)+"-collapsed@"+strconv.Itoa(spec.Width),
 			normalizeRender(component.Render(spec.Width)))
 		checkGolden(t, golden, "custom"+strconv.Itoa(index)+"-hasContent", component.HasContent())
@@ -127,11 +127,11 @@ func TestComponentsAgainstUpstreamGolden(t *testing.T) {
 
 	failing := NewCustomEntryComponent(CustomEntry{CustomType: "broken"}, func(entry CustomEntry, options EntryRenderOptions, theme *Theme) tui.Component {
 		panic("boom")
-	})
+	}, 1)
 	checkGolden(t, golden, "custom-failed", normalizeRender(failing.Render(30)))
 	empty := NewCustomEntryComponent(CustomEntry{CustomType: "empty"}, func(entry CustomEntry, options EntryRenderOptions, theme *Theme) tui.Component {
 		return nil
-	})
+	}, 1)
 	checkGolden(t, golden, "custom-empty", []any{empty.HasContent(), normalizeRender(empty.Render(20))})
 
 }
@@ -273,5 +273,42 @@ func TestGetLanguageFromPathCoversDartGroovyGradleNix(t *testing.T) {
 		if got, ok := GetLanguageFromPath(path); !ok || got != want {
 			t.Fatalf("%s = %q, %v; want %q", path, got, ok, want)
 		}
+	}
+}
+
+// custom-entry.ts:19,38,57 takes the interactive mode's outputPad as a
+// constructor argument (`new CustomEntryComponent(entry, renderer,
+// this.outputPad)`, interactive-mode.ts:4084), exposes setOutputPad, and puts it
+// on the panic-fallback Box. Pier's constructor took only (entry, renderer) and
+// had no setOutputPad, so that box always drew at pad 1 whatever the user's
+// `outputPad` setting was. `DisplayOptions.OutputPad` already carries it here.
+// D687.
+func TestCustomEntryTakesTheConfiguredOutputPad(t *testing.T) {
+	newRendererTestTheme(t)
+	boom := func(entry CustomEntry, options EntryRenderOptions, theme *Theme) tui.Component {
+		panic("boom")
+	}
+	// Leading spaces before the "[broken] renderer failed" text on the content
+	// line: the Box's left margin, which is this.outputPad.
+	leftMargin := func(pad int) int {
+		component := NewCustomEntryComponent(CustomEntry{CustomType: "broken"}, boom, pad)
+		if padded, ok := any(component).(interface{ SetOutputPad(int) }); ok {
+			padded.SetOutputPad(pad)
+		} else {
+			t.Fatal("CustomEntryComponent has no SetOutputPad, so the outputPad setting cannot reach it")
+		}
+		for _, line := range normalizeRender(component.Render(40)) {
+			if index := strings.Index(line, "[broken] renderer failed"); index >= 0 {
+				return index
+			}
+		}
+		t.Fatal("the panic fallback did not render")
+		return -1
+	}
+	// The Box draws its own frame, so assert the delta: three more pad steps
+	// must move the text three columns right.
+	if base, wider := leftMargin(0), leftMargin(3); wider-base != 3 {
+		t.Errorf("pad 0 -> %d, pad 3 -> %d: three pad steps moved the text %d columns, want 3",
+			base, wider, wider-base)
 	}
 }

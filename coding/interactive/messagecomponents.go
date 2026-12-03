@@ -138,21 +138,37 @@ type CustomEntry struct {
 type CustomEntryComponent struct {
 	*tui.Container
 
-	entry    CustomEntry
-	renderer EntryRenderer
-	custom   tui.Component
-	expanded bool
+	entry     CustomEntry
+	renderer  EntryRenderer
+	custom    tui.Component
+	expanded  bool
+	outputPad int
 }
 
-// NewCustomEntryComponent creates the component.
-func NewCustomEntryComponent(entry CustomEntry, renderer EntryRenderer) *CustomEntryComponent {
+// NewCustomEntryComponent creates the component. outputPad is the interactive
+// mode's configured pad, which upstream passes as the third constructor argument
+// (interactive-mode.ts:4084); a negative value keeps the default of 1.
+func NewCustomEntryComponent(entry CustomEntry, renderer EntryRenderer, outputPad int) *CustomEntryComponent {
+	if outputPad < 0 {
+		outputPad = 1
+	}
 	component := &CustomEntryComponent{
 		Container: &tui.Container{},
 		entry:     entry,
 		renderer:  renderer,
+		outputPad: outputPad,
 	}
 	component.rebuild()
 	return component
+}
+
+// SetOutputPad updates the horizontal padding (upstream setOutputPad).
+func (c *CustomEntryComponent) SetOutputPad(padding int) {
+	if c.outputPad == padding {
+		return
+	}
+	c.outputPad = padding
+	c.rebuild()
 }
 
 // HasContent reports whether the renderer produced a component.
@@ -192,7 +208,7 @@ func (c *CustomEntryComponent) rebuild() {
 			if recovered := recover(); recovered != nil {
 				theme := ActiveTheme()
 				message := errorMessage(recovered)
-				box := tui.NewBox(1, 1, func(text string) string { return theme.Bg("customMessageBg", text) })
+				box := tui.NewBox(c.outputPad, 1, func(text string) string { return theme.Bg("customMessageBg", text) })
 				// The customType is drawn from the session file and the panic text
 				// can quote whatever caused it, so both render as data (D342, D422).
 				box.AddChild(tui.NewText(theme.Fg("error",

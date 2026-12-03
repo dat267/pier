@@ -24,7 +24,7 @@ func TestGoalEntryClickUpdatesTranscript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	card := NewCustomEntryComponent(CustomEntry{CustomType: goal.GoalCustomType, Data: data}, GoalEntryRenderer(goal.GoalCustomType))
+	card := NewCustomEntryComponent(CustomEntry{CustomType: goal.GoalCustomType, Data: data}, GoalEntryRenderer(goal.GoalCustomType), 1)
 	chat := &tui.Container{SkipUnchangedChildren: true}
 	chat.AddChild(card)
 	lines := chat.Render(80)
