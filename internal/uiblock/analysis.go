@@ -101,15 +101,21 @@ var namedBlockers = map[string]Kind{
 	"encoding/json.(*Encoder).Encode": CPU,
 	"encoding/json.(*Decoder).Decode": CPU,
 	"encoding/json.MarshalIndent":     CPU,
-	"path/filepath.Walk":              Syscall,
-	"path/filepath.Abs":               Syscall,
-	"path/filepath.EvalSymlinks":      Syscall,
-	"time.LoadLocation":               Syscall,
-	"crypto/rand.Read":                Syscall,
-	"path/filepath.WalkDir":           Syscall,
-	"path/filepath.Glob":              Syscall,
-	"io.Copy":                         Syscall,
-	"io.ReadAll":                      Syscall,
+	// encoding/json/v2 is a separate package path, so it needs its own entries:
+	// pier decodes session lines and messages with jsonv2.Unmarshal, and without
+	// these a decode added to the loop reported nothing (D690). Both v2 calls
+	// return an error alongside the value.
+	"encoding/json/v2.Marshal":   CPU,
+	"encoding/json/v2.Unmarshal": CPU,
+	"path/filepath.Walk":         Syscall,
+	"path/filepath.Abs":          Syscall,
+	"path/filepath.EvalSymlinks": Syscall,
+	"time.LoadLocation":          Syscall,
+	"crypto/rand.Read":           Syscall,
+	"path/filepath.WalkDir":      Syscall,
+	"path/filepath.Glob":         Syscall,
+	"io.Copy":                    Syscall,
+	"io.ReadAll":                 Syscall,
 }
 
 func blockingCallee(fn *ssa.Function) (Kind, bool) {

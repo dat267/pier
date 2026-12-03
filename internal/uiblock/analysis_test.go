@@ -25,6 +25,7 @@ func Unreachable() { os.Remove("unreachable") }
 `,
 		"surface.go": `package fixture
 import (
+ jsonv2 "encoding/json/v2"
  "os"
  "time"
  "github.com/dat267/pier/fixture/helper"
@@ -46,6 +47,15 @@ func (Surface) RenderFile(f *os.File) { f.Write([]byte("method")) }
 type PointerSurface struct{}
 func (*PointerSurface) Invalidate() { os.Stat("pointer receiver root") }
 func (Surface) Invalidate() { go helper.Background() }
+// The v2 API is a different package path from encoding/json, so a decoder that
+// names only json/v2 has to be classified on its own or the loop's decode goes
+// unreported (D690): V2Surface.Invalidate decodes with jsonv2.Unmarshal alone,
+// and before the entry existed this fixture reported no cpu-bound finding for it.
+type V2Surface struct{}
+func (V2Surface) Invalidate() {
+ var v any
+ _ = jsonv2.Unmarshal([]byte("{}"), &v)
+}
 // A pointer-receiver method is pier code, so the walk must descend into it: the
 // descent guard spelled only the value-receiver form, which skipped nearly every
 // method in this module.
@@ -119,6 +129,7 @@ func TestAnalysisFindsBlockingPaths(t *testing.T) {
 		".MethodSurface).TouchFile": Syscall,
 		"runSessionFileWork":        Syscall,
 		".Implementor).Start":       Syscall,
+		".V2Surface).Invalidate":    CPU,
 	}
 	if len(findings) != len(want) {
 		t.Fatalf("findings = %+v, want %d distinct blocking paths", findings, len(want))

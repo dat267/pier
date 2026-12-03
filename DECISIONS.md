@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D689)
+# Deliberate divergences from pi (D1–D690)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13323,3 +13323,30 @@ leaving the value unchanged if the cwd cannot be determined, which is what
 
 Test: `TestFormatResumeCommandResolvesARelativeAgentDir` in
 `coding/interactive/interactivemode_test.go`.
+
+### D690
+
+**The loop-blocking gate classifies `encoding/json/v2` as CPU-bound JSON.**
+
+`internal/uiblock` decides whether a call blocks by name: a table of blocking
+functions plus a map from package path to kind. `encoding/json/v2` is a separate
+package path from `encoding/json`, so none of the v1 entries matched it and no
+package-level rule covered it. A UI root that decoded with `jsonv2.Unmarshal` and
+nothing else produced **zero** findings — verified with a two-line fixture — even
+though decoding is exactly the CPU-bound class the package header names.
+
+This was live, not hypothetical: pier reads session lines with
+`jsonv2.Unmarshal` (`coding/session_store.go:1040`) and messages with
+`jsonv2.Unmarshal` (`ai/messages.go:23`). The one loop path the gate did report
+through that code reached `coerceSessionTimestamp`'s *retry* through the v1 API,
+not the primary v2 decode above it, so the finding that existed was measuring the
+fallback rather than the work. Any v2 decode added directly to the loop would
+have passed silently.
+
+Both calls are added, since v2's `Marshal` also returns `(bytes, error)`.
+`jsontext.Decode`/`Encode` (the streaming v2 API) are not in the table; pier does
+not call them, and adding them without a caller would be unverified.
+
+Test: `TestAnalysisFindsBlockingPaths` in `internal/uiblock/analysis_test.go`,
+whose `V2Surface.Invalidate` decodes with `jsonv2.Unmarshal` alone. Without the
+two entries the fixture reports 11 findings and the test wants 12.
