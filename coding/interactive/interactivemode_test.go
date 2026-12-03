@@ -206,6 +206,40 @@ func TestFormatResumeCommand(t *testing.T) {
 	}
 }
 
+// TestFormatResumeCommandResolvesARelativeAgentDir pins pi v1.7.0
+// interactive-mode.ts:357-373: getResumeArgs wraps the agent dir in
+// resolvePath, so a relative PI_CODING_AGENT_DIR is printed as an absolute
+// path. Pasting the command in another directory must still open this
+// session's profile rather than a second one beside it.
+//
+// D688
+func TestFormatResumeCommandResolvesARelativeAgentDir(t *testing.T) {
+	workDir := t.TempDir()
+	previous, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	if err := os.Chdir(workDir); err != nil {
+		t.Fatalf("chdir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(previous) })
+	t.Setenv("PI_CODING_AGENT_DIR", "rel/agent")
+
+	sessionDir := filepath.Join(t.TempDir(), "sessions")
+	manager := coding.NewSessionManager(workDir, &coding.SessionManagerOptions{SessionDir: sessionDir})
+	if err := os.WriteFile(manager.GetSessionFile(), []byte("{}\n"), 0o644); err != nil {
+		t.Fatalf("write session file: %v", err)
+	}
+
+	command := FormatResumeCommand(manager, "pier", true)
+	absolute := filepath.Join(workDir, "rel", "agent")
+	want := "pier --agent-dir " + QuoteIfNeeded(absolute) +
+		" --session-dir " + QuoteIfNeeded(manager.GetSessionDir()) + " --session " + manager.GetSessionID()
+	if command != want {
+		t.Fatalf("command = %q, want %q (a relative agent dir must be resolved)", command, want)
+	}
+}
+
 // queueingSession models the real session's queue: steering and follow-up
 // messages land in the same lists ClearQueue drains.
 type queueingSession struct{ *queueTestSession }

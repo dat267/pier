@@ -2,6 +2,7 @@ package interactive
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -168,13 +169,27 @@ func FormatResumeCommand(manager *coding.SessionManager, appName string, stdoutI
 	// Without --agent-dir the resumed session would read another profile's
 	// settings and credentials (pi v1.7.0 resume command).
 	if !coding.UsesDefaultAgentDir() {
-		args = append(args, "--agent-dir", QuoteIfNeeded(coding.GetAgentDir()))
+		// getResumeArgs wraps the agent dir in resolvePath, so a relative
+		// PI_CODING_AGENT_DIR prints as an absolute path (D688).
+		args = append(args, "--agent-dir", QuoteIfNeeded(resolvedAgentDir()))
 	}
 	if !manager.UsesDefaultSessionDir() {
 		args = append(args, "--session-dir", QuoteIfNeeded(manager.GetSessionDir()))
 	}
 	args = append(args, "--session", manager.GetSessionID())
 	return strings.Join(args, " ")
+}
+
+// resolvedAgentDir is the agent directory as an absolute path, matching
+// paths.resolvePath (interactive-mode.ts:357-373). An error leaves the value
+// unchanged, which is what resolvePath does when the cwd is unknown.
+func resolvedAgentDir() string {
+	dir := coding.GetAgentDir()
+	absolute, err := filepath.Abs(dir)
+	if err != nil {
+		return dir
+	}
+	return absolute
 }
 
 // HasDefaultModelProvider reports whether a provider has a default model.

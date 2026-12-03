@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D688)
+# Deliberate divergences from pi (D1–D689)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13299,3 +13299,27 @@ empty result afterwards does not drop it.
 
 Test: `TestExportedToolHTMLOmitsAResultThatRendersNothing` in
 `coding/interactive/exporthtml_test.go`.
+
+### D689
+
+**The resume command prints the agent directory as an absolute path.**
+
+Reference: pi v1.7.0 (fb0fe823)
+`packages/coding-agent/src/modes/interactive/interactive-mode.ts:357-373`
+(`getResumeArgs`) pushes `resolvePath(getAgentDir())`. `getAgentDir()` only
+expands a tilde, so a relative `PI_CODING_AGENT_DIR` reaches `resolvePath`
+still relative and is resolved against the process's cwd.
+
+Pier printed `coding.GetAgentDir()` as-is, so `PI_CODING_AGENT_DIR=rel/agent`
+produced `pier --agent-dir rel/agent --session …`. `--agent-dir` on the command
+line is already absolutized by `coding.ApplyAgentDirArg`, so only the
+environment variable reached this gap. The command is printed for the user to
+copy, and a relative `--agent-dir` would open a second profile beside whatever
+directory it is pasted in, not the one the session belongs to.
+
+Fixed by resolving the directory with `filepath.Abs` in `resolvedAgentDir`,
+leaving the value unchanged if the cwd cannot be determined, which is what
+`resolvePath` does in that case.
+
+Test: `TestFormatResumeCommandResolvesARelativeAgentDir` in
+`coding/interactive/interactivemode_test.go`.
