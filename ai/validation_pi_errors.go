@@ -209,34 +209,25 @@ func (s *piSchema) walkObject(value *schemaValue, path string, out *[]piError, p
 	if s.maxProperties != nil && count > *s.maxProperties {
 		push("expected at most " + strconv.Itoa(*s.maxProperties) + " properties")
 	}
-	for key, list := range s.dependentReq {
-		if _, ok := value.Object.get(key); !ok {
+	// One pass in the merged object's Object.keys order: an array entry pins
+	// its required keys, a schema entry is walked at the same position.
+	for _, dep := range s.explainDeps {
+		if _, ok := value.Object.get(dep.key); !ok {
 			continue
 		}
-		for _, needed := range list {
+		if dep.schema != nil {
+			dep.schema.walkErrors(value, path, out)
+			continue
+		}
+		for _, needed := range dep.list {
 			if _, ok := value.Object.get(needed); !ok {
-				addPiError(out, pointerTo(path, needed), "required when "+key+" is present")
+				addPiError(out, pointerTo(path, needed), "required when "+dep.key+" is present")
 			}
 		}
 	}
-	for key, list := range s.dependencyLists {
-		if _, ok := value.Object.get(key); !ok {
-			continue
-		}
-		for _, needed := range list {
-			if _, ok := value.Object.get(needed); !ok {
-				addPiError(out, pointerTo(path, needed), "required when "+key+" is present")
-			}
-		}
-	}
-	for key, dep := range s.dependentSchemas {
+	for _, key := range s.dependentSchemaOrder {
 		if _, ok := value.Object.get(key); ok {
-			dep.walkErrors(value, path, out)
-		}
-	}
-	for key, dep := range s.dependencies {
-		if _, ok := value.Object.get(key); ok {
-			dep.walkErrors(value, path, out)
+			s.dependentSchemas[key].walkErrors(value, path, out)
 		}
 	}
 }
@@ -482,4 +473,13 @@ func schemaTypeName(value *schemaValue) string {
 	default:
 		return "unknown"
 	}
+}
+
+// piExplainDep is one entry of the object explain.ts builds with
+// `{...node.dependentRequired, ...node.dependencies}`: either a list of
+// required keys or a schema, and null when the entry was neither.
+type piExplainDep struct {
+	key    string
+	list   []string
+	schema *piSchema
 }

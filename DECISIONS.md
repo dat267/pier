@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D637)
+# Deliberate divergences from pi (D1–D638)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12195,3 +12195,37 @@ The comment at the guard and at
 against `undefined`, which makes the threshold `NaN` and therefore false. That is
 not what `?? 0` does, so both now state the reference's actual arithmetic and the
 guard it has elsewhere.
+
+### D638
+
+**An object-level dependency error follows the reference's merged map.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/schema/src/explain.ts`.
+`packages/schema/src/explain.ts` builds one object with
+`{...node.dependentRequired, ...isSchemaObject(node.dependencies) ? node.dependencies : {}}`
+and walks `Object.entries` of it (v1.7.0, `fb0fe823`; D-row verified against
+v1.5.0 code reachable from `packages/ai/src/utils/validation.ts`, which is
+unchanged in shape at v1.7.0). That single walk decides three things the port
+got wrong by keeping four Go maps:
+
+- the error order, because `Object.entries` preserves insertion order and puts
+  array-index keys first, while Go map iteration is random, so the same call
+  could list `b`, `d`, `f` in any order across runs;
+- which entry wins for a key in both keywords, because JS spread assigns an
+  existing key in place, so `dependencies` replaces `dependentRequired`'s list
+  and keeps `dependentRequired`'s position;
+- the interleaving, because lists and schemas are walked in one pass, so a
+  `dependencies` schema for a key sorts where that key sits, not after every
+  list.
+
+The port keeps both keywords in `dependentReq`, `dependencyLists` and
+`dependencies`, because the reference's *check* tests both (a key in both fails
+unless both are satisfied), and records the explain walk separately in
+`explainDeps`, built in `Object.keys` order with `jsnum.ObjectKeyOrder` and
+overridden the way a spread does. `dependentSchemas` is a separate walk and now
+keeps its declared order in `dependentSchemaOrder`; the `dependencies` schema
+walk and the annotation pass use `dependencyOrder` for the same reason. No
+behaviour change to which values validate, only to the order and the reporter of
+the messages, which the model reads.
+
+Test: `TestValidateToolArgumentsKeepsObjectEntryOrder`.

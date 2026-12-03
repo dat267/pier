@@ -38,22 +38,30 @@ type piSchema struct {
 	required      []string
 	requiredSet   map[string]bool
 
-	items            []*piSchema
-	itemsOne         *piSchema
-	prefixItems      []*piSchema
-	additionalItems  *piSchema
-	additionalProps  *piSchema
-	additionalFalse  bool
-	patternProps     map[string]*piSchema
-	patternOrder     []string
-	patternRes       map[string]*regexp.Regexp
-	propertyNames    *piSchema
-	minProperties    *int
-	maxProperties    *int
-	dependentReq     map[string][]string
-	dependentSchemas map[string]*piSchema
-	dependencies     map[string]*piSchema
-	dependencyLists  map[string][]string
+	items                []*piSchema
+	itemsOne             *piSchema
+	prefixItems          []*piSchema
+	additionalItems      *piSchema
+	additionalProps      *piSchema
+	additionalFalse      bool
+	patternProps         map[string]*piSchema
+	patternOrder         []string
+	patternRes           map[string]*regexp.Regexp
+	propertyNames        *piSchema
+	minProperties        *int
+	maxProperties        *int
+	dependentReq         map[string][]string
+	dependentSchemas     map[string]*piSchema
+	dependentSchemaOrder []string
+	dependencies         map[string]*piSchema
+	dependencyLists      map[string][]string
+	dependencyOrder      []string
+	// explainDeps is the one object explain.ts builds by spreading
+	// dependentRequired and then dependencies, in Object.keys order: a key
+	// declared in both is the dependencies entry. The maps above keep the
+	// check honest (it tests both), and this keeps the error list identical
+	// to the reference's single walk.
+	explainDeps []piExplainDep
 
 	minItems    *int
 	maxItems    *int
@@ -160,8 +168,11 @@ func (d *piDoc) prewarmRefs(schema *piSchema, seen map[*piSchema]bool) {
 	} {
 		d.prewarmRefs(sub, seen)
 	}
-	for _, sub := range schema.dependentSchemas {
-		d.prewarmRefs(sub, seen)
+	for _, key := range schema.dependentSchemaOrder {
+		d.prewarmRefs(schema.dependentSchemas[key], seen)
+	}
+	for _, key := range schema.dependencyOrder {
+		d.prewarmRefs(schema.dependencies[key], seen)
 	}
 	for _, sub := range schema.dependencies {
 		d.prewarmRefs(sub, seen)
@@ -287,6 +298,18 @@ func (s *piSchema) parse(v *schemaValue) {
 	}
 	s.minProperties = svInt(v, "minProperties")
 	s.maxProperties = svInt(v, "maxProperties")
+	// explain.ts builds one object, `{...node.dependentRequired, ...node.dependencies}`,
+	// and walks Object.entries of it: a key in both is the dependencies entry,
+	// and array-index keys enumerate first. explainKeys records that
+	// Object.keys order; the maps above keep the check on both keywords.
+	explainKeys := []string{}
+	explainVals := map[string]piExplainDep{}
+	noteExplain := func(key string, dep piExplainDep) {
+		if _, seen := explainVals[key]; !seen {
+			explainKeys = append(explainKeys, key)
+		}
+		explainVals[key] = dep
+	}
 	if dep := svProp(v, "dependentRequired"); dep != nil && dep.Object != nil {
 		s.dependentReq = map[string][]string{}
 		for _, key := range dep.Object.keys {
@@ -296,13 +319,16 @@ func (s *piSchema) parse(v *schemaValue) {
 						s.dependentReq[key] = append(s.dependentReq[key], item.String)
 					}
 				}
+				noteExplain(key, piExplainDep{key: key, list: s.dependentReq[key]})
 			}
 		}
 	}
-	if dep := svProp(v, "dependentSchemas"); dep != nil && dep.Object != nil {
+	if dep := svProp(v, "dependentSchemas"); dep != nil && dep.Object != nil && !dep.IsArray {
 		s.dependentSchemas = map[string]*piSchema{}
+		s.dependentSchemaOrder = nil
 		for _, key := range dep.Object.keys {
 			s.dependentSchemas[key] = s.doc.node(s.pointer + "/dependentSchemas/" + escapeJSONPointer(key))
+			s.dependentSchemaOrder = append(s.dependentSchemaOrder, key)
 		}
 	}
 	if deps := svProp(v, "dependencies"); deps != nil && deps.Object != nil {
@@ -316,10 +342,16 @@ func (s *piSchema) parse(v *schemaValue) {
 						s.dependencyLists[key] = append(s.dependencyLists[key], item.String)
 					}
 				}
+				noteExplain(key, piExplainDep{key: key, list: s.dependencyLists[key]})
 			} else if value.Object != nil || value.IsBool {
 				s.dependencies[key] = s.doc.node(s.pointer + "/dependencies/" + escapeJSONPointer(key))
+				s.dependencyOrder = append(s.dependencyOrder, key)
+				noteExplain(key, piExplainDep{key: key, schema: s.dependencies[key]})
 			}
 		}
+	}
+	for _, key := range jsnum.ObjectKeyOrder(explainKeys) {
+		s.explainDeps = append(s.explainDeps, explainVals[key])
 	}
 	s.minItems = svInt(v, "minItems")
 	s.maxItems = svInt(v, "maxItems")
@@ -607,8 +639,8 @@ func (s *piSchema) checkVisit(value *schemaValue, active map[piCheckVisit]bool, 
 				}
 			}
 		}
-		for key, dep := range s.dependentSchemas {
-			if _, ok := value.Object.get(key); ok && !dep.checkVisit(value, active, reentry) {
+		for _, key := range s.dependentSchemaOrder {
+			if _, ok := value.Object.get(key); ok && !s.dependentSchemas[key].checkVisit(value, active, reentry) {
 				return false
 			}
 		}
@@ -622,8 +654,8 @@ func (s *piSchema) checkVisit(value *schemaValue, active map[piCheckVisit]bool, 
 				}
 			}
 		}
-		for key, dep := range s.dependencies {
-			if _, ok := value.Object.get(key); ok && !dep.checkVisit(value, active, reentry) {
+		for _, key := range s.dependencyOrder {
+			if _, ok := value.Object.get(key); ok && !s.dependencies[key].checkVisit(value, active, reentry) {
 				return false
 			}
 		}
@@ -855,14 +887,14 @@ func (s *piSchema) addAnnotations(value *schemaValue, out *piAnnotations, forPar
 		}
 	}
 	if value.Object != nil {
-		for key, dep := range s.dependentSchemas {
+		for _, key := range s.dependentSchemaOrder {
 			if _, ok := value.Object.get(key); ok {
-				dep.addAnnotations(value, out, true)
+				s.dependentSchemas[key].addAnnotations(value, out, true)
 			}
 		}
-		for key, dep := range s.dependencies {
+		for _, key := range s.dependencyOrder {
 			if _, ok := value.Object.get(key); ok {
-				dep.addAnnotations(value, out, true)
+				s.dependencies[key].addAnnotations(value, out, true)
 			}
 		}
 	}

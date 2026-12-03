@@ -474,3 +474,74 @@ func TestPiSchemaRefCycleTerminates(t *testing.T) {
 		}
 	}
 }
+
+// TestValidateToolArgumentsKeepsObjectEntryOrder pins the order pi-schema lists
+// object-level errors in (D638). The reference merges `dependentRequired` and
+// `dependencies` into one object (`...node.dependentRequired, ...node.dependencies`)
+// and walks `Object.entries` of it, so the pins report in the order the schema
+// and value declare them, and an integer-like key comes first (JS enumerates
+// array-index keys ahead of string keys). The port held these in Go maps, whose
+// iteration order is random, so the same call could list b, d, f in any order.
+func TestValidateToolArgumentsKeepsObjectEntryOrder(t *testing.T) {
+	for _, tc := range []struct{ name, schema, args, want string }{
+		{
+			"dependentRequired then dependencies",
+			`{"type":"object","dependentRequired":{"c":["d"],"a":["b"]},"dependencies":{"e":["f"],"g":{"required":["h"]}}}`,
+			`{"a":1,"c":1,"e":1,"g":1}`,
+			"d: required when c is present; b: required when a is present; f: required when e is present; h: missing",
+		},
+		{
+			// dependencies spreads second, so its array replaces the one
+			// dependentRequired declared for the same key.
+			"dependencies overrides dependentRequired",
+			`{"type":"object","dependentRequired":{"a":["b"]},"dependencies":{"a":["z"]}}`,
+			`{"a":1}`,
+			"z: required when a is present",
+		},
+		{
+			"integer-like keys first",
+			`{"type":"object","dependentRequired":{"b":["x"],"2":["y"],"a":["z"],"1":["w"]}}`,
+			`{"a":1,"b":1,"1":1,"2":1}`,
+			"w: required when 1 is present; y: required when 2 is present; x: required when b is present; z: required when a is present",
+		},
+		{
+			"dependentSchemas after the merged map",
+			`{"type":"object","dependentRequired":{"a":["b"]},"dependentSchemas":{"c":{"required":["d"]},"a":{"required":["z"]}}}`,
+			`{"a":1,"c":1}`,
+			"b: required when a is present; d: missing; z: missing",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tool := Tool{Name: "t", Parameters: json.RawMessage(tc.schema)}
+			var lines []string
+			for attempt := 0; attempt < 40; attempt++ {
+				_, err := ValidateToolArguments(tool, ToolCall{Name: "t", Arguments: json.RawMessage(tc.args)})
+				if err == nil {
+					t.Fatal("expected a validation error")
+				}
+				lines = append(lines, zzLines(err.Error()))
+			}
+			for _, got := range lines {
+				if got != tc.want {
+					t.Fatalf("got  %s\nwant %s", got, tc.want)
+				}
+			}
+		})
+	}
+}
+
+// zzLines reduces a validation error to "path: message" joined by "; ".
+func zzLines(message string) string {
+	if at := strings.Index(message, "\n\nReceived arguments:"); at >= 0 {
+		message = message[:at]
+	}
+	var out []string
+	for _, line := range strings.Split(message, "\n") {
+		line = strings.TrimPrefix(strings.TrimSpace(line), "- ")
+		if line == "" || strings.HasPrefix(line, "Validation failed") {
+			continue
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "; ")
+}
