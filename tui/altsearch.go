@@ -154,8 +154,7 @@ func findSearchCorpusMatches(corpus searchCorpus, normalizedQuery string) []AltS
 	if normalizedQuery == "" {
 		return nil
 	}
-	expression := regexp.MustCompile("(?i)" + regexp.QuoteMeta(normalizedQuery))
-	indexes := expression.FindAllStringIndex(corpus.text, -1)
+	indexes := findFoldIndexes(corpus.text, normalizedQuery)
 	if len(indexes) == 0 {
 		return nil
 	}
@@ -200,6 +199,46 @@ func findSearchCorpusMatches(corpus searchCorpus, normalizedQuery string) []AltS
 		}
 	}
 	return matches
+}
+
+// findFoldIndexes returns the byte ranges matching query, case-insensitively and
+// non-overlapping, the way the reference's `new RegExp(q, "giu")` does.
+//
+// Go's `(?i)` is a Unicode fold: it is correct but slow, costing 13 ms of a
+// 14 ms keystroke on a 372 KB transcript. JavaScript's engine folds ASCII with a
+// cheap table. A pure-ASCII query over a pure-ASCII corpus can therefore scan
+// lowered bytes literally, which is exactly equivalent because ASCII folding is
+// a byte map with no Unicode special cases, and it is an order of magnitude
+// faster (D671). Any non-ASCII byte falls back to the folded pattern, so the
+// Kelvin sign, dotted I, final sigma and ligature cases keep their reference
+// behaviour.
+func findFoldIndexes(text string, query string) [][]int {
+	if isPrintableASCII(text) && isPrintableASCII(query) {
+		// Lower both sides; `strings.ToLower` maps ASCII one byte to one byte,
+		// so offsets stay valid.
+		return literalIndexes(strings.ToLower(text), strings.ToLower(query))
+	}
+	expression := regexp.MustCompile("(?i)" + regexp.QuoteMeta(query))
+	return expression.FindAllStringIndex(text, -1)
+}
+
+// literalIndexes finds every non-overlapping occurrence of needle, advancing by
+// the match length like a global regular expression.
+func literalIndexes(haystack string, needle string) [][]int {
+	if needle == "" {
+		return nil
+	}
+	var out [][]int
+	for offset := 0; offset+len(needle) <= len(haystack); {
+		index := strings.Index(haystack[offset:], needle)
+		if index < 0 {
+			break
+		}
+		start := offset + index
+		out = append(out, []int{start, start + len(needle)})
+		offset = start + len(needle)
+	}
+	return out
 }
 
 // AltScreenSearchResult is a search outcome.

@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"maps"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // loadArrowGolden reads a Node-generated golden of "key => value" lines,
@@ -212,4 +214,65 @@ func TestAltScreenSearchKeyLabelCapitalizesTheFirstRune(t *testing.T) {
 			t.Errorf("formatAltScreenSearchKey(%q, %v) = %q, want %q", test.key, test.hasKey, got, test.want)
 		}
 	}
+}
+
+// D671: an ASCII query over an ASCII corpus takes a literal scan instead of a
+// Unicode case-folding regexp.
+// Reference: pi v1.7.0 (fb0fe823) alt-screen-search.ts:118 builds
+// `new RegExp(escapeRegExp(normalizedQuery), "giu")`. JavaScript's regexp engine
+// folds ASCII case with a cheap table, so a 372 KB corpus costs it ~1.5 ms for a
+// query with 12 000 hits. Go's `(?i)` on a non-ASCII pattern is a Unicode fold,
+// which cost 13 ms on the same corpus: that is ~9x the reference, and it runs
+// inside the render loop once per keystroke (updateSearchQuery -> RequestRender
+// -> refreshSearchLocked), because the query changed but the corpus did not.
+// For pure-ASCII input, lowering both sides and scanning literally is exactly
+// equivalent: ASCII case folding is a byte map with no Unicode special cases.
+func TestAltScreenSearchASCIIQueryUsesALiteralScan(t *testing.T) {
+	// Correctness first: the fast path must agree with the folded regexp for
+	// every ASCII shape, including overlap, mixed case and adjacent hits.
+	for _, testCase := range []struct{ text, query string }{
+		{"Hello HELLO hello", "hello"}, {"abc", "ABC"}, {"aBcDeF", "cDe"},
+		{"the quick brown fox", "QUICK"}, {"aaaa", "aa"}, {"nil", "il"},
+		{"MiXeD", "mixed"}, {"abcabc", "abc"},
+	} {
+		got := FindAltScreenSearchMatches([]string{testCase.text}, testCase.query)
+		want := referenceFoldMatches(t, testCase.text, testCase.query)
+		if len(got) != len(want) {
+			t.Fatalf("%q/%q: %d matches, want %d", testCase.text, testCase.query, len(got), len(want))
+		}
+		for index := range got {
+			if got[index].Segments[0].StartCol != want[index][0] || got[index].Segments[0].EndCol != want[index][1] {
+				t.Fatalf("%q/%q match %d = %+v, want cols %v", testCase.text, testCase.query, index, got[index].Segments[0], want[index])
+			}
+		}
+	}
+
+	// Then the mechanism: the ASCII path must not consult a folding regexp. The
+	// folded pattern needed 5.8 ms per keystroke on this 186 KB corpus; a literal
+	// scan needs well under 2 ms.
+	lines := make([]string, 2000)
+	for index := range lines {
+		lines[index] = "rendered transcript words here rendered transcript words here rendered transcript words here"
+	}
+	index := &AltScreenSearchIndex{}
+	index.Search(lines, "w")
+	start := time.Now()
+	for attempt := range 5 {
+		index.Search(lines, "word"+strconv.Itoa(attempt))
+	}
+	if elapsed := time.Since(start) / 5; elapsed > 2*time.Millisecond {
+		t.Fatalf("ASCII keystroke took %v on a 2000-row corpus", elapsed)
+	}
+}
+
+// referenceFoldMatches is the folded-regexp result the reference produces, in
+// columns: the authority the fast path must reproduce.
+func referenceFoldMatches(t *testing.T, text string, query string) [][2]int {
+	t.Helper()
+	expression := regexp.MustCompile("(?i)" + regexp.QuoteMeta(query))
+	var out [][2]int
+	for _, match := range expression.FindAllStringIndex(text, -1) {
+		out = append(out, [2]int{match[0], match[1]})
+	}
+	return out
 }

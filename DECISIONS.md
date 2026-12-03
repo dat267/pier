@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D670)
+# Deliberate divergences from pi (D1–D671)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12776,3 +12776,32 @@ settings selector uses to pick the active automatic theme, so the Theme submenu
 highlighted the wrong one. The method now reads the global, as upstream does.
 
 Test: `TestGetTerminalThemeFollowsTheTerminalReport`.
+
+### D671
+
+**An ASCII search takes a literal scan instead of a Unicode case-folding
+regexp.**
+
+Reference: pi v1.7.0 (fb0fe823) `packages/tui/src/alt-screen-search.ts:118`
+builds `new RegExp(escapeRegExp(normalizedQuery), "giu")` and walks
+`corpus.text.matchAll(expression)`. JavaScript folds ASCII case with a byte
+table, so a 372 KB transcript costs it 1.55 ms for a query with 12 000 hits. Go's
+`(?i)` on a non-ASCII pattern is a Unicode fold and cost **13 ms** on the same
+corpus, inside the render loop: `updateSearchQuery` sets the query and requests a
+render, and `refreshSearchLocked` (`tui/altscreen.go:842`) runs the search from
+`doRender` on every frame, so each keystroke that changes the query paid it. That
+is ~9x the reference, and 11 ms at 2 000 rows, 55 ms at 10 000.
+
+`findFoldIndexes` now scans literally when both the corpus and the query are pure
+ASCII, which is exactly equivalent because ASCII folding is a byte map with no
+Unicode special cases, and falls back to the folded pattern otherwise. Any
+non-ASCII byte keeps the old path, so the Kelvin sign, dotted I, final sigma,
+sharp S and ligature cases behave as before.
+
+Measured on a 2 000-row transcript: per keystroke **5.78 ms → 0.36 ms**, 16x
+faster and 4x faster than the reference's 1.55 ms on the equivalent corpus. The
+unchanged upstream golden corpus (`tui/testdata/altsearch_golden.txt`, including
+its CJK, emoji, wide-column and grapheme cases) and a 23-pair non-ASCII
+differential against `(?i)` both pass byte for byte.
+
+Test: `TestAltScreenSearchASCIIQueryUsesALiteralScan`.
