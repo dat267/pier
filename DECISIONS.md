@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D658)
+# Deliberate divergences from pi (D1–D659)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12513,3 +12513,24 @@ calls `ApplyReloadedSettings` before restoring, which is the state the reload
 already committed.
 
 Test: `TestReloadAppliesCommittedSettingsWhenDetachedWorkIsRejected`.
+
+### D659
+
+**The threads-unsupported check reads the error message, not the error body.**
+
+Reference: pi v1.5.2 (b4afdddf)
+`packages/ai/src/api/anthropic-messages.ts` `sendThreadRequest` decides that an
+endpoint cannot use message threads with
+`errorCode === undefined && error.status === 400 && error.message.includes("thread")`.
+The SDK builds `APIError`'s message from `error.error.message` alone
+(`@anthropic-ai/sdk/core/error.js` `makeMessage`, which also stringifies a
+non-string message), so a 400 whose body names the thread anywhere else, such as
+`"param": "thread"`, does not turn threads off.
+
+Pier grepped the raw JSON body, so any such body matched: it recorded a
+`anthropic_thread_fallback` diagnostic, resent the full request, and turned
+threads off for the session from an unrelated rejection. `anthropicErrorMessage`
+now decodes `error.message` and applies the same `typeof === "string"` guard, so
+a missing, non-string or unparsable message reads as none.
+
+Test: `TestAnthropicMessageThreadsReadTheErrorMessageNotTheBody`.

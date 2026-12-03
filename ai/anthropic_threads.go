@@ -312,6 +312,29 @@ func getAnthropicThreadErrorCode(providerErr *ProviderError) string {
 	return code
 }
 
+// anthropicErrorMessage returns the API's `error.message` from a rejected
+// response, or "" when the body carries none. Upstream tests
+// `error.message.includes("thread")` on the SDK's APIError, whose message the
+// SDK builds from `error.error.message` alone (core/error.js
+// APIError.makeMessage); the raw body can name the thread elsewhere, such as in
+// `param`, and must not trigger the check (D659). A non-string message yields
+// "", like the SDK's `typeof === "string"` guard.
+func anthropicErrorMessage(providerErr *ProviderError) string {
+	var envelope struct {
+		Error struct {
+			Message json.RawMessage `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal([]byte(providerErr.Body), &envelope) != nil {
+		return ""
+	}
+	var message string
+	if len(envelope.Error.Message) == 0 || json.Unmarshal(envelope.Error.Message, &message) != nil {
+		return ""
+	}
+	return message
+}
+
 // sendAnthropicThreadRequest sends a thread request. A rejection about the
 // thread (never a started stream) is resent once in full: as a new thread when
 // the old one can't be continued, or without `thread` when the endpoint can't
@@ -343,7 +366,8 @@ func sendAnthropicThreadRequest(
 	// Extra inputs are not permitted"), e.g. with an anthropic-beta header that
 	// lacks the threads beta.
 	threadsUnsupported := errorCode == "thread_unsupported_request" ||
-		(errorCode == "" && providerErr.Status == http.StatusBadRequest && strings.Contains(providerErr.Message, "thread"))
+		(errorCode == "" && providerErr.Status == http.StatusBadRequest &&
+			strings.Contains(anthropicErrorMessage(providerErr), "thread"))
 	// Any other error (prompt too long, unknown model, strict tool limits, ...)
 	// is not about the thread, and resending would only fail again.
 	if !startNewThread && !threadsUnsupported {

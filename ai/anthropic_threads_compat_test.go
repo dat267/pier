@@ -463,3 +463,40 @@ func TestAnthropicMessageThreadsPrefixHashNormalization(t *testing.T) {
 		t.Fatal("a changed setting hashed alike")
 	}
 }
+
+// D659: the threads-unsupported heuristic reads the API's error message, not the
+// whole error body. Upstream (anthropic-messages.ts sendThreadRequest) tests
+// `error.message.includes("thread")`, and the SDK builds that message from
+// `error.error.message` only (core/error.js APIError.makeMessage). A 400 whose
+// body names the thread somewhere else, such as in `param`, therefore does not
+// turn threads off. Grepping the raw JSON body does, and then the resend plus a
+// permanently threadless session follow from an unrelated rejection.
+//
+// Test: TestAnthropicMessageThreadsReadTheErrorMessageNotTheBody
+func TestAnthropicMessageThreadsReadTheErrorMessageNotTheBody(t *testing.T) {
+	h := newThreadTestHarness(t)
+	messages := []Message{threadTestUser("first")}
+	messages, _ = h.say(t, messages, threadTurn{})
+	messages = append(messages, threadTestUser("second"))
+	// The message says nothing about threads; the param names it.
+	h.push(func(threadTestCaptured) threadTestReply {
+		body := `{"type":"error","error":{"type":"invalid_request_error",` +
+			`"message":"Extra inputs are not permitted","param":"thread"}}`
+		return threadTestReply{Status: http.StatusBadRequest, Body: body, JSON: true}
+	})
+	failed := h.turn(t, messages, threadTurn{})
+	if failed.StopReason != StopError {
+		t.Fatalf("stop reason = %q", failed.StopReason)
+	}
+	// No resend: the rejection is not about the thread.
+	if h.count() != 2 {
+		t.Fatalf("requests = %d, want 2 (no resend)", h.count())
+	}
+	if len(failed.Diagnostics) != 0 {
+		t.Fatalf("a thread fallback was recorded: %+v", failed.Diagnostics)
+	}
+	// Threads stay on for the session.
+	messages = append(messages, threadTestUser("third"))
+	h.say(t, messages, threadTurn{})
+	requireThreadType(t, h.request(t, 2), "create")
+}
