@@ -560,3 +560,25 @@ func TestOpenAIChatGPTTokenValidationRejectsBlankStrings(t *testing.T) {
 		t.Fatalf("err = %v, want the ID token error", err)
 	}
 }
+
+// Reference: pi v1.7.0 (fb0fe823) packages/ai/src/utils/oauth-page.ts `LOGO_SVG`,
+// which became the coloured mark in 233f17440 ("fix(ai): use color Pi logo on
+// OAuth pages"). pier copied the earlier white logo, and TestOAuthPageHTML
+// could not see it because it only checked that the port's own constant appeared
+// in the page. This pins the pinned revision's exact SVG bytes.
+// D652 is the row for the logo difference this pins.
+func TestOAuthPageUsesTheColouredLogo(t *testing.T) {
+	const wantLogo = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" aria-hidden="true"><path fill="#F09082" d="M165.29 165.29H517.36V400H400V282.65H165.29Z"/><path fill="#4D9ABF" d="M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z"/><path fill="#F1BE58" d="M517.36 400H634.72V634.72H517.36Z"/></svg>`
+	if oauthLogoSVG != wantLogo {
+		t.Fatalf("logo = %s\nwant %s", oauthLogoSVG, wantLogo)
+	}
+	// The page embeds it verbatim, on both pages.
+	for name, page := range map[string]string{
+		"success": OAuthSuccessHTML("done"),
+		"error":   OAuthErrorHTML("failed", "detail"),
+	} {
+		if !strings.Contains(page, wantLogo) {
+			t.Fatalf("%s page does not carry the pinned logo", name)
+		}
+	}
+}

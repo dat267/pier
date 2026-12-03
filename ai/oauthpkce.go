@@ -202,8 +202,9 @@ func PollOAuthDeviceCodeFlow[T any](options OAuthDeviceCodePollOptions[T]) (T, e
 	return zero, errors.New(DeviceCodeTimeoutMessage)
 }
 
-// oauthLogoSVG is the OAuth callback page logo (upstream LOGO_SVG).
-const oauthLogoSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" aria-hidden="true"><path fill="#fff" fill-rule="evenodd" d="M165.29 165.29 H517.36 V400 H400 V517.36 H282.65 V634.72 H165.29 Z M282.65 282.65 V400 H400 V282.65 Z"/><path fill="#fff" d="M517.36 400 H634.72 V634.72 H517.36 Z"/></svg>`
+// oauthLogoSVG is the OAuth callback page logo (upstream LOGO_SVG, the coloured
+// mark from 233f17440).
+const oauthLogoSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" aria-hidden="true"><path fill="#F09082" d="M165.29 165.29H517.36V400H400V282.65H165.29Z"/><path fill="#4D9ABF" d="M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z"/><path fill="#F1BE58" d="M517.36 400H634.72V634.72H517.36Z"/></svg>`
 
 // OAuthSuccessHTML renders the success page (upstream oauthSuccessHtml).
 func OAuthSuccessHTML(message string) string {

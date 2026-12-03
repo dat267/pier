@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D651)
+# Deliberate divergences from pi (D1–D652)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12343,3 +12343,24 @@ one and otherwise the reason phrase from the response status line, falling back 
 byte for byte, so the existing messages are unchanged.
 
 Tests: `TestOpenAITokenErrorsNameTheReasonPhraseWithoutABody`.
+
+### D652
+
+**The OAuth callback pages carry the pinned revision's coloured logo.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/ai/src/utils/oauth-page.ts` `LOGO_SVG`,
+which `233f17440` ("fix(ai): use color Pi logo on OAuth pages") replaced with the
+three-path coloured mark: `#F09082`, `#4D9ABF` and `#F1BE58` on one `800 800`
+viewBox.
+
+The port copied the earlier white two-path logo (three white fills, a
+`fill-rule="evenodd"` compound path and spaced coordinates), so every browser
+page a login shows was drawn with the superseded mark. The template, stylesheet
+and HTML escaping around it already matched the reference byte for byte; only the
+`<svg>` differed, by 10 bytes.
+
+`TestOAuthPageHTML` could not catch it: it compared the page against the port's
+own `oauthLogoSVG` constant, which is true for any value of that constant. The
+regression test pins the reference's SVG text instead.
+
+Tests: `TestOAuthPageUsesTheColouredLogo`.
