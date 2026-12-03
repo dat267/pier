@@ -263,7 +263,17 @@ func applyMcpOverride(path, name string, raw json.RawMessage, state *mcpConfigSt
 	state.servers[name] = base
 }
 
-// mergeJSONObjects merges override's keys over base (shallow).
+// mergeJSONObjects merges override's keys over base (shallow), for validation
+// only: its result feeds validateMcpServerConfig and is never persisted.
+//
+// It decodes into map[string]any, so the bytes it returns are NOT parity-safe:
+// keys come back sorted (JS spread keeps insertion order, so `{b,a}` becomes
+// `{a,b}`) and numbers round-trip through float64 (9007199254740993 becomes
+// 9007199254740992, as it would in JS, but a big integer literal also gains
+// exponent/exact-int spelling). Neither is observable here — McpServerConfig has
+// no numeric field, so a value like `timeout` is dropped by validation, and no
+// caller iterates the merged object — and the real mcp.json write goes through
+// ai.MarshalJSON in mcpconfig_write.go. Do not hand this output to a writer.
 func mergeJSONObjects(base, override json.RawMessage) (json.RawMessage, error) {
 	baseObject := map[string]any{}
 	if len(base) > 0 {
