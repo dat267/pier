@@ -12283,13 +12283,14 @@ buy that correctness with a measurable regression.
 
 Test: `TestBuildOpenAICompletionsParamsKeepsTheCacheKeySlots`.
 
-### D641
+### D641/D642
 
-**A usage split that a stream assigns onto a finished literal serializes after `cost`.**
+**A usage split serializes where its producer wrote it: after `cost` for a stream that assigns onto a finished literal, before `totalTokens` for a provider that builds one.**
 
-Reference: pi v1.7.0 (`fb0fe823`), `packages/ai/src/api/anthropic-messages.ts`
-`:710-718` and `:858-866`, `bedrock-converse-stream.ts`:770,
-`mistral-conversations.ts`:598. Those streams build
+Reference: pi v1.7.0 (`fb0fe823`). Two shapes exist upstream.
+
+The Anthropic streams (`anthropic-messages.ts`:710-718 and `:858-866`),
+`bedrock-converse-stream.ts`:770 and `mistral-conversations.ts`:598 build
 
 ```ts
 usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
@@ -12302,31 +12303,10 @@ assigned key where the object already put it and appends a new one, so both land
 after `cost`. Running the pinned Anthropic stream prints
 `["input","output","cacheRead","cacheWrite","totalTokens","cost","cacheWrite1h","reasoning"]`.
 
-The port declared `CacheWrite1h` and `Reasoning` before `TotalTokens`, so every
-persisted assistant message and every wire frame carrying one ordered the
-members differently from the reference. `Usage` now marshals itself, with the
-splits after `cost` by default.
-
-`MarshalJSON` also takes a `Usage` fast path, because the hand-built bytes are
-already canonical and skipping the reflection encoder plus
-`canonicalJavaScriptJSON` is what keeps the change from costing more than it
-buys. Measured with `ai.MarshalJSON` on both sides, 30,000 iterations: the
-struct the port had before wrote one usage in 2569 ns and 12 allocs, and the
-new marshaller writes it in 346 ns and 2 allocs, so a usage is 7.4x faster
-rather than slower; a whole `AssistantMessage` went from 5359 ns and 21 allocs
-(the first, encoder-based version) to 4436 ns and 18 allocs. The fast path is
-also why the field has to stay in `types.go` next to the struct it mirrors.
-
-Test: `TestUsageWireOrderAppendsSplitsAfterCost`.
-
-### D642
-
-**A usage split that a provider's literal writes before `totalTokens` stays there.**
-
-Reference: pi v1.7.0 (`fb0fe823`), `google-generative-ai.ts`:242-257 and
-`google-vertex.ts`:257-272, `openai-completions.ts`:1489-1497,
-`openai-responses-shared.ts`:681-689, `openrouter-images.ts`:245-258. These build
-the whole record as one literal with the splits inside it, before `totalTokens`:
+The Google adapters (`google-generative-ai.ts`:242-257, `google-vertex.ts`:257-272),
+`openai-completions.ts`:1489-1497, `openai-responses-shared.ts`:681-689 and
+`openrouter-images.ts`:245-258 build the whole record as one literal with the
+splits inside it, before `totalTokens`:
 
 ```ts
 const usage = { input, output, cacheRead: ..., cacheWrite: ...,
@@ -12338,11 +12318,24 @@ so running the pinned Google stream prints
 and the OpenRouter image literal places `imageOutput` right after `reasoning` in
 the same slot.
 
-One Go struct field order cannot express both shapes, so `Usage` carries an
-unexported `splitOrder` that selects between them, set through
-`UsageWithSplitsBeforeTotal` at the five producers above. Decoding never sets it,
-and the zero value is the assignment shape (D641), which is also what an
+The port declared `CacheWrite1h` and `Reasoning` before `TotalTokens`, so every
+persisted assistant message and every wire frame carrying one ordered the
+members differently from the reference. One Go struct field order cannot express
+both shapes, so `Usage` marshals itself with the splits after `cost` by default,
+and carries an unexported `splitOrder` that selects the other one, set through
+`UsageWithSplitsBeforeTotal` at the five literal producers above. Decoding never
+sets it, and the zero value is the assignment shape, which is also what an
 unmarked or loaded usage should serialize as.
+
+`MarshalJSON` also takes a `Usage` fast path, because the hand-built bytes are
+already canonical and skipping the reflection encoder plus
+`canonicalJavaScriptJSON` is what keeps the change from costing more than it
+buys. Measured with `ai.MarshalJSON` on both sides, 30,000 iterations: the
+struct the port had before wrote one usage in 2569 ns and 12 allocs, and the
+new marshaller writes it in 346 ns and 2 allocs, so a usage is 7.4x faster
+rather than slower; a whole `AssistantMessage` went from 5359 ns and 21 allocs
+(the first, encoder-based version) to 4436 ns and 18 allocs. The fast path is
+also why the field has to stay in `types.go` next to the struct it mirrors.
 
 Both orders were read off the pinned code running, not off the source: a
 `testdata` golden cannot show them, because both stream generators sort object
