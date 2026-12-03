@@ -430,3 +430,48 @@ func TestTextLineSelectionStreamMatchesBuffer(t *testing.T) {
 		t.Fatalf("only %d ranges checked", checked)
 	}
 }
+
+// ls.ts sorts with `entries.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))`,
+// i.e. root collation of the JavaScript-lowered names, stable so names whose
+// keys compare equal keep the listing order. A byte sort would put "a-b"
+// before "a_b" and every uppercase name before every lowercase one; root
+// collation puts "_" between " " and "-" inside a word.
+// The order below is what the pinned reference produces for the same input.
+func TestSortCaseInsensitiveMatchesNodeLocaleCompare(t *testing.T) {
+	names := []string{
+		"_a.js", "-x", ".env", "0a", "9z", "a.js", "A.js", "a b", "a-b", "a_b",
+		"a.b", "aB", "Ab", "ab", "b.txt", "B.txt", "File1.txt", "file1.txt",
+		"file10.txt", "file2.txt", "README.md", "readme.md", "z.js", "Z.js",
+	}
+	want := []string{
+		"_a.js", "-x", ".env", "0a", "9z", "a b", "a_b", "a-b", "a.b", "a.js",
+		"A.js", "aB", "Ab", "ab", "b.txt", "B.txt", "File1.txt", "file1.txt",
+		"file10.txt", "file2.txt", "README.md", "readme.md", "z.js", "Z.js",
+	}
+	got := append([]string(nil), names...)
+	sortCaseInsensitive(got)
+	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("sorted = %q\nwant    = %q", got, want)
+	}
+	// Equal keys keep their input order, so the sort is stable and a directory
+	// listing's own order shows through for case-only differences.
+	tied := []string{"b.txt", "B.txt", "A.js", "a.js"}
+	sortCaseInsensitive(tied)
+	if strings.Join(tied, ",") != "A.js,a.js,b.txt,B.txt" {
+		t.Fatalf("tied order = %q", tied)
+	}
+}
+
+// sortCaseInsensitive must not be quadratic in collation calls: the keys are
+// built once per name, as D257's tui path suggestions do.
+func BenchmarkSortCaseInsensitive(b *testing.B) {
+	names := make([]string, 500)
+	for index := range names {
+		names[index] = fmt.Sprintf("file-%d-%d.GO", (index*7919)%1000, index)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		batch := append([]string(nil), names...)
+		sortCaseInsensitive(batch)
+	}
+}

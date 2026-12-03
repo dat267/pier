@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D605)
+# Deliberate divergences from pi (D1–D606)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11109,3 +11109,38 @@ treated as an extglob where the reference passes `noext: true`, is pre-existing 
 pattern in practice and is not part of this change.
 
 `Test:` `TestFindWindowsPathPatternUsesTheMatcher`.
+
+### D606
+
+**`ls` builds its collation keys once per name, not once per comparison.**
+
+Reference: pi v1.7.0 (`fb0fe823`) `core/tools/ls.ts` sorts with
+`entries.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))`. A
+comparator sort evaluates that expression O(n log n) times.
+
+`sortCaseInsensitive` in `coding/tools_fs.go` reproduced the comparator
+literally, recomputing `ai.JSLower` for both arguments inside every comparison.
+It now lowers each name once and sorts an index permutation against those keys,
+which is the same approach D257 already uses for the tui path suggestions. The
+observable order is unchanged: the sort is still stable on the lowered keys, so
+names whose keys compare equal keep the directory listing's order, which is the
+only thing that decides case-only ties.
+
+Measured on this machine (Intel N150), 500 names, `-benchtime 50x`:
+
+| | ns/op | B/op | allocs/op |
+|---|---|---|---|
+| recompute in comparator | 3,910,205 | 1,775,596 | 24,481 |
+| keys once per name | 2,964,421 | 1,608,273 | 12,746 |
+
+500 is `ls`'s default entry limit, so that is the realistic worst case; at n=50
+the change is 220 us to 190 us. This is not a hot path (`ls` runs when the model
+calls it), but the measurement is reproducible and the diff is small.
+
+`TestSortCaseInsensitiveMatchesNodeLocaleCompare` pins the order against the
+reference's own output for 24 names and pins the stability of case-only ties.
+It passes before and after the change on purpose: the change is a performance
+one, and the test exists so a future comparator edit cannot silently alter the
+order.
+
+`Test:` `TestSortCaseInsensitiveMatchesNodeLocaleCompare`.
