@@ -222,3 +222,68 @@ func TestModelRuntimeGetAuthForModelHeaders(t *testing.T) {
 		t.Fatalf("provider headers missing: %+v", resolution.Auth.Headers)
 	}
 }
+
+// Reference: pi v1.7.0 fb0fe823 core/model-runtime.ts getError iterates
+// `this.compositionErrors`, a Map that rebuildProviders fills by walking
+// providerIds() and that composeProvider maintains with delete+set, so the
+// joined text lists providers in composition order and is stable across calls.
+// The port joined a Go map, whose order is random, so the same failures
+// produced one of three orderings over 40 runs and the selector's stored error
+// text changed between refreshes that found the same problems (D619).
+func TestModelRuntimeGetErrorListsProvidersDeterministically(t *testing.T) {
+	runtime := &ModelRuntime{
+		config:            LoadModelConfig(""),
+		compositionErrors: map[string]string{},
+	}
+	runtime.compositionErrors["zeta"] = "z failed"
+	runtime.compositionErrors["alpha"] = "a failed"
+	runtime.compositionErrors["mike"] = "m failed"
+	// An error recorded outside a rebuild has no position, so the fallback order
+	// is sorted by provider and the text is still the same on every call.
+	want := "Provider \"alpha\": a failed\n\nProvider \"mike\": m failed\n\nProvider \"zeta\": z failed"
+	for run := 0; run < 60; run++ {
+		if got := runtime.GetError(); got != want {
+			t.Fatalf("run %d: GetError() = %q, want %q", run, got, want)
+		}
+	}
+
+	// A rebuild records the order it composed in, which is the models.json
+	// declaration order; the text follows it.
+	dir := t.TempDir()
+	path := filepath.Join(dir, "models.json")
+	body := `{"providers":{
+		"zprov":{"models":[{"id":"m1","api":"openai-completions"}]},
+		"aprov":{"models":[{"id":"m2","api":"openai-completions"}]},
+		"mprov":{"models":[{"id":"m3","api":"openai-completions"}]}}}`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var rebuilt string
+	for run := 0; run < 20; run++ {
+		built, err := CreateModelRuntime(CreateModelRuntimeOptions{
+			ModelsPath:      path,
+			RefreshOnCreate: new(bool),
+			ModelsStore:     NewInMemoryCodingAgentModelsStore(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := built.GetError()
+		if text == "" {
+			t.Fatal("the broken providers should record a composition error")
+		}
+		if run == 0 {
+			rebuilt = text
+			continue
+		}
+		if text != rebuilt {
+			t.Fatalf("run %d: GetError() = %q, first build was %q", run, text, rebuilt)
+		}
+	}
+	zpos := strings.Index(rebuilt, "zprov")
+	apos := strings.Index(rebuilt, "aprov")
+	mpos := strings.Index(rebuilt, "mprov")
+	if zpos < 0 || apos < 0 || mpos < 0 || !(zpos < apos && apos < mpos) {
+		t.Fatalf("GetError() = %q, want zprov, aprov, mprov in declaration order", rebuilt)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -118,7 +119,11 @@ type ModelRuntime struct {
 	availabilityError  string
 	credentialOps      map[string]chan struct{}
 	compositionErrors  map[string]string
-	virtualModels      map[string]map[string]*registeredVirtualModel
+	// compositionOrder is the provider order the last rebuild composed in, which
+	// is the order the reference's compositionErrors Map was filled in. A Go map
+	// cannot carry it, so GetError records it here (D619).
+	compositionOrder []string
+	virtualModels    map[string]map[string]*registeredVirtualModel
 }
 
 // CreateModelRuntime builds the runtime.
@@ -365,6 +370,17 @@ func (r *ModelRuntime) rebuildProviders() {
 	r.models.ReplaceProviders(providers)
 	r.mu.Lock()
 	r.compositionErrors = failures
+	// The reference clears the Map and re-sets each provider while walking
+	// providerIds(), so its iteration order is this order. Keep it: a Go map
+	// cannot re-create it, and joining in map order made the same failures print
+	// differently on each call (D619).
+	order := make([]string, 0, len(failures))
+	for _, providerID := range providerIDs {
+		if _, failed := failures[providerID]; failed {
+			order = append(order, providerID)
+		}
+	}
+	r.compositionOrder = order
 	r.mu.Unlock()
 	r.updateModelSnapshot()
 }
@@ -637,8 +653,28 @@ func (r *ModelRuntime) GetError() string {
 	if configError != "" {
 		errors = append(errors, configError)
 	}
-	for providerID, err := range r.compositionErrors {
-		errors = append(errors, fmt.Sprintf("Provider \"%s\": %s", providerID, err))
+	// Walk the recorded composition order first, then any error recorded outside
+	// a rebuild (recomposeProvider on its own) in sorted order. Iterating the map
+	// directly printed the same failures in a different order on each call,
+	// because Go randomises map iteration (D619).
+	ordered := make([]string, 0, len(r.compositionErrors))
+	seen := make(map[string]bool, len(r.compositionErrors))
+	for _, providerID := range r.compositionOrder {
+		if _, failed := r.compositionErrors[providerID]; failed && !seen[providerID] {
+			seen[providerID] = true
+			ordered = append(ordered, providerID)
+		}
+	}
+	rest := make([]string, 0, len(r.compositionErrors)-len(ordered))
+	for providerID := range r.compositionErrors {
+		if !seen[providerID] {
+			rest = append(rest, providerID)
+		}
+	}
+	slices.Sort(rest)
+	ordered = append(ordered, rest...)
+	for _, providerID := range ordered {
+		errors = append(errors, fmt.Sprintf("Provider \"%s\": %s", providerID, r.compositionErrors[providerID]))
 	}
 	if r.availabilityError != "" {
 		errors = append(errors, "Availability refresh: "+r.availabilityError)

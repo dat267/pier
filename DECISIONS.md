@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D618)
+# Deliberate divergences from pi (D1–D619)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11507,3 +11507,29 @@ text and the order is cosmetic.
 
 `Test:` `TestTreeToolLabelTruncatesBashCommandByUTF16Units`, whose table now
 covers the coercion and the `||` fallback.
+
+### D619
+
+**The model runtime's error text lists providers in composition order, and in a fixed order otherwise.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `core/model-runtime.ts` `getError` joins
+`this.compositionErrors`, a `Map` that `rebuildProviders` fills by walking
+`providerIds()` and that `composeProvider` keeps with `delete` followed by `set`.
+A `Map` preserves insertion order, so the same failures always print in the same
+order, and that order is the one the providers were composed in.
+
+The port joined a Go map, whose iteration order is randomised. Two providers with
+a bad `models.json` overlay produced one of three orderings over 30 fresh
+runtimes, and the interactive selector stores `GetError()` as its error message,
+so a refresh that found the same two problems could change the text the user
+reads. `rebuildProviders` now records the order it composed in and `GetError`
+walks that order; a provider whose error was recorded outside a rebuild
+(`recomposeProvider` on its own) has no position, so those follow in sorted order
+rather than being dropped or duplicated.
+
+This is the same situation D613 records for case-folded headers: a Go map cannot
+carry the JavaScript insertion order, so the port states its own rule instead of
+claiming parity. The rule agrees with the reference for every path that goes
+through a rebuild, which is where composition errors come from.
+
+`Test:` `TestModelRuntimeGetErrorListsProvidersDeterministically`.
