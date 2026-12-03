@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D693)
+# Deliberate divergences from pi (D1–D694)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13412,3 +13412,28 @@ call beneath it stayed. Armin, the first-time-setup and the announcement eggs ar
 unchanged; they still exist upstream.
 
 Test: `TestDaxnutsTriggerIsGoneAfterThePin`
+
+### D694
+
+**Every session replacement inherits the outgoing manager's write queue.**
+
+Reference: pi v1.5.0 (`f9a26365`),
+`packages/coding-agent/src/modes/interactive/interactive-mode.ts` replaces the
+session by constructing a new `SessionManager` and assigning it to the field;
+its writes are synchronous, so there is no queue to carry over. Pier's session
+writes run on an `offloop.Queue` belonging to the UI owner, and every
+replacement path (`switchSession`, `sessionNew`, `/import`, fork) builds a fresh
+manager through `OpenSession`/`NewSessionManager`. A fresh manager would start
+with a nil queue and silently fall back to synchronous writes on the UI thread,
+so each path re-wires the outgoing manager's queue with `SetWriteQueue` before
+the replacement runs and drains it first in `teardownCurrentSession`. The drain
+happens while the outgoing session is still bound, because a queued write that
+ran after the replacement would target a session that is gone.
+
+Reproducer: `TestSwitchSessionKeepsTheWriteQueue` installs a queue on the
+starting manager, switches sessions, and fails if the replacement's queue is
+not that same queue; `TestSessionNewKeepsTheWriteQueue` covers `sessionNew`,
+since the guard is in the shared replacement path rather than in `switchSession`
+alone.
+
+Test: `TestSwitchSessionKeepsTheWriteQueue`

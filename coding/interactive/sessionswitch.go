@@ -285,7 +285,7 @@ func (a *App) teardownCurrentSession() {
 		a.unsubscribe = nil
 	}
 	a.session.Abort(context.Background())
-	// The replacement inherits this write queue (D485), so drain it before the
+	// The replacement inherits this write queue (D694), so drain it before the
 	// session goes away: a queued write must land in the file it belongs to, not
 	// after the replacement is bound (the RPC path does the same in
 	// installSession).
