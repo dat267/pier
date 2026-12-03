@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D626)
+# Deliberate divergences from pi (D1–D627)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11800,3 +11800,31 @@ same kind of Go-value test standing in for a JavaScript `typeof`:
 `TestParseGitHubCopilotModelCatalog`, `TestGitHubCopilotDeviceFlow` and
 `TestGitHubCopilotCredentialExtraFieldsMatchTheReference` gained the classifier
 list, the empty device fields and the `proxy-ep` fall-through.
+
+### D627
+
+**A container's cache compares children by identity, and treats an incomparable one as changed.**
+
+Reference: pi v1.7.0 (`fb0fe823`) `tui.ts` compares components with `===`, which
+is JavaScript object identity and total for every value.
+
+`Container.Render` reuses its cached frame by comparing each child with the one
+the cache was built from. That comparison was a bare Go interface `==`, which
+panics when the dynamic type is not comparable. The transcript's
+`preparedFrameLines` is exactly that: a `[]string` with a value receiver, added
+as a child by `toolframes.go`. Any `Container` holding it panicked on its second
+render, with or without `SkipUnchangedChildren`. Two other places already guard
+this: `sameComponent` for `RemoveChild` (an `a == b` under a `recover`) and
+`renderCached` in `layout.go`, which renders an incomparable component uncached
+rather than crash the frame. The container's own cache was the one path left.
+
+`firstChangedChild` and `allChildrenReusable` now share one `recover` for the
+whole walk and read a panic as "this child changed", so the frame is rebuilt and
+correct. Measured, the guard is free: a warm render of 100 children is 1011 to
+1023 ns before and after, 0 allocations, because a `defer`/`recover` that never
+fires costs nothing measurable. The obvious alternative, a per-child
+`reflect.TypeOf(child).Comparable()`, was rejected on measurement: 1.01 us to
+1.29 us on the same frame, 28% slower on the hottest render path, for a panic
+that only a slice-backed child triggers.
+
+`Test:` `TestContainerRendersASliceBackedChild`.

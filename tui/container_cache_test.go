@@ -140,3 +140,38 @@ func TestContainerRenderDetectsInPlaceChildChange(t *testing.T) {
 		t.Fatalf("outer returned stale lines after an in-place child change: %q", got)
 	}
 }
+
+// zzSliceChild is a slice-backed Component: its dynamic type is not comparable,
+// so a Go interface == panics. The reference compares children by JavaScript
+// object identity, which is total. The transcript's preparedFrameLines is such a
+// component, and layout.go already renders those uncached for this reason.
+type sliceBackedChild []string
+
+func (child sliceBackedChild) Render(int) []string { return child }
+func (sliceBackedChild) Invalidate()               {}
+
+// TestContainerRendersASliceBackedChild: Container.Render's cache compared
+// cached and current children with a bare interface ==, which panics when the
+// child is slice-backed, so a Container holding one could not render twice
+// (D627). The comparison now recovers once per walk and treats the child as
+// changed, and a later replacement is still picked up.
+func TestContainerRendersASliceBackedChild(t *testing.T) {
+	for _, skip := range []bool{false, true} {
+		box := &Container{SkipUnchangedChildren: skip}
+		box.AddChild(sliceBackedChild{"a"})
+		// Render returns the container's own cache backing array, which the next
+		// frame rewrites, so each frame is copied before it is compared.
+		first := append([]string(nil), box.Render(10)...)
+		BumpContentRevision()
+		second := append([]string(nil), box.Render(10)...)
+		box.Children[0] = sliceBackedChild{"b"}
+		BumpContentRevision()
+		third := append([]string(nil), box.Render(10)...)
+		if len(first) != 1 || first[0] != "a" || len(second) != 1 || second[0] != "a" {
+			t.Fatalf("skip=%v rendered %q then %q, want [a] [a]", skip, first, second)
+		}
+		if len(third) != 1 || third[0] != "b" {
+			t.Fatalf("skip=%v replacement rendered %q, want [b]", skip, third)
+		}
+	}
+}

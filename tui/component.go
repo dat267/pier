@@ -686,13 +686,30 @@ func (c *Container) allChildrenReusable(width int) bool {
 		return false
 	}
 
+	// A slice-backed child makes the identity compare panic; treat that as "not
+	// reusable" so the walk renders it, with one recover for the whole loop
+	// (D627).
+	incomparable := false
 	allReusable := true
-	for index, child := range c.Children {
-		version, hasVersion, reusable := c.childCacheState(index, child)
-		c.childVersions[index], c.childHasVersion[index], c.childReusable[index] = version, hasVersion, reusable
-		if !reusable {
-			allReusable = false
+	func() {
+		defer func() {
+			if recover() != nil {
+				incomparable = true
+			}
+		}()
+		for index, child := range c.Children {
+			version, hasVersion, reusable := c.childCacheState(index, child)
+			c.childVersions[index], c.childHasVersion[index], c.childReusable[index] = version, hasVersion, reusable
+			if !reusable {
+				allReusable = false
+			}
 		}
+	}()
+	if incomparable {
+		for index := range c.Children {
+			c.childReusable[index] = false
+		}
+		return false
 	}
 	return allReusable
 }
@@ -717,10 +734,25 @@ func (c *Container) childCacheState(index int, child Component) (version uint64,
 // the cached pass, or -1 when cacheLines still describes every child. It uses
 // the revisions the render loop already read (childVersions/childHasVersion)
 // rather than dispatching RenderVersion a second time.
-func (c *Container) firstChangedChild(width int) int {
+func (c *Container) firstChangedChild(width int) (first int) {
 	if c.cacheLines == nil || c.cacheWidth != width || len(c.cacheChildren) != len(c.childRenders) || len(c.cacheChildVersions) != len(c.childRenders) {
 		return 0
 	}
+	// A slice-backed child (the transcript's preparedFrameLines is one) makes a
+	// Go interface compare panic, where the reference's object-identity compare
+	// is total. One recover covers the whole walk, since a per-element guard
+	// costs more than the walk itself (D627).
+	defer func() {
+		if recover() != nil {
+			first = 0
+		}
+	}()
+	return c.firstChangedChildLocked(width)
+}
+
+// firstChangedChildLocked is firstChangedChild's walk. A panic from comparing a
+// slice-backed child escapes to its caller, which turns it into "changed".
+func (c *Container) firstChangedChildLocked(width int) int {
 	for index, cached := range c.cacheChildren {
 		lines := c.childRenders[index]
 		// A replaced child can share a revision with the one it replaced (both
