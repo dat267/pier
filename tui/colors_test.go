@@ -173,6 +173,26 @@ func TestTerminalDetectsTrueColor(t *testing.T) {
 	if !terminalDetectsTrueColor(func(string) string { return "" }, true) {
 		t.Fatal("Windows console should enable truecolor")
 	}
+	// Upstream lowercases every variable with `?.toLowerCase()`, the full
+	// JavaScript mapping. U+0130 (LATIN CAPITAL LETTER I WITH DOT ABOVE) maps to
+	// "i" plus COMBINING DOT ABOVE, not to a bare "i", so "\u0130TERM.APP" no
+	// longer matches the iTerm keyword. strings.ToLower folds it to "iterm.app"
+	// and the term was detected as iTerm (D633). The Kelvin sign is the other
+	// direction: JavaScript folds U+212A to "k", so it still matches kitty.
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		want bool
+	}{
+		{"U+0130 iTerm must not match", map[string]string{"TERM_PROGRAM": "\u0130TERM.APP"}, false},
+		{"U+0130 iTerm lowercase form must not match", map[string]string{"TERM_PROGRAM": "\u0130term.app"}, false},
+		{"U+0130 Jediterm must not match", map[string]string{"TERMINAL_EMULATOR": "\u0130TerBrains-JediTerm"}, false},
+		{"Kelvin sign kitty still matches", map[string]string{"TERM_PROGRAM": "\u212AITTY"}, true},
+	} {
+		if got := terminalDetectsTrueColor(func(key string) string { return tc.env[key] }, false); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
 }
 
 func TestStyleTextClosesInReverseOrder(t *testing.T) {

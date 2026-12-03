@@ -404,10 +404,14 @@ func terminalDetectsTrueColor(env func(string) string, windowsConsole bool) bool
 	if env == nil {
 		return false
 	}
-	termProgram := strings.ToLower(env("TERM_PROGRAM"))
-	terminalEmulator := strings.ToLower(env("TERMINAL_EMULATOR"))
-	term := strings.ToLower(env("TERM"))
-	colorTerm := strings.ToLower(env("COLORTERM"))
+	// Upstream lowercases with `?.toLowerCase()`, the full JavaScript mapping, so
+	// U+0130 becomes "i" plus a combining dot and matches no ASCII keyword (D633).
+	// strings.ToLower folds it to a bare "i" and would read "\u0130TERM.APP" as
+	// iTerm. coding/terminalcaps.go carries the same mapping (D603).
+	termProgram := ai.JSLower(env("TERM_PROGRAM"))
+	terminalEmulator := ai.JSLower(env("TERMINAL_EMULATOR"))
+	term := ai.JSLower(env("TERM"))
+	colorTerm := ai.JSLower(env("COLORTERM"))
 	hint := colorTerm == "truecolor" || colorTerm == "24bit" || strings.HasSuffix(term, "-direct")
 
 	if env("TMUX") != "" || strings.HasPrefix(term, "tmux") || strings.HasPrefix(term, "screen") {

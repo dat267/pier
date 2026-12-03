@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D632)
+# Deliberate divergences from pi (D1–D633)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12025,3 +12025,34 @@ falls back exactly as before.
 `Test:` `TestRetryDelayParsesHTTPDateFormsLikeDateParse`, with a date-form row in
 `TestCodexRetryAfterAcceptsJavaScriptNumberForms` and in
 `TestCopilotRetryAfterUsesJavaScriptParseFloat`.
+
+### D633
+
+**A terminal variable is lowercased with the JavaScript mapping, not
+`strings.ToLower`.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `tui/src/terminal-image.ts`:
+
+```ts
+const termProgram = process.env.TERM_PROGRAM?.toLowerCase() || "";
+const terminalEmulator = process.env.TERMINAL_EMULATOR?.toLowerCase() || "";
+const term = process.env.TERM?.toLowerCase() || "";
+const colorTerm = process.env.COLORTERM?.toLowerCase() || "";
+```
+
+`String.prototype.toLowerCase` is the full Unicode mapping. U+0130 (LATIN
+CAPITAL LETTER I WITH DOT ABOVE) maps to `"i"` followed by COMBINING DOT ABOVE,
+so `"\u0130TERM.APP"` lowercases to `"i\u0307term.app"` and matches no ASCII
+keyword. Go's `strings.ToLower` uses the simple mapping, which folds U+0130 to a
+bare `"i"`, so the port read that value as `iterm.app` and reported truecolor for
+a terminal that upstream does not recognize.
+
+`TerminalDetectsTrueColor` now uses `ai.JSLower` for all four variables, the same
+mapping `coding/terminalcaps.go` already used after D603. The two implementations
+are twins whose truecolor results must agree, and they do on 10,368 environment
+combinations including the U+0130 and Kelvin-sign forms.
+
+The Kelvin sign is the other direction and still matches: JavaScript folds
+U+212A to `"k"`, so `"\u212AITTY"` is kitty in both.
+
+`Test:` `TestTerminalDetectsTrueColor`.
