@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D602)
+# Deliberate divergences from pi (D1–D603)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -10997,3 +10997,37 @@ and 0 after. The earlier `TestResolveCLIColorsMatchesTheReference` golden passes
 against the corrected fixture.
 
 `Test:` `TestResolveCLIColorsHonoursTheVendoredSupportsColor`.
+
+### D603
+
+**Terminal capability keywords are matched after the full JavaScript case mapping.**
+
+Reference: pi v1.7.0 (`fb0fe823`) `packages/tui/src/terminal-image.ts`
+`detectCapabilitiesFromEnvironment` lowercases each variable with
+`process.env.TERM_PROGRAM?.toLowerCase() || ""` and compares the result against
+ASCII keywords (`"ghostty"`, `"iterm.app"`, `"jetbrains-jediterm"`, the `"tmux"`/
+`"screen"`/`"alacritty"` prefixes). `detectCapabilities` does the same for
+`PI_IMAGE_PROTOCOL`. `coding/terminalcaps.go` used `strings.ToLower`, which is the
+simple one-to-one mapping.
+
+The two differ on exactly one code point: U+0130 (capital I with dot above) lowers
+to `i` U+0307 (combining dot) in JavaScript and to plain `i` in Go, out of 1,488
+mappings where the two disagree at all. So upstream never matches
+`TERM_PROGRAM=\u0130TERM.APP` against `iterm.app`, because the lowered string is
+`i\u0307term.app`, while the port folded it to `iterm.app` and switched on the
+iTerm2 image protocol, truecolor and hyperlinks for a terminal that is not iTerm.
+The same fold reached `TERMINAL_EMULATOR=JETBRA\u0130NS-JEDITERM`. Upstream
+accepts the already-decomposed `i\u0307term.app` (it is the lowered form), so this
+is not a reject-the-weird-input rule but a different answer for the same input.
+
+The port now uses `ai.JSLower`, the shared full-mapping helper added for the same
+class in D597, for all four variables and for `PI_IMAGE_PROTOCOL`.
+
+Verified against the pinned TypeScript run directly: 40,025 cases over seeded
+combinations of the 18 variables this decision reads, both TTY-independent
+branches and the linux/win32 platform split, plus a sweep that puts the dotted I
+in each of the five variables. 1 mismatch before the change (the
+`\u0130TERM.APP` case, which the reference leaves at the unknown-terminal default),
+0 after.
+
+`Test:` `TestDetectTerminalCapabilities`.

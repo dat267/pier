@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/tui"
 )
 
@@ -32,10 +33,14 @@ func detectTerminalCapabilities(env func(string) string, platform string, tmuxFo
 	if env == nil {
 		env = os.Getenv
 	}
-	termProgram := strings.ToLower(env("TERM_PROGRAM"))
-	terminalEmulator := strings.ToLower(env("TERMINAL_EMULATOR"))
-	term := strings.ToLower(env("TERM"))
-	colorTerm := strings.ToLower(env("COLORTERM"))
+	// Upstream lowercases with `?.toLowerCase()`, the full JavaScript mapping, so
+	// U+0130 becomes "i" plus a combining dot and matches no ASCII keyword
+	// (D603). strings.ToLower folds it to a bare "i" and would recognise
+	// "\u0130TERM.APP" as iTerm.
+	termProgram := ai.JSLower(env("TERM_PROGRAM"))
+	terminalEmulator := ai.JSLower(env("TERMINAL_EMULATOR"))
+	term := ai.JSLower(env("TERM"))
+	colorTerm := ai.JSLower(env("COLORTERM"))
 	hasTrueColorHint := colorTerm == "truecolor" || colorTerm == "24bit" || strings.HasSuffix(term, "-direct")
 	isWindowsConsole := platform == "windows"
 
@@ -128,9 +133,11 @@ func DetectTerminalCapabilities(env func(string) string, platform string, tmuxFo
 	}
 
 	images := detected.images
-	switch strings.ToLower(env("PI_IMAGE_PROTOCOL")) {
+	// `process.env.PI_IMAGE_PROTOCOL?.toLowerCase()` in upstream: the same full
+	// mapping as the keywords above (D603).
+	switch imageProtocol := ai.JSLower(env("PI_IMAGE_PROTOCOL")); imageProtocol {
 	case "kitty", "iterm2":
-		images = strings.ToLower(env("PI_IMAGE_PROTOCOL"))
+		images = imageProtocol
 	case "none", "0":
 		images = ""
 	}

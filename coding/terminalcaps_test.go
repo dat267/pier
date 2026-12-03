@@ -145,6 +145,18 @@ func TestDetectTerminalCapabilities(t *testing.T) {
 			env:        map[string]string{"KITTY_WINDOW_ID": "1", "PI_TRUE_COLOR": "0"},
 			wantImages: "kitty", wantTrue: false, wantLinks: true,
 		},
+		{
+			// A keyword is matched after `?.toLowerCase()`, the FULL JavaScript
+			// mapping (D603). U+0130 lowers to "i" plus a combining dot there, so
+			// it never equals "iterm.app"; strings.ToLower folds it to plain "i"
+			// and wrongly recognises the terminal.
+			name: "dotted capital I is not iterm",
+			env:  map[string]string{"TERM_PROGRAM": "\u0130TERM.APP"},
+		},
+		{
+			name: "dotted capital I is not jediterm",
+			env:  map[string]string{"TERMINAL_EMULATOR": "JETBRA\u0130NS-JEDITERM"},
+		},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			platform := cmp.Or(testCase.platform, "linux")
