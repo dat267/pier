@@ -138,6 +138,13 @@ func (a *App) importSessionWork(manager *coding.SessionManager, inputPath string
 			return nil, err
 		}
 		if err := coding.AssertSessionCwdExists(sessionManager, a.options.Cwd); err != nil {
+			// The import did not happen; drop the copy so a retry with a cwd
+			// override or a fork leaves no stray file (upstream importFromJsonl
+			// rmSyncs its destination here). A file that was already stored is
+			// the user's own, so it stays.
+			if !alreadyStored {
+				_ = os.Remove(destination)
+			}
 			return nil, err
 		}
 		return warmSessionProjection(sessionManager), nil

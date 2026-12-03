@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D655)
+# Deliberate divergences from pi (D1–D656)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12445,3 +12445,27 @@ array lost the only diagnostic the user gets for an unexpected response.
 matching `JSON.stringify(null)`). Callers that only read fields are unchanged.
 
 Tests: `TestMetaInvalidDeviceResponsePrintsTheParsedBody`.
+
+### D656
+
+**A failed import removes the copy it made, so no stray session is left behind.**
+
+Reference: pi v1.7.0 (`fb0fe823`),
+`packages/coding-agent/src/core/agent-session-runtime.ts` `importFromJsonl`:
+after copying the file into the session directory it opens the copy and calls
+`assertSessionCwdExists`, and its `catch` does
+`if (!sourceAlreadyStored) rmSync(destinationPath, { force: true })` with the
+comment "drop the copy so a retry with a cwd override or a fork leaves no stray
+file".
+
+The port copied, opened, and then returned the cwd error without removing the
+copy, so a session whose stored cwd no longer exists left a fresh JSONL file in
+the user's session directory that nothing would ever open. `/import` retries then
+took a numbered name (`name-1.jsonl`) where the reference reuses `name.jsonl`,
+and the stray file appeared in the session list.
+
+`importSessionWork` now removes the copy on that error, and only when it created
+it: a source that was already stored in this session directory is the user's own
+file and stays.
+
+Tests: `TestImportCwdFailureRemovesTheCopy`.

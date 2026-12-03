@@ -190,8 +190,9 @@ func TestImportCommandMissingCwdPrompt(t *testing.T) {
 			t.Errorf("no import status: %q", transcriptTexts(app))
 		}
 		// The imported session lives in this project's session directory. Its name
-		// is not pinned: the first attempt copies before it fails the cwd check, so
-		// the retry takes a numbered name — upstream leaves that copy behind too.
+		// is not pinned: the failed first attempt removes its copy (upstream
+		// importFromJsonl rmSyncs it), so the retry starts from the unnumbered name
+		// again; the assertion only says the file is derived from the source.
 		imported := app.sessionMgr.GetSessionFile()
 		if filepath.Dir(imported) != sessionDir {
 			t.Errorf("session file = %q, want a copy in %q", imported, sessionDir)
@@ -298,5 +299,39 @@ func TestImportMissingFileReportsAnErrorWithoutExiting(t *testing.T) {
 	want := "Failed to import session: File not found: " + missing
 	if errorsShown[len(errorsShown)-1] != want {
 		t.Fatalf("error = %q, want %q", errorsShown[len(errorsShown)-1], want)
+	}
+}
+
+// D656: upstream importFromJsonl removes the copy when assertSessionCwdExists
+// fails ("drop the copy so a retry with a cwd override or a fork leaves no stray
+// file"). The port returned the error and left the copy in the session list.
+func TestImportCwdFailureRemovesTheCopy(t *testing.T) {
+	app, cleanup := newTestApp(t)
+	defer cleanup()
+	sessionDir := withSessionDir(t, app)
+
+	gone := t.TempDir()
+	source := writeImportableSession(t, gone)
+	if err := os.RemoveAll(gone); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	app.importFromJSONLAsync(context.Background(), source, "", func(_ *SessionSwitchResult, err error) {
+		done <- err
+	})
+	if err := <-done; err == nil {
+		t.Fatal("import of a session whose cwd is gone reported no error")
+	}
+	entries, err := os.ReadDir(sessionDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		names := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			names = append(names, entry.Name())
+		}
+		t.Fatalf("failed import left %v in the session dir; upstream removes the copy", names)
 	}
 }
