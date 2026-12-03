@@ -374,6 +374,73 @@ func TestStdioTransportExplicitZeroMessageLimit(t *testing.T) {
 	}
 }
 
+// TestStdioHandleStdoutScalesLinearly pins the framing scan to upstream's
+// shape. JsonRpcLineReader.readStdout walks the arriving chunk with a `start`
+// offset and never copies the remainder, so one chunk holding many messages
+// costs one pass. The port rescanned from the front and re-appended the whole
+// tail per line, which is quadratic: 32,000 messages in one chunk spent 622 ms
+// just moving bytes, against 2.6 ms for 2,000. A server that answers a burst in
+// one write blocked the reader goroutine and every message behind it (D634).
+func TestStdioHandleStdoutScalesLinearly(t *testing.T) {
+	count := func(n int) time.Duration {
+		line := "{\"jsonrpc\":\"2.0\",\"method\":\"ping\"}\n"
+		chunk := []byte(strings.Repeat(line, n))
+		transport := NewStdioTransport(StdioTransportOptions{})
+		seen := 0
+		transport.OnMessage(func(Message) { seen++ })
+		transport.OnError(func(err error) { t.Errorf("unexpected error: %v", err) })
+		start := time.Now()
+		transport.handleStdout(chunk)
+		if seen != n {
+			t.Fatalf("%d messages: decoded %d", n, seen)
+		}
+		return time.Since(start)
+	}
+	// Warm up, then compare 16x the work. Linear framing stays near 16x; the
+	// quadratic reslice measured 78x here against 16x of work, because the copy
+	// volume grows with the square of the line count.
+	count(2000)
+	small := count(2000)
+	large := count(32000)
+	if small <= 0 {
+		small = time.Nanosecond
+	}
+	if ratio := float64(large) / float64(small); ratio > 40 {
+		t.Fatalf("32000 messages took %.1fx the 2000-message time (%v vs %v); the scan is quadratic", ratio, large, small)
+	}
+}
+
+// TestStdioHandleStdoutSurvivesAReentrantClose pins the framing loop against a
+// listener that closes the transport from inside its own callback, which
+// watchExit's comment names as the reason Close must not wait for the readers.
+// finishClose nils stdoutBuffer, so a scan that indexed t.stdoutBuffer across an
+// unlocked callback would slice a nil-or-short buffer and panic (D634).
+func TestStdioHandleStdoutSurvivesAReentrantClose(t *testing.T) {
+	transport := NewStdioTransport(StdioTransportOptions{
+		Command: os.Args[0],
+		Env:     map[string]string{"PIER_MCP_UTF8_HELPER": "wait"},
+		Stderr:  "pipe",
+	})
+	t.Cleanup(func() { _ = transport.Close(context.Background()) })
+	if err := transport.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	closed := false
+	transport.OnMessage(func(Message) {
+		if !closed {
+			closed = true
+			_ = transport.Close(context.Background())
+		}
+	})
+	// Two messages in one chunk: the second is still pending when the callback
+	// closes and clears the buffer.
+	chunk := []byte("{\"jsonrpc\":\"2.0\",\"method\":\"a\"}\n{\"jsonrpc\":\"2.0\",\"method\":\"b\"}\n")
+	transport.handleStdout(chunk)
+	if !closed {
+		t.Fatal("the listener never ran")
+	}
+}
+
 // pi v1.4.0 (4a080252), packages/mcp/src/transports/stdio.ts send checks
 // this.child?.stdin and throws McpConnectionClosedError after the child's close
 // handler clears this.child, even if close() was never explicitly requested.

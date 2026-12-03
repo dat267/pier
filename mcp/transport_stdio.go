@@ -275,20 +275,29 @@ func (t *StdioTransport) handleStdout(chunk []byte) {
 		maxMessageBytes = DefaultMaxMessageBytes
 	}
 	var overflow bool
+	// Walk the buffer with a read offset and compact it once at the end, the way
+	// lines.ts tracks `start` and never copies the remainder per line. Removing
+	// each consumed line with `append(buf[:0], buf[n+1:]...)` memmoved the whole
+	// tail for every message, which is quadratic in a chunk holding a burst: 32,000
+	// messages spent 622 ms moving bytes (D634).
 	t.mu.Lock()
-	t.stdoutBuffer = append(t.stdoutBuffer, chunk...)
+	// A callback delivered by emitLine can synchronously call Close, which nils
+	// stdoutBuffer (watchExit's comment names that re-entry), so this frame owns
+	// the buffer locally instead of indexing t.stdoutBuffer across an unlock.
+	buffer := append(t.stdoutBuffer, chunk...)
+	consumed := 0
 	for {
-		newline := bytes.IndexByte(t.stdoutBuffer, '\n')
+		newline := bytes.IndexByte(buffer[consumed:], '\n')
 		if newline < 0 {
-			if int64(len(t.stdoutBuffer)) > maxMessageBytes {
-				t.stdoutBuffer = t.stdoutBuffer[:0]
+			if int64(len(buffer)-consumed) > maxMessageBytes {
+				consumed = len(buffer)
 				overflow = true
 			}
 			break
 		}
-		line := t.stdoutBuffer[:newline]
+		line := buffer[consumed : consumed+newline]
+		consumed += newline + 1
 		if int64(len(line)) > maxMessageBytes {
-			t.stdoutBuffer = append(t.stdoutBuffer[:0], t.stdoutBuffer[newline+1:]...)
 			t.mu.Unlock()
 			t.emitError(fmt.Errorf("MCP stdio message exceeds %d bytes", maxMessageBytes))
 			t.mu.Lock()
@@ -297,11 +306,12 @@ func (t *StdioTransport) handleStdout(chunk []byte) {
 		// stdio.ts decodes with Buffer.toString("utf8"), replacing malformed
 		// bytes; Go keeps them raw unless converted.
 		text := strings.TrimSuffix(decodeUTF8(line), "\r")
-		t.stdoutBuffer = append(t.stdoutBuffer[:0], t.stdoutBuffer[newline+1:]...)
 		t.mu.Unlock()
 		t.emitLine(text)
 		t.mu.Lock()
 	}
+	// Re-derive the tail from the local buffer, which the callbacks cannot see.
+	t.stdoutBuffer = append(t.stdoutBuffer[:0], buffer[consumed:]...)
 	t.mu.Unlock()
 	if overflow {
 		t.emitError(fmt.Errorf("MCP stdio message exceeds %d bytes", maxMessageBytes))

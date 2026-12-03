@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D633)
+# Deliberate divergences from pi (D1–D634)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12056,3 +12056,45 @@ The Kelvin sign is the other direction and still matches: JavaScript folds
 U+212A to `"k"`, so `"\u212AITTY"` is kitty in both.
 
 `Test:` `TestTerminalDetectsTrueColor`.
+
+### D634
+
+**The stdio framing scan walks its buffer with an offset, and owns the buffer
+locally across a callback.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `mcp/src/transports/lines.ts`
+`JsonRpcLineReader.readStdout`:
+
+```js
+let start = 0;
+while (true) {
+	const newline = data.indexOf(0x0a, start);
+	...
+	let line = data.subarray(start, newline);
+	...
+	start = newline + 1;
+```
+
+It scans the incoming chunk with a `start` offset and never copies the
+remainder, so one chunk holding many messages costs one pass.
+
+The port removed each consumed line with
+`t.stdoutBuffer = append(t.stdoutBuffer[:0], t.stdoutBuffer[newline+1:]...)`,
+which memmoves the whole remaining tail for every message. That is quadratic in
+the number of messages a single chunk carries: 32,000 small messages in one
+chunk spent 622 ms moving bytes alone, against 2.6 ms for 2,000. A server that
+answers a burst in one write blocks the reader goroutine, and every message
+behind it, for that long. The scan now tracks a consumed offset and compacts
+once at the end: 32,000 messages went from 633 ms to 128 ms, and 8x the work
+costs 6.0x the time where it cost 20.4x before.
+
+The first version of that change indexed `t.stdoutBuffer` across the unlock
+that delivers a message, and a listener that synchronously calls `Close`
+(the re-entry `watchExit` names) nils the buffer through `finishClose`, so the
+compaction sliced out of range and panicked. The loop now takes the buffer
+locally in `buffer` and re-derives the tail from it, so no offset outlives a
+callback. `TestStdioHandleStdoutSurvivesAReentrantClose` covers that and fails
+with a slice-bounds panic against the intermediate version.
+
+`Test:` `TestStdioHandleStdoutScalesLinearly` and
+`TestStdioHandleStdoutSurvivesAReentrantClose`.
