@@ -316,3 +316,46 @@ func TestBackgroundQueryTimeoutReplyRace(t *testing.T) {
 		}
 	})
 }
+
+// D669: a timed-out background query leaves the queue, so the next query is not
+// settled by a stale waiter's reply.
+// The reference has no blocking query; this is pier's own helper (D307), and it
+// must still pair replies with the query that asked for them. A waiter whose
+// timeout expired is dead: keeping it in the queue handed the next query's reply
+// to it, so that query returned ok=false and left a waiter behind in turn, which
+// offset every later query by one.
+func TestTimedOutBackgroundQueryLeavesTheQueue(t *testing.T) {
+	terminal := &fakeTerminal{width: 80, height: 24}
+	q := &terminalQueries{}
+
+	// The first query times out with no reply at all.
+	if _, ok := q.QueryBackground(terminal, 1); ok {
+		t.Fatal("a query with no reply should time out")
+	}
+	q.colorMu.Lock()
+	stale := len(q.pendingOSC11Queries)
+	q.colorMu.Unlock()
+	if stale != 0 {
+		t.Fatalf("a timed-out query left %d waiter(s) in the queue", stale)
+	}
+
+	// The next query must be settled by the reply that follows it, not by the
+	// stale waiter.
+	go func() {
+		time.Sleep(2 * time.Millisecond)
+		q.ConsumeInput("\x1b]11;rgb:ffff/ffff/ffff\x07")
+	}()
+	color, ok := q.QueryBackground(terminal, 2000)
+	if !ok {
+		t.Fatal("the second query was not settled by its own reply")
+	}
+	if color.R != 255 || color.G != 255 || color.B != 255 {
+		t.Fatalf("color = %+v, want 255,255,255", color)
+	}
+	q.colorMu.Lock()
+	leftover := len(q.pendingOSC11Queries)
+	q.colorMu.Unlock()
+	if leftover != 0 {
+		t.Fatalf("%d waiter(s) left after both queries completed", leftover)
+	}
+}

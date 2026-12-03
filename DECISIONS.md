@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D668)
+# Deliberate divergences from pi (D1–D669)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12734,3 +12734,24 @@ branch now requires a non-empty value, and an empty optional workspace or servic
 account id is omitted rather than recorded.
 
 Test: `TestAnthropicAPIKeyAuthRequiresNonEmptyFederationIDs`.
+
+### D669
+
+**A background query that timed out leaves the waiter queue, so the next query is
+settled by its own reply.**
+
+Reference: pi v1.7.0 (fb0fe823), `packages/tui/src/tui.ts`
+`consumeTerminalColorResponse` pairs replies with
+`pendingTerminalColorQueries[0]`. Pinned pi has no blocking OSC 11 query at all;
+`QueryBackground` is pier's own helper (D307), reached from `tui/render.go`. It
+still has to keep that pairing honest.
+
+On timeout the query set its `settled` flag but stayed in
+`pendingOSC11Queries`, so the next reply was dequeued to a waiter that had
+already given up and discarded. The query that was actually listening then never
+settled: it returned `ok=false` with a zero colour and left its own entry behind
+in turn, so every query after one silent timeout was offset by one. Two fixes:
+the timeout removes its own waiter, and the reply path skips an expired waiter
+before pairing.
+
+Test: `TestTimedOutBackgroundQueryLeavesTheQueue`.

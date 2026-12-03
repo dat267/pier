@@ -169,11 +169,26 @@ func (q *terminalQueries) QueryBackground(writer terminalQueryWriter, timeoutMS 
 	case result := <-query.result:
 		return result.color, result.ok
 	case <-timer.C:
+		// Drop the dead waiter: leaving it in the queue let a later reply be
+		// handed to it and discarded, so the query that asked for that reply
+		// never settled and the queue stayed one entry ahead of the terminal
+		// (D669).
 		q.colorMu.Lock()
 		query.settled = true
+		q.pendingOSC11Queries = removeBackgroundQuery(q.pendingOSC11Queries, query)
 		q.colorMu.Unlock()
 		return RgbColor{}, false
 	}
+}
+
+// removeBackgroundQuery unlinks a dead waiter. The caller holds colorMu.
+func removeBackgroundQuery(queue []*pendingOSC11Query, query *pendingOSC11Query) []*pendingOSC11Query {
+	for index, entry := range queue {
+		if entry == query {
+			return slices.Delete(queue, index, index+1)
+		}
+	}
+	return queue
 }
 
 // TerminalColorWait blocks until a color query started by BeginTerminalColors
@@ -450,10 +465,16 @@ func (q *terminalQueries) resolveBackgroundResponse(data string) {
 	q.colorMu.Lock()
 	if q.pendingOSC11Replies > 0 {
 		q.pendingOSC11Replies--
+		// Skip waiters whose timeout already expired, so a reply always reaches
+		// the query that is still listening (D669).
 		var query *pendingOSC11Query
-		if len(q.pendingOSC11Queries) > 0 {
-			query = q.pendingOSC11Queries[0]
+		for len(q.pendingOSC11Queries) > 0 {
+			head := q.pendingOSC11Queries[0]
 			q.pendingOSC11Queries = q.pendingOSC11Queries[1:]
+			if !head.settled {
+				query = head
+				break
+			}
 		}
 		if query != nil && !query.settled {
 			query.settled = true
