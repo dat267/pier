@@ -400,8 +400,11 @@ func (c *InteractiveThemeController) Dispose() {
 	}
 }
 
-// GetTerminalTheme returns the detected terminal theme.
-func (c *InteractiveThemeController) GetTerminalTheme() TerminalTheme { return c.terminalTheme }
+// GetTerminalTheme returns the terminal's current light/dark classification.
+// The reference returns the module-level getTerminalTheme(), so a reply that
+// arrived through a path this controller does not drive (the standalone OSC 11
+// listener) is still visible (D670).
+func (c *InteractiveThemeController) GetTerminalTheme() TerminalTheme { return getTerminalTheme() }
 
 // ActiveThemeName returns the active theme name.
 func (c *InteractiveThemeController) ActiveThemeName() string { return c.activeThemeName }

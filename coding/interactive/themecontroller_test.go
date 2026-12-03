@@ -1,6 +1,7 @@
 package interactive
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -303,12 +304,15 @@ func TestThemeControllerUsesSystemThemeWhenUnset(t *testing.T) {
 	SetRegisteredThemes(nil)
 	ui := &fakeThemeUI{}
 	settings := &fakeThemeSettings{}
-	env := map[string]string{"COLORFGBG": "0;15"}
+	// GetTerminalTheme reads the process environment, as upstream's
+	// getTerminalTheme() reads process.env (D670), so set COLORFGBG there rather
+	// than only through the constructor's detection seam.
+	t.Setenv("COLORFGBG", "0;15")
 	controller := NewInteractiveThemeController(ThemeControllerOptions{
 		UI:                 ui,
 		GetSettingsManager: func() ThemeSettings { return settings },
 		TimeoutMS:          1,
-		Env:                func(key string) string { return env[key] },
+		Env:                func(key string) string { return os.Getenv(key) },
 	})
 	if controller.GetTerminalTheme() != TerminalThemeLight {
 		t.Fatalf("terminal theme = %q", controller.GetTerminalTheme())
@@ -551,5 +555,44 @@ func TestThemeControllerDoesNotProbeWithoutAutoSync(t *testing.T) {
 	ui.mu.Unlock()
 	if probes != 0 {
 		t.Fatalf("probed with auto-sync off: %d", probes)
+	}
+}
+
+// D670: GetTerminalTheme reports the terminal's current classification, not the
+// value it had when the controller was built.
+// Reference: pi v1.7.0 (fb0fe823) theme-controller.ts:165 `getTerminalTheme()`
+// returns the module-level `getTerminalTheme()`, so every caller sees the scheme
+// the terminal most recently reported. The port cached a field that only the
+// auto-theme paths refreshed, so an OSC 11 background reply (which the
+// standalone listener applies without touching the cache) left the settings
+// selector's Theme submenu highlighting the wrong automatic theme.
+func TestGetTerminalThemeFollowsTheTerminalReport(t *testing.T) {
+	InitTheme("dark", false)
+	t.Cleanup(func() {
+		SetSystemTerminalColors(tui.TerminalColors{})
+		MarkSystemTerminalColorsPending()
+		SetSystemTerminalColorScheme(nil)
+		InitTheme("dark", false)
+	})
+	SetSystemTerminalColorScheme(nil)
+	MarkSystemTerminalColorsPending()
+
+	ui := &fakeThemeUI{terminalColors: tui.TerminalColors{}}
+	controller := NewInteractiveThemeController(ThemeControllerOptions{
+		UI: ui, InitialThemeSetting: new("dark"), Env: func(string) string { return "" },
+	})
+	if controller.GetTerminalTheme() != TerminalThemeDark {
+		t.Fatalf("initial = %q", controller.GetTerminalTheme())
+	}
+
+	// The terminal reports a light background. This is the OSC 11 path: it
+	// stores the colour but does not go through the controller at all.
+	SetSystemTerminalBackgroundColor(tui.RgbColor{R: 250, G: 250, B: 250})
+
+	if got, want := controller.GetTerminalTheme(), getTerminalTheme(); got != want {
+		t.Fatalf("GetTerminalTheme() = %q, but the terminal now reports %q", got, want)
+	}
+	if got := controller.GetTerminalTheme(); got != TerminalThemeLight {
+		t.Fatalf("GetTerminalTheme() = %q, want light", got)
 	}
 }

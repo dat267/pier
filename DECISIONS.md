@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D669)
+# Deliberate divergences from pi (D1–D670)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12755,3 +12755,24 @@ the timeout removes its own waiter, and the reply path skips an expired waiter
 before pairing.
 
 Test: `TestTimedOutBackgroundQueryLeavesTheQueue`.
+
+### D670
+
+**`GetTerminalTheme` reports the terminal's current classification, not a value
+captured when the controller was built.**
+
+Reference: pi v1.7.0 (fb0fe823)
+`packages/coding-agent/src/modes/interactive/theme-controller.ts:165`
+`getTerminalTheme()` returns the module-level `getTerminalTheme()`, which
+`theme.ts:639` computes from the colours and scheme reported so far. Every
+caller therefore sees the latest report, whichever path delivered it.
+
+The port kept a `terminalTheme` field that only the auto-theme paths refreshed.
+The standalone OSC 11 listener stores a background colour without going through
+the controller, so after such a reply the field still held the startup value
+while the global had changed: `GetTerminalTheme()` returned `"dark"` while the
+terminal reported light. That value becomes `config.TerminalTheme`, which the
+settings selector uses to pick the active automatic theme, so the Theme submenu
+highlighted the wrong one. The method now reads the global, as upstream does.
+
+Test: `TestGetTerminalThemeFollowsTheTerminalReport`.
