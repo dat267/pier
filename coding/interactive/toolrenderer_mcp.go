@@ -182,7 +182,12 @@ func mcpArgumentEntries(args any) []mcpArgumentEntry {
 		if err := decoder.Decode(&value); err != nil {
 			return entries
 		}
-		keys = append(keys, key)
+		// A repeated key is one property, as in a parsed JS object: the last
+		// value wins at the first occurrence's position, so the key is recorded
+		// once (D678).
+		if _, seen := values[key]; !seen {
+			keys = append(keys, key)
+		}
 		values[key] = mcpArgumentEntry{key: key, value: mcpJSONStringify(value)}
 	}
 	for _, key := range jsnum.ObjectKeyOrder(keys) {

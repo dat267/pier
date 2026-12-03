@@ -56,6 +56,21 @@ func TestMcpToolCallShowsEveryArgument(t *testing.T) {
 	if want := `docs/search 2="two" 10="ten" uri="file:///tmp/x" server="docs" query="a" deep={"k":"v","j":1}`; ordered != want {
 		t.Errorf("call header =\n%s\nwant\n%s", ordered, want)
 	}
+
+	// D678: a key repeated in the call's JSON is one argument, not two.
+	// Reference: pi v1.7.0 (fb0fe823) core/tools/render-utils.ts
+	// formatToolCallWithArgs maps `Object.entries(args)`, and `args` reaches it
+	// through JSON.parse, whose object cannot hold a repeated key: the last value
+	// wins at the first key's position. Pier's decoder appended the key once per
+	// occurrence and looked the value up in a map, so `a` was emitted twice with
+	// the same (last) value.
+	duplicate := renderMcpCall(t, json.RawMessage(`{"b":"x","a":1,"a":2,"c":true}`), theme)
+	if want := `docs/search b="x" a=2 c=true`; duplicate != want {
+		t.Errorf("call header =\n%s\nwant\n%s", duplicate, want)
+	}
+	if got := strings.Count(duplicate, "a="); got != 1 {
+		t.Errorf("call header = %q, want the key %q once, got %d", duplicate, "a", got)
+	}
 }
 
 // Reference: the same renderers preview a result with

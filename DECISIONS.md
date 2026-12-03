@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D677)
+# Deliberate divergences from pi (D1–D678)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12957,3 +12957,24 @@ The index is now clamped, never reset, which is what the reference does. Without
 a query the behaviour is unchanged (the clamp was already the other branch).
 
 Test: `TestScopedModelsSelectorKeepsTheToggledRowSelected`.
+
+### D678
+
+**A key repeated in an MCP call's JSON is one argument, not two.**
+
+Reference: pi v1.7.0 (fb0fe823) `core/tools/render-utils.ts`
+`formatToolCallWithArgs` renders `Object.entries(args)`, and `args` reaches it
+through `JSON.parse`. A parsed JS object cannot hold a repeated key: the last
+value wins at the first key's position, so `{"b":"x","a":1,"a":2,"c":true}`
+renders `b="x" a=2 c=true`.
+
+The port decoded the call with `json.Decoder`, appended the key once per
+occurrence and looked the value up in a map, so the header emitted the same pair
+twice: `b="x" a=2 a=2 c=true`. The call's arguments are provider tool-call JSON,
+so a server that emits a duplicated key produced a header a user reads as two
+distinct arguments. The key is now recorded only on its first occurrence, which
+reproduces JS object semantics: the last value at the first position (verified
+against Node on nine shapes, including a nested object, an unknown-case
+neighbour, an empty key and repeated array-index keys).
+
+Test: `TestMcpToolCallShowsEveryArgument`.
