@@ -88,6 +88,11 @@ type FlowOptions struct {
 	// refreshing stored tokens, for example when the server asks for scopes
 	// the current grant lacks (a refresh keeps the old scope).
 	SkipRefresh bool
+	// AuthorizationRedirectURL is the redirect URI the authorization request
+	// used. With AuthorizationCode the exchange fails before sending the code
+	// when the flow would send another one (RFC 6749 section 4.1.3 requires the
+	// same; upstream authorizationRedirectUrl).
+	AuthorizationRedirectURL *string
 	// RefreshOnly limits the flow to refreshing the stored tokens: with no
 	// stored client information it returns ResultRedirect instead of
 	// registering a client or preparing an authorization request, so a pending
@@ -716,7 +721,8 @@ func runFlowWith(ctx context.Context, provider OAuthClientProvider, options Flow
 			return ResultRedirect, nil
 		}
 		if options.AuthorizationCode != "" {
-			return "", errors.New("OAuth client information is missing during code exchange")
+			return "", errors.New("OAuth client information is missing during code exchange: " +
+				"the authorization request's client was removed, or the client settings changed")
 		}
 		registered, err := RegisterClient(ctx, discovered.AuthorizationServerURL, RegisterClientOptions{
 			Metadata: metadata, ClientMetadata: provider.ClientMetadata(), Scope: scope, Fetch: fetch,
@@ -734,6 +740,13 @@ func runFlowWith(ctx context.Context, provider OAuthClientProvider, options Flow
 	redirectURL := provider.RedirectURL()
 	if clientDocument != nil {
 		redirectURL = clientDocument.RedirectURL
+	}
+	// Checked first: another redirect URI also explains a client that is
+	// missing for the exchange (flow.ts:388-395).
+	if options.AuthorizationCode != "" && options.AuthorizationRedirectURL != nil &&
+		redirectURL != *options.AuthorizationRedirectURL {
+		return "", fmt.Errorf("The code exchange would use the redirect URI %s, but the authorization request used %s",
+			redirectURL, *options.AuthorizationRedirectURL)
 	}
 	tokenOptions := TokenRequestOptions{
 		Metadata: metadata, ClientInformation: client, Resource: resource,

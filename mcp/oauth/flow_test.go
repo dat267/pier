@@ -1,6 +1,10 @@
 package oauth
 
 import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"testing"
 )
@@ -215,4 +219,136 @@ func TestWithScopeReturnsANewTokenRatherThanMutatingTheInput(t *testing.T) {
 	if again := withScope(input, &empty); again != input {
 		t.Fatal("withScope with an empty scope should return the input")
 	}
+}
+
+// pi v1.7.0 (fb0fe823) packages/mcp/src/oauth/flow.ts:390-404 checks the code
+// exchange's redirect URI before anything else, because another redirect URI
+// also explains a client that is missing for the exchange:
+//
+//	if (options.authorizationCode && options.authorizationRedirectUrl !== undefined) {
+//		if (redirectUrl !== options.authorizationRedirectUrl) {
+//			throw new Error(`The code exchange would use the redirect URI ${redirectUrl}, but the authorization request used ${options.authorizationRedirectUrl}`);
+//		}
+//	}
+//
+// RFC 6749 section 4.1.3 requires the exchange to send the redirect URI the
+// authorization request used. FlowOptions had no field for it, so pier silently
+// exchanged with whatever the provider's current redirect URI was. Running the
+// reference's authorizeMcp on the two redirect URIs below confirms both the
+// rejection and the message.
+func TestCodeExchangeRejectsAnotherRedirectURI(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		switch request.URL.Path {
+		case "/.well-known/oauth-authorization-server":
+			_, _ = io.WriteString(writer, `{"issuer":"`+loopbackOrigin(request)+`/","authorization_endpoint":"`+
+				loopbackOrigin(request)+`/authorize","token_endpoint":"`+loopbackOrigin(request)+
+				`/token","response_types_supported":["code"]}`)
+		default:
+			_, _ = io.WriteString(writer, `{"access_token":"new","token_type":"Bearer"}`)
+		}
+	}))
+	defer server.Close()
+	provider := &recordingProvider{redirectURL: "http://127.0.0.1:1111/callback",
+		client: &OAuthClientInformationFull{ClientID: "cid"}}
+	// A different redirect URI than the authorization request used is refused
+	// before the token endpoint is called.
+	other := "http://127.0.0.1:2222/callback"
+	_, err := AuthorizeMcp(context.Background(), provider, FlowOptions{
+		ServerURL: server.URL + "/mcp", AuthorizationCode: "c1", AuthorizationRedirectURL: &other,
+	})
+	want := "The code exchange would use the redirect URI http://127.0.0.1:1111/callback, " +
+		"but the authorization request used http://127.0.0.1:2222/callback"
+	if err == nil || err.Error() != want {
+		t.Fatalf("error = %v, want %q", err, want)
+	}
+	if provider.tokenPosts != 0 {
+		t.Fatalf("token endpoint was called %d times before the redirect URI check", provider.tokenPosts)
+	}
+	// The same URI the provider uses is accepted.
+	same := provider.redirectURL
+	result, err := AuthorizeMcp(context.Background(), provider, FlowOptions{
+		ServerURL: server.URL + "/mcp", AuthorizationCode: "c1", AuthorizationRedirectURL: &same,
+	})
+	if err != nil || result != ResultAuthorized {
+		t.Fatalf("matching redirect URI = %q, %v; want AUTHORIZED", result, err)
+	}
+}
+
+// The reference's missing-client error names both causes
+// (flow.ts:399-401); the port stopped after the first clause.
+func TestCodeExchangeMissingClientNamesBothCauses(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(writer, `{"issuer":"`+loopbackOrigin(request)+`/","authorization_endpoint":"`+
+			loopbackOrigin(request)+`/authorize","token_endpoint":"`+loopbackOrigin(request)+
+			`/token","response_types_supported":["code"]}`)
+	}))
+	defer server.Close()
+	provider := &recordingProvider{redirectURL: "http://127.0.0.1:1111/callback"}
+	_, err := AuthorizeMcp(context.Background(), provider, FlowOptions{
+		ServerURL: server.URL + "/mcp", AuthorizationCode: "c1",
+	})
+	want := "OAuth client information is missing during code exchange: " +
+		"the authorization request's client was removed, or the client settings changed"
+	if err == nil || err.Error() != want {
+		t.Fatalf("error = %v, want %q", err, want)
+	}
+}
+
+// loopbackOrigin is the origin of the test server a request reached.
+func loopbackOrigin(request *http.Request) string {
+	return "http://" + request.Host
+}
+
+// recordingProvider is a minimal OAuthClientProvider with a settable redirect
+// URI that counts token-endpoint posts.
+type recordingProvider struct {
+	redirectURL    string
+	client         *OAuthClientInformationFull
+	document       *OAuthClientMetadataDocument
+	tokens         *OAuthTokens
+	tokenPosts     int
+	redirected     string
+	metadata       OAuthClientMetadata
+	discovery      *OAuthDiscoveryState
+	savedDiscovery *OAuthDiscoveryState
+}
+
+func (p *recordingProvider) RedirectURL() string                 { return p.redirectURL }
+func (p *recordingProvider) ClientMetadata() OAuthClientMetadata { return p.metadata }
+func (p *recordingProvider) ClientMetadataDocument(*AuthorizationServerMetadata) *OAuthClientMetadataDocument {
+	return p.document
+}
+func (p *recordingProvider) State(context.Context) (string, error) { return "state", nil }
+func (p *recordingProvider) ClientInformation(context.Context) (*OAuthClientInformationFull, error) {
+	return p.client, nil
+}
+func (p *recordingProvider) SaveClientInformation(_ context.Context, information *OAuthClientInformationFull) error {
+	p.client = information
+	return nil
+}
+func (p *recordingProvider) Tokens(context.Context) (*OAuthTokens, error) { return p.tokens, nil }
+func (p *recordingProvider) SaveTokens(_ context.Context, tokens *OAuthTokens) error {
+	p.tokens = tokens
+	return nil
+}
+func (p *recordingProvider) RedirectToAuthorization(_ context.Context, url string) error {
+	p.redirected = url
+	return nil
+}
+func (p *recordingProvider) SaveCodeVerifier(context.Context, string) error { return nil }
+func (p *recordingProvider) CodeVerifier(context.Context) (string, error) {
+	return "verifier", nil
+}
+func (p *recordingProvider) AddClientAuthentication() AddClientAuthentication { return nil }
+func (p *recordingProvider) InvalidateCredentials(context.Context, string) error {
+	return nil
+}
+func (p *recordingProvider) SaveDiscoveryState(_ context.Context, state *OAuthDiscoveryState) error {
+	p.savedDiscovery = state
+	return nil
+}
+func (p *recordingProvider) DiscoveryState(context.Context) (*OAuthDiscoveryState, error) {
+	return p.discovery, nil
 }

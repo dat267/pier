@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D644)
+# Deliberate divergences from pi (D1–D645)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12469,3 +12469,44 @@ writes it between `timestamp` and `usage`. Running the reference confirmed that 
 Tests: `TestClassifierUsageSplitsInputTokenDetails`,
 `TestSystemOneOpenRouterClassifierAppliesReportedCost`, `TestSystemOneResponseIDKeyOrder`,
 `TestSystemOneResponseIDOmitsAnEmptyID`.
+
+### D645
+
+**A code exchange refuses to send a redirect URI the authorization request did not use.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/mcp/src/oauth/flow.ts`:388-404.
+
+`runFlow` checks the redirect URI first, before it decides whether a stored client
+exists, because another redirect URI also explains a client that is missing for
+the exchange:
+
+```ts
+if (options.authorizationCode && options.authorizationRedirectUrl !== undefined &&
+    redirectUrl !== options.authorizationRedirectUrl) {
+  throw new Error(`The code exchange would use the redirect URI ${redirectUrl}, but the authorization request used ${options.authorizationRedirectUrl}`);
+}
+```
+
+RFC 6749 section 4.1.3 requires the exchange to send the redirect URI the
+authorization request used. `FlowOptions` had no field for it, so pier always
+exchanged with the provider's current redirect URI, which after a settings change
+is a different URI than the one the authorization server recorded.
+
+`FlowOptions.AuthorizationRedirectURL` now carries it, checked in the reference's
+position (before the client lookup, so it wins over `RefreshOnly` and over the
+missing-client error) and against the effective redirect URI, which is the client
+metadata document's when one is in use. The reference's message is reproduced
+verbatim.
+
+Also corrected: the missing-client error stopped after its first clause, reading
+`OAuth client information is missing during code exchange`, where the reference
+continues `: the authorization request's client was removed, or the client
+settings changed` (flow.ts:399-401). Both halves matter: the second names the
+settings change that, before this row, was the only visible symptom.
+
+This is separate from D259: the interactive sign-in is still not ported, but the
+flow library is, and its checks must match for the refresh and step-up paths that
+do run.
+
+Tests: `TestCodeExchangeRejectsAnotherRedirectURI`,
+`TestCodeExchangeMissingClientNamesBothCauses`.
