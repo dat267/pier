@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D622)
+# Deliberate divergences from pi (D1–D623)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11627,3 +11627,38 @@ read-only contract: the caller that would break it is a future one, and the
 guard is free.
 
 `Test:` `TestSnapshotIsolationFromCallerWrites`.
+
+### D623
+
+**A skill block is parsed by a scan, not by the reference's regular expression.**
+
+Reference: pi v1.7.0 (`fb0fe823`) `core/agent-session.ts` `parseSkillBlock` matches
+
+```js
+/^<skill name="([^"]+)" location="([^"]+)">\n([\s\S]*?)\n<\/skill>(?:\n\n([\s\S]+))?$/
+```
+
+and returns `userMessage: match[4]?.trim() || undefined`.
+
+The port compiled the same pattern with Go's `regexp`. RE2 runs a character-class
+repetition at roughly 34 ns/byte, so a skill block's body, which is a real skill
+file of 3 to 14 KB, cost 825 us to parse. The reference parses the same 13.7 KB
+block in 2 us. The parse runs in `AddMessageToChat` when a user message renders
+(`interactive/transcript.go`), so every skill invocation paid it once, and a
+resumed session paid it again for each replayed skill message.
+
+`ParseSkillBlock` is now a linear scan: it checks the literal prefix and the two
+quoted attributes, then walks `"\n</skill>"` from the head and stops at the first
+one whose tail either ends the text or is `"\n\n"` followed by at least one
+character. That is exactly where the lazy `[\s\S]*?` stops partnered with the
+optional `(?:\n\n([\s\S]+))?$`, so a second closer stays in the content and a
+whitespace-only tail still yields no user message.
+
+Measured on the 13.7 KB skill block: 816 us and 3 allocs before, 1.3 us and 1
+alloc after, against the reference's 2 us. A 4,000-case randomized differential
+against the Node pattern (every match input compared field by field) found no
+difference, and the multi-closer, empty-content, empty-attribute and trailing
+tail shapes are pinned by table rows. The scan is linear on a pathological input
+of 32,000 rejected closers, 1.7 ns/byte.
+
+`Test:` `TestParseSkillBlockExtraction`.

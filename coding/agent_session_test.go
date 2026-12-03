@@ -184,16 +184,41 @@ func TestAgentSessionAutoRetryDecision(t *testing.T) {
 }
 
 func TestParseSkillBlockExtraction(t *testing.T) {
-	text := "<skill name=\"debugging\" location=\"/x/SKILL.md\">\nSkill instructions.\n</skill>\n\nNow debug it."
-	parsed := ParseSkillBlock(text)
-	if parsed == nil {
-		t.Fatal("expected skill block")
+	// Every row pins the reference's pattern (D623):
+	//   /^<skill name="([^"]+)" location="([^"]+)">\n([\s\S]*?)\n<\/skill>(?:\n\n([\s\S]+))?$/
+	// The body stops at the FIRST "\n</skill>" whose tail satisfies the
+	// optional part, so with two closers the second stays in the content, and a
+	// trailing "\n\n\n" leaves an empty user message undefined.
+	header := "<skill name=\"debugging\" location=\"/x/SKILL.md\">\n"
+	cases := []struct {
+		label, text string
+		want        *ParsedSkillBlock
+	}{
+		{"plain", header + "Skill instructions.\n</skill>", &ParsedSkillBlock{Name: "debugging", Location: "/x/SKILL.md", Content: "Skill instructions."}},
+		{"user message", header + "Skill instructions.\n</skill>\n\nNow debug it.", &ParsedSkillBlock{Name: "debugging", Location: "/x/SKILL.md", Content: "Skill instructions.", UserMessage: "Now debug it."}},
+		{"user message is trimmed", header + "a\n</skill>\n\n  go \n", &ParsedSkillBlock{Name: "debugging", Location: "/x/SKILL.md", Content: "a", UserMessage: "go"}},
+		{"whitespace tail is no user message", header + "a\n</skill>\n\n  \n", &ParsedSkillBlock{Name: "debugging", Location: "/x/SKILL.md", Content: "a"}},
+		{"first closer wins", header + "a\n</skill>\nb\n</skill>", &ParsedSkillBlock{Name: "debugging", Location: "/x/SKILL.md", Content: "a\n</skill>\nb"}},
+		{"second closer takes the tail", header + "x\n</skill>\n\ntail\n</skill>", &ParsedSkillBlock{Name: "debugging", Location: "/x/SKILL.md", Content: "x", UserMessage: "tail\n</skill>"}},
+		{"empty content", header + "\n</skill>", &ParsedSkillBlock{Name: "debugging", Location: "/x/SKILL.md", Content: ""}},
+		{"empty name", "<skill name=\"\" location=\"/x\">\na\n</skill>", nil},
+		{"empty location", "<skill name=\"n\" location=\"\">\na\n</skill>", nil},
+		{"no newline before body", "<skill name=\"n\" location=\"/x\">a\n</skill>", nil},
+		{"no newline before closer", header + "body</skill>", nil},
+		{"leading space", " " + header + "a\n</skill>", nil},
+		{"trailing space", header + "a\n</skill> ", nil},
+		{"non-skill", "no block here", nil},
 	}
-	if parsed.Name != "debugging" || parsed.Location != "/x/SKILL.md" || parsed.Content != "Skill instructions." || parsed.UserMessage != "Now debug it." {
-		t.Fatalf("parsed = %+v", parsed)
-	}
-	if ParseSkillBlock("no block here") != nil {
-		t.Fatal("non-skill text should not parse")
+	for _, tc := range cases {
+		t.Run(tc.label, func(t *testing.T) {
+			got := ParseSkillBlock(tc.text)
+			if (got == nil) != (tc.want == nil) {
+				t.Fatalf("got %+v, want %+v", got, tc.want)
+			}
+			if got != nil && *got != *tc.want {
+				t.Fatalf("got %+v, want %+v", *got, *tc.want)
+			}
+		})
 	}
 }
 
