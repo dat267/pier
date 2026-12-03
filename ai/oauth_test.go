@@ -432,6 +432,26 @@ func TestCopilotRetryAfterUsesJavaScriptParseFloat(t *testing.T) {
 	if len(*delays) != 1 || (*delays)[0] != 5*time.Second {
 		t.Fatalf("prefix retry-after delays = %v, want 5s", *delays)
 	}
+
+	// A date form has no numeric prefix, so parseFloat is NaN and upstream reads
+	// it with Date.parse. http.ParseTime alone rejected a named zone and dropped
+	// the header's wait entirely (D632).
+	*delays = nil
+	date := time.Now().Add(30 * time.Second).UTC().Format("Mon, 02 Jan 2006 15:04:05 UTC")
+	server, calls = respond(date)
+	response, err = FetchWithCopilotRateLimitRetry(context.Background(), server.URL, buildRequest(server.URL),
+		CopilotRetryPolicy{MaxRetries: 1, MaxElapsedMS: 60_000})
+	if err != nil || response == nil || response.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("date retry-after: response = %v err = %v", response, err)
+	}
+	response.Body.Close()
+	server.Close()
+	if *calls != 2 {
+		t.Fatalf("date retry-after calls = %d, want one retry", *calls)
+	}
+	if len(*delays) != 1 || (*delays)[0] < 29*time.Second || (*delays)[0] > 31*time.Second {
+		t.Fatalf("date retry-after delays = %v, want about 30s", *delays)
+	}
 }
 
 // Reference: pi v1.5.2 (b4afdddf) auth/oauth/github-copilot.ts builds the

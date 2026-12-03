@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D631)
+# Deliberate divergences from pi (D1–D632)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11989,3 +11989,39 @@ Two related shapes in the same helper family were wrong too:
 `TestValidateToolArgumentsNumberConversionRespectsMaxSafeInteger`,
 `TestValidateToolArgumentsBigIntHasOneZero` and
 `TestValidateToolArgumentsNumberConvertsUndefined`.
+
+### D632
+
+**A `Retry-After` date is read the way `Date.parse` reads it, not by
+`http.ParseTime` alone.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `utils/provider-retry.ts`:
+
+```js
+const seconds = Number.parseFloat(retryAfter);
+const delayMs = Number.isNaN(seconds) ? Date.parse(retryAfter) - Date.now() : seconds * 1000;
+```
+
+`auth/oauth/github-copilot.ts` and `api/openai-codex-responses.ts` read the same
+header with `parseFloat` and fall back to `Date.parse`, so all three sites accept
+any HTTP-date form the engine accepts.
+
+The port fell back to `http.ParseTime`, which knows only the three RFC 9110
+layouts with a GMT zone. An RFC 1123 date carrying a named or numeric zone
+(`Mon, 02 Jan 2006 15:04:05 UTC`) begins with a letter, so `parseFloat` is NaN
+and the reference reads it with `Date.parse`, while `http.ParseTime` rejected it.
+The header was then dropped: `GetRetryDelayMS` fell through to its 375-500 ms
+exponential band, so a server asking for a 20-minute wait was retried within
+half a second, and the other two sites abandoned the retry outright.
+
+`parseHTTPDateLikeDateParse` now tries `http.ParseTime` first and then the
+RFC 1123, RFC 850 and asctime layouts with a zone, including the `UT` and `Z`
+suffixes, which is the set a server can send in this header. It does not
+reproduce the wider grammar `Date.parse` accepts: the zone-less forms
+(`Mon Jan 21 07:28:00 2026`, `Jan 2, 2006`) shift by the engine's local offset
+there, and no provider sends them, so a value the helper still cannot read
+falls back exactly as before.
+
+`Test:` `TestRetryDelayParsesHTTPDateFormsLikeDateParse`, with a date-form row in
+`TestCodexRetryAfterAcceptsJavaScriptNumberForms` and in
+`TestCopilotRetryAfterUsesJavaScriptParseFloat`.

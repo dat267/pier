@@ -359,7 +359,7 @@ func FetchWithCopilotRateLimitRetry(
 					return response, nil
 				}
 				delay = retryHeaderDelay(max(seconds*1000, 0))
-			} else if when, err := http.ParseTime(retryAfter); err == nil {
+			} else if when, err := parseHTTPDateLikeDateParse(retryAfter); err == nil {
 				delay = max(time.Until(when), 0)
 			} else {
 				return response, nil

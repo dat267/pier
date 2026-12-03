@@ -54,6 +54,42 @@ var providerRetrySleep = func(ctx context.Context, delayMS int64) error {
 	}
 }
 
+// parseHTTPDateLikeDateParse reads the HTTP-date forms JavaScript's Date.parse
+// accepts. http.ParseTime alone is too narrow: it rejects RFC 1123 with an
+// alphabetic or numeric zone other than GMT, so a server asking for a 20-minute
+// wait was retried after the exponential fallback (D632). The codex adapter, the
+// Copilot rate-limit wait and this header all reach the date form through
+// Date.parse upstream.
+func parseHTTPDateLikeDateParse(value string) (time.Time, error) {
+	if at, err := http.ParseTime(value); err == nil {
+		return at, nil
+	}
+	trimmed := strings.TrimSpace(value)
+	for _, layout := range []string{
+		time.RFC1123Z, // RFC 1123 with a numeric zone
+		"Mon, 02 Jan 2006 15:04:05 MST",
+		"Monday, 02 Jan 2006 15:04:05 MST",
+		"Monday, 02-Jan-2006 15:04:05 MST", // RFC 850 with a four-digit year
+		"Mon Jan _2 15:04:05 MST 2006",
+	} {
+		if at, err := time.Parse(layout, trimmed); err == nil {
+			return at, nil
+		}
+	}
+	// Date.parse reads "UT" and a trailing "Z" as UTC.
+	for _, suffix := range []string{" UT", " Z"} {
+		if strings.HasSuffix(trimmed, suffix) {
+			if at, err := time.Parse(time.RFC1123, trimmed[:len(trimmed)-len(suffix)]+" GMT"); err == nil {
+				return at, nil
+			}
+			if at, err := time.Parse("Mon Jan _2 15:04:05 MST 2006", trimmed[:len(trimmed)-len(suffix)]+" GMT"); err == nil {
+				return at, nil
+			}
+		}
+	}
+	return time.Time{}, fmt.Errorf("unparseable HTTP date %q", value)
+}
+
 var jsParseFloatPrefix = regexp.MustCompile(`^[+-]?(?:Infinity|(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)`)
 
 func parseJSFloatPrefix(value string) (float64, bool) {
@@ -147,7 +183,7 @@ func GetRetryDelayMS(err *ProviderError, retryIndex int, maxRetryDelayMS *int) (
 			if seconds, ok := parseJSFloatPrefix(v); ok && !math.IsNaN(seconds) && !math.IsInf(seconds, 0) {
 				return validateServerRetryDelayFloat(seconds*1000, maxRetryDelayMS, err.Message)
 			}
-			if at, parseErr := http.ParseTime(v); parseErr == nil {
+			if at, parseErr := parseHTTPDateLikeDateParse(v); parseErr == nil {
 				delay := time.Until(at).Milliseconds()
 				return validateServerRetryDelayMS(delay, maxRetryDelayMS, err.Message)
 			}

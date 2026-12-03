@@ -786,4 +786,16 @@ func TestCodexRetryAfterAcceptsJavaScriptNumberForms(t *testing.T) {
 	if _, ok := GetCodexRetryAfterDelayMS(headers); ok {
 		t.Fatal("a non-numeric retry-after was accepted")
 	}
+	// The date form goes through Date.parse upstream, which reads a zone name
+	// http.ParseTime does not know (D632).
+	future := time.Now().Add(30 * time.Minute).UTC()
+	headers = http.Header{}
+	headers.Set("retry-after", future.Format("Mon, 02 Jan 2006 15:04:05 UTC"))
+	delay, ok := GetCodexRetryAfterDelayMS(headers)
+	if !ok {
+		t.Fatal("an RFC 1123 date with a named zone was not parsed")
+	}
+	if delay < 29*time.Minute || delay > 31*time.Minute {
+		t.Fatalf("delay = %v, want about 30 minutes", delay)
+	}
 }

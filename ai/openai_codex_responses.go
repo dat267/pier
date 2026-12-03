@@ -129,7 +129,7 @@ func GetCodexRetryAfterDelayMS(headers http.Header) (time.Duration, bool) {
 	if seconds, ok := jsnum.Number(retryAfter); ok {
 		return retryHeaderDelay(max(seconds*1000, 0)), true
 	}
-	if when, err := http.ParseTime(retryAfter); err == nil {
+	if when, err := parseHTTPDateLikeDateParse(retryAfter); err == nil {
 		delay := max(time.Until(when), 0)
 		return delay, true
 	}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestRetryDelayFallsBackToExponentialOnUnparseableHeaders pins 2bbfcca43
@@ -101,6 +102,59 @@ func TestRetryDelayFallsBackToExponentialOnUnparseableHeaders(t *testing.T) {
 		if delay < 375 || delay > 500 {
 			t.Fatalf("%s: delay = %d ms, want the 375-500 ms exponential band", testCase.name, delay)
 		}
+	}
+}
+
+// TestRetryDelayParsesHTTPDateFormsLikeDateParse pins the header's HTTP-date arm
+// to JavaScript's Date.parse. Upstream reads the header with
+// `Number.parseFloat(v)`, and when that is NaN (`String(v)` of NaN) falls to
+// `Date.parse(v) - Date.now()`:
+//
+//	const seconds = Number.parseFloat(retryAfter);
+//	const delayMs = Number.isNaN(seconds) ? Date.parse(retryAfter) - Date.now() : seconds * 1000;
+//
+// Date.parse accepts the RFC 1123, RFC 850 and asctime forms, and none of them
+// begins with a digit, so all three reach that arm. Go's http.ParseTime rejects
+// RFC 1123 with a numeric zone and asctime, and the port felt back to the
+// exponential delay: a server asking for a 20-minute wait was retried after
+// ~400 ms, or, for the two forms whose first token happens to parse, rejected
+// with "Server requested 1200s retry delay" (D632).
+func TestRetryDelayParsesHTTPDateFormsLikeDateParse(t *testing.T) {
+	when := time.Now().Add(20 * time.Minute).UTC()
+	layouts := []string{
+		"Mon, 02 Jan 2006 15:04:05 MST",  // RFC 1123
+		"Monday, 02-Jan-06 15:04:05 MST", // RFC 850
+		"Mon Jan _2 15:04:05 2006",       // asctime
+		"Mon, 02 Jan 2006 15:04:05 -0700",
+	}
+	for _, layout := range layouts {
+		header := when.Format(layout)
+		headers := http.Header{}
+		headers.Set("Retry-After", header)
+		delay, err := GetRetryDelayMS(&ProviderError{Message: "boom", Headers: headers}, 1, nil)
+		if err != nil {
+			// The delay is about 20 minutes, past the default 60 s cap, so the
+			// cap error is correct; what must not happen is the exponential
+			// fallback the miss used to produce.
+			if !strings.Contains(err.Error(), "Server requested 1200s retry delay") {
+				t.Errorf("%s (%q): err = %v; want the 20-minute delay to reach the cap", layout, header, err)
+			}
+			continue
+		}
+		if delay < 19*60*1000 {
+			t.Errorf("%s (%q): delay = %d ms; want about 20 minutes", layout, header, delay)
+		}
+	}
+	// With the cap lifted the whole wait is returned.
+	noCap := 0
+	headers := http.Header{}
+	headers.Set("Retry-After", when.Format("Mon, 02 Jan 2006 15:04:05 MST"))
+	delay, err := GetRetryDelayMS(&ProviderError{Message: "boom", Headers: headers}, 1, &noCap)
+	if err != nil {
+		t.Fatalf("uncapped: %v", err)
+	}
+	if delay < 19*60*1000 || delay > 21*60*1000 {
+		t.Fatalf("uncapped delay = %d ms; want about 20 minutes", delay)
 	}
 }
 
