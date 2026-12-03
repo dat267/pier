@@ -3473,55 +3473,35 @@ text aside.
 Test: `TestSessionSearchRegexUsesRE2Syntax` pins the rejected constructs and a
 matching plain pattern.
 
-### D304
+### D304/D305/D306
 
-**OAuth expiry timestamps saturate at Go's int64 millisecond bounds.**
+**A finite JavaScript number that does not fit its Go representation saturates at the nearest bound.**
 
-Reference: pi v1.4.0 OAuth providers calculate expiry with JavaScript Number
-arithmetic (`auth/oauth/anthropic.ts`, `auth/oauth/radius.ts`,
-`auth/oauth/xai.ts`, `auth/oauth/kimi-coding.ts`,
-`auth/oauth/openai-codex.ts`, `auth/oauth/openai-chatgpt.ts`, and
-`auth/oauth/github-copilot.ts`). Go stores `OAuthCredential.Expires` as int64
-Unix milliseconds, so finite JS deadlines outside that range cannot be
-represented exactly. `ai/oauth_expiry.go` saturates at the nearest bound to
-preserve whether the credential is in the future or past rather than wrapping
-into the opposite state. Ordinary provider lifetimes retain their exact
-millisecond values.
+Reference: pi v1.4.0 keeps every value below as a JavaScript `Number`: OAuth
+expiry arithmetic (`auth/oauth/anthropic.ts`, `radius.ts`, `xai.ts`,
+`kimi-coding.ts`, `openai-codex.ts`, `openai-chatgpt.ts`,
+`github-copilot.ts`), `core/http-dispatcher.ts` passing millisecond delays to
+Undici FastTimer, and `core/cache-warmer.ts` multiplying model TTL seconds by
+1000. Go stores them as int64 Unix milliseconds, an int64 nanosecond
+`time.Duration`, and int64 milliseconds respectively, so a finite out-of-range
+value cannot be represented exactly.
+
+Pier saturates at the nearest bound instead of wrapping into the opposite state:
+`ai/oauth_expiry.go` keeps a credential's future-or-past answer intact,
+`ai/streamidle.go` saturates only values above about 292 years to
+`time.Duration(math.MaxInt64)` rather than overflowing into an immediate timer
+(the practical outcome stays a non-expiring timeout), and
+`coding/cachewarmer.go` pushes a far-future lifetime outside its one-hour warming
+window so a past lifetime cannot wrap into a short positive delay. Ordinary
+lifetimes and TTLs retain their exact values. SDK header `setTimeout` delays use
+Node's separate signed-32-bit clamp instead (D254).
 
 Tests: `TestAnthropicTokenExpiryDoesNotWrapForLargeLifetime`,
-`TestAnthropicTokenExpiryKeepsLargeNegativeLifetimeInPast`, and
-`TestOAuthExpiryRemainsFutureAcrossTokenParsers` reproduce overflow in the
-covered lifetime and absolute-expiry parsers.
-
-### D305
-
-**Provider body-idle delays beyond Go's duration range saturate at MaxInt64.**
-
-Reference: the pinned `core/http-dispatcher.ts` passes finite millisecond values
-to Undici FastTimer, whose numeric delay is not limited to Go's int64
-nanoseconds. `ai/streamidle.go` saturates only values above about 292 years to
-`time.Duration(math.MaxInt64)` instead of overflowing into an immediate timer.
-This boundary is not exactly representable in Go; the practical outcome remains
-a non-expiring timeout. Ordinary timeout settings remain exact. SDK header
-`setTimeout` delays use Node's separate signed-32-bit clamp as described in D254.
-
-Test: `TestGuardIdleBodyPreservesFastTimerDelayAndSaturatesDuration` pins both
-the raw delay above Node's timer range and saturation above Go's duration range.
-
-### D306
-
-**Extreme prompt-cache TTLs saturate at Go's int64 millisecond bounds.**
-
-Reference: pi v1.4.0 `core/cache-warmer.ts` multiplies model TTL seconds by
-1000 in JavaScript Number space and stops warming when a scheduled time exceeds
-its fixed one-hour safety window. Pier's `ModelPromptCache` stores seconds as a
-Go `int`, while cache-warmer calculations use int64 milliseconds. If that
-product cannot fit, `coding/cachewarmer.go` saturates to the nearest bound so a
-far-future lifetime remains outside the warming window and a past lifetime
-cannot wrap into a short positive delay. Ordinary TTLs retain exact values.
-
-Test: `TestCacheWarmerStopsWhenTTLMillisecondsWouldOverflow` reproduces a
-large finite TTL wrapping into a scheduled near-term refresh.
+`TestAnthropicTokenExpiryKeepsLargeNegativeLifetimeInPast`,
+`TestOAuthExpiryRemainsFutureAcrossTokenParsers`,
+`TestGuardIdleBodyPreservesFastTimerDelayAndSaturatesDuration`, and
+`TestCacheWarmerStopsWhenTTLMillisecondsWouldOverflow` reproduce the overflow in
+each parser.
 
 ### D307
 
@@ -3937,67 +3917,32 @@ conversion continues to truncate as before.
 
 Test: `TestMistralStreamClampsLargeCachedTokenUsage`.
 
-### D334
+### D334/D335/D336/D337/D338
 
-**Finite Radius model numbers saturate at int64 representation bounds.**
+**A finite catalog or settings number that does not fit its Go representation saturates at the nearest bound.**
 
-Reference: pi v1.4.0 `packages/ai/src/providers/radius-config.ts` validates
-`contextWindow` and `maxTokens` as numbers and preserves them in the model;
-cost tiers likewise carry numeric `inputTokensAbove`. Pier stores these fields
-as int64, so conversion saturates out-of-range values rather than wrapping
-large positive catalog numbers negative. In-range values preserve truncation.
+Reference: pi v1.4.0 accepts these values as unbounded JavaScript `Number`s:
+`providers/radius-config.ts` (`contextWindow`, `maxTokens`, cost-tier
+`inputTokensAbove`), `core/http-dispatcher.ts` (finite nonnegative idle
+timeouts, floored), `providers/model-schema.ts` plus
+`core/provider-composer.ts` (prompt-cache lifetimes, cost-tier thresholds,
+`contextWindow`, `maxTokens`, carried from definitions and overrides), and
+`core/settings-manager.ts` (numeric settings clamped to 1..100 by the pinned
+`packages/tui/src/wheel-scroll.ts`).
 
-Test: `TestRadiusGatewayConfigSaturatesLargeNumericFields`.
+Pier stores them as int64, or as a Go `int` for cache lifetimes and the
+fullscreen wheel count, so a finite out-of-range value cannot be represented.
+Decoding saturates instead of wrapping a large positive catalog number negative:
+this keeps `internal/jsnum` conversions, the HTTP idle timeout (which would
+otherwise become a negative, timer-less setting), the models.json limits, and
+the wheel setting safe. Ordinary in-range values preserve truncation, and for
+the wheel setting the configured clamp then still produces the intended maximum.
 
-### D335
-
-**Finite HTTP idle timeout settings saturate at int64 milliseconds.**
-
-Reference: pi v1.4.0 `packages/coding-agent/src/core/http-dispatcher.ts`
-accepts finite nonnegative JavaScript numbers and floors them. Pier stores the
-setting as int64 milliseconds, so finite values beyond that representation
-saturate at MaxInt64 rather than wrapping negative and being treated as a
-negative/no-timer setting. Ordinary values retain truncation.
-
-Test: `TestHTTPIdleTimeoutUsesJavaScriptNumberParsing`.
-
-### D336
-
-**Large finite models.json cache lifetimes and cost thresholds saturate to Go integer bounds.**
-
-Reference: pi v1.4.0 `packages/ai/src/providers/model-schema.ts` accepts
-positive numeric prompt-cache lifetimes and numeric cost-tier thresholds without
-upper bounds; `packages/coding-agent/src/core/provider-composer.ts` carries
-these values into models. Pier stores them as `int` seconds or int64 token
-thresholds. Out-of-range finite values saturate instead of wrapping negative;
-ordinary in-range values preserve truncation.
-
-Test: `TestModelsJSONSaturatesLargePromptCacheAndCostNumbers`.
-
-### D337
-
-**Finite models.json context and max-token limits saturate at int64 bounds.**
-
-Reference: pi v1.4.0 `packages/ai/src/providers/model-schema.ts` accepts numeric
-`contextWindow` and `maxTokens`; the provider composer carries definition and
-override values into models. Pier stores both as int64, so finite out-of-range
-values saturate instead of wrapping negative. Ordinary in-range values preserve
-truncation.
-
-Test: `TestModelsJSONSaturatesLargeContextAndMaxTokenLimits`.
-
-### D338
-
-**Oversized finite fullscreen wheel settings saturate before the configured clamp.**
-
-Reference: pi v1.4.0 `packages/coding-agent/src/core/settings-manager.ts`
-accepts finite numeric settings and clamps them to 1..100; the pinned
-`packages/tui/src/wheel-scroll.ts` accepts finite wheel counts. Pier decodes the
-JSON number into an int before SettingsManager applies that bound, so decoding
-saturates out-of-range values. This preserves ordinary truncation and lets the
-configured clamp produce the intended maximum.
-
-Test: `TestSettingsFullscreenWheelScrollLines`.
+Tests: `TestRadiusGatewayConfigSaturatesLargeNumericFields`,
+`TestHTTPIdleTimeoutUsesJavaScriptNumberParsing`,
+`TestModelsJSONSaturatesLargePromptCacheAndCostNumbers`,
+`TestModelsJSONSaturatesLargeContextAndMaxTokenLimits`, and
+`TestSettingsFullscreenWheelScrollLines`.
 
 ### D339
 
