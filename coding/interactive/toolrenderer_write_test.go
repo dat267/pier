@@ -74,3 +74,51 @@ func BenchmarkWriteCallCompleteArgs(b *testing.B) {
 		context.LastComponent = writeRenderers.RenderCall(args2, theme, context)
 	}
 }
+
+// The streaming path re-highlights only the first 50 lines on each delta, so a
+// theme switch between two deltas leaves every line past that prefix colored for
+// the previous theme. The complete-args path already checks the theme
+// (TestWriteCallRebuildsHighlightAfterAThemeChange); the incremental path must
+// too. Reference: pi v1.7.0 (fb0fe823) core/tools/renderers/write.ts holds no
+// cross-frame highlight cache, so every render reads the current theme; the
+// cache is pier's (D238). D680.
+func TestWriteCallStreamingRebuildsHighlightAfterAThemeChange(t *testing.T) {
+	InitTheme("dark", false)
+	var builder strings.Builder
+	// More than writePartialFullHighlightLines, so the tail is not re-highlighted
+	// by the streaming prefix pass.
+	for i := 0; i < 60; i++ {
+		builder.WriteString("func value")
+		builder.WriteString(strconv.Itoa(i))
+		builder.WriteString("() int { return ")
+		builder.WriteString(strconv.Itoa(i))
+		builder.WriteString(" }\n")
+	}
+	base := builder.String()
+	tail := 55
+
+	context := &ToolRenderContext{Cwd: "/tmp/proj", ArgsComplete: false}
+	args := map[string]any{"file_path": "/tmp/proj/a.go", "content": base}
+	component, ok := writeRenderers.RenderCall(args, ActiveTheme().concrete(), context).(*writeCallComponent)
+	if !ok {
+		t.Fatal("render call did not return a write component")
+	}
+	context.LastComponent = component
+	darkTail := component.cache.highlightedLines[tail]
+
+	InitTheme("light", false)
+	grown := base + "func extra() {}\n"
+	args2 := map[string]any{"file_path": "/tmp/proj/a.go", "content": grown}
+	updated, ok := writeRenderers.RenderCall(args2, ActiveTheme().concrete(), context).(*writeCallComponent)
+	if !ok {
+		t.Fatal("second render call did not return a write component")
+	}
+
+	want := rebuildWriteHighlightCacheFull("/tmp/proj/a.go", true, grown)
+	if got := updated.cache.highlightedLines[tail]; got != want.highlightedLines[tail] {
+		t.Fatalf("line %d kept the previous theme's coloring after a theme switch:\n got %q\nwant %q", tail, got, want.highlightedLines[tail])
+	}
+	if updated.cache.highlightedLines[tail] == darkTail {
+		t.Fatalf("line %d was not re-highlighted for the new theme", tail)
+	}
+}

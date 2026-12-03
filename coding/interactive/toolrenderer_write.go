@@ -58,7 +58,10 @@ func updateWriteHighlightCacheIncremental(cache *writeHighlightCache, rawPath st
 	if cache == nil {
 		return rebuildWriteHighlightCacheFull(rawPath, hasRawPath, fileContent)
 	}
-	if cache.lang != lang || cache.rawPath != rawPath {
+	// A theme switch between two deltas has to re-highlight: only the first
+	// writePartialFullHighlightLines lines are recolored per delta, so the tail
+	// would otherwise keep the previous theme's colors (D680).
+	if cache.lang != lang || cache.rawPath != rawPath || cache.theme != CurrentTheme() {
 		return rebuildWriteHighlightCacheFull(rawPath, hasRawPath, fileContent)
 	}
 	if !strings.HasPrefix(fileContent, cache.rawContent) {

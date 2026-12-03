@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D679)
+# Deliberate divergences from pi (D1–D680)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13004,3 +13004,31 @@ and `null` are still refused. The `0..255` bound check in `ValidateThemeJSON`
 reads the resulting `Index` and is unchanged.
 
 Test: `TestThemeValidationAcceptsIntegralFloatsAsPaletteIndices`.
+
+### D680
+
+**A streaming write preview re-highlights every line after a theme switch.**
+
+Reference: pi v1.7.0 (fb0fe823) `core/tools/renderers/write.ts` keeps no
+cross-frame highlight cache: every `render` re-highlights the current content
+with the current theme, so a theme switch is simply the next render's input. The
+cache is pier's (D238), added because re-highlighting a 2000-line write call cost
+31 ms per frame.
+
+`updateWriteHighlightCacheIncremental` extends that cache by re-highlighting only
+the first `writePartialFullHighlightLines` (50) lines on each streamed delta,
+which is what keeps a streaming call cheap. It invalidated on a language change,
+a path change and a non-prefix rewrite, but **not** on a theme change, so every
+line past the 50-line prefix kept the previous theme's colors for the rest of the
+stream. The complete-args path already compared `cache.theme` to `CurrentTheme()`
+(`TestWriteCallRebuildsHighlightAfterAThemeChange`), so the same document could be
+correct after completion and wrong while it streamed.
+
+Reproduced with a 60-line `write` call streamed in two deltas across an
+`InitTheme("dark")` → `InitTheme("light")` switch: line 55 held
+`\x1b[38;5;176mpackage`-family colors from the dark theme while a fresh rebuild
+of the same text gave light's. The comparison now treats a theme change as a
+cache miss and rebuilds the whole cache, which is what the complete path already
+did.
+
+Test: `TestWriteCallStreamingRebuildsHighlightAfterAThemeChange`.
