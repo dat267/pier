@@ -209,6 +209,25 @@ func TestAppConfirmDialogs(t *testing.T) {
 			t.Errorf("choice = %v, want cancel", choice)
 		}
 	})
+
+	// Dismissing the dialog takes the same path as choosing Cancel: upstream's
+	// switch has `case undefined:` -> "Resume cancelled", so no answer is a
+	// cancellation and never a resume (interactive-mode.ts:6061-6063). A label
+	// that matched nothing can only be this dismissal, because every option
+	// label is a non-empty sprintf of the fallback path.
+	t.Run("missing cwd dismissal cancels", func(t *testing.T) {
+		issue := coding.SessionCwdIssue{SessionCwd: "/gone", FallbackCwd: "/fallback"}
+		var choice coding.MissingSessionCwdChoice = -1
+		answered := false
+		app.askMissingSessionCwd(issue, func(answer coding.MissingSessionCwdChoice) { choice, answered = answer, true })
+		selectorIn(t, app).HandleInput("\x1b")
+		if !answered || choice != coding.MissingSessionCwdCancel {
+			t.Errorf("answered=%v choice=%v, want a reported cancel", answered, choice)
+		}
+		if app.slot.HasActiveSelector() {
+			t.Error("the dialog stayed up after a dismissal")
+		}
+	})
 }
 
 // Turning clear-on-shrink off drops the status container's idle line, unless an
