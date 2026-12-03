@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D687)
+# Deliberate divergences from pi (D1–D688)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13262,3 +13262,40 @@ to pad the renderer's output and was wrong to.
 
 Test: `TestCustomEntryTakesTheConfiguredOutputPad` in
 `coding/interactive/components_test.go`.
+
+### D688
+
+**A tool result that pre-renders nothing leaves no exported member.**
+
+Reference: pi v1.7.0 (fb0fe823) `core/export-html/index.ts:208-224` builds the
+pre-rendered map and writes a result entry only inside `if (rendered)`:
+
+```ts
+const rendered = toolRenderer.renderResult(...);
+if (rendered) {
+	renderedTools[msg.toolCallId] = { ...existing, resultHtmlCollapsed: rendered.collapsed, resultHtmlExpanded: rendered.expanded };
+}
+```
+
+`tool-renderer.ts` catches a throwing renderer and returns `undefined`, so a
+result that renders nothing leaves the tool-call id **absent** and the page falls
+back to its own structured rendering.
+
+Pier created `rendered[typed.ToolCallID] = &renderedToolHTML{}` first and filled
+it afterwards, so an empty result left `"<id>":{}` in the exported JSON — a member
+the reference never writes. Verified against a transcription of the reference's
+`preRenderCustomTools`: `{"c1":{"callHtml":"<span>call</span>"}}`, no `c1` key at
+all when only the result renders nothing.
+
+Reachable without any failure: an MCP result with no text is rendered as an
+emptied container (`coding/interactive/toolrenderer_mcp.go:69-71`), whose
+`Render` is blank, so `trimBlankRenderedLines` gives `[]` and `AnsiLinesToHTML`
+gives `""`. A plain error reply, or a tool that returns nothing, is enough.
+
+The result branch now skips the id when both the collapsed and expanded renders
+are empty. A **call-only** entry is still kept — verified that a call with no
+result exports its `CallHTML` (341 bytes) with an empty result, and that adding an
+empty result afterwards does not drop it.
+
+Test: `TestExportedToolHTMLOmitsAResultThatRendersNothing` in
+`coding/interactive/exporthtml_test.go`.

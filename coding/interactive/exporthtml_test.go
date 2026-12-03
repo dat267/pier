@@ -859,3 +859,38 @@ func TestRenderExportResultPassesArgsAndErrorFlag(t *testing.T) {
 		t.Fatalf("context = %+v, want Args and IsError carried", got)
 	}
 }
+
+// export-html/index.ts:208-224 adds a result entry only inside `if (rendered)`,
+// after the result render succeeds, so a tool-call id whose result renders
+// nothing leaves no member and the page falls back to its structured rendering.
+// Pier created `rendered[id] = &renderedToolHTML{}` first and filled it
+// afterwards, so an MCP result with empty output (a plain error, or a tool that
+// returned nothing) put `"<id>":{}` into the exported JSON — a member the
+// reference never writes. D688.
+func TestExportedToolHTMLOmitsAResultThatRendersNothing(t *testing.T) {
+	newRendererTestTheme(t)
+	dir := t.TempDir()
+	manager := coding.NewSessionManager(dir, &coding.SessionManagerOptions{SessionDir: dir})
+	session, err := coding.NewAgentSession(&coding.SessionConfig{
+		Cwd:   dir,
+		Model: &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic"},
+		StreamFn: func(*ai.Model, ai.TranscriptContext, *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Dispose()
+	session.Sessions = manager
+
+	// An MCP result with no text: its renderer empties the container, so the
+	// pre-rendered HTML is "".
+	manager.AppendMessage(&ai.ToolResultMessage{
+		ToolCallID: "call-empty", ToolName: "mcp__server__tool", Content: nil,
+	})
+	rendered := renderToolHTMLForExport(session, ActiveTheme(), dir)
+	if entry, ok := rendered["call-empty"]; ok {
+		t.Fatalf("an empty result produced map member %+v, want none", entry)
+	}
+}

@@ -97,6 +97,13 @@ func renderToolHTMLForExport(session *coding.AgentSession, theme *Theme, cwd str
 			}
 			collapsed := renderExportResult(definition, sortResult, false, theme, cwd, state[typed.ToolCallID], typed.ToolCallID, argsByCall[typed.ToolCallID])
 			expanded := renderExportResult(definition, sortResult, true, theme, cwd, state[typed.ToolCallID], typed.ToolCallID, argsByCall[typed.ToolCallID])
+			// Only create the member when there is something to show: the
+			// reference adds a result entry inside `if (rendered)`, so a result
+			// that renders nothing leaves the id absent and the page falls back to
+			// its structured rendering (D688). A call-only entry is kept.
+			if expanded == "" && collapsed == "" {
+				continue
+			}
 			result := rendered[typed.ToolCallID]
 			if result == nil {
 				result = &renderedToolHTML{}
