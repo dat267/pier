@@ -771,3 +771,52 @@ func TestSelectorSlotSupersededDoneIsInert(t *testing.T) {
 		t.Errorf("disposed %d times, want the stale selector released", disposed)
 	}
 }
+
+// D676: /tree opens with the saved filter mode and the requested selection.
+// Reference: pi v1.7.0 (fb0fe823) interactive-mode.ts showTreeSelector reads
+// `const initialFilterMode = this.settingsManager.getTreeFilterMode();` and hands
+// it to TreeSelectorComponent, and re-opens with `showTreeSelector(entryId)`
+// after a cancelled summarization so the entry the user picked stays selected.
+// The port accepted both parameters and dropped them: the build passed nil for
+// the selection and hardcoded FilterDefault, so a saved "no-tools" filter was
+// ignored and every return reloaded /tree on the current leaf.
+func TestTreeSelectorOpensWithTheSavedFilterMode(t *testing.T) {
+	wiring, _, _, _ := newSelectorTestWiring(t)
+	wiring.ShowStatus = func(string) {}
+	wiring.ShowError = func(string) {}
+	wiring.TerminalRows = func() int { return 30 }
+
+	manager := coding.NewSessionManager("/tmp/proj", &coding.SessionManagerOptions{Persist: new(false)})
+	manager.AppendMessage(ai.Message(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "hello"}}))
+	wiring.SessionInfo = manager
+	wiring.Settings.SetTreeFilterMode("no-tools")
+
+	wiring.ShowTreeSelector(context.Background(), "", false)
+	tree := wiring.Slot.ActiveSelectorComponent().(*TreeSelectorComponent)
+	if got := tree.GetTreeList().filterMode; got != FilterNoTools {
+		t.Fatalf("filter mode = %q, want %q", got, FilterNoTools)
+	}
+}
+
+// D676: the requested entry is preselected, not the current leaf.
+func TestTreeSelectorPreselectsTheRequestedEntry(t *testing.T) {
+	wiring, _, _, _ := newSelectorTestWiring(t)
+	wiring.ShowStatus = func(string) {}
+	wiring.ShowError = func(string) {}
+	wiring.TerminalRows = func() int { return 30 }
+
+	manager := coding.NewSessionManager("/tmp/proj", &coding.SessionManagerOptions{Persist: new(false)})
+	firstID := manager.AppendMessage(ai.Message(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "first"}}))
+	manager.AppendMessage(ai.Message(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "second"}}))
+	if leaf := manager.GetLeafID(); leaf != nil && *leaf == firstID {
+		t.Fatal("second message did not move the leaf")
+	}
+	wiring.SessionInfo = manager
+
+	wiring.ShowTreeSelector(context.Background(), firstID, true)
+	tree := wiring.Slot.ActiveSelectorComponent().(*TreeSelectorComponent)
+	selected := tree.GetTreeList().GetSelectedNode()
+	if selected == nil || selected.Entry.ID != firstID {
+		t.Fatalf("selected = %v, want %q", selected, firstID)
+	}
+}

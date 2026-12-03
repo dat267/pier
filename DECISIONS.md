@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D675)
+# Deliberate divergences from pi (D1–D676)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12911,3 +12911,29 @@ retry path already passes a `tui.TUI`, which has it. A host that cannot request 
 render keeps the previous behaviour.
 
 Test: `TestCountdownTimerRequestsARenderOnEveryTick`.
+
+### D676
+
+**`/tree` opens with the saved filter mode and the entry it was re-opened on.**
+
+Reference: pi v1.7.0 (fb0fe823) `interactive-mode.ts` `showTreeSelector` reads
+`const initialFilterMode = this.settingsManager.getTreeFilterMode();`, hands it
+to `TreeSelectorComponent`, and re-opens with `showTreeSelector(entryId)` after a
+cancelled summarization, so the entry the user picked stays selected.
+
+The port's `ShowTreeSelector(ctx, initialSelectedID, hasInitial)` accepted both
+inputs and dropped them: the build passed `nil` for the selection and hardcoded
+`FilterDefault`. Two user-visible consequences. The `/settings` selector writes
+`treeFilterMode` and the setting round-trips through `SettingsManager`, but
+`/tree` ignored it, so a saved `no-tools`/`user-only`/`labeled-only` filter was
+lost on every open. And after a cancelled summarization the re-open selected the
+current leaf instead of the entry the user had picked, losing their place.
+
+Both are now read on the owner loop with the rest of the wiring (not inside the
+worker's `build`, which runs off-loop and must describe the session `/tree` was
+issued on) and passed to `NewTreeList`. An empty selection keeps the current
+leaf, and `hasInitial` gates the override so the production entrances that pass
+`""` are unaffected.
+
+Test: `TestTreeSelectorOpensWithTheSavedFilterMode` and
+`TestTreeSelectorPreselectsTheRequestedEntry`.

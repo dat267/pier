@@ -391,13 +391,28 @@ func (w *SelectorWiring) ShowTreeSelector(ctx context.Context, initialSelectedID
 	}
 	maxVisibleLines := max(5, terminalHeight/2)
 
+	// The saved filter and the re-open selection are read on the owner loop with
+	// the rest of the wiring, not inside the worker's build (D676).
+	filterMode := FilterDefault
+	if w.Settings != nil {
+		if saved := w.Settings.GetTreeFilterMode(); saved != "" {
+			filterMode = saved
+		}
+	}
+	// initialSelectedID is what /tree re-opens on after a cancelled
+	// summarization, so the picked entry stays selected (upstream
+	// showTreeSelector(entryId)). nil falls back to the current leaf.
+	var preselect *string
+	if hasInitial && initialSelectedID != "" {
+		preselect = &initialSelectedID
+	}
 	// build returns nil when the session has no entries.
 	build := func() *TreeList {
 		tree := sessionInfo.GetTree()
 		if len(tree) == 0 {
 			return nil
 		}
-		return NewTreeList(tree, realLeafID, maxVisibleLines, nil, FilterDefault)
+		return NewTreeList(tree, realLeafID, maxVisibleLines, preselect, filterMode)
 	}
 	show := func(list *TreeList, empty bool) {
 		w.showStatus("")
