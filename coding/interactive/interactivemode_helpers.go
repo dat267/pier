@@ -37,6 +37,10 @@ type TrustCrashWiring struct {
 	SessionFile func() string
 	// ShowError reports an error.
 	ShowError func(message string)
+	// ShowWarning reports a warning. The reference separates the two: a failed
+	// implicit-trust save after /reload is a warning, because the reload itself
+	// succeeded (D672).
+	ShowWarning func(message string)
 	// RequestRender requests a render.
 	RequestRender func()
 	// StopThemeWatcher stops the theme file watcher.
@@ -160,9 +164,7 @@ func (w *TrustCrashWiring) MaybeSaveImplicitProjectTrustAfterReload(autoTrustOnR
 	store := coding.NewProjectTrustStore(w.AgentDir)
 	existing, err := store.ReadEntry(cwd)
 	if err != nil {
-		if w.ShowError != nil {
-			w.ShowError("Could not save project trust after reload: " + err.Error())
-		}
+		w.warnTrustSave(err)
 		return false
 	}
 	if existing != nil {
@@ -170,12 +172,23 @@ func (w *TrustCrashWiring) MaybeSaveImplicitProjectTrustAfterReload(autoTrustOnR
 	}
 	decision := true
 	if err := store.Set(cwd, &decision); err != nil {
-		if w.ShowError != nil {
-			w.ShowError("Could not save project trust after reload: " + err.Error())
-		}
+		w.warnTrustSave(err)
 		return false
 	}
 	return true
+}
+
+// warnTrustSave reports a trust-store failure as a warning, the way the
+// reference's showWarning does (D672).
+func (w *TrustCrashWiring) warnTrustSave(err error) {
+	message := "Could not save project trust after reload: " + err.Error()
+	if w.ShowWarning != nil {
+		w.ShowWarning(message)
+		return
+	}
+	if w.ShowError != nil {
+		w.ShowError(message)
+	}
 }
 
 // AutocompleteWiring assembles the mode's autocomplete provider.
@@ -595,6 +608,7 @@ func newTrustCrashWiring(app *App) *TrustCrashWiring {
 		AgentDir:         app.options.AgentDir,
 		SessionFile:      func() string { return app.session.SessionFile() },
 		ShowError:        func(message string) { app.showError(message) },
+		ShowWarning:      func(message string) { app.showWarning(message) },
 		RequestRender:    func() { app.ui.RequestRender(false) },
 		StopThemeWatcher: func() { StopThemeWatcher() },
 		// Upstream's fatal path calls stop(), which reads the

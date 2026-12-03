@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D671)
+# Deliberate divergences from pi (D1–D672)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12805,3 +12805,22 @@ its CJK, emoji, wide-column and grapheme cases) and a 23-pair non-ASCII
 differential against `(?i)` both pass byte for byte.
 
 Test: `TestAltScreenSearchASCIIQueryUsesALiteralScan`.
+
+### D672
+
+**A failed implicit-trust save after `/reload` reports a warning, not an error.**
+
+Reference: pi v1.7.0 (fb0fe823) `interactive-mode.ts:5592`
+`maybeSaveImplicitProjectTrustAfterReload` catches a trust-store failure and
+calls `this.showWarning(...)`, which appends `Warning: <message>` in the warning
+colour with one column of padding (`interactive-mode.ts:4913`).
+
+`TrustCrashWiring` exposed only `ShowError`, so both failure paths rendered
+`Error: Could not save project trust after reload: ...` in the error colour. The
+reload itself had succeeded; only the implicit decision was skipped, so labelling
+it an error overstated what went wrong. The struct now carries `ShowWarning`,
+both paths go through `warnTrustSave`, and `app.go` wires it to
+`app.showWarning`. `warnTrustSave` falls back to `ShowError` when no warning seam
+is installed, so an embedder that only sets `ShowError` still sees the message.
+
+Test: `TestImplicitTrustSaveFailureIsAWarning`.
