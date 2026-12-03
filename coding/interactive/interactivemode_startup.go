@@ -190,9 +190,12 @@ func (w *StartupWiring) RebuildChatFromMessages() {
 		return
 	}
 	w.resetChat()
-	// Upstream rebuildChatFromMessages uses the renderSessionEntries defaults:
-	// the footer is invalidated, the editor border refreshed, and the editor
-	// history repopulated.
+	// Upstream rebuildChatFromMessages calls renderSessionEntries(entries) with no
+	// options, so updateFooter and populateHistory are both false there. pier
+	// passes both because its lazy transcript is gated on populateHistory
+	// (RenderSessionItems): a large replay attaches only the visible window and
+	// materializes the rest from the loop. Invalidate the footer with it, since a
+	// rebuild re-derives the notices it shows.
 	w.Transcript.RenderSessionEntries(w.SessionInfo.BuildContextEntriesForLeaf(), true, true)
 }
 
