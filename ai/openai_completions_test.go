@@ -1,7 +1,9 @@
 package ai
 
 import (
+	"bytes"
 	"encoding/json"
+	"slices"
 	"testing"
 )
 
@@ -442,4 +444,109 @@ func TestAntLingThinkingFormatIsDeepSeek(t *testing.T) {
 	if got := GetOpenAICompletionsCompat(model).ThinkingFormat; got != "deepseek" {
 		t.Fatalf("alias = %q", got)
 	}
+}
+
+// TestBuildOpenAICompletionsParamsKeepsTheCacheKeySlots pins where a sampling
+// parameter that overrides one of the literal's own members lands. In pi v1.7.0
+// (fb0fe823) api/openai-completions.ts the request literal is
+//
+//	{ model, messages, stream,
+//	  prompt_cache_key: ... : undefined,
+//	  prompt_cache_retention: ... : undefined }
+//
+// so both cache members are always declared, in that order, and
+// `Object.assign(params, samplingParams)` at the end only changes their values.
+// A sampling extra named `prompt_cache_key` or `prompt_cache_retention` therefore
+// keeps position 4 or 5 instead of moving to the end. `JSON.stringify` still
+// omits whichever of the two stays `undefined`, so only the set member reaches
+// the wire. The port built the object from the set members only, so the extra
+// landed last, with `stream_options` and `store` before it.
+func TestBuildOpenAICompletionsParamsKeepsTheCacheKeySlots(t *testing.T) {
+	cases := []struct {
+		name     string
+		extras   map[string]json.RawMessage
+		session  string
+		wantKeys []string
+	}{
+		{
+			name:     "only the key",
+			extras:   map[string]json.RawMessage{"prompt_cache_key": json.RawMessage(`"k"`)},
+			wantKeys: []string{"model", "messages", "stream", "prompt_cache_key", "stream_options", "store"},
+		},
+		{
+			name:     "only the retention",
+			extras:   map[string]json.RawMessage{"prompt_cache_retention": json.RawMessage(`"r"`)},
+			wantKeys: []string{"model", "messages", "stream", "prompt_cache_retention", "stream_options", "store"},
+		},
+		{
+			name: "both, retention first",
+			extras: map[string]json.RawMessage{
+				"prompt_cache_retention": json.RawMessage(`"r"`),
+				"prompt_cache_key":       json.RawMessage(`"k"`),
+			},
+			wantKeys: []string{"model", "messages", "stream", "prompt_cache_key", "prompt_cache_retention", "stream_options", "store"},
+		},
+		{
+			name:     "key overrides a real session id",
+			extras:   map[string]json.RawMessage{"prompt_cache_key": json.RawMessage(`"k"`)},
+			session:  "sess",
+			wantKeys: []string{"model", "messages", "stream", "prompt_cache_key", "stream_options", "store"},
+		},
+		{
+			name:     "an unrelated extra still lands last",
+			extras:   map[string]json.RawMessage{"max_tokens": json.RawMessage(`5`)},
+			wantKeys: []string{"model", "messages", "stream", "stream_options", "store", "max_tokens"},
+		},
+		{
+			name:     "model keeps position 1",
+			extras:   map[string]json.RawMessage{"model": json.RawMessage(`"o"`)},
+			wantKeys: []string{"model", "messages", "stream", "stream_options", "store"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			model := testOpenAIModel()
+			params, err := BuildOpenAICompletionsParams(model, NormalizeContext(Context{}), &OpenAICompletionsOptions{
+				SessionID:      tc.session,
+				SamplingParams: tc.extras,
+			}, nil, "", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			enc, err := MarshalJSON(params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := jsonKeysInOrder(t, enc); !slices.Equal(got, tc.wantKeys) {
+				t.Fatalf("keys = %v\nwant   %v\njson: %s", got, tc.wantKeys, enc)
+			}
+		})
+	}
+}
+
+// jsonKeysInOrder returns the top-level member names of one JSON object in wire
+// order.
+func jsonKeysInOrder(t *testing.T, data []byte) []string {
+	t.Helper()
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		t.Fatalf("not an object: %s", data)
+	}
+	var keys []string
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, ok := tok.(string)
+		if !ok {
+			t.Fatalf("not a key: %v", tok)
+		}
+		keys = append(keys, key)
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return keys
 }

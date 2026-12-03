@@ -375,6 +375,17 @@ type orderedJSONFields struct {
 	values map[string]json.RawMessage
 }
 
+// open records a member the reference's literal declares as possibly
+// `undefined`: it takes its slot now and is dropped again by dropEmpty when
+// nothing filled it.
+func (o *orderedJSONFields) open(key string) {
+	if _, exists := o.values[key]; exists {
+		return
+	}
+	o.keys = appendJSObjectKey(o.keys, key)
+	o.values[key] = nil
+}
+
 // decodeOrderedJSONFields decodes one JSON object, keeping its member order.
 func decodeOrderedJSONFields(data []byte) (*orderedJSONFields, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -452,6 +463,32 @@ func (o *orderedJSONFields) remove(key string) {
 	}
 }
 
+// marshalSkippingEmpty is marshal without the slots open left unfilled, which
+// stand for the reference's `undefined` members: JSON.stringify drops those.
+func (o *orderedJSONFields) marshalSkippingEmpty() ([]byte, error) {
+	var buf bytes.Buffer
+	buf.WriteByte('{')
+	first := true
+	for _, key := range o.keys {
+		if o.values[key] == nil {
+			continue
+		}
+		if !first {
+			buf.WriteByte(',')
+		}
+		first = false
+		keyEnc, err := MarshalJSON(key)
+		if err != nil {
+			return nil, err
+		}
+		buf.Write(keyEnc)
+		buf.WriteByte(':')
+		buf.Write(o.values[key])
+	}
+	buf.WriteByte('}')
+	return buf.Bytes(), nil
+}
+
 func (o *orderedJSONFields) marshal() ([]byte, error) {
 	var buf bytes.Buffer
 	buf.WriteByte('{')
@@ -474,7 +511,7 @@ func (o *orderedJSONFields) marshal() ([]byte, error) {
 // MarshalJSON emits upstream's key order, including the dynamic
 // thinking-token-budget field and sampling extras merged last.
 func (p *OpenAICompletionsParams) MarshalJSON() ([]byte, error) {
-	var fields orderedJSONFields
+	fields := orderedJSONFields{keys: make([]string, 0, 16), values: make(map[string]json.RawMessage, 16)}
 	if err := fields.setAny("model", p.Model); err != nil {
 		return nil, err
 	}
@@ -484,6 +521,15 @@ func (p *OpenAICompletionsParams) MarshalJSON() ([]byte, error) {
 	if err := fields.setAny("stream", p.Stream); err != nil {
 		return nil, err
 	}
+	// Upstream's request literal always declares both cache members, with
+	// `undefined` when this request does not set them, so they hold positions 4
+	// and 5 (api/openai-completions.ts). `Object.assign(params, samplingParams)`
+	// at the end only replaces a value, so a sampling extra named after either
+	// keeps that slot instead of moving to the end. The slots are opened here
+	// and filled by the branches below or by the sampling extras; a remaining
+	// empty slot is dropped before marshaling.
+	fields.open("prompt_cache_key")
+	fields.open("prompt_cache_retention")
 	if p.PromptCacheKey != nil {
 		if err := fields.setAny("prompt_cache_key", *p.PromptCacheKey); err != nil {
 			return nil, err
@@ -593,5 +639,5 @@ func (p *OpenAICompletionsParams) MarshalJSON() ([]byte, error) {
 	for _, key := range extras {
 		fields.set(key, p.SamplingExtras[key])
 	}
-	return fields.marshal()
+	return fields.marshalSkippingEmpty()
 }

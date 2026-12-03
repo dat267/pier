@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D639)
+# Deliberate divergences from pi (D1–D640)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12263,3 +12263,42 @@ easier contract to keep; `TestOAuthCallbackPagesMatchTheSharedServer` pins it.
 
 Test: `TestRadiusCallbackServerAcceptsOnlyGet`,
 `TestAnthropicCallbackServerAcceptsOnlyGetAndHandlesOnce`.
+
+### D640
+
+**A sampling parameter that names a request field keeps that field's slot.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/ai/src/api/openai-completions.ts`.
+The request literal is
+
+```ts
+const params: ... = {
+    model: model.id,
+    messages,
+    stream: true,
+    prompt_cache_key: ... : undefined,
+    prompt_cache_retention: ... : undefined,
+};
+```
+
+so `prompt_cache_key` and `prompt_cache_retention` are always declared, at
+positions 4 and 5, even when this request sets neither. The closing
+`Object.assign(params, samplingParams)` only assigns values, and JS keeps an
+assigned key where it already sits, so a sampling parameter named
+`prompt_cache_key` or `prompt_cache_retention` reaches the wire in slot 4 or 5
+rather than at the end. `JSON.stringify` still drops whichever member stays
+`undefined`, so only the set one is sent.
+
+The port built the object from the members it had, so an extra with one of those
+names was emitted last, after `stream_options` and `store`. `MarshalJSON` now
+opens both slots after `stream`; the cache branches fill them as before, the
+sampling extras may fill or override them, and `marshalSkippingEmpty` drops a
+slot nothing filled. Positions of every other member are unchanged.
+
+Measured: the slotted marshal costs 4645 ns/op and 48 allocs against 4260 ns/op
+and 49 allocs for the previous one (20,000 iterations, one request with a
+sampling extra), so opening two slots and pre-sizing the key slice is within
+9% and saves an allocation. The change is correctness-first, but it does not
+buy that correctness with a measurable regression.
+
+Test: `TestBuildOpenAICompletionsParamsKeepsTheCacheKeySlots`.
