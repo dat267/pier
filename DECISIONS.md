@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D642)
+# Deliberate divergences from pi (D1–D643)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12370,3 +12370,53 @@ keys (`canonical()` at `generate.mjs`:236-244) before writing the fixture.
 
 Tests: `TestUsageWireOrderAppendsSplitsAfterCost`,
 `TestUsageWireOrderWritesSplitsBeforeTotal`.
+
+### D643
+
+**A sparse content list keeps its holes, and a proxy event without `usage` keeps the accumulated one.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/agent/src/proxy.ts`:261-398 and
+`packages/ai/src/types.ts`:585-690.
+
+Two findings from the proxy stream, both reachable from an untrusted server
+response.
+
+**Sparse content.** `processProxyEvent`'s `text_start` writes
+`partial.content[proxyEvent.contentIndex] = {...}` onto a JavaScript array, so an
+event that starts at index 3 leaves three holes. `JSON.stringify` writes each
+hole as `null`, so the reference persists
+`"content":[null,null,null,{"type":"text","text":""}]`. The port grows a Go
+slice the same way (`grow`, bounded at 4096 blocks by A463), but
+`marshalContentBlock` had no `nil` case and returned
+`ai: unknown content block <nil>` for the whole list, so a proxied message with a
+sparse index could not be saved or sent at all. `ContentList` now emits `null`
+for a nil slot, and `unmarshalContentBlock` decodes a `null` block back to a nil
+slot, so a reload followed by a save reproduces the reference's bytes. A block
+with no `type` member is still an error: that is malformed rather than a hole
+(D554).
+
+**A missing `usage`.** The `done` and `error` branches assign
+`partial.usage = proxyEvent.usage` unconditionally. The event type declares
+`usage` required, so a conforming server always sends one; pier takes the
+defensive branch and keeps the accumulated `Usage` when the member is absent,
+which is the safer result for the same protocol violation. That difference is
+kept deliberately rather than copied, and is why the port needs no
+`usage === undefined` state.
+
+Probed and found matching: SSE framing (a final event with no trailing newline,
+CRLF line endings, `data:` without a space, a non-`data:` prefix, empty and
+whitespace-only `data:` lines); the negative and over-limit content indexes
+(A463); terminal-event handling and post-terminal pushes; the tool-call
+accumulator with and without an `end` payload; the request builder's
+`options` object for the pointer members.
+
+Non-findings worth recording because they look like divergences: an explicit
+`"contentSignature":null` produces `textSignature:null` in the reference while
+Go's `*string` cannot tell null from absent, but `contentSignature?: string`
+never admits null; and an explicit `""` for `reasoning`, `cacheRetention`,
+`sessionId` or `transport` reaches the wire in the reference, but each is a
+typed union upstream that excludes `""` and the agent maps `off` to
+`undefined`, so the port's `omitempty` is the correct model of "absent" and I
+reverted an earlier edit that removed it.
+
+Test: `TestContentListMarshalsANilSlotAsNull`.

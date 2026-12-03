@@ -515,3 +515,46 @@ func TestContentBlockWithoutTypeIsRejected(t *testing.T) {
 		t.Fatal("a block with no type must be rejected")
 	}
 }
+
+// TestContentListMarshalsANilSlotAsNull pins the one place a nil content slot
+// can appear: the proxy stream grows its partial message to the event's content
+// index, so a server that starts at index 3 leaves three nil slots (see
+// agent/proxy.go grow). The reference's `partial.content[i] = ...` on a sparse
+// JavaScript array serializes as `[null,null,null,{...}]`, because
+// JSON.stringify writes an array hole as null. The port returned
+// "ai: unknown content block <nil>" for the whole list, so a proxied message
+// with a sparse index could not be persisted or sent at all.
+func TestContentListMarshalsANilSlotAsNull(t *testing.T) {
+	list := ContentList{nil, nil, nil, TextContent{Text: ""}}
+	enc, err := MarshalJSON(list)
+	if err != nil {
+		t.Fatalf("MarshalJSON: %v", err)
+	}
+	want := `[null,null,null,{"type":"text","text":""}]`
+	if string(enc) != want {
+		t.Fatalf("MarshalJSON = %s, want %s", enc, want)
+	}
+	// A nil entry inside an assistant message takes the same path.
+	message := &AssistantMessage{Content: list, API: APIOpenAICompletions, Provider: "p", Model: "m",
+		StopReason: StopStop, Timestamp: 1}
+	whole, err := MarshalMessage(message)
+	if err != nil {
+		t.Fatalf("MarshalMessage: %v", err)
+	}
+	if !strings.Contains(string(whole), `"content":[null,null,null,{"type":"text","text":""}]`) {
+		t.Fatalf("MarshalMessage = %s", whole)
+	}
+	// Decoding keeps the slot, so a reload followed by a save reproduces the
+	// reference's bytes instead of dropping the message.
+	reloaded, err := UnmarshalMessage(whole)
+	if err != nil {
+		t.Fatalf("UnmarshalMessage: %v", err)
+	}
+	again, err := MarshalMessage(reloaded)
+	if err != nil {
+		t.Fatalf("MarshalMessage after reload: %v", err)
+	}
+	if string(again) != string(whole) {
+		t.Fatalf("round trip changed the bytes:\n got %s\nwant %s", again, whole)
+	}
+}

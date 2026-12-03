@@ -118,6 +118,10 @@ func marshalContentBlock(c Content) (json.RawMessage, error) {
 			return json.RawMessage("null"), nil
 		}
 		return marshalToolCallContent(*v)
+	case nil:
+		// A sparse list: JSON.stringify writes an array hole as null, and the
+		// proxy stream leaves one wherever a server event skips an index.
+		return json.RawMessage("null"), nil
 	}
 	if opaque, ok := c.(OpaqueContent); ok {
 		return append(json.RawMessage(nil), opaque.Raw...), nil
@@ -233,6 +237,11 @@ func marshalToolCallContent(v ToolCall) (json.RawMessage, error) {
 
 // unmarshalContentBlock decodes one block by its type discriminator.
 func unmarshalContentBlock(data json.RawMessage) (Content, error) {
+	// A null block is the array hole JSON.stringify writes for a sparse list, so
+	// it decodes back to a nil slot rather than failing the message.
+	if string(bytes.TrimSpace(data)) == "null" {
+		return nil, nil
+	}
 	var probe struct {
 		Type ContentKind `json:"type"`
 	}

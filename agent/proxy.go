@@ -31,7 +31,13 @@ type ProxyStreamOptions struct {
 	ProxyURL string
 }
 
-// proxyRequestOptions is the serialized subset upstream sends.
+// proxyRequestOptions is the serialized subset upstream sends. Every member is
+// omitempty because Go's zero value stands in for the reference's `undefined`
+// here: buildProxyRequestOptions names each field unconditionally, and
+// JSON.stringify then drops the ones that are `undefined`. The four string
+// members are typed unions upstream (ThinkingLevel, CacheRetention, Transport)
+// or a session id the agent always sets, and none of them admits "", so an
+// empty Go string is "absent", never an empty member (see the probe in D643).
 type proxyRequestOptions struct {
 	Temperature         *float64                   `json:"temperature,omitempty"`
 	SamplingParams      map[string]json.RawMessage `json:"samplingParams,omitempty"`
