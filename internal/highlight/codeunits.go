@@ -10,10 +10,13 @@ import (
 // characters are represented internally as their two surrogate units, each
 // mapped to a distinct rune in Unicode plane 15. BMP characters, invalid bytes
 // and every line terminator keep their identity, so ASCII classes, anchors and
-// case folding behave as before. The mapping is injective over input that
-// stays out of that plane-15 window: a literal private-use rune in
-// U+F0000..U+FDFFF would read back as an astral character (or U+FFFD), which no
-// real source file or model reply contains.
+// case folding behave as before. The mapped surrogate halves land on
+// U+FD800..U+FDFFF (codeUnitBase + 0xD800..0xDFFF), and decodeCodeUnits reads that
+// range as halves without encoding, so a LITERAL rune in U+FD800..U+FDFFF would
+// read back as U+FFFD or as a different astral character. Every other code point,
+// including the rest of plane 15 (U+F0000..U+FD7FF), round-trips exactly, which
+// is why the mapping is injective outside that one window and why no real source
+// file or model reply is affected.
 const codeUnitBase = 0xF0000
 
 // encodeCodeUnits maps astral runes to their UTF-16 surrogate units.
