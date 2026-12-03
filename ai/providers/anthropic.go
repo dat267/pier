@@ -53,7 +53,10 @@ func AnthropicAPIKeyAuth() *ai.ApiKeyAuth {
 				}, nil
 			}
 
-			if authToken, ok := input.Ctx.Env(AnthropicAuthTokenEnv); ok {
+			// Truthiness, like the reference's `if (authToken)`: an empty token
+			// would otherwise send `Authorization: Bearer ` and shadow a real
+			// API key behind it (D668).
+			if authToken, ok := input.Ctx.Env(AnthropicAuthTokenEnv); ok && authToken != "" {
 				if err := ctxErrOf(input.Ctx2); err != nil {
 					return nil, err
 				}
@@ -68,7 +71,9 @@ func AnthropicAPIKeyAuth() *ai.ApiKeyAuth {
 				if err := ctxErrOf(input.Ctx2); err != nil {
 					return nil, err
 				}
-				if ok {
+				// `if (apiKey)`: an empty variable falls through to the next one
+				// (D668).
+				if ok && apiKey != "" {
 					return &ai.AuthResult{Auth: ai.ModelAuth{APIKey: apiKey}, Source: envVar}, nil
 				}
 			}
@@ -84,7 +89,10 @@ func AnthropicAPIKeyAuth() *ai.ApiKeyAuth {
 				if err := ctxErrOf(input.Ctx2); err != nil {
 					return nil, err
 				}
-				if !ok {
+				// The reference tests truthiness (`if (!value) return undefined`),
+				// so an empty id abandons federation instead of satisfying it
+				// with a value the SDK cannot exchange (D668).
+				if !ok || value == "" {
 					return nil, nil
 				}
 				federation[envVar] = value
@@ -94,7 +102,9 @@ func AnthropicAPIKeyAuth() *ai.ApiKeyAuth {
 				if err := ctxErrOf(input.Ctx2); err != nil {
 					return nil, err
 				}
-				if ok {
+				// Optional, and skipped when empty: the reference's `if (value)`
+				// is truthiness (D668).
+				if ok && value != "" {
 					federation[envVar] = value
 				}
 			}

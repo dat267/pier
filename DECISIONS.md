@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D667)
+# Deliberate divergences from pi (D1–D668)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12712,3 +12712,25 @@ present, non-empty value, which is what the reference's `!== undefined` does for
 the non-null values a real document carries.
 
 Test: `TestOpenRouterModelCostKeepsATierWithANullThreshold`.
+
+### D668
+
+**An empty Anthropic env variable counts as absent, because the reference tests
+truthiness.**
+
+Reference: pi v1.5.2 (b4afdddf)
+`packages/ai/src/providers/anthropic.ts` `anthropicApiKeyAuth` reads each variable
+with a truthiness test: `if (authToken)`, `if (apiKey)`, and
+`if (!value) return undefined` for the three required federation ids. An empty
+`ANTHROPIC_AUTH_TOKEN` therefore sends no `Authorization` header, an empty
+`ANTHROPIC_OAUTH_TOKEN` falls through to `ANTHROPIC_API_KEY`, and an empty rule
+id, organization id or token-file path abandons federation entirely.
+
+Go's `Env(name)` reports an empty variable as present, so the port accepted all of
+them: an empty auth token produced `Authorization: Bearer ` and shadowed a real
+`ANTHROPIC_API_KEY` sitting behind it, and an empty federation id resolved
+"workload identity federation" with a configuration the SDK cannot exchange. Each
+branch now requires a non-empty value, and an empty optional workspace or service
+account id is omitted rather than recorded.
+
+Test: `TestAnthropicAPIKeyAuthRequiresNonEmptyFederationIDs`.
