@@ -152,11 +152,16 @@ func vertexRequestURL(model *Model, project, location string, express bool) (str
 	if custom != "" && baseURLIncludesAPIVersion(custom) {
 		version = ""
 	}
-	path := fmt.Sprintf("projects/%s/locations/%s/publishers/google/models/%s:streamGenerateContent?alt=sse",
-		project, location, model.ID)
-	if express {
-		path = fmt.Sprintf("publishers/google/models/%s:streamGenerateContent?alt=sse", model.ID)
+	// The project/location prefix is prepended only when the client has both and
+	// the base URL is not a custom one: the reference sets
+	// baseUrlResourceScope = COLLECTION for a custom base URL, and
+	// shouldPrependVertexProjectPath returns false for that, for an absent
+	// project or location, and for a path already starting with "projects/".
+	prefix := ""
+	if !express && custom == "" && project != "" && location != "" {
+		prefix = fmt.Sprintf("projects/%s/locations/%s/", project, location)
 	}
+	path := prefix + fmt.Sprintf("publishers/google/models/%s:streamGenerateContent?alt=sse", model.ID)
 	if custom != "" {
 		segments := []string{strings.TrimSuffix(custom, "/")}
 		if version != "" {

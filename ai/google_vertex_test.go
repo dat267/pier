@@ -48,23 +48,39 @@ func TestVertexRequestURLLayout(t *testing.T) {
 		t.Fatalf("url = %s", requestURL)
 	}
 
-	// A custom base URL is honored and the API version is appended.
+	// A custom base URL is honored, the API version is appended, and the
+	// projects/<project>/locations/<location> prefix is dropped: the reference
+	// sets baseUrlResourceScope = COLLECTION for a custom base URL, and
+	// shouldPrependVertexProjectPath returns false for it (@google/genai).
 	custom := *model
 	custom.BaseURL = "https://proxy.example.com"
 	requestURL, _ = VertexRequestURL(&custom, "test-project", "us-central1")
-	if !strings.HasPrefix(requestURL, "https://proxy.example.com/v1/projects/test-project/") {
-		t.Fatalf("url = %s", requestURL)
+	want = "https://proxy.example.com/v1/publishers/google/models/gemini-3-flash-preview:streamGenerateContent?alt=sse"
+	if requestURL != want {
+		t.Fatalf("custom url = %s, want %s", requestURL, want)
 	}
 
-	// A base URL that already carries an API version is not duplicated.
+	// A base URL that already carries an API version is not duplicated, and the
+	// project prefix stays off.
 	withVersion := *model
 	withVersion.BaseURL = "https://proxy.example.com/v1/projects/test-project/locations/global"
 	requestURL, _ = VertexRequestURL(&withVersion, "test-project", "us-central1")
-	if !strings.HasPrefix(requestURL, "https://proxy.example.com/v1/projects/test-project/locations/global/projects/") {
-		t.Fatalf("url = %s", requestURL)
+	want = "https://proxy.example.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-3-flash-preview:streamGenerateContent?alt=sse"
+	if requestURL != want {
+		t.Fatalf("versioned custom url = %s, want %s", requestURL, want)
 	}
 	if strings.Contains(requestURL, "/v1/v1/") {
 		t.Fatalf("duplicated api version: %s", requestURL)
+	}
+
+	// Without a project or location the prefix is omitted too: the SDK prepends
+	// it only when both are set.
+	noProject := *model
+	noProject.BaseURL = ""
+	requestURL, _ = VertexRequestURL(&noProject, "", "")
+	want = "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3-flash-preview:streamGenerateContent?alt=sse"
+	if requestURL != want {
+		t.Fatalf("unscoped url = %s, want %s", requestURL, want)
 	}
 
 	// A whitespace-only override behaves like no custom base URL.

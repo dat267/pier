@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D647)
+# Deliberate divergences from pi (D1–D648)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12598,3 +12598,39 @@ pier's normalisation inside the callee has the same effect and the existing
 over-long-id assertion is correct.
 
 Test: `TestBedrockARNRegionFollowsTheReferencePattern`.
+
+### D648
+
+**A custom Vertex base URL sends no `projects/<project>/locations/<location>` prefix.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/ai/src/api/google-vertex.ts`:407-436 with
+`@google/genai`'s `constructUrl` and `shouldPrependVertexProjectPath`.
+
+`buildHttpOptions` sets `baseUrlResourceScope = ResourceScope.COLLECTION` whenever the
+model's base URL is a custom one (non-empty and not a `{location}` template), and the
+SDK then returns `false` from `shouldPrependVertexProjectPath`, so the request path is
+just `v1/publishers/google/models/<id>:streamGenerateContent`. It also declines the
+prefix when the project or location is unset. The port always inserted
+`projects/<p>/locations/<l>/`, so every proxy or VPC endpoint received a path the
+reference never sends:
+
+| base URL | reference | port (before) |
+| --- | --- | --- |
+| `https://proxy.example.com` | `/v1/publishers/...` | `/v1/projects/p/locations/us-central1/publishers/...` |
+| `https://proxy.example.com/vertex` | `/vertex/v1/publishers/...` | `/vertex/v1/projects/p/...` |
+| `https://{location}-aiplatform.googleapis.com` | `/v1/projects/p/locations/us-central1/publishers/...` | same (correct) |
+
+The prefix now depends on the same conditions: it is emitted only for a generated
+`{location}` template (or no base URL) with both a project and a location set. The
+`express` path (an API key, no project) already omitted it, matching the reference's
+`createClientWithApiKey`.
+
+The no-project-no-base-URL case agreed by accident before and still agrees: the
+preflight rejects a missing project before any URL is built, and the SDK throws there
+too.
+
+Those three rows in the table are the reference's own URLs, captured by driving
+`@google/genai`'s `generateContentStream` with a stub `fetch`, not by reading its
+source.
+
+Test: `TestVertexRequestURLLayout`.
