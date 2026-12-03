@@ -8,7 +8,11 @@ import (
 // interruptsParagraph reports a line that ends a paragraph (the block starts
 // that may interrupt a paragraph in Marked/CommonMark).
 func interruptsParagraph(line string) bool {
-	if _, _, ok := atxHeading(line); ok {
+	// The paragraph rule's heading alternative is ` {0,3}#{1,6}(?:\s|$)`, read
+	// with JavaScript's `\s`, which is wider than the heading tokenizer: a `#`
+	// run followed by U+2028 or U+2029 matches here while atxHeading rejects the
+	// line, so the paragraph still ends before it (D635).
+	if lheadingHeadingStart(line) {
 		return true
 	}
 	if _, _, ok := fenceStart(line); ok {
@@ -66,7 +70,12 @@ func (l *blockLexer) lexParagraph(start, to int) (*Block, int) {
 	noSetext := false
 	for at < to {
 		ln := nextLine(src, at)
-		if isBlankLine(ln.text) {
+		// The paragraph rule stops at `\n(?![ \t]+\n)`, so a whitespace-only
+		// line ends the paragraph only when a newline follows it. The last line
+		// of the input has none and stays inside, which is how a blockquote's
+		// inner text (built without a trailing newline) keeps its final blank
+		// line (D635).
+		if isBlankLine(ln.text) && at+len(ln.text) < len(src) {
 			break
 		}
 		if count > 0 {
@@ -167,6 +176,12 @@ func lheadingAccepts(src string, start, underlineAt int) bool {
 // `any list marker | code | fences | quote | heading | html-open | delimiter`.
 func lheadingLookahead(line string) bool {
 	if isBlankLine(line) {
+		return false
+	}
+	// The text alternation's `.` stops at U+2028 and U+2029 as well as LF, so a
+	// line holding either is not text the rule can carry and no underline after
+	// it makes a heading (D635).
+	if strings.ContainsAny(line, "\u2028\u2029") {
 		return false
 	}
 	if lheadingListStart(line) || lheadingCodeStart(line) {

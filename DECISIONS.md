@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D634)
+# Deliberate divergences from pi (D1–D635)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12098,3 +12098,41 @@ with a slice-bounds panic against the intermediate version.
 
 `Test:` `TestStdioHandleStdoutScalesLinearly` and
 `TestStdioHandleStdoutSurvivesAReentrantClose`.
+
+### D635
+
+**Three block-lexer predicates follow marked's real regex, not a narrower
+tokenizer test.**
+
+Reference: pi v1.7.0 (`fb0fe823`), marked 18.0.11 as configured by
+`tui/src/components/markdown.ts`. Three predicates were answered with a Go
+helper that reads more strictly than the rule marked matches:
+
+- **A setext underline after a line holding U+2028 or U+2029.** The lheading text
+  alternation is `(?:.|\n(?!...))+?`, and JavaScript's `.` stops at U+2028 and
+  U+2029 as well as LF, so such a line is not text the rule can carry and the
+  underline makes no heading. `lheadingLookahead` had no such check, so
+  `"x\u2028\n==="` became `h1` and the character was dropped from the heading
+  text, while marked keeps `"x\u2028\n==="` as one paragraph.
+- **A paragraph interrupted by a `#` run followed by U+2028 or U+2029.** The
+  paragraph rule's heading alternative is ` {0,3}#{1,6}(?:\s|$)` with
+  JavaScript's `\s`, which those characters satisfy, so the paragraph ends
+  there even though the heading rule's own `(.*)` then cannot match and the line
+  lexes as a paragraph. `interruptsParagraph` tested the whole `atxHeading`
+  tokenizer, which rejects the line, so it merged it into the preceding
+  paragraph.
+- **A whitespace-only last line.** The paragraph rule stops at
+  `\n(?![ \t]+\n)`, so a whitespace-only line ends a paragraph only when a
+  newline follows it. The final line of the input has none and stays inside.
+  A blockquote's inner text is built without a trailing newline, so `> b\n>   `
+  is one paragraph `"b\n  "`; the port closed the paragraph at the blank line
+  and emitted a separate space token.
+
+A 6,000-document differential against the repo's own configured `markdownParser`
+found 60 mismatches; these three fixes took it to 6, and none of the 27 fixed
+cases regressed. The remaining six are one distinct input
+(`"\tb\n    >\n\t\n####### >\n####### \u2028\n-\n"`) that failed before
+this change too, where the reference joins two paragraphs the port splits; it is
+left recorded rather than guessed at.
+
+`Test:` `TestSetextUnderlineFollowsTheLHeadingLookahead`.
