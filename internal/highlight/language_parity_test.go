@@ -65,6 +65,25 @@ func TestLanguageParityRegressions(t *testing.T) {
 		// disable the string mode.
 		{"groovy no close tag", "groovy", `<a b="x">`, `&lt;a b=<span class="hljs-string">&quot;x&quot;</span>&gt;`},
 		{"haxe no close tag", "haxe", `<a b="x">`, `&lt;a b=<span class="hljs-string">&quot;x&quot;</span>&gt;`},
+		// latex.js VERBATIM_DELIMITED_BRACES ends its inner string on
+		// `end: /(?=\})/` and nests `contains: ["self"]`. The port turned the
+		// string reference into a regex that can never match, so a nested brace
+		// closed the string early and the rest of the verbatim text escaped it.
+		{"latex mintinline nested braces", "latex", `\mintinline{go}{a{b{c}d}}`,
+			`<span class="hljs-keyword">\mintinline</span>{go}{<span class="hljs-string">a{b{c}d}</span>}`},
+		{"latex url nested braces", "latex", `\url{a{b{c}d}}`,
+			`<span class="hljs-keyword">\url</span>{<span class="hljs-link">a{b{c}d}</span>}`},
+		// maxima.js nests its comment on `contains: [ 'self' ]`; the same broken
+		// reference meant a nested block comment did not nest.
+		{"maxima nested comment", "maxima", "/* a /* b */ c */",
+			`<span class="hljs-comment">/* a <span class="hljs-comment">/* b */</span> c */</span>`},
+		// latex.js VERBATIM_DELIMITED_ENV ends a verbatim block on the zero-width
+		// lookahead `(?=\\end\\{verbatim\\})`, so the block closes before the
+		// terminator and the outer mode colors `\\end` as a keyword. The port
+		// matched the terminator with ExcludeEnd instead, which closed the block
+		// after it, so `\\end` stayed plain.
+		{"latex verbatim environment end", "latex", "\\begin{verbatim}\nx\n\\end{verbatim}",
+			`<span class="hljs-keyword">\begin</span>{verbatim}<span class="hljs-string">` + "\n" + `x` + "\n" + `</span><span class="hljs-keyword">\end</span>{verbatim}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result, err := Highlight(tc.code, tc.language)

@@ -84,9 +84,7 @@ func Latex() *Language {
 								Begin:        "\\{",
 								End:          "\\}",
 								HasRelevance: true, Relevance: 0,
-								Contains: []*Mode{{
-									Match: "function match() { [native code] }",
-								}, {
+								Contains: []*Mode{Self, {
 									ClassName:    "keyword",
 									Begin:        "\\\\",
 									HasRelevance: true, Relevance: 0,
@@ -293,9 +291,7 @@ func Latex() *Language {
 											Begin:        "\\{",
 											End:          "\\}",
 											HasRelevance: true, Relevance: 0,
-											Contains: []*Mode{{
-												Match: "function match() { [native code] }",
-											}},
+											Contains: []*Mode{Self},
 										}},
 									}},
 								},
@@ -317,9 +313,7 @@ func Latex() *Language {
 								Begin:        "\\{",
 								End:          "\\}",
 								HasRelevance: true, Relevance: 0,
-								Contains: []*Mode{{
-									Match: "function match() { [native code] }",
-								}, {
+								Contains: []*Mode{Self, {
 									ClassName:    "keyword",
 									Begin:        "\\\\",
 									HasRelevance: true, Relevance: 0,
@@ -523,9 +517,7 @@ func Latex() *Language {
 									Begin:        "\\{",
 									End:          "\\}",
 									HasRelevance: true, Relevance: 0,
-									Contains: []*Mode{{
-										Match: "function match() { [native code] }",
-									}},
+									Contains: []*Mode{Self},
 								}},
 							}},
 						},
@@ -543,9 +535,7 @@ func Latex() *Language {
 									Begin:        "\\{",
 									End:          "\\}",
 									HasRelevance: true, Relevance: 0,
-									Contains: []*Mode{{
-										Match: "function match() { [native code] }",
-									}},
+									Contains: []*Mode{Self},
 								}},
 							}},
 						},
@@ -576,9 +566,7 @@ func Latex() *Language {
 									Begin:        "\\{",
 									End:          "\\}",
 									HasRelevance: true, Relevance: 0,
-									Contains: []*Mode{{
-										Match: "function match() { [native code] }",
-									}},
+									Contains: []*Mode{Self},
 								}},
 							}},
 						},
@@ -612,9 +600,7 @@ func Latex() *Language {
 											Begin:        "\\{",
 											End:          "\\}",
 											HasRelevance: true, Relevance: 0,
-											Contains: []*Mode{{
-												Match: "function match() { [native code] }",
-											}},
+											Contains: []*Mode{Self},
 										}},
 									}},
 								},
@@ -629,9 +615,7 @@ func Latex() *Language {
 								Begin:        "\\{",
 								End:          "\\}",
 								HasRelevance: true, Relevance: 0,
-								Contains: []*Mode{{
-									Match: "function match() { [native code] }",
-								}, {
+								Contains: []*Mode{Self, {
 									ClassName:    "keyword",
 									Begin:        "\\\\",
 									HasRelevance: true, Relevance: 0,
@@ -823,9 +807,14 @@ func Latex() *Language {
 				Starts: &Mode{
 					HasRelevance: true, Relevance: 0,
 					Starts: &Mode{
-						ClassName:  "string",
-						End:        "\\\\end\\{verbatim\\}",
-						ExcludeEnd: true,
+						ClassName: "string",
+						// The reference ends on the zero-width lookahead
+						// `(?=\\end\\{...\\})`, so the string closes before the
+						// terminator and the outer mode colors `\\end` as a keyword.
+						// RE2 has no lookahead: ReturnEnd closes the mode before the
+						// match and resumes the scanner there (A449).
+						End:       "\\\\end\\{verbatim\\}",
+						ReturnEnd: true,
 					},
 					Contains: []*Mode{{
 						Begin:        "\\{",
@@ -836,9 +825,7 @@ func Latex() *Language {
 							Begin:        "\\{",
 							End:          "\\}",
 							HasRelevance: true, Relevance: 0,
-							Contains: []*Mode{{
-								Match: "function match() { [native code] }",
-							}, {
+							Contains: []*Mode{Self, {
 								ClassName:    "keyword",
 								Begin:        "\\\\",
 								HasRelevance: true, Relevance: 0,
@@ -1028,9 +1015,14 @@ func Latex() *Language {
 						Starts: &Mode{
 							HasRelevance: true, Relevance: 0,
 							Starts: &Mode{
-								ClassName:  "string",
-								End:        "\\\\end\\{filecontents\\}",
-								ExcludeEnd: true,
+								ClassName: "string",
+								// The reference ends on the zero-width lookahead
+								// `(?=\\end\\{...\\})`, so the string closes before the
+								// terminator and the outer mode colors `\\end` as a keyword.
+								// RE2 has no lookahead: ReturnEnd closes the mode before the
+								// match and resumes the scanner there (A449).
+								End:       "\\\\end\\{filecontents\\}",
+								ReturnEnd: true,
 							},
 							Contains: []*Mode{{
 								Begin:        "\\{",
@@ -1041,9 +1033,7 @@ func Latex() *Language {
 									Begin:        "\\{",
 									End:          "\\}",
 									HasRelevance: true, Relevance: 0,
-									Contains: []*Mode{{
-										Match: "function match() { [native code] }",
-									}, {
+									Contains: []*Mode{Self, {
 										ClassName:    "keyword",
 										Begin:        "\\\\",
 										HasRelevance: true, Relevance: 0,
@@ -1231,9 +1221,7 @@ func Latex() *Language {
 							Begin:        "\\{",
 							End:          "\\}",
 							HasRelevance: true, Relevance: 0,
-							Contains: []*Mode{{
-								Match: "function match() { [native code] }",
-							}, {
+							Contains: []*Mode{Self, {
 								ClassName:    "keyword",
 								Begin:        "\\\\",
 								HasRelevance: true, Relevance: 0,
@@ -1423,9 +1411,14 @@ func Latex() *Language {
 						Starts: &Mode{
 							HasRelevance: true, Relevance: 0,
 							Starts: &Mode{
-								ClassName:  "string",
-								End:        "\\\\end\\{Verbatim\\}",
-								ExcludeEnd: true,
+								ClassName: "string",
+								// The reference ends on the zero-width lookahead
+								// `(?=\\end\\{...\\})`, so the string closes before the
+								// terminator and the outer mode colors `\\end` as a keyword.
+								// RE2 has no lookahead: ReturnEnd closes the mode before the
+								// match and resumes the scanner there (A449).
+								End:       "\\\\end\\{Verbatim\\}",
+								ReturnEnd: true,
 							},
 							Contains: []*Mode{{
 								Begin:        "\\[",
@@ -1436,9 +1429,7 @@ func Latex() *Language {
 									Begin:        "\\{",
 									End:          "\\}",
 									HasRelevance: true, Relevance: 0,
-									Contains: []*Mode{{
-										Match: "function match() { [native code] }",
-									}, {
+									Contains: []*Mode{Self, {
 										ClassName:    "keyword",
 										Begin:        "\\\\",
 										HasRelevance: true, Relevance: 0,
@@ -1626,9 +1617,7 @@ func Latex() *Language {
 							Begin:        "\\{",
 							End:          "\\}",
 							HasRelevance: true, Relevance: 0,
-							Contains: []*Mode{{
-								Match: "function match() { [native code] }",
-							}, {
+							Contains: []*Mode{Self, {
 								ClassName:    "keyword",
 								Begin:        "\\\\",
 								HasRelevance: true, Relevance: 0,
@@ -1818,9 +1807,14 @@ func Latex() *Language {
 						Starts: &Mode{
 							HasRelevance: true, Relevance: 0,
 							Starts: &Mode{
-								ClassName:  "string",
-								End:        "\\\\end\\{BVerbatim\\}",
-								ExcludeEnd: true,
+								ClassName: "string",
+								// The reference ends on the zero-width lookahead
+								// `(?=\\end\\{...\\})`, so the string closes before the
+								// terminator and the outer mode colors `\\end` as a keyword.
+								// RE2 has no lookahead: ReturnEnd closes the mode before the
+								// match and resumes the scanner there (A449).
+								End:       "\\\\end\\{BVerbatim\\}",
+								ReturnEnd: true,
 							},
 							Contains: []*Mode{{
 								Begin:        "\\[",
@@ -1831,9 +1825,7 @@ func Latex() *Language {
 									Begin:        "\\{",
 									End:          "\\}",
 									HasRelevance: true, Relevance: 0,
-									Contains: []*Mode{{
-										Match: "function match() { [native code] }",
-									}, {
+									Contains: []*Mode{Self, {
 										ClassName:    "keyword",
 										Begin:        "\\\\",
 										HasRelevance: true, Relevance: 0,
@@ -2021,9 +2013,7 @@ func Latex() *Language {
 							Begin:        "\\{",
 							End:          "\\}",
 							HasRelevance: true, Relevance: 0,
-							Contains: []*Mode{{
-								Match: "function match() { [native code] }",
-							}, {
+							Contains: []*Mode{Self, {
 								ClassName:    "keyword",
 								Begin:        "\\\\",
 								HasRelevance: true, Relevance: 0,
@@ -2213,9 +2203,14 @@ func Latex() *Language {
 						Starts: &Mode{
 							HasRelevance: true, Relevance: 0,
 							Starts: &Mode{
-								ClassName:  "string",
-								End:        "\\\\end\\{LVerbatim\\}",
-								ExcludeEnd: true,
+								ClassName: "string",
+								// The reference ends on the zero-width lookahead
+								// `(?=\\end\\{...\\})`, so the string closes before the
+								// terminator and the outer mode colors `\\end` as a keyword.
+								// RE2 has no lookahead: ReturnEnd closes the mode before the
+								// match and resumes the scanner there (A449).
+								End:       "\\\\end\\{LVerbatim\\}",
+								ReturnEnd: true,
 							},
 							Contains: []*Mode{{
 								Begin:        "\\[",
@@ -2226,9 +2221,7 @@ func Latex() *Language {
 									Begin:        "\\{",
 									End:          "\\}",
 									HasRelevance: true, Relevance: 0,
-									Contains: []*Mode{{
-										Match: "function match() { [native code] }",
-									}, {
+									Contains: []*Mode{Self, {
 										ClassName:    "keyword",
 										Begin:        "\\\\",
 										HasRelevance: true, Relevance: 0,
@@ -2416,9 +2409,7 @@ func Latex() *Language {
 							Begin:        "\\{",
 							End:          "\\}",
 							HasRelevance: true, Relevance: 0,
-							Contains: []*Mode{{
-								Match: "function match() { [native code] }",
-							}, {
+							Contains: []*Mode{Self, {
 								ClassName:    "keyword",
 								Begin:        "\\\\",
 								HasRelevance: true, Relevance: 0,
@@ -2605,9 +2596,14 @@ func Latex() *Language {
 				Starts: &Mode{
 					HasRelevance: true, Relevance: 0,
 					Starts: &Mode{
-						ClassName:  "string",
-						End:        "\\\\end\\{verbatim\\*\\}",
-						ExcludeEnd: true,
+						ClassName: "string",
+						// The reference ends on the zero-width lookahead
+						// `(?=\\end\\{...\\})`, so the string closes before the
+						// terminator and the outer mode colors `\\end` as a keyword.
+						// RE2 has no lookahead: ReturnEnd closes the mode before the
+						// match and resumes the scanner there (A449).
+						End:       "\\\\end\\{verbatim\\*\\}",
+						ReturnEnd: true,
 					},
 					Contains: []*Mode{{
 						Begin:        "\\{",
@@ -2618,9 +2614,7 @@ func Latex() *Language {
 							Begin:        "\\{",
 							End:          "\\}",
 							HasRelevance: true, Relevance: 0,
-							Contains: []*Mode{{
-								Match: "function match() { [native code] }",
-							}, {
+							Contains: []*Mode{Self, {
 								ClassName:    "keyword",
 								Begin:        "\\\\",
 								HasRelevance: true, Relevance: 0,
@@ -2810,9 +2804,14 @@ func Latex() *Language {
 						Starts: &Mode{
 							HasRelevance: true, Relevance: 0,
 							Starts: &Mode{
-								ClassName:  "string",
-								End:        "\\\\end\\{filecontents\\*\\}",
-								ExcludeEnd: true,
+								ClassName: "string",
+								// The reference ends on the zero-width lookahead
+								// `(?=\\end\\{...\\})`, so the string closes before the
+								// terminator and the outer mode colors `\\end` as a keyword.
+								// RE2 has no lookahead: ReturnEnd closes the mode before the
+								// match and resumes the scanner there (A449).
+								End:       "\\\\end\\{filecontents\\*\\}",
+								ReturnEnd: true,
 							},
 							Contains: []*Mode{{
 								Begin:        "\\{",
@@ -2823,9 +2822,7 @@ func Latex() *Language {
 									Begin:        "\\{",
 									End:          "\\}",
 									HasRelevance: true, Relevance: 0,
-									Contains: []*Mode{{
-										Match: "function match() { [native code] }",
-									}, {
+									Contains: []*Mode{Self, {
 										ClassName:    "keyword",
 										Begin:        "\\\\",
 										HasRelevance: true, Relevance: 0,
@@ -3013,9 +3010,7 @@ func Latex() *Language {
 							Begin:        "\\{",
 							End:          "\\}",
 							HasRelevance: true, Relevance: 0,
-							Contains: []*Mode{{
-								Match: "function match() { [native code] }",
-							}, {
+							Contains: []*Mode{Self, {
 								ClassName:    "keyword",
 								Begin:        "\\\\",
 								HasRelevance: true, Relevance: 0,
@@ -3205,9 +3200,14 @@ func Latex() *Language {
 						Starts: &Mode{
 							HasRelevance: true, Relevance: 0,
 							Starts: &Mode{
-								ClassName:  "string",
-								End:        "\\\\end\\{Verbatim\\*\\}",
-								ExcludeEnd: true,
+								ClassName: "string",
+								// The reference ends on the zero-width lookahead
+								// `(?=\\end\\{...\\})`, so the string closes before the
+								// terminator and the outer mode colors `\\end` as a keyword.
+								// RE2 has no lookahead: ReturnEnd closes the mode before the
+								// match and resumes the scanner there (A449).
+								End:       "\\\\end\\{Verbatim\\*\\}",
+								ReturnEnd: true,
 							},
 							Contains: []*Mode{{
 								Begin:        "\\[",
@@ -3218,9 +3218,7 @@ func Latex() *Language {
 									Begin:        "\\{",
 									End:          "\\}",
 									HasRelevance: true, Relevance: 0,
-									Contains: []*Mode{{
-										Match: "function match() { [native code] }",
-									}, {
+									Contains: []*Mode{Self, {
 										ClassName:    "keyword",
 										Begin:        "\\\\",
 										HasRelevance: true, Relevance: 0,
@@ -3408,9 +3406,7 @@ func Latex() *Language {
 							Begin:        "\\{",
 							End:          "\\}",
 							HasRelevance: true, Relevance: 0,
-							Contains: []*Mode{{
-								Match: "function match() { [native code] }",
-							}, {
+							Contains: []*Mode{Self, {
 								ClassName:    "keyword",
 								Begin:        "\\\\",
 								HasRelevance: true, Relevance: 0,
@@ -3600,9 +3596,14 @@ func Latex() *Language {
 						Starts: &Mode{
 							HasRelevance: true, Relevance: 0,
 							Starts: &Mode{
-								ClassName:  "string",
-								End:        "\\\\end\\{BVerbatim\\*\\}",
-								ExcludeEnd: true,
+								ClassName: "string",
+								// The reference ends on the zero-width lookahead
+								// `(?=\\end\\{...\\})`, so the string closes before the
+								// terminator and the outer mode colors `\\end` as a keyword.
+								// RE2 has no lookahead: ReturnEnd closes the mode before the
+								// match and resumes the scanner there (A449).
+								End:       "\\\\end\\{BVerbatim\\*\\}",
+								ReturnEnd: true,
 							},
 							Contains: []*Mode{{
 								Begin:        "\\[",
@@ -3613,9 +3614,7 @@ func Latex() *Language {
 									Begin:        "\\{",
 									End:          "\\}",
 									HasRelevance: true, Relevance: 0,
-									Contains: []*Mode{{
-										Match: "function match() { [native code] }",
-									}, {
+									Contains: []*Mode{Self, {
 										ClassName:    "keyword",
 										Begin:        "\\\\",
 										HasRelevance: true, Relevance: 0,
@@ -3803,9 +3802,7 @@ func Latex() *Language {
 							Begin:        "\\{",
 							End:          "\\}",
 							HasRelevance: true, Relevance: 0,
-							Contains: []*Mode{{
-								Match: "function match() { [native code] }",
-							}, {
+							Contains: []*Mode{Self, {
 								ClassName:    "keyword",
 								Begin:        "\\\\",
 								HasRelevance: true, Relevance: 0,
@@ -3995,9 +3992,14 @@ func Latex() *Language {
 						Starts: &Mode{
 							HasRelevance: true, Relevance: 0,
 							Starts: &Mode{
-								ClassName:  "string",
-								End:        "\\\\end\\{LVerbatim\\*\\}",
-								ExcludeEnd: true,
+								ClassName: "string",
+								// The reference ends on the zero-width lookahead
+								// `(?=\\end\\{...\\})`, so the string closes before the
+								// terminator and the outer mode colors `\\end` as a keyword.
+								// RE2 has no lookahead: ReturnEnd closes the mode before the
+								// match and resumes the scanner there (A449).
+								End:       "\\\\end\\{LVerbatim\\*\\}",
+								ReturnEnd: true,
 							},
 							Contains: []*Mode{{
 								Begin:        "\\[",
@@ -4008,9 +4010,7 @@ func Latex() *Language {
 									Begin:        "\\{",
 									End:          "\\}",
 									HasRelevance: true, Relevance: 0,
-									Contains: []*Mode{{
-										Match: "function match() { [native code] }",
-									}, {
+									Contains: []*Mode{Self, {
 										ClassName:    "keyword",
 										Begin:        "\\\\",
 										HasRelevance: true, Relevance: 0,
@@ -4198,9 +4198,7 @@ func Latex() *Language {
 							Begin:        "\\{",
 							End:          "\\}",
 							HasRelevance: true, Relevance: 0,
-							Contains: []*Mode{{
-								Match: "function match() { [native code] }",
-							}, {
+							Contains: []*Mode{Self, {
 								ClassName:    "keyword",
 								Begin:        "\\\\",
 								HasRelevance: true, Relevance: 0,
@@ -4393,9 +4391,14 @@ func Latex() *Language {
 								Starts: &Mode{
 									HasRelevance: true, Relevance: 0,
 									Starts: &Mode{
-										ClassName:  "string",
-										End:        "\\\\end\\{minted\\}",
-										ExcludeEnd: true,
+										ClassName: "string",
+										// The reference ends on the zero-width lookahead
+										// `(?=\\end\\{...\\})`, so the string closes before the
+										// terminator and the outer mode colors `\\end` as a keyword.
+										// RE2 has no lookahead: ReturnEnd closes the mode before the
+										// match and resumes the scanner there (A449).
+										End:       "\\\\end\\{minted\\}",
+										ReturnEnd: true,
 									},
 									Contains: []*Mode{{
 										Begin:        "\\{",
@@ -4406,9 +4409,7 @@ func Latex() *Language {
 											Begin:        "\\{",
 											End:          "\\}",
 											HasRelevance: true, Relevance: 0,
-											Contains: []*Mode{{
-												Match: "function match() { [native code] }",
-											}, {
+											Contains: []*Mode{Self, {
 												ClassName:    "keyword",
 												Begin:        "\\\\",
 												HasRelevance: true, Relevance: 0,
@@ -4596,9 +4597,7 @@ func Latex() *Language {
 									Begin:        "\\{",
 									End:          "\\}",
 									HasRelevance: true, Relevance: 0,
-									Contains: []*Mode{{
-										Match: "function match() { [native code] }",
-									}, {
+									Contains: []*Mode{Self, {
 										ClassName:    "keyword",
 										Begin:        "\\\\",
 										HasRelevance: true, Relevance: 0,
@@ -4786,9 +4785,7 @@ func Latex() *Language {
 							Begin:        "\\{",
 							End:          "\\}",
 							HasRelevance: true, Relevance: 0,
-							Contains: []*Mode{{
-								Match: "function match() { [native code] }",
-							}, {
+							Contains: []*Mode{Self, {
 								ClassName:    "keyword",
 								Begin:        "\\\\",
 								HasRelevance: true, Relevance: 0,

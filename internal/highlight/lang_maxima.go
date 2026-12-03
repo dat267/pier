@@ -15,9 +15,7 @@ func Maxima() *Language {
 				ClassName: "comment",
 				Begin:     "/\\*",
 				End:       "\\*/",
-				Contains: []*Mode{{
-					Match: "function match() { [native code] }",
-				}},
+				Contains:  []*Mode{Self},
 			},
 			{
 				ClassName: "string",

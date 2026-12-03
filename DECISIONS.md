@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D611)
+# Deliberate divergences from pi (D1–D612)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11283,3 +11283,44 @@ admits a `"` in the path and non-ASCII text, and `url` follows WHATWG rather tha
 RFC 3986.
 
 `Test:` `TestPiFormatValidURIUsesTheRFC3986Grammar`.
+
+### D612
+
+**A `contains: ["self"]` mode is the enclosing mode, and a lookahead `end` does not consume.**
+
+Reference: pi v1.7.0 (`fb0fe823`), highlight.js 10.7.3
+`lib/languages/latex.js` and `lib/languages/maxima.js`. Both build the enclosing
+mode with the string reference `contains: ["self"]`, which highlight.js resolves
+to the mode being defined. The port's converter emitted a `Match` for it reading
+`function match() { [native code] }` — the text of a JavaScript function coerced
+to a regex — which can never match. Latex uses it 29 times (one source occurrence
+inside `VERBATIM_DELIMITED_BRACES`, expanded by four factory calls) and maxima
+once, for its nested block comment. It is now the `Self` sentinel like every
+other `self` in the port.
+
+The effect was a lost nesting level. `\mintinline{go}{a{b{c}d}}` closed its
+string at the first nested `{`, and `/* a /* b */ c */` closed its comment at the
+inner `*/`:
+
+- `\mintinline{go}{a{b{c}d}}` gave
+  `<span class="hljs-string">a{b{c}d</span>` instead of
+  `<span class="hljs-string">a{b{c}d}</span>`.
+- `\url{a{b{c}d}}` did the same to its `link` span.
+- `/* a /* b */ c */` gave one flat comment instead of three nested spans.
+
+Latex has a second mistranslation of the same kind. `VERBATIM_DELIMITED_ENV`
+ends on the zero-width lookahead `end: '(?=\\end\\{' + envname + '\\})'`, so
+the string closes *before* `\\end` and the outer mode then colors `\\end` as a
+keyword. The port matched the terminator with `ExcludeEnd`, which closes the mode
+*after* it, so the terminator had already been consumed and `\\end` stayed plain
+text. The end now uses `ReturnEnd`, the same translation A449 records for python's
+`(?=#)|$`: the mode closes before the match and the scanner resumes there. All 11
+verbatim environments (`verbatim`, `Verbatim`, `BVerbatim`, `LVerbatim`, their `*`
+forms, `filecontents`, and `minted`) carried the same mistake.
+
+Verified against the reference on 934 inputs: 69 hand-written, 800 random token
+sequences, and the 65 brace-nesting cases, for both languages, with zero
+mismatches. The 192 checked-in goldens regenerate byte for byte, so the fix only
+reaches inputs the goldens did not cover.
+
+`Test:` `TestLanguageParityRegressions`.
