@@ -3331,100 +3331,69 @@ export-security divergence.
 Test: `TestGenerateSessionHTMLEscapesCustomExportCSS` reproduces and prevents
 an injected script in the generated style element.
 
-### D292/D293
+### D292/D293/D294/D295
 
-**Files pier writes itself are private on POSIX: session HTML exports and the debug log.**
+**Files pier writes itself are private on POSIX: session HTML exports, the debug log, MCP configuration and global settings.**
 
-Reference: pi v1.4.0 `packages/coding-agent/src/core/export-html/index.ts`
-and `modes/interactive/interactive-mode.ts`. Both use `writeFileSync` defaults,
-so new files honor the process umask and existing destination modes are
-preserved.
+Reference: pi v1.4.0 `writeFileSync` defaults in
+`core/export-html/index.ts`, `modes/interactive/interactive-mode.ts`,
+`extensions/mcp/config.ts` and `core/settings-manager.ts`. Every one honors the
+process umask and preserves an existing destination's mode.
 
-Pier creates and rewrites both with mode 0600, including when replacing an
-existing file: an export carries conversation contents, and the debug log
-carries rendered UI lines and agent context messages, so neither should be
-readable under a permissive umask. The debug log's parent directory policy is
-unchanged. Windows inherited ACLs are not changed.
+Pier creates and rewrites all four with mode 0600, including when replacing an
+existing file. An export carries conversation contents, the debug log carries
+rendered UI lines and agent context messages, and MCP configuration can carry
+authorization headers and other credentials, so none of them should be readable
+under a permissive umask. The debug log's parent directory policy is unchanged.
+
+Global settings can carry proxy credentials and are private for the same reason;
+project settings keep the upstream umask-based mode, because a repository's
+`.pi` settings are meant to be shared. Windows inherited ACLs are not changed in
+any of them.
 
 Tests: `TestExportHTMLWritesPrivateFiles` checks both export entry points under
-umask 000, including pre-existing 0644 destinations, and
-`TestWriteDebugLogFileUsesPrivateMode` checks new and existing files under umask
-000.
+umask 000, including pre-existing 0644 destinations;
+`TestWriteDebugLogFileUsesPrivateMode` and `TestAddMcpServerConfigUsesPrivateFileMode`
+check new and existing files under umask 000; and
+`TestGlobalSettingsFileUsesPrivateMode` covers new and existing global files
+while `TestProjectSettingsFileUsesNodeDefaultMode` pins the unchanged project
+mode.
 
-### D294
+### D296/D297/D298/D299/D300
 
-**MCP configuration files are private on POSIX.**
-
-Reference: pi v1.4.0 `packages/coding-agent/src/extensions/mcp/config.ts`
-uses `writeFileSync` defaults, honoring the process umask and preserving
-existing modes. MCP configuration may contain authorization headers or other
-credentials. Pier creates and rewrites configured files with mode 0600;
-the global agent-data directory is hardened to 0700 when settings or global
-MCP configuration is accessed (D300). Windows inherited ACLs are not changed.
-This is an intentional credential-privacy divergence.
-
-Test: `TestAddMcpServerConfigUsesPrivateFileMode` checks new and existing files
-under umask 000.
-
-### D295
-
-**Global settings files are private on POSIX; project settings remain shareable.**
-
-Reference: pi v1.4.0 `packages/coding-agent/src/core/settings-manager.ts`
-uses `writeFileSync` defaults for both scopes. Global settings can contain
-proxy credentials, so Pier creates and rewrites global `settings.json` with
-mode 0600; global settings access hardens the agent-data directory to mode
-0700 (D300). Project settings keep the upstream umask-based mode for repository
-sharing. Windows inherited ACLs are not changed.
-
-Tests: `TestGlobalSettingsFileUsesPrivateMode` checks new and existing global
-files under umask 000; `TestProjectSettingsFileUsesNodeDefaultMode` pins the
-unchanged project file behavior.
-
-### D296/D297/D298/D299
-
-**Every diagnostic and state file pier writes is private on POSIX: crash logs, TUI crash and write logs, and the trust store.**
+**Every diagnostic and state file pier writes is private on POSIX, and so are the global agent-data directories that hold them.**
 
 Reference: pi v1.4.0 `writeFileSync` defaults in `core/crash-log.ts`,
 `packages/tui/src/tui-main-screen.ts`, `core/trust-manager.ts` and
-`packages/tui/src/terminal.ts`. Each file pier writes carries data another local
-user should not read. A crash record holds error details, stack paths, session
-paths and cwd; the TUI's `pi-tui-crash.log` holds every rendered line; the opt-in
-`PI_TUI_WRITE_LOG` capture holds prompts and responses; and `trust.json` controls
-whether project resources are trusted and contains project paths, so another user
-able to modify it could silently authorize them.
+`packages/tui/src/terminal.ts`; `core/settings-manager.ts` creates the global
+settings directory with Node defaults, and `core/auth-storage.ts` requests mode
+0700 only when creating a missing auth directory. Existing directories can
+therefore stay world-writable.
 
-Pier creates and rewrites all four with mode 0600. The trust store additionally
-hardens its agent-data directory to mode 0700 before access (D300). Windows
-inherited ACLs are not changed in any of them.
+Each file pier writes carries data another local user should not read. A crash
+record holds error details, stack paths, session paths and cwd; the TUI's
+`pi-tui-crash.log` holds every rendered line; the opt-in `PI_TUI_WRITE_LOG`
+capture holds prompts and responses; and `trust.json` controls whether project
+resources are trusted and contains project paths, so another user able to modify
+it could silently authorize them.
+
+Pier creates and rewrites all four files with mode 0600. It also creates and
+hardens the global agent-data directory to mode 0700 before reading or writing
+global settings, auth, MCP or trust data, because a mode-0600 file inside a
+world-writable directory can still be replaced by another local user; the MCP
+loader and trust store harden their explicit agent directory before access.
+Project `.pi` directories retain their shareable permissions. Windows inherited
+ACLs are not changed.
 
 Tests: Linux `TestMainScreenCrashLogUsesPrivateMode` and
 `TestTerminalWriteLogUsesPrivateMode` check new and existing files;
 `TestCrashLogUsesPrivateMode` and `TestTrustFileUsesPrivateMode` check new and
-existing files under umask 000.
-
-### D300
-
-**Global agent-data directories are private on POSIX.**
-
-Reference: pi v1.4.0 `packages/coding-agent/src/core/settings-manager.ts`
-creates the global settings directory with Node defaults, while
-`packages/coding-agent/src/core/auth-storage.ts` requests mode 0700 only when
-creating a missing auth directory. Existing directories can stay world-writable;
-mode-0600 files inside them can still be replaced by another local user. Pier
-creates and hardens the global agent directory to mode 0700 before reading or
-writing global settings, auth, MCP, or trust data. The MCP loader and trust
-store also harden their explicit agent directory before access. Project `.pi`
-directories retain their existing shareable permissions. Windows inherited
-ACLs are not changed.
-
-Tests: `TestGlobalSettingsFileUsesPrivateMode`,
-`TestAuthStorageHardensExistingParentDirectory`,
-`TestLoadMcpConfigHardensExistingAgentDir`, and
-`TestTrustFileUsesPrivateMode` check creation or repair under umask 000. Linux
-`TestEnsurePrivateDirectoryRejectsBroadPaths` ensures cwd, parent, and root
-paths are not accidentally chmodded; Linux `TestEnsurePrivateDirectoryRejectsSymlink`
-prevents chmod from following an agent-directory symlink.
+existing files under umask 000; `TestAuthStorageHardensExistingParentDirectory`
+and `TestLoadMcpConfigHardensExistingAgentDir` check directory repair under umask
+000; Linux `TestEnsurePrivateDirectoryRejectsBroadPaths` ensures cwd, parent and
+root paths are not accidentally chmodded, and Linux
+`TestEnsurePrivateDirectoryRejectsSymlink` prevents chmod from following an
+agent-directory symlink.
 
 ### D301
 
