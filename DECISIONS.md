@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D638)
+# Deliberate divergences from pi (D1–D639)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12229,3 +12229,37 @@ behaviour change to which values validate, only to the order and the reporter of
 the messages, which the model reads.
 
 Test: `TestValidateToolArgumentsKeepsObjectEntryOrder`.
+
+### D639
+
+**A loopback callback answers only a GET, and a settled sign-in is not settled twice.**
+
+Reference: pi v1.7.0 (`fb0fe823`),
+`packages/ai/src/auth/oauth/callback-server.ts`. Its handler starts
+`if (request.method !== "GET" || url.pathname !== options.path)`, answering 404
+"Callback route not found." before it reads the query, and it checks
+`claimed || settled` before the `error` branch so any later callback answers 409
+"This sign-in has already been handled.". Its `sendPage` sets
+`cache-control: no-store` on every page.
+
+The Anthropic and Radius loopback servers (the two that port this shared helper;
+Codex and OpenRouter already matched, and `openai-chatgpt.ts` has its own
+handler with no method check, which pier follows) checked only the path. A POST
+carrying a valid state and code therefore ran the code exchange and settled the
+login, and Anthropic, which tracked no settlement at all, settled a second time
+with whatever code the second callback carried. Radius also omitted
+`cache-control: no-store`.
+
+Both now check the method and the settled flag in the reference's order and send
+the same header. Radius's ordering was already right; it only lacked the method
+guard and the header.
+
+One deliberate difference stands, kept from the earlier normalisation in
+`7d42a2fd`: the ChatGPT page writes the shared "Signed in to OpenAI. You may now
+close this page." while `openai-chatgpt.ts` writes "ChatGPT authentication
+completed. You can close this window.". The wording is a browser-only string the
+terminal never shows, and one shared success line across the OpenAI flows is the
+easier contract to keep; `TestOAuthCallbackPagesMatchTheSharedServer` pins it.
+
+Test: `TestRadiusCallbackServerAcceptsOnlyGet`,
+`TestAnthropicCallbackServerAcceptsOnlyGetAndHandlesOnce`.

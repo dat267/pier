@@ -139,3 +139,74 @@ func TestAnthropicOAuthRejectsAnUnknownLoginMethod(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// TestAnthropicCallbackServerAcceptsOnlyGetAndHandlesOnce pins the shared
+// handler in pi v1.7.0 (fb0fe823) auth/oauth/callback-server.ts, which the
+// Anthropic browser flow also uses: a non-GET request answers 404 "Callback
+// route not found." before the code is read, and the `claimed || settled` check
+// sits before the error branch, so any later callback answers 409 "This sign-in
+// has already been handled."
+//
+// The port checked only the path and never tracked settlement, so a POSTed
+// callback settled the wait and a second callback settled it again with a
+// different code.
+func TestAnthropicCallbackServerAcceptsOnlyGetAndHandlesOnce(t *testing.T) {
+	server, err := StartOAuthCallbackServer("state", 0)
+	if err != nil {
+		t.Skipf("the callback port could not be bound: %v", err)
+	}
+	defer server.Close()
+	base := strings.Replace(server.RedirectURI, "http://localhost", "http://"+oauthCallbackHost(), 1)
+
+	settled := func() (OAuthAuthorizationInput, bool) {
+		select {
+		case value := <-server.result:
+			return value, true
+		default:
+			return OAuthAuthorizationInput{}, false
+		}
+	}
+
+	request, err := http.NewRequest(http.MethodPost, base+"?code=posted&state=state", strings.NewReader("code=posted&state=state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("content-type", "application/x-www-form-urlencoded")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, response.Body)
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusNotFound {
+		t.Fatalf("POST status = %d, want %d", response.StatusCode, http.StatusNotFound)
+	}
+	if value, ok := settled(); ok {
+		t.Fatalf("a POST settled the wait with %+v, want no settle", value)
+	}
+
+	get := func(query string) *http.Response {
+		t.Helper()
+		response, err := http.Get(base + query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, response.Body)
+		_ = response.Body.Close()
+		return response
+	}
+	if status := get("?code=first&state=state").StatusCode; status != http.StatusOK {
+		t.Fatalf("first GET status = %d, want %d", status, http.StatusOK)
+	}
+	if value, ok := settled(); !ok || value.Code != "first" {
+		t.Fatalf("first GET settled with %+v (ok=%v), want code \"first\"", value, ok)
+	}
+	for _, query := range []string{"?code=second&state=state", "?error=denied&state=state"} {
+		if status := get(query).StatusCode; status != http.StatusConflict {
+			t.Fatalf("%s status = %d, want %d", query, status, http.StatusConflict)
+		}
+	}
+	if value, ok := settled(); ok {
+		t.Fatalf("a repeated callback settled the wait again with %+v", value)
+	}
+}

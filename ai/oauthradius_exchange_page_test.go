@@ -114,3 +114,66 @@ func TestRadiusCallbackServerExchangesTheCodeOnce(t *testing.T) {
 		t.Fatalf("exchanges = %d, want 1", exchanges)
 	}
 }
+
+// TestRadiusCallbackServerAcceptsOnlyGet pins the shared callback handler in
+// pi v1.7.0 (fb0fe823) auth/oauth/callback-server.ts, which is the server the
+// Radius flow gets: `if (request.method !== "GET" || url.pathname !==
+// options.path)` answers 404 "Callback route not found." before the state and
+// code are read, so a form-encoded POST never reaches the exchange. Every page
+// it sends also carries `cache-control: no-store`, which pier's `sendPage` had
+// dropped. Radius held its own handler and checked the path alone, so a POSTed
+// code was exchanged and settled the login.
+func TestRadiusCallbackServerAcceptsOnlyGet(t *testing.T) {
+	useFreeOAuthCallbackPort(t)
+	exchanges := 0
+	server := StartRadiusCallbackServer(context.Background(), "state", func(string) (*OAuthCredential, error) {
+		exchanges++
+		return &OAuthCredential{}, nil
+	})
+	defer server.Close()
+	if server.unavailable {
+		t.Skip("the callback port could not be bound")
+	}
+	callback := radiusRedirectURI() + "?code=the-code&state=state"
+
+	request, err := http.NewRequest(http.MethodPost, callback, strings.NewReader("code=the-code&state=state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("content-type", "application/x-www-form-urlencoded")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusNotFound {
+		t.Fatalf("POST status = %d, want %d", response.StatusCode, http.StatusNotFound)
+	}
+	if !strings.Contains(string(body), "Callback route not found.") {
+		t.Fatalf("POST body = %.80q, want the route-not-found page", body)
+	}
+	if got := response.Header.Get("cache-control"); got != "no-store" {
+		t.Fatalf("POST cache-control = %q, want %q", got, "no-store")
+	}
+	if exchanges != 0 {
+		t.Fatalf("exchanges = %d, want 0: a POST must not reach the exchange", exchanges)
+	}
+
+	// A GET still serves the page with the same header.
+	response, err = http.Get(callback)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, response.Body)
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("GET status = %d, want %d", response.StatusCode, http.StatusOK)
+	}
+	if got := response.Header.Get("cache-control"); got != "no-store" {
+		t.Fatalf("GET cache-control = %q, want %q", got, "no-store")
+	}
+	if exchanges != 1 {
+		t.Fatalf("exchanges = %d, want 1", exchanges)
+	}
+}

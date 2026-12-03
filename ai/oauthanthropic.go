@@ -156,8 +156,15 @@ func StartOAuthCallbackServer(expectedState string, port int) (*OAuthCallbackSer
 			writer.WriteHeader(status)
 			_, _ = writer.Write([]byte(body))
 		}
-		if request.URL.Path != anthropicCallbackPath {
+		// callback-server.ts answers 404 for any non-GET before it reads the
+		// query, then rejects a repeated callback with 409 before looking at
+		// `error`, so a POSTed or replayed callback cannot settle the wait.
+		if request.Method != http.MethodGet || request.URL.Path != anthropicCallbackPath {
 			writeHTML(http.StatusNotFound, OAuthErrorHTML("Callback route not found.", ""))
+			return
+		}
+		if callback.isSettled() {
+			writeHTML(http.StatusConflict, OAuthErrorHTML("This sign-in has already been handled.", ""))
 			return
 		}
 		if errParam := query.Get("error"); errParam != "" {
@@ -180,6 +187,13 @@ func StartOAuthCallbackServer(expectedState string, port int) (*OAuthCallbackSer
 	callback.server = newOAuthCallbackHTTPServer(mux)
 	go func() { _ = callback.server.Serve(listener) }()
 	return callback, nil
+}
+
+// isSettled reports whether the wait has already been handed its value.
+func (s *OAuthCallbackServer) isSettled() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settled
 }
 
 func (s *OAuthCallbackServer) settle(value OAuthAuthorizationInput) {
