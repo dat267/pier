@@ -112,15 +112,23 @@ func unwrittenWriteState() *sessionWriteState {
 }
 
 func (s *sessionWriteState) rewrite(path string, entries []FileEntry) error {
-	s.absent.Store(false)
 	if s.initialized || s.claimed {
 		err := writeSessionEntries(path, entries)
 		s.initialized = err == nil
+		if err == nil {
+			s.absent.Store(false)
+		}
 		return err
 	}
 	claimed, err := writeSessionEntriesExclusive(path, entries)
 	s.claimed = claimed
 	s.initialized = err == nil
+	// absent means "this state has not created the file". A failed exclusive open
+	// wrote nothing, so the path is still unclaimed here and the next save must
+	// try to claim it again; SessionFileAppeared reads this after the queue drains.
+	if claimed {
+		s.absent.Store(false)
+	}
 	return err
 }
 

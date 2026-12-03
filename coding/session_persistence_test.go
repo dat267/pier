@@ -219,3 +219,47 @@ func TestSessionWriteRecoveryPreservesAcceptedEntries(t *testing.T) {
 		}
 	}
 }
+
+// Reference: session-manager.ts opens the first session file with `openSync(path,
+// "wx")` inside `_persist`, and its `flushed` flag is set only after that open and
+// the writes inside the `try` succeed. A manager whose session file was absent at
+// open keeps deciding "absent" until it actually creates the file, which is what
+// SessionFileAppeared and the rpcmode reopen rely on.
+//
+// pier cleared absent before attempting the write. A first write that failed (a
+// missing directory, a full disk) therefore left absent false for good: the path
+// could appear afterwards and SessionFileAppeared would keep reporting false, so
+// the rpcmode reopen never ran and the next save took the non-exclusive rewrite
+// path instead of the exclusive claim.
+// D653 is the row for this difference.
+func TestFailedFirstWriteKeepsTheFileAbsent(t *testing.T) {
+	dir := t.TempDir()
+	state := unwrittenWriteState()
+	if !state.absent.Load() {
+		t.Fatal("a fresh write state is not absent")
+	}
+	// Fails because the parent directory does not exist.
+	if err := state.rewrite(filepath.Join(dir, "missing", "s.jsonl"), nil); err == nil {
+		t.Fatal("write into a missing directory succeeded")
+	}
+	if !state.absent.Load() {
+		t.Fatal("a failed first write cleared absent; SessionFileAppeared can never report the file again")
+	}
+	// A later rewrite still claims exclusively, so a file another process created
+	// in the meantime is not silently overwritten.
+	path := filepath.Join(dir, "s.jsonl")
+	if _, err := writeSessionEntriesExclusive(path, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.rewrite(path, nil); err == nil {
+		t.Fatal("rewrite overwrote a file it should have claimed exclusively")
+	}
+	// And a successful claim does clear it.
+	fresh := unwrittenWriteState()
+	if err := fresh.rewrite(filepath.Join(dir, "t.jsonl"), nil); err != nil {
+		t.Fatal(err)
+	}
+	if fresh.absent.Load() {
+		t.Fatal("a successful claim must clear absent")
+	}
+}

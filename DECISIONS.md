@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D652)
+# Deliberate divergences from pi (D1–D653)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12364,3 +12364,35 @@ own `oauthLogoSVG` constant, which is true for any value of that constant. The
 regression test pins the reference's SVG text instead.
 
 Tests: `TestOAuthPageUsesTheColouredLogo`.
+
+### D653
+
+**A failed first session write keeps the file unclaimed, so a later appearance is still seen.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/coding-agent/src/core/session-manager.ts`
+`_persist`: the first write does `openSync(this.sessionFile, "wx")` and sets
+`this.flushed` only after that open and the writes inside its `try` succeed. A
+failure therefore leaves the manager still believing it has never created the
+file, and the next `_persist` claims the path again.
+
+The port tracks the same fact in `sessionWriteState.absent`, which
+`SessionFileAppeared` reads from the replacement path after the queue drains.
+`rewrite` cleared it before attempting the write, so the very first failure (a
+missing directory, a full disk, a permissions error) left `absent` false for the
+lifetime of that state. Two consequences, both silent:
+
+- `SessionFileAppeared` could never report true again, so the rpcmode reopen in
+  `rpcmode.go` never ran for that manager even when the outgoing session's last
+  append created the path after the open. The comment there explains why that
+  reopen exists (`upstream teardownCurrent finishes before createRuntime opens
+  the file`, so the reference never sees a stale "absent" decision).
+- The next save took the non-exclusive rewrite path instead of the exclusive
+  claim, so it would overwrite a file created in the meantime rather than
+  refusing it.
+
+`absent` is now cleared only once the file has actually been claimed or written:
+a successful exclusive claim, or a successful write on an already-claimed path.
+A failed attempt leaves it set, so the next save claims again and
+`SessionFileAppeared` stays truthful.
+
+Tests: `TestFailedFirstWriteKeepsTheFileAbsent`.
