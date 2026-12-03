@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D608)
+# Deliberate divergences from pi (D1–D609)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11199,3 +11199,25 @@ rejects, so a bad entry no longer takes its neighbours with it. Non-`file://` li
 still pass through unchanged, and `#` comments are still skipped.
 
 `Test:` `TestParseURIListUsesThePackageFileURLRules`.
+
+### D609
+
+**`pier update` takes no arguments, and says so instead of updating.**
+
+The reference has no counterpart: upstream `<app> update` runs a package manager
+(D174), and its arguments are that package manager's, so there is no upstream
+argument grammar to match. Pier's updater has one form, `pier update`, and the
+command used to ignore every extra argument: `pier update --check`, `pier update
+-n` and `pier update junk` all ran a full update and replaced the running binary.
+
+That is the wrong failure for a destructive operation. Updating is irreversible
+once the rename lands, and `--check` or `-n` is exactly what a user types when
+they mean to look first. Every other pier subcommand already rejects what it does
+not take: `auth` rejects an unknown subcommand and a flag that the subcommand does
+not support, and `auth login` rejects a second positional. `pier update` now does
+the same for any second argument that is not its help flag, reporting
+`Error: pier update takes no arguments` and exiting 1 without touching the
+network or the target. `--help`, `-h` and `help` still print the usage and change
+nothing.
+
+`Test:` `TestRunUpdateCommandParsing`.

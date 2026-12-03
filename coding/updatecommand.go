@@ -310,6 +310,12 @@ func runUpdateCommand(appName string, args []string, stdout, stderr io.Writer, o
 		case "--help", "-h", "help":
 			_, _ = fmt.Fprint(stdout, UpdateCommandUsage(appName))
 			return true, 0
+		default:
+			// Anything else is a usage error. Updating replaces the running binary,
+			// so a mistyped flag (--check, -n) must not be read as a plain update
+			// (D609).
+			_, _ = fmt.Fprintf(stderr, "Error: %s update takes no arguments\n", appName)
+			return true, 1
 		}
 	}
 	if options.Target == "" {

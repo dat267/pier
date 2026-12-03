@@ -372,6 +372,25 @@ func TestRunUpdateCommandParsing(t *testing.T) {
 	if got := readFile(t, target); got != "old binary" {
 		t.Fatalf("--help replaced the binary: %q", got)
 	}
+	// An argument the command does not take is a usage error, not an update: a
+	// mistaken --check or -n must never replace the running binary (D609).
+	for _, extra := range []string{"junk", "--bogus", "-n", "--check"} {
+		stdout.Reset()
+		stderr.Reset()
+		handled, code := runUpdateCommand("pier", []string{"update", extra}, &stdout, &stderr, options)
+		if !handled || code != 1 {
+			t.Fatalf("%q: handled = %v code = %d", extra, handled, code)
+		}
+		if want := "Error: pier update takes no arguments\n"; stderr.String() != want {
+			t.Fatalf("%q: stderr = %q, want %q", extra, stderr.String(), want)
+		}
+		if stdout.Len() != 0 {
+			t.Fatalf("%q: stdout = %q", extra, stdout.String())
+		}
+		if got := readFile(t, target); got != "old binary" {
+			t.Fatalf("%q replaced the binary: %q", extra, got)
+		}
+	}
 	// A successful update reports the version and names the restart.
 	stdout.Reset()
 	if handled, code := runUpdateCommand("pier", []string{"update"}, &stdout, &stderr, options); !handled || code != 0 {
