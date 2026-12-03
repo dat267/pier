@@ -1121,76 +1121,59 @@ Render repeatedly per paint. Frames may briefly be stale on resize. Standalone
 containers, ownership, JSON/provider payloads, and D198/D202 output policy remain
 unchanged.
 
-### D204
+### D204/D205
 
-**Large built-in assistant Markdown prepares private snapshots.**
+**Large built-in Markdown and tool results prepare private snapshots off the owner loop.**
 
 A 16,000-pair heading/paragraph fixture (about 1 MB) took 296.63 ms and
 114.11 MB cold (Linux/amd64, three iterations), dominated by Markdown/token keys
-and GC. D203 cannot yield within one large child.
+and GC. D203 cannot yield within one large child. Upstream formats both
+synchronously: assistant text in `interactive-mode.ts` (`f9a26365`), and
+`core/tools/renderers/{read,bash}.ts` for expanded read and both shell modes.
 
-At 64 KiB source or more, built-in assistant text/thinking submits a private
-Markdown snapshot to the app's optional backend and displays prior complete
-lines or `Preparing message...`. It admits four jobs total (one running, three
-pending); rejection retains no queued work and requests a later paint. The
-app posts ancestor invalidation to the next owner turn: doing it synchronously
-during Render let that frame cache the rejected placeholder as unchanged, and
-when every accepted job was then superseded, the newest content stayed pending
-forever. `TestRejectedMarkdownPreparationRetriesAfterSupersededWork` (v1.5.0
-`f9a26365` interactive-mode.ts) drives that full-queue/stale-completion ordering
-and confirms retry after capacity returns. D205 shares this budget with tool
-results.
+At 64 KiB source or more, built-in assistant text/thinking and live/replayed
+expanded read, bash and powershell submit a private snapshot to the app's
+optional backend and display prior complete results, or `Preparing message...`
+and `Preparing tool output...`. Both share one four-job budget (one running,
+three pending); rejection retains no queued work and requests a later paint.
+Workers capture content, expansion/partial state, concrete theme/style and
+transform configuration, key hint, truncation/full-output metadata, and copied
+slices or pointers, never live caches; persisted JSON metadata up to 16 KiB is
+copied, not decoded on-owner, and elapsed clocks remain owner-owned and live.
 
-Snapshots capture text, width, padding, concrete theme/style, and transform
-configuration, never live caches. Owner-posted completion installs caches only
-for matching content/width/style generations, including returns to cached
-widths, and dirties ancestors. Teardown uses D199/D200 cancellation/post gates;
-a running parse may finish privately but cannot publish canceled results.
+The app posts ancestor invalidation to the next owner turn: doing it
+synchronously during Render let that frame cache the rejected placeholder as
+unchanged, and when every accepted job was then superseded, the newest content
+stayed pending forever. `TestRejectedMarkdownPreparationRetriesAfterSupersededWork`
+drives that full-queue/stale-completion ordering and confirms retry after
+capacity returns.
+
+Owner-posted completion installs caches only for matching
+content/width/style/expansion/theme/backend generations, including returns to
+cached widths, and dirties ancestors. Teardown uses D199/D200 cancellation/post
+gates; a running parse may finish privately but cannot publish canceled results.
 Empty complete frames remain valid rather than resurrecting old content.
+Detached session `Prepare` stays synchronous with no nested submissions, to avoid
+recursive admission. Standalone Markdown, custom assistant transformers, custom
+callbacks, plain-text tools, images, unknown metadata objects, JSON metadata over
+16 KiB, raw fallback and other tool types stay synchronous unless explicitly
+opted into a captured-safe backend. No UI-state lock or JSON/provider change is
+added; old complete lines can briefly remain during changes.
 
-Detached session `Prepare` stays synchronous to avoid recursive submissions.
-Standalone Markdown and custom assistant transformers stay synchronous unless
-explicitly opted into a captured-safe backend. No UI-state lock or JSON/provider
-change is added; old complete lines can briefly remain during changes.
+Admission-only cost, not end-to-end latency. Linux/amd64, three iterations: a
+Markdown admission measured 0.024 ms and 3,704 bytes; for a 1,050,000-byte
+expanded fixture, read cold cost 60.31 ms/28,389,757 bytes with admission
+0.077 ms/21,216 bytes, and bash cold 59.00 ms/23,180,128 bytes with admission
+0.034 ms/5,592 bytes. Admission uses a sink, including construction and
+`UpdateResult`. Worker allocations/GC, ANSI wrap/tracking, concatenation, final
+flattening and the synchronous paths above remain limits (D206).
 
-Admission-only cost measured 0.024 ms and 3,704 bytes (three iterations), not
-end-to-end latency or reduced worker work. Worker allocations/GC, final
-flattening, plain-text tools, and custom callbacks remain limits. Tests cover
-identical completed Markdown, blocked-worker input, bounded admission, live
-composition, stale cached-width/content/theme rejection, empty-frame retention,
-and synchronous detached warming.
-
-### D205
-
-**Large built-in tool results share the snapshot backend.**
-
-Upstream `packages/coding-agent/src/core/tools/renderers/{read,bash}.ts` formats
-expanded read and both shell modes synchronously. Live/replayed expanded read,
-bash, and powershell opt into D204's shared four-job budget at 64 KiB text.
-Workers capture content, expansion/partial state, concrete theme, key hint,
-truncation/full-output metadata, and copied slices/pointers. Persisted JSON
-metadata up to 16 KiB is copied, not decoded on-owner. Elapsed clocks remain
-owner-owned and live.
-
-Display retains prior complete results or `Preparing tool output...`.
-Content/width (including cached returns), expansion, theme, and backend changes
-obsolete generations; only matching owner-posted completions apply. Rejected
-admission retries without retaining work. Detached `Prepare` remains synchronous
-with no nested submissions. Custom callbacks, images, unknown metadata objects,
-JSON metadata over 16 KiB, raw fallback, and other tool types stay synchronous.
-D204's teardown guards and unchanged JSON/provider formats apply.
-
-Linux/amd64, three iterations of a 1,050,000-byte expanded fixture:
-
-- Read cold: 60.31 ms/28,389,757 bytes; admission: 0.077 ms/21,216 bytes.
-- Bash cold: 59.00 ms/23,180,128 bytes; admission: 0.034 ms/5,592 bytes.
-
-Admission uses a sink, including construction/UpdateResult, not end-to-end
-latency. ANSI wrap/tracking, concatenation, allocations/GC still run on workers;
-final padding/flattening and unsupported paths remained owner limits (D206).
-Tests cover identical output, live/replay composition, blocked-queue input,
-stale generations, copied values, custom callback ownership, persisted metadata,
-and synchronous detached warming.
+Tests: `TestRejectedMarkdownPreparationRetriesAfterSupersededWork`, plus cases
+covering identical completed Markdown and tool output, blocked-worker input,
+bounded admission, live/replay composition, stale
+cached-width/content/theme/generation rejection, copied values, custom callback
+ownership, persisted metadata, empty-frame retention and synchronous detached
+warming.
 
 ### D206
 
