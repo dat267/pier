@@ -104,9 +104,12 @@ type walker struct {
 	found []Finding
 }
 
-// block walks statements in order with the locks held on entry; it returns
-// nothing because a nested block's unlocks never release its parent's locks.
-func (w *walker) block(stmts []ast.Stmt, inherited []string) {
+// block walks statements in order with the locks held on entry and returns the
+// locks still held at the end. A deferred unlock does not release its lock until
+// the function returns, so the lock stays in the returned set and a caller
+// inherits it; that is what keeps a callback after a nested block reported
+// (D665).
+func (w *walker) block(stmts []ast.Stmt, inherited []string) []string {
 	held := append([]string(nil), inherited...)
 	for _, stmt := range stmts {
 		if lock, op := w.lockOp(stmt); op != "" {
@@ -115,11 +118,52 @@ func (w *walker) block(stmts []ast.Stmt, inherited []string) {
 				held = append(held, lock)
 			case "unlock":
 				held = remove(held, lock)
+			case "defer":
+				// The unlock runs at return, so the lock is held for the rest of
+				// this block and for any statement after it in an enclosing
+				// block of the same function body. It is NOT held past the body
+				// it was written in: a defer inside an `if` that returns, or
+				// inside a loop body, never covers later code.
+				if !slices.Contains(held, lock) {
+					held = append(held, lock)
+				}
 			}
 			continue
 		}
-		w.stmt(stmt, held)
+		held = w.stmt(stmt, held)
 	}
+	// A block that cannot fall through holds nothing for the code after it: a
+	// defer inside an `if` that returns, or a loop body, must not leak its
+	// locks out. Reporting is a floor, so only propagate when the body can
+	// continue.
+	if terminates(stmts) {
+		return inherited
+	}
+	return held
+}
+
+// terminates reports whether a statement list always leaves the enclosing
+// function: an unconditional return or goto, or a panic call, as the last
+// statement. `break` and `continue` only leave the loop, so a deferred unlock
+// written before one still covers the code after the loop (D665).
+func terminates(stmts []ast.Stmt) bool {
+	if len(stmts) == 0 {
+		return false
+	}
+	switch last := stmts[len(stmts)-1].(type) {
+	case *ast.ReturnStmt:
+		return true
+	case *ast.BranchStmt:
+		return last.Tok == token.GOTO
+	case *ast.ExprStmt:
+		coll, ok := last.X.(*ast.CallExpr)
+		if !ok {
+			return false
+		}
+		ident, ok := coll.Fun.(*ast.Ident)
+		return ok && ident.Name == "panic"
+	}
+	return false
 }
 
 func remove(held []string, lock string) []string {
@@ -206,67 +250,77 @@ func isMutexMethod(method types.Object) bool {
 	return named.Obj().Pkg().Path() == "sync" && (name == "Mutex" || name == "RWMutex")
 }
 
-// stmt inspects one statement under held, descending into nested blocks with
-// the current held set.
-func (w *walker) stmt(stmt ast.Stmt, held []string) {
+// stmt inspects one statement under held and returns the locks held after it.
+// Only a deferred unlock adds to that set, so a lock taken, or a deferred unlock
+// installed, inside a nested block or branch still counts for the statements
+// after it (D665). The walker is a floor, not a proof: an over-held lock can
+// only produce an extra finding.
+func (w *walker) stmt(stmt ast.Stmt, held []string) []string {
 	switch s := stmt.(type) {
 	case *ast.BlockStmt:
-		w.block(s.List, held)
+		return w.block(s.List, held)
 	case *ast.IfStmt:
 		if s.Init != nil {
-			w.stmt(s.Init, held)
+			held = w.stmt(s.Init, held)
 		}
 		w.expr(s.Cond, held)
-		w.block(s.Body.List, held)
+		after := w.block(s.Body.List, held)
 		if s.Else != nil {
-			w.stmt(s.Else, held)
+			after = merge(after, w.stmt(s.Else, held))
 		}
+		return merge(held, after)
 	case *ast.ForStmt:
 		if s.Init != nil {
-			w.stmt(s.Init, held)
+			held = w.stmt(s.Init, held)
 		}
 		if s.Cond != nil {
 			w.expr(s.Cond, held)
 		}
 		if s.Post != nil {
-			w.stmt(s.Post, held)
+			held = w.stmt(s.Post, held)
 		}
-		w.block(s.Body.List, held)
+		return merge(held, w.block(s.Body.List, held))
 	case *ast.RangeStmt:
 		w.expr(s.X, held)
-		w.block(s.Body.List, held)
+		return merge(held, w.block(s.Body.List, held))
 	case *ast.SwitchStmt:
 		if s.Init != nil {
-			w.stmt(s.Init, held)
+			held = w.stmt(s.Init, held)
 		}
 		if s.Tag != nil {
 			w.expr(s.Tag, held)
 		}
+		after := held
 		for _, clause := range s.Body.List {
 			c := clause.(*ast.CaseClause)
 			for _, e := range c.List {
 				w.expr(e, held)
 			}
-			w.block(c.Body, held)
+			after = merge(after, w.block(c.Body, held))
 		}
+		return after
 	case *ast.TypeSwitchStmt:
 		if s.Init != nil {
-			w.stmt(s.Init, held)
+			held = w.stmt(s.Init, held)
 		}
-		w.stmt(s.Assign, held)
+		held = w.stmt(s.Assign, held)
+		after := held
 		for _, clause := range s.Body.List {
-			w.block(clause.(*ast.CaseClause).Body, held)
+			after = merge(after, w.block(clause.(*ast.CaseClause).Body, held))
 		}
+		return after
 	case *ast.SelectStmt:
+		after := held
 		for _, clause := range s.Body.List {
 			c := clause.(*ast.CommClause)
 			if c.Comm != nil {
-				w.stmt(c.Comm, held)
+				after = merge(after, w.stmt(c.Comm, held))
 			}
-			w.block(c.Body, held)
+			after = merge(after, w.block(c.Body, held))
 		}
+		return after
 	case *ast.LabeledStmt:
-		w.stmt(s.Stmt, held)
+		return w.stmt(s.Stmt, held)
 	case *ast.GoStmt:
 		// The goroutine runs without the lock; only its arguments are
 		// evaluated here.
@@ -281,6 +335,18 @@ func (w *walker) stmt(stmt ast.Stmt, held []string) {
 	default:
 		ast.Inspect(stmt, func(node ast.Node) bool { return w.visit(node, held) })
 	}
+	return held
+}
+
+// merge returns the locks of a followed by any of b not already present.
+func merge(a, b []string) []string {
+	out := append([]string(nil), a...)
+	for _, lock := range b {
+		if !slices.Contains(out, lock) {
+			out = append(out, lock)
+		}
+	}
+	return out
 }
 
 func (w *walker) expr(e ast.Expr, held []string) {

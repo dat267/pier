@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D664)
+# Deliberate divergences from pi (D1–D665)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12642,3 +12642,30 @@ allowlist entry would have hidden the false positive permanently.
 and Sleep, which only block the caller).
 
 Test: `TestGoToABlockingCallIsNotALoopFinding`.
+
+### D665
+
+**A deferred unlock holds its lock past the block it was written in, but not past
+the function.**
+
+The `internal/lockcall` contract says a deferred unlock "holds it to the end of
+the function", and the fixture already pins the flat case (a `defer Unlock` in
+the function body, callback after it, reported). `lockOp` returned the op
+`"defer"` for a deferred unlock and `block` handled only `"lock"` and
+`"unlock"`, so the deferred unlock was consumed and dropped: a lock taken and
+deferred for release inside a nested block, then a callback after that block, was
+never reported. Any helper that deferred its unlock inside a block and then ran a
+callback after it escaped the gate.
+
+The walker now carries the held set out of each statement and block. Because a
+body that cannot fall through (an `if` that returns, a loop stopped by `break`)
+must not leak its locks, propagation stops when a block ends in `return`, `goto`
+or `panic`.
+
+Probing the first version against the real tree caught the over-approximation
+immediately: `(*pendingMessageQueue).drainDeferring` locks, defers, and returns
+in its nil-predicate branch, and a later callback there was reported as running
+under the lock. The whole-tree gate `TestNoCallbacksUnderLocks` reports no new
+finding with the corrected rule.
+
+Test: `TestDeferredUnlockInANestedBlockKeepsTheLockHeld`.

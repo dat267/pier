@@ -79,3 +79,34 @@ func TestNoCallbacksUnderLocks(t *testing.T) {
 		}
 	}
 }
+
+// D665: a deferred unlock inside a nested block does not release the lock until
+// the function returns, so a callback after that block still runs under the
+// lock. The package doc says so ("a deferred unlock holds it to the end of the
+// function"), and the flat case was already reported, but lockOp returns the
+// op "defer" and block() handled only "lock" and "unlock": the deferred unlock
+// was consumed and dropped, so the held set never carried the lock past the
+// block and the callback went unreported.
+//
+// Reference: the package documentation in lockcall.go, and the fixture case
+// TestFindReportsCallsThroughFuncValuesUnderALock line 35 ("deferred unlock
+// keeps the lock held").
+func TestDeferredUnlockInANestedBlockKeepsTheLockHeld(t *testing.T) {
+	pkgs, err := Load(filepath.Join("testdata", "nesteddefer"), ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, finding := range Find(pkgs) {
+		got = append(got, fmt.Sprintf("%d %s %s", finding.Pos.Line, finding.Callee, finding.Lock))
+	}
+	// Every callback below runs after a deferred unlock that has not fired yet.
+	want := []string{
+		"16 p.cb p.mu",
+		"31 p.cb p.mu",
+		"43 p.cb p.mu",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("findings:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
