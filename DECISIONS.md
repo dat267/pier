@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D617)
+# Deliberate divergences from pi (D1–D618)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11475,3 +11475,35 @@ already read the value without the emptiness test and was correct.
 `Test:` `TestBedrockEmptyMappedEffortMatchesReference`. The Anthropic half is
 pinned by `TestMapThinkingLevelToEffort`, which already asserted the wrong
 fallback (added without a D-row) and is corrected rather than added.
+
+### D618
+
+**A tree row renders a non-string tool argument the way `String()` does.**
+
+Reference: pi v1.7.0 (`fb0fe823`),
+`modes/interactive/components/tree-selector.ts` `formatToolCall` builds every
+field from the raw argument object with `String(args.path || args.file_path ||
+"")`, `String(args.command || "")`, `String(args.pattern || "")` and
+`String(args.path || ".")`. `||` takes the right operand for any falsy value
+(`""`, `0`, `false`, `null`), and `String()` then coerces whatever survived: a
+number to its digits, an array to its items joined by commas, and an object to
+`[object Object]`.
+
+The port asserted a string and printed an empty field otherwise, so a mistyped
+argument made the row read `[read: ]` or `[ls: .]` where the reference reads
+`[read: a,b]` and `[ls: 0]`. `ToolCall.Arguments` is the model's own JSON and the
+tree renders it without executing the tool, so a value of the wrong type reaches
+this code; a differential of 252 name/argument pairs disagreed on 40 of them
+before the fix and on none after.
+
+The row now goes through `jsOr`, which applies the existing `jsTruthy` to both
+candidates and then `ai.JSValueToString`, the package's `String()` port. The
+custom-tool default branch keeps one difference that is not addressable here:
+`JSON.stringify(args)` sees a Go map whose member order was lost when the
+arguments were decoded, so the truncated preview lists keys alphabetically
+where the reference keeps the model's order. That is the same map-order
+limitation D-row coverage records for map-backed options; the row is display
+text and the order is cosmetic.
+
+`Test:` `TestTreeToolLabelTruncatesBashCommandByUTF16Units`, whose table now
+covers the coercion and the `||` fallback.

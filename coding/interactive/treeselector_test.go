@@ -361,6 +361,49 @@ func TestTreeToolLabelTruncatesBashCommandByUTF16Units(t *testing.T) {
 	if got != want {
 		t.Fatalf("label = %q; want %q", got, want)
 	}
+
+	// Reference: pi v1.7.0 fb0fe823
+	// modes/interactive/components/tree-selector.ts formatToolCall builds each
+	// field with `String(args.path || args.file_path || "")` and friends, so any
+	// JSON value the model sent renders the way JavaScript coerces it: a number
+	// as its digits, an array as its items joined by commas, an object as
+	// "[object Object]". `||` takes the right operand for every falsy value, so
+	// `0`, `""`, `false` and `null` fall through to the next candidate. The port
+	// kept only string values and printed an empty field for the rest, so a
+	// mistyped argument made the row read "[read: ]" (D618).
+	t.Setenv("HOME", "/home/u")
+	t.Setenv("USERPROFILE", "/home/u")
+	list := &TreeList{}
+	cases := []struct {
+		name string
+		args map[string]any
+		want string
+	}{
+		// A decoded JSON number is float64, which is what toolCallArguments
+		// produces; a Go int never reaches this path.
+		{"read", map[string]any{"path": float64(0), "file_path": "/home/u/y"}, "[read: ~/y]"},
+		{"read", map[string]any{"path": false, "file_path": "p"}, "[read: p]"},
+		{"read", map[string]any{"path": []any{"a", "b"}}, "[read: a,b]"},
+		{"read", map[string]any{"path": map[string]any{"a": 1}}, "[read: [object Object]]"},
+		{"read", map[string]any{"path": "x", "offset": float64(5), "limit": float64(10)}, "[read: x:5-14]"},
+		{"read", map[string]any{"path": "x", "offset": "5", "limit": "10"}, "[read: x:5-14]"},
+		{"read", map[string]any{"path": "x", "offset": 3.5, "limit": float64(2)}, "[read: x:3.5-4.5]"},
+		{"read", map[string]any{"path": "x", "offset": true}, "[read: x]"},
+		{"write", map[string]any{"path": float64(7)}, "[write: 7]"},
+		{"edit", map[string]any{"file_path": 1.5}, "[edit: 1.5]"},
+		{"bash", map[string]any{"command": float64(0)}, "[bash: ]"},
+		{"bash", map[string]any{"command": []any{"a", "b"}}, "[bash: a,b]"},
+		{"grep", map[string]any{"pattern": float64(1)}, "[grep: /1/ in .]"},
+		{"grep", map[string]any{"pattern": "p", "path": float64(0)}, "[grep: /p/ in .]"},
+		{"find", map[string]any{"pattern": "p", "path": []any{"d"}}, "[find: p in d]"},
+		{"ls", map[string]any{"path": float64(0)}, "[ls: .]"},
+		{"ls", map[string]any{"path": "😀"}, "[ls: 😀]"},
+	}
+	for _, testCase := range cases {
+		if got := list.formatToolCallText(testCase.name, testCase.args); got != testCase.want {
+			t.Errorf("%s %v = %q, want %q", testCase.name, testCase.args, got, testCase.want)
+		}
+	}
 }
 
 // contextEditTree builds the minimal shape GetTree returns for a user message

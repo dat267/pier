@@ -1230,21 +1230,29 @@ func (t *TreeList) formatToolCall(name string, args map[string]any) string {
 	return tui.SanitizeUntrustedText(t.formatToolCallText(name, args))
 }
 
+// jsOr renders `first || second` for two decoded JSON values: the first when it
+// is truthy, otherwise the second, both through String(). The reference builds
+// tool arguments with `String(args.path || args.file_path || "")`, so an array,
+// a number or an object reaches the row as JavaScript coerces it rather than as
+// an empty field (D618).
+func jsOr(first any, second any) string {
+	if jsTruthy(first) {
+		return ai.JSValueToString(first)
+	}
+	if jsTruthy(second) {
+		return ai.JSValueToString(second)
+	}
+	return ""
+}
+
 // formatToolCallText builds the unprefixed row; formatToolCall sanitizes it.
 func (t *TreeList) formatToolCallText(name string, args map[string]any) string {
 	argString := func(key string) string {
-		value, ok := args[key]
-		if !ok || value == nil {
-			return ""
-		}
-		text, _ := value.(string)
-		return text
+		// `String(args.key || "")`.
+		return jsOr(args[key], nil)
 	}
 	pathArg := func() string {
-		if value := argString("path"); value != "" {
-			return value
-		}
-		return argString("file_path")
+		return jsOr(args["path"], args["file_path"])
 	}
 
 	switch name {
@@ -1266,13 +1274,13 @@ func (t *TreeList) formatToolCallText(name string, args map[string]any) string {
 		}
 		return "[bash: " + cmd + suffix + "]"
 	case "grep":
-		path := cmp.Or(argString("path"), ".")
+		path := jsOr(args["path"], ".")
 		return "[grep: /" + argString("pattern") + "/ in " + treeShortenPath(path) + "]"
 	case "find":
-		path := cmp.Or(argString("path"), ".")
+		path := jsOr(args["path"], ".")
 		return "[find: " + argString("pattern") + " in " + treeShortenPath(path) + "]"
 	case "ls":
-		path := cmp.Or(argString("path"), ".")
+		path := jsOr(args["path"], ".")
 		return "[ls: " + treeShortenPath(path) + "]"
 	default:
 		encoded, _ := ai.MarshalJSON(args)
