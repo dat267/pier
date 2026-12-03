@@ -175,12 +175,9 @@ func ConvertToLlm(messages []ai.Message) []ai.Message {
 			// unanswered is abandoned, so a note held behind such a call must be
 			// released here rather than carried to the end of the transcript, past
 			// turns it should precede. Clear first, since flushHeld waits for the
-			// set to be empty.
-			if pendingToolCalls == nil {
-				pendingToolCalls = map[string]bool{}
-			} else {
-				clear(pendingToolCalls)
-			}
+			// set to be empty. (The map is created once above and never re-created,
+			// so a nil check would be dead.)
+			clear(pendingToolCalls)
 			flushHeld()
 			for _, block := range msg.Content {
 				if call, ok := block.(ai.ToolCall); ok {
