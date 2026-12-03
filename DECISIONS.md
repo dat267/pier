@@ -3736,49 +3736,29 @@ pass final decoding, and avoids unbounded recursion/time on provider input.
 
 Test: `TestParseStreamingJSONRejectsExcessiveNesting`.
 
-### D326
+### D326/D327/D328
 
-**Federation token expiry saturates at int64 Unix-second bounds.**
+**A token expiry or refresh threshold saturates at its Go int64 unit instead of wrapping across zero.**
 
-Reference: pi v1.4.0 at `4a080252f06caf63a525d7873c5d94d3c23887e0` delegates OIDC
-federation to the Anthropic SDK. Its TypeScript source
-`node_modules/@anthropic-ai/sdk/src/lib/credentials/oidc-federation.ts`
-computes `nowAsSeconds() + expiresIn` with finite JavaScript Number values;
-`token-cache.ts` reuses a token whose expiry remains far in the future. Pier
-stores this deadline as int64 Unix seconds. The federation conversion retains
-ordinary values and fractional truncation, but saturates when the converted
-lifetime or addition would exceed int64, preserving whether the token is future
-or past instead of wrapping it into the opposite cache state.
+Reference: pi v1.4.0 keeps every deadline below as a JavaScript `Number`. Its
+OIDC federation delegates to the Anthropic SDK, where
+`lib/credentials/oidc-federation.ts` computes `nowAsSeconds() + expiresIn` and
+`lib/credentials/token-cache.ts` reuses a token whose expiry remains far in the
+future while comparing a cached token's remaining lifetime against the refresh
+thresholds before reuse; `packages/mcp/src/oauth/provider.ts` computes
+`Date.now() + expires_in * 1000`.
 
-Test: `TestFederationTokenCacheLargeExpiryStaysCached`.
+Pier stores these deadlines as int64 Unix seconds (federation) and int64 Unix
+milliseconds (MCP OAuth). Conversion and addition retain ordinary values and
+fractional truncation, but saturate at the nearest int64 bound when a finite
+lifetime, or the sum, cannot be represented. This preserves whether a token is in
+the future or the past rather than wrapping it into the opposite cache state, and
+for the refresh threshold it means a backoff that exceeds int64 always forces a
+refresh instead of making an expired token look fresh.
 
-### D327
-
-**Federation refresh-threshold arithmetic saturates at int64 Unix-second bounds.**
-
-Reference: the pinned Anthropic SDK source
-`node_modules/@anthropic-ai/sdk/src/lib/credentials/token-cache.ts` compares a
-cached token's remaining lifetime against the refresh thresholds before reuse.
-Pier's `FederationTokenCache.RefreshBackoff` is a configurable int64 seconds
-value, and adding an extreme positive backoff to `now` could wrap the threshold
-into the past and make an expired token appear fresh. The comparison uses
-saturating Unix-second addition, so a backoff that exceeds int64 forces a
-refresh.
-
-Test: `TestFederationTokenCacheLargeRefreshBackoffDoesNotReuseExpiredToken`.
-
-### D328
-
-**MCP OAuth token expiry saturates at int64 Unix-millisecond bounds.**
-
-Reference: pi v1.4.0 `packages/mcp/src/oauth/provider.ts` computes
-`Date.now() + expires_in * 1000` using JavaScript Numbers. Pier persists
-`TokensExpireAt` as int64 Unix milliseconds. `SaveTokens` preserves ordinary
-expiry arithmetic but saturates at int64 bounds when a finite lifetime cannot
-be represented, keeping far-future and far-past tokens from wrapping across
-zero.
-
-Test: `TestMcpOAuthProviderSaturatesLargeTokenExpiry`.
+Tests: `TestFederationTokenCacheLargeExpiryStaysCached`,
+`TestFederationTokenCacheLargeRefreshBackoffDoesNotReuseExpiredToken`, and
+`TestMcpOAuthProviderSaturatesLargeTokenExpiry`.
 
 ### D329
 
