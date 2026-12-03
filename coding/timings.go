@@ -105,7 +105,14 @@ func Time(label string, namespace TimingNamespace) {
 		timingNamespaces[namespace] = state
 		timingOrder = append(timingOrder, namespace)
 	}
-	state.timings = append(state.timings, timingEntry{Label: label, Ms: now.Sub(state.lastTime).Milliseconds()})
+	// Date.now() is an integer millisecond, and the reference stores and compares
+	// those integers. Truncating the difference of two unrounded times instead
+	// loses the extra millisecond whenever the endpoints straddle a boundary
+	// (D686).
+	state.timings = append(state.timings, timingEntry{
+		Label: label,
+		Ms:    now.Truncate(time.Millisecond).Sub(state.lastTime.Truncate(time.Millisecond)).Milliseconds(),
+	})
 	state.lastTime = now
 	timingsMu.Unlock()
 }

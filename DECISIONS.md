@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D685)
+# Deliberate divergences from pi (D1–D686)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13198,3 +13198,41 @@ nothing where the reference opens something, and on every input both accept the
 hosts agree — so it is a strictness gap, not a security one.
 
 Test: `TestWebURLEncodesTheQueryLikeWHATWG` in `coding/weburl_test.go`.
+
+### D686
+
+**A startup timing is the difference of two floored milliseconds.**
+
+Reference: pi v1.7.0 (fb0fe823) `core/timings.ts:84-93`:
+
+```ts
+const now = Date.now();          // an integer millisecond
+timingNamespace.timings.push({ label, ms: now - timingNamespace.lastTime });
+timingNamespace.lastTime = now;
+```
+
+Both endpoints are already floored, so each recorded mark is the difference of
+two integers. Pier stored a raw `time.Time` and recorded
+`now.Sub(lastTime).Milliseconds()`, which truncates the **difference** instead.
+The two agree only when both endpoints share a fractional part; otherwise the
+floored-of-difference is one short:
+
+| absolute marks | reference | pier before |
+|---|---|---|
+| 1.2 ms, 10.0 ms, 10.9 ms, 11.0 ms | `[1, 9, 0, 1]`, total 11 | `[1, 8, 0, 0]`, total 9 |
+
+Production reads `time.Now()`, whose nanosecond resolution makes nearly every
+mark straddle a millisecond boundary, so the printed `PI_TIMING=1` startup table
+was systematically a millisecond or two short per mark.
+
+The fix truncates both endpoints to the millisecond before subtracting, matching
+`Date.now()`. `ResetTimings` keeps storing the raw time; the first `Time` truncates
+both sides anyway, so the initial mark is still 0.
+
+This is a divergence in the *port's* favour to record rather than a behaviour
+copied from upstream: the reference's arithmetic is the correct one here, and
+pier now reproduces it. The row exists because the old behaviour was reachable
+and someone reading the two implementations side by side would otherwise assume
+they agree.
+
+Test: `TestTimingsMatchesDateNowFlooring` in `coding/timings_test.go`.
