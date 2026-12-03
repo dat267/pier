@@ -69,9 +69,13 @@ func decodeJWT(token string) map[string]any {
 	}
 	payload := parts[1]
 	// upstream calls atob(payload), whose WHATWG forgiving-base64 skips ASCII
-	// whitespace, accepts either alphabet, tolerates missing padding, and IGNORES
-	// everything after the padding. Go's StdEncoding does none of that, so the
-	// token is normalized the way atob would, and cut at the first "=".
+	// whitespace anywhere in the input, accepts either alphabet and tolerates
+	// missing padding. It does NOT ignore data after the padding: forgiving-base64
+	// requires the padding to be the last non-whitespace characters, so "QQ==X" is
+	// an invalid character and atob throws there. Go's StdEncoding rejects the
+	// whitespace and the alternate alphabet instead, so the payload is
+	// normalized the way atob reads it, and anything after the padding rejects
+	// the token exactly as atob does (D630).
 	strip := func(text string) string {
 		var out []byte
 		for index := 0; index < len(text); index++ {
@@ -84,11 +88,27 @@ func decodeJWT(token string) map[string]any {
 		return string(out)
 	}
 	normalized := strings.NewReplacer("-", "+", "_", "/").Replace(strip(payload))
-	if cut := strings.IndexByte(normalized, '='); cut >= 0 {
-		normalized = normalized[:cut]
+	// Forgiving-base64 tolerates MISSING padding but not wrong padding: the
+	// padding, when present, must be the last characters, at most two of them,
+	// and exactly the count the data length needs. So the padding is dropped and
+	// re-derived from the data length, and any other shape rejects the token.
+	// A data length of 1 modulo 4 has no valid encoding at all, and atob throws
+	// there too.
+	padding := 0
+	for padding < len(normalized) && normalized[len(normalized)-1-padding] == '=' {
+		padding++
 	}
-	if remainder := len(normalized) % 4; remainder != 0 && remainder != 1 {
+	if padding > 2 {
+		return nil
+	}
+	normalized = normalized[:len(normalized)-padding]
+	if remainder := len(normalized) % 4; remainder != 0 {
+		if remainder == 1 || padding != 0 && padding != 4-remainder {
+			return nil
+		}
 		normalized += strings.Repeat("=", 4-remainder)
+	} else if padding != 0 {
+		return nil
 	}
 	decoded, err := base64.StdEncoding.DecodeString(normalized)
 	if err != nil {

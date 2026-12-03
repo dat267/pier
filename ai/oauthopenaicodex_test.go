@@ -50,25 +50,73 @@ func TestGetOpenAICodexAccountID(t *testing.T) {
 	if got := GetOpenAICodexAccountID("h." + standard + ".s"); got != "acct_pad" {
 		t.Fatalf("account id = %q", got)
 	}
-	// The reference calls atob(payload) directly, so it ignores anything after the
-	// padding and any ASCII whitespace inside the payload. Go's StdEncoding errors
-	// on both, which dropped the account id from a token that carries one.
-	// "acct_pad" makes the encoded length a multiple of four ending in "=", so
-	// atob stops at the padding and ignores the trailing junk. A payload with no
-	// padding appends real bytes in both implementations and parses in neither.
+	// The reference calls atob(payload) directly. WHATWG forgiving-base64 skips
+	// ASCII whitespace anywhere in the payload, which Go's StdEncoding rejects,
+	// so the port normalizes that and the account id survives. It does not ignore
+	// anything after the padding: "QQ==X" is an invalid character and atob
+	// throws, so data after the padding must drop the account id here too (D630).
 	claim := `{"https://api.openai.com/auth":{"chatgpt_account_id":"acct_pad"}}`
 	padded := base64.StdEncoding.EncodeToString([]byte(claim))
 	if !strings.HasSuffix(padded, "=") {
 		t.Fatalf("the fixture must end in padding, got %q", padded)
 	}
-	if got := GetOpenAICodexAccountID("h." + padded + "garbage" + ".s"); got != "acct_pad" {
+	if got := GetOpenAICodexAccountID("h." + padded + "garbage" + ".s"); got != "" {
 		t.Fatalf("data after padding: account id = %q", got)
+	}
+	if got := GetOpenAICodexAccountID("h." + padded + "=" + ".s"); got != "" {
+		t.Fatalf("excess padding: account id = %q", got)
 	}
 	if got := GetOpenAICodexAccountID("h." + padded + "\n" + ".s"); got != "acct_pad" {
 		t.Fatalf("trailing newline: account id = %q", got)
 	}
 	if got := GetOpenAICodexAccountID("h." + padded[:4] + "\t" + padded[4:] + ".s"); got != "acct_pad" {
 		t.Fatalf("embedded tab: account id = %q", got)
+	}
+}
+
+// TestDecodeJWTMatchesAtobOnPadding pins decodeJWT to node's atob for every
+// padding shape. Forgiving-base64 tolerates MISSING padding but not wrong
+// padding, so extra padding, a length of 1 modulo 4, or any non-whitespace after
+// the padding makes atob throw, and the reference's decodeJwt turns that into
+// null. Each want was read from node's atob + JSON.parse (D630).
+func TestDecodeJWTMatchesAtobOnPadding(t *testing.T) {
+	standard := base64.StdEncoding.EncodeToString([]byte(`{"a":1}`))
+	urlSafe := base64.RawURLEncoding.EncodeToString([]byte(`{"a":1}`))
+	cases := []struct {
+		name     string
+		payload  string
+		wantNil  bool
+		wantKey  float64
+		hasClaim bool
+	}{
+		{name: "missing padding", payload: strings.TrimRight(standard, "="), wantKey: 1},
+		{name: "full padding", payload: standard, wantKey: 1},
+		{name: "url alphabet, no padding", payload: urlSafe, wantKey: 1},
+		{name: "url alphabet, padded", payload: base64.URLEncoding.EncodeToString([]byte(`{"a":1}`)), wantKey: 1},
+		{name: "space after padding", payload: standard + " ", wantKey: 1},
+		{name: "newline after padding", payload: standard + "\n", wantKey: 1},
+		{name: "one extra equals", payload: standard + "=", wantNil: true},
+		{name: "two extra equals", payload: standard + "==", wantNil: true},
+		{name: "junk after padding", payload: standard + "garbage", wantNil: true},
+		{name: "one character", payload: standard[:1], wantNil: true},
+		{name: "three characters", payload: standard[:3], wantNil: true},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			got := decodeJWT("h." + test.payload + ".s")
+			if test.wantNil {
+				if got != nil {
+					t.Fatalf("payload %q decoded to %v; atob throws", test.payload, got)
+				}
+				return
+			}
+			if got == nil {
+				t.Fatalf("payload %q decoded to nil; atob accepts it", test.payload)
+			}
+			if value, ok := got["a"].(float64); !ok || value != test.wantKey {
+				t.Fatalf("payload %q decoded to %v", test.payload, got)
+			}
+		})
 	}
 }
 

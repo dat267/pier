@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D629)
+# Deliberate divergences from pi (D1–D630)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11898,3 +11898,42 @@ that a backslash in the authority (`https://x\y`) is refused where `new URL`
 reads it as a path separator and accepts; refusing is the safe direction.
 
 `Test:` `TestKimiDeviceAuthorizationValidation`.
+
+### D630
+
+**A JWT payload is decoded the way `atob` decodes it, padding included.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `auth/oauth/openai-codex.ts`:
+
+```js
+const decoded = atob(payload);
+return JSON.parse(decoded) as JwtPayload;
+```
+
+`decodeJWT` normalized the payload for Go's stricter `StdEncoding` and then cut
+it at the first `=`, on the stated grounds that atob "IGNORES everything after
+the padding". That is not what atob does. WHATWG forgiving-base64 tolerates
+missing padding, but the padding that is present has to be the last
+non-whitespace characters and exactly the count the data length needs, so
+`QQ==X`, `QQ===` and `QUJD=` all throw. The port accepted each of them,
+so a token the reference refuses to read still yielded a ChatGPT account id,
+which is what `OpenAICodexCredentialsFromToken` and `ExtractCodexAccountID`
+require before they proceed.
+
+The payload is now stripped of ASCII whitespace and mapped to the standard
+alphabet as before, then its padding is dropped and re-derived from the data
+length: more than two `=` characters, any non-`=` character after the first one,
+a data length of 1 modulo 4, or padding on a length that needs none rejects the
+token, and every other shape decodes. A 504-case differential against node's
+`atob` + `JSON.parse` now matches exactly, including every truncation of a real
+token, the padding and junk suffixes, embedded whitespace and the base64url
+alphabet.
+
+One shape stays unobservable: a payload that decodes to a JSON non-object (the
+string `"MH"` decodes to `0`) parses upstream and fails the `map[string]any`
+decode here, but both callers only index the payload's auth path, which is
+`undefined` on a non-object and `nil` on a nil map, so both report "no account
+id".
+
+`Test:` `TestDecodeJWTMatchesAtobOnPadding`, and the corrected rows in
+`TestGetOpenAICodexAccountID`.
