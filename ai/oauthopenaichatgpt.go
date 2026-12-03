@@ -166,29 +166,37 @@ func StartOpenAIChatGPTCallbackServer(expectedState string) (*OpenAIChatGPTCallb
 		return nil, err
 	}
 	mux := http.NewServeMux()
+	writeCallbackHTML := func(writer http.ResponseWriter, status int, body string) {
+		writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+		writer.Header().Set("cache-control", "no-store")
+		writer.WriteHeader(status)
+		_, _ = writer.Write([]byte(body))
+	}
+	// openai-chatgpt.ts runs one handler for every request on this port and
+	// answers any path but CALLBACK_PATH with its rendered 404 page. A ServeMux
+	// pattern alone would let Go answer an unknown path instead, so "/" takes
+	// the rest; the more specific CALLBACK_PATH pattern still wins for the
+	// callback itself.
+	mux.HandleFunc("/", func(writer http.ResponseWriter, request *http.Request) {
+		writeCallbackHTML(writer, http.StatusNotFound, OAuthErrorHTML("Callback route not found.", ""))
+	})
 	mux.HandleFunc(OpenAIChatGPTCallbackPath, func(writer http.ResponseWriter, request *http.Request) {
-		writeHTML := func(status int, body string) {
-			writer.Header().Set("Content-Type", "text/html; charset=utf-8")
-			writer.Header().Set("cache-control", "no-store")
-			writer.WriteHeader(status)
-			_, _ = writer.Write([]byte(body))
-		}
 		parsed, err := url.Parse(request.URL.String())
 		if err != nil {
-			writeHTML(http.StatusBadRequest, OAuthErrorHTML("Invalid callback.", ""))
+			writeCallbackHTML(writer, http.StatusBadRequest, OAuthErrorHTML("Invalid callback.", ""))
 			return
 		}
 		if errorCode := parsed.Query().Get("error"); errorCode != "" {
-			writeHTML(http.StatusBadRequest, OAuthErrorHTML("ChatGPT was not connected.", "Error: "+errorCode))
+			writeCallbackHTML(writer, http.StatusBadRequest, OAuthErrorHTML("ChatGPT was not connected.", "Error: "+errorCode))
 			callback.fail(fmt.Errorf("ChatGPT authorization failed: %s", errorCode))
 			return
 		}
 		result, err := authorizationResultFromCallback(parsed, expectedState)
 		if err != nil {
-			writeHTML(http.StatusBadRequest, OAuthErrorHTML(err.Error(), ""))
+			writeCallbackHTML(writer, http.StatusBadRequest, OAuthErrorHTML(err.Error(), ""))
 			return
 		}
-		writeHTML(http.StatusOK, OAuthSuccessHTML("Signed in to OpenAI. You may now close this page."))
+		writeCallbackHTML(writer, http.StatusOK, OAuthSuccessHTML("Signed in to OpenAI. You may now close this page."))
 		callback.settle(result)
 	})
 	callback.server = newOAuthCallbackHTTPServer(mux)

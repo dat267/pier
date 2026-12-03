@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D649)
+# Deliberate divergences from pi (D1–D650)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12292,3 +12292,29 @@ plus 4 concurrent cancels with `-race -count=3`.
 
 Tests: `TestOAuthTokenResponsesAcceptAFractionalExpiresIn`,
 `TestRadiusTokenAcceptsAFractionalExpiresIn`.
+
+### D650
+
+**The ChatGPT callback port answers an unknown path with its rendered error page.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/ai/src/auth/oauth/openai-chatgpt.ts`:94-100.
+The flow runs one handler for every request on the loopback port and its first
+statement answers any path but `CALLBACK_PATH` with
+`sendHtml(response, 404, oauthErrorHtml("Callback route not found."))`, so the
+browser sees an HTML page.
+
+The port registered only `CALLBACK_PATH` on an `http.ServeMux`. Any other path was
+answered by Go before the handler ran:
+`Content-Type: text/plain; charset=utf-8`, body `404 page not found`, no
+`cache-control`. A browser that asked the port for a favicon or a stray probe got
+a bare text response where the reference renders its page. Every other callback
+server in the port already rendered this page (D639); ChatGPT was the last one
+that could not, because it had no catch-all pattern.
+
+The mux now registers `/` for the rendered 404, and the more specific
+`CALLBACK_PATH` pattern still wins for the callback itself. The two handlers share
+one writer, so both set `text/html; charset=utf-8` and `cache-control: no-store`.
+Reading the query is unchanged: the 404 is served before any settle, so a stray
+request cannot complete a login.
+
+Test: `TestChatGPTCallbackAnswersAnUnknownPathWithItsErrorPage`.

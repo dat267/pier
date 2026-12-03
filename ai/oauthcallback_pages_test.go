@@ -145,3 +145,44 @@ func TestLoginOpenAICodexFailsWhenTheBrowserDeniesAuthorization(t *testing.T) {
 		t.Fatal("the login did not fail after the denied authorization")
 	}
 }
+
+// Reference: openai-chatgpt.ts:94-100 (fb0fe823) answers any path that is not
+// CALLBACK_PATH with `sendHtml(response, 404, oauthErrorHtml("Callback route
+// not found."))`, and it runs that handler for every request on the loopback
+// port. The port registered only CALLBACK_PATH on an http.ServeMux, so a
+// browser that asked for another path (a favicon, a stray probe) got Go's
+// text/plain "404 page not found" instead of the page the reference renders
+// (D650 is the row for that difference; this test is what reproduces it).
+func TestChatGPTCallbackAnswersAnUnknownPathWithItsErrorPage(t *testing.T) {
+	useFreeOAuthCallbackPort(t)
+	server, err := StartOpenAIChatGPTCallbackServer("st-route")
+	if err != nil {
+		t.Skipf("the fixed callback port is unavailable: %v", err)
+	}
+	defer server.Close()
+	defer server.CancelWait()
+
+	base := OpenAIChatGPTRedirectURI()
+	wrongPath := base[:len(base)-len(OpenAIChatGPTCallbackPath)] + "/not-the-callback"
+	response, err := http.Get(wrongPath)
+	if err != nil {
+		t.Fatalf("GET %s: %v", wrongPath, err)
+	}
+	body, _ := io.ReadAll(response.Body)
+	response.Body.Close()
+
+	if response.StatusCode != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", response.StatusCode)
+	}
+	if got := response.Header.Get("Content-Type"); got != "text/html; charset=utf-8" {
+		t.Fatalf("Content-Type = %q, want the rendered error page", got)
+	}
+	if !strings.Contains(string(body), "Callback route not found.") {
+		t.Fatalf("body = %q, want the rendered %q page", body, "Callback route not found.")
+	}
+	// The reference serves this page before it reads the query, so the wait is
+	// still outstanding and no result was delivered.
+	if server.isSettled() {
+		t.Fatal("a request for another path settled the callback")
+	}
+}
