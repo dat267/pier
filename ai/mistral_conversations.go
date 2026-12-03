@@ -992,33 +992,44 @@ func mistralCachedPromptTokens(raw json.RawMessage, promptTokens int64) int64 {
 	if err := json.Unmarshal(raw, &usage); err != nil {
 		return 0
 	}
-	pick := func(container any, key string) (int64, bool) {
-		record, ok := container.(map[string]any)
-		if !ok {
-			return 0, false
-		}
-		value, ok := record[key].(float64)
-		if !ok {
-			return 0, false
-		}
-		return mistralCachedTokenCount(value, promptTokens), true
-	}
+	// The reference chains the keys with `??`, which skips only null and
+	// undefined: a key that is present but not a number ends the search and the
+	// result is 0 (api/mistral-conversations.ts getMistralCachedPromptTokens,
+	// D610). `??` also carries the value forward unchanged, so the type test
+	// applies to the value the chain stopped on, not per key.
+	rawCachedTokens, found := any(nil), false
 	for _, candidate := range []struct{ container, key string }{
 		{"promptTokensDetails", "cachedTokens"},
 		{"prompt_tokens_details", "cached_tokens"},
 		{"promptTokenDetails", "cachedTokens"},
 		{"prompt_token_details", "cached_tokens"},
 	} {
-		if value, ok := pick(usage[candidate.container], candidate.key); ok {
-			return min(promptTokens, max(0, value))
+		record, ok := usage[candidate.container].(map[string]any)
+		if !ok {
+			continue
+		}
+		value, present := record[candidate.key]
+		if !present || value == nil {
+			continue
+		}
+		rawCachedTokens, found = value, true
+		break
+	}
+	if !found {
+		for _, key := range []string{"numCachedTokens", "num_cached_tokens"} {
+			value, present := usage[key]
+			if !present || value == nil {
+				continue
+			}
+			rawCachedTokens, found = value, true
+			break
 		}
 	}
-	for _, key := range []string{"numCachedTokens", "num_cached_tokens"} {
-		if value, ok := usage[key].(float64); ok {
-			return min(promptTokens, max(0, mistralCachedTokenCount(value, promptTokens)))
-		}
+	cachedTokens, ok := rawCachedTokens.(float64)
+	if !found || !ok || math.IsNaN(cachedTokens) || math.IsInf(cachedTokens, 0) {
+		return 0
 	}
-	return 0
+	return min(promptTokens, max(0, mistralCachedTokenCount(cachedTokens, promptTokens)))
 }
 
 // mistralCachedTokenCount clamps to the prompt count before converting the

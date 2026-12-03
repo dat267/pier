@@ -265,6 +265,44 @@ func TestMistralStreamClampsLargeCachedTokenUsage(t *testing.T) {
 	}
 }
 
+func TestMistralCachedTokensStopAtANonNumberKey(t *testing.T) {
+	// api/mistral-conversations.ts getMistralCachedPromptTokens chains the keys
+	// with `??`, which only skips null and undefined. A key that is present but
+	// not a number (a string, a bool, an array) ends the chain's search and the
+	// result is 0; it is not a reason to look at the next key. The port tested
+	// each key with a float64 assertion and fell through, so "9" in
+	// promptTokensDetails made it read prompt_tokens_details instead (D610).
+	cases := []struct {
+		name  string
+		usage string
+		want  int64
+	}{
+		{"a numeric string stops the chain", `{"promptTokensDetails":{"cachedTokens":"9"},"prompt_tokens_details":{"cached_tokens":7}}`, 0},
+		{"a bool stops the chain", `{"promptTokensDetails":{"cachedTokens":true},"prompt_tokens_details":{"cached_tokens":7}}`, 0},
+		{"an array stops the chain", `{"promptTokenDetails":{"cachedTokens":[]},"prompt_token_details":{"cached_tokens":8}}`, 0},
+		{"an empty string stops the chain", `{"promptTokensDetails":{"cachedTokens":""},"numCachedTokens":5}`, 0},
+		{"a string numCachedTokens stops the chain", `{"numCachedTokens":"4","num_cached_tokens":9}`, 0},
+		{"a bool numCachedTokens stops the chain", `{"numCachedTokens":false,"num_cached_tokens":9}`, 0},
+		{"null falls through", `{"promptTokensDetails":{"cachedTokens":null},"prompt_tokens_details":{"cached_tokens":7}}`, 7},
+		{"a missing key falls through", `{"promptTokenDetails":{"cachedTokens":2},"prompt_token_details":{"cached_tokens":8}}`, 2},
+		{"zero is a number and stops the chain", `{"promptTokensDetails":{"cachedTokens":0},"prompt_tokens_details":{"cached_tokens":7}}`, 0},
+		{"a null container falls through", `{"promptTokensDetails":null,"num_cached_tokens":6}`, 6},
+		{"an empty usage is zero", `{}`, 0},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			for _, promptTokens := range []int64{5, 10} {
+				// The result is clamped to the prompt count, so a fixture value above
+				// it reports the prompt count.
+				want := min(promptTokens, testCase.want)
+				if got := mistralCachedPromptTokens(json.RawMessage(testCase.usage), promptTokens); got != want {
+					t.Fatalf("prompt=%d: got %d, want %d", promptTokens, got, want)
+				}
+			}
+		})
+	}
+}
+
 func TestMistralStreamEndToEnd(t *testing.T) {
 	var captured *http.Request
 	var body map[string]any

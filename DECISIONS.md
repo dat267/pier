@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D609)
+# Deliberate divergences from pi (D1–D610)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11221,3 +11221,36 @@ network or the target. `--help`, `-h` and `help` still print the usage and chang
 nothing.
 
 `Test:` `TestRunUpdateCommandParsing`.
+
+### D610
+
+**A Mistral cached-token key that is present but not a number ends the lookup.**
+
+Reference: pi v1.7.0 (`fb0fe823`),
+`packages/ai/src/api/mistral-conversations.ts` `getMistralCachedPromptTokens`.
+The six usage keys are chained with `??`:
+
+```ts
+rawUsage.promptTokensDetails?.cachedTokens ??
+  rawUsage.prompt_tokens_details?.cached_tokens ??
+  ... ??
+  0;
+```
+
+`??` skips only `null` and `undefined`. A key that *is* present with any other
+value (a numeric string `"9"`, a bool, an array, an empty string) ends the chain
+with that value, and the next line's `typeof rawCachedTokens === "number"` then
+rejects it, so the result is 0. The port tested each key with a `float64`
+assertion and treated a failure as "keep looking", so a non-number in
+`promptTokensDetails.cachedTokens` made it read `prompt_tokens_details.cached_tokens`
+instead and report that count. That is a wrong `cacheRead`, and a wrong `input`,
+since the reference sets `input = max(0, promptTokens - cachedPromptTokens)`.
+
+Same class of mistake as reading a JSON key by type instead of by presence: the
+port now walks the keys in order, stops at the first present non-null value the
+way `??` does, and only then applies the number test. A `null` container, a
+`null` leaf, and an absent key all fall through unchanged, and a `0` stops the
+chain because `0 ?? next` is `0`. The clamp (`min(promptTokens, max(0, value))`)
+and the D333 out-of-range handling are unchanged.
+
+`Test:` `TestMistralCachedTokensStopAtANonNumberKey`.
