@@ -34,15 +34,31 @@ func MatchGlob(pattern, value string, nocase bool) bool {
 	}
 	body := strings.TrimLeft(pattern, "!")
 	negate := (len(pattern)-len(body))%2 == 1
-	return matchGlobBody(body, value, nocase) != negate
+	// minimatch only takes its `this.empty` shortcut (compare the whole value to
+	// "") when the pattern was literally "" before negation was stripped. A
+	// pattern of only "!" marks strips to an empty body but keeps a single empty
+	// row in the set, which matches a value whose segments are all empty: "!"
+	// leaves "/" unmatched because its row hits and negate inverts it, while "!!"
+	// matches it (minimatch v11.0.3 Minimatch#make and #split).
+	emptyRow := body == "" && pattern != ""
+	return matchGlobBody(body, value, nocase, emptyRow) != negate
 }
 
 // matchGlobBody matches a pattern with its comment and negation prefix
 // already handled.
-func matchGlobBody(pattern, value string, nocase bool) bool {
-	// An empty pattern matches only the empty path (minimatch does not treat "/"
-	// as an empty match).
+func matchGlobBody(pattern, value string, nocase bool, emptyRow bool) bool {
 	if pattern == "" {
+		if emptyRow {
+			// The empty row matches when every segment is empty: "" (one empty
+			// segment) and "/" or "//" (collapsed to none).
+			for _, segment := range globSegments(value) {
+				if segment != "" {
+					return false
+				}
+			}
+			return true
+		}
+		// A literal "" pattern matches only the empty path.
 		return value == ""
 	}
 	valueSegments := globSegments(value)

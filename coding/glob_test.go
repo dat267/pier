@@ -111,6 +111,40 @@ func TestMatchGlobAgainstMinimatch(t *testing.T) {
 // with brace-expansion's padding and step rules, dot segments are matched
 // literally, ".." removes the segment before it, and an empty path is one empty
 // segment. Expectations read off minimatch 10.x.
+// A pattern that is only negation marks (`!`, `!!`, ...) strips to an empty body,
+// which minimatch turns into a single empty row. That row is matched against the
+// value's segments: every segment empty means a hit, so "/" and "//" match, and
+// an empty string matches through the empty-part split. Only a pattern that was
+// literally "" gets minimatch's `this.empty` shortcut, which compares the whole
+// value to "". MatchGlob required the whole value to be "" for the empty body, so
+// "!" wrongly matched "/" (minimatch v11.0.3 Minimatch#make/#split/match).
+func TestMatchGlobBareNegationMatchesEmptySegments(t *testing.T) {
+	cases := []struct {
+		pattern, value string
+		want           bool
+	}{
+		{"!", "", false},
+		{"!", "/", false},
+		{"!", "//", false},
+		{"!", "a", true},
+		{"!", "a/b", true},
+		{"!!", "", true},
+		{"!!", "/", true},
+		{"!!", "//", true},
+		{"!!", "a", false},
+		{"!!!", "a", true},
+		{"!!!", "/", false},
+		{"", "", true},
+		{"", "/", false},
+		{"", "a", false},
+	}
+	for _, testCase := range cases {
+		if got := MatchGlob(testCase.pattern, testCase.value, false); got != testCase.want {
+			t.Errorf("MatchGlob(%q, %q) = %v, want %v", testCase.pattern, testCase.value, got, testCase.want)
+		}
+	}
+}
+
 func TestMatchGlobBraceSequencesAndDotSegments(t *testing.T) {
 	cases := []struct {
 		pattern string

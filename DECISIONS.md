@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D603)
+# Deliberate divergences from pi (D1–D604)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11031,3 +11031,36 @@ in each of the five variables. 1 mismatch before the change (the
 0 after.
 
 `Test:` `TestDetectTerminalCapabilities`.
+
+### D604
+
+**A pattern of only negation marks matches a value whose segments are all empty.**
+
+Reference: pi v1.7.0 (`fb0fe823`) `node_modules/minimatch` v11.0.3. `Minimatch#make`
+sets its `this.empty` flag only when the pattern is falsy BEFORE negation is
+stripped (`if (!pattern) { this.empty = true; return }`), and `#match` answers a
+flagged instance with `f === ''`. `parseNegate` then strips the leading `!` marks,
+so `"!"` reaches `parse("")`, and `parse`'s empty-pattern shortcut returns `''`
+rather than the `GLOBSTAR`/`Matcher` a real row would hold.
+
+That empty row is matched by basename against the value's parts, so it matches
+when every part is empty: `"/"` splits to no parts and `""` splits to one empty
+part, which is why `!!` matches both. Only a pattern that was literally `""`
+takes the whole-string shortcut, so `""` matches just `""` while `"!!"` matches
+`"/"` too.
+
+`coding/glob.go` short-circuited an empty body to `value == ""` in every case, so
+`"!"` matched `"/"` (the reference leaves it unmatched, and `"!!"` therefore
+matched `"/"` while the reference matches it) and `"!!"` failed on `"/"`.
+
+`MatchGlob` now separates the two cases: a body emptied by `!` marks keeps the
+empty row, which matches when every value segment is empty, while the literal `""`
+pattern keeps the whole-string comparison.
+
+Found by a differential over 120,132 pattern/value/nocase triples seeded from the
+syntax the port claims to support plus an exhaustive small cross product: 2
+mismatches before the change, 0 after. The other 75 were all POSIX character
+classes (`[[:alpha:]]`), which the `MatchGlob` doc comment already declares
+unimplemented and which model ids never use. Excluding those, 113,276 cases agree.
+
+`Test:` `TestMatchGlobBareNegationMatchesEmptySegments`.
