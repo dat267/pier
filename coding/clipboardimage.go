@@ -12,7 +12,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/base64"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -351,11 +350,16 @@ func parseURIList(data []byte) []string {
 			paths = append(paths, trimmed)
 			continue
 		}
-		parsed, err := url.Parse(trimmed)
-		if err != nil || parsed.Path == "" {
+		// Delegate to the package's fileURLToPath port rather than url.Parse, so a
+		// clipboard file URL follows the same rules as a typed path: a non-local
+		// host and an encoded slash are refused (Node throws for both) instead of
+		// silently naming a different file, and a raw tab is stripped the way
+		// WHATWG preprocessing strips it instead of dropping the entry (D608).
+		path, err := filePathFromURL(trimmed)
+		if err != nil || path == "" {
 			continue
 		}
-		paths = append(paths, parsed.Path)
+		paths = append(paths, path)
 	}
 	return paths
 }

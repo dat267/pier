@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D607)
+# Deliberate divergences from pi (D1–D608)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11170,3 +11170,32 @@ whole prompt. The boundary is exact per unit, verified by probe: 9,223,372,036s,
 of each is refused.
 
 `Test:` `TestParseLoopIntervalRejectsADurationThatOverflows`.
+
+### D608
+
+**A clipboard `file://` line is read with the package's `fileURLToPath` port.**
+
+The reference has no counterpart: `core/.../clipboard-image.ts` reads images, and
+the file-path paste (`ReadClipboardFilePathsContext`, reachable from the tui
+renderer) is pier-only. So there is no upstream rule to match, and the rule comes
+from what the rest of pier already does with a `file://` URL.
+
+`parseURIList` reimplemented the conversion with `net/url.Parse` instead of the
+`filePathFromURL` helper the package already owns, and the two disagree:
+
+- `file://host/tmp/a.png` names a remote host. Node's `fileURLToPath` refuses a
+  non-local host and `filePathFromURL` returns an error for it. `url.Parse`
+  accepted the URL and the host was dropped, so pasting a path from a remote
+  machine silently resolved to a *different* local file.
+- `file:///tmp/a%2Fb.png` percent-encodes a separator. Node refuses an encoded
+  slash (`File URL path must not include encoded / characters`). `url.Parse`
+  decoded it, so one filename became two path segments.
+- A raw tab is stripped by WHATWG URL preprocessing, so `file:///tmp/a<TAB>b.png`
+  names `/tmp/ab.png` and must be kept. `url.Parse` errored and the whole entry
+  was dropped.
+
+`parseURIList` now calls `filePathFromURL` and skips only the entries that helper
+rejects, so a bad entry no longer takes its neighbours with it. Non-`file://` lines
+still pass through unchanged, and `#` comments are still skipped.
+
+`Test:` `TestParseURIListUsesThePackageFileURLRules`.

@@ -370,3 +370,47 @@ func TestReadClipboardImageOnWSLFallsBackToPowerShellOnlyWhenEmpty(t *testing.T)
 // noWSLHint reports a WSL environment from the kernel-release hint that
 // IsWSL reads when the environment carries no WSL_DISTRO_NAME.
 func noWSLHint(string) ([]byte, error) { return []byte("5.15.0-microsoft-standard-WSL2"), nil }
+
+// parseURIList must read a file:// line the way the rest of the package does,
+// through filePathFromURL (Node's fileURLToPath). It reimplemented the
+// conversion with url.Parse, which disagrees with it on three inputs:
+//
+//   - file://host/a names a remote host. Node rejects it off localhost
+//     ("File URL host must be \"localhost\" or empty"), and filePathFromURL
+//     returns an error, but url.Parse accepted it and the host was silently
+//     dropped, so the paste resolved to a different local file.
+//   - file:///a%2Fb percent-encodes a separator. Node rejects it ("File URL path
+//     must not include encoded / characters"); url.Parse decoded it into a real
+//     separator, turning one filename into two path segments.
+//   - a raw tab is stripped by WHATWG URL preprocessing before parsing, so
+//     file:///a<TAB>b names "ab" and must be kept; url.Parse errored and the
+//     whole entry was dropped.
+func TestParseURIListUsesThePackageFileURLRules(t *testing.T) {
+	cases := []struct {
+		name, payload string
+		want          []string
+	}{
+		{"plain file url", "file:///tmp/a.png", []string{"/tmp/a.png"}},
+		{"escaped space decodes", "file:///tmp/a%20b.png", []string{"/tmp/a b.png"}},
+		{"localhost host", "file://localhost/tmp/a.png", []string{"/tmp/a.png"}},
+		{"remote host is not a local path", "file://host/tmp/a.png", nil},
+		{"encoded slash is not a separator", "file:///tmp/a%2Fb.png", nil},
+		{"encoded hash stays a filename", "file:///tmp/a%23b.png", []string{"/tmp/a#b.png"}},
+		{"raw tab is stripped and kept", "file:///tmp/a\tb.png", []string{"/tmp/ab.png"}},
+		{"non-file line passes through", "/tmp/plain.png", []string{"/tmp/plain.png"}},
+		{"comment skipped", "# comment", nil},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			got := parseURIList([]byte(testCase.payload))
+			if !reflect.DeepEqual(got, testCase.want) {
+				t.Fatalf("parseURIList(%q) = %v, want %v", testCase.payload, got, testCase.want)
+			}
+		})
+	}
+	// A rejected entry does not discard its neighbours.
+	got := parseURIList([]byte("file:///a.png\r\nfile://host/b.png\r\nfile:///c.png"))
+	if !reflect.DeepEqual(got, []string{"/a.png", "/c.png"}) {
+		t.Fatalf("mixed payload = %v", got)
+	}
+}
