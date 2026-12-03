@@ -341,6 +341,61 @@ type LocalShellOptions struct {
 	OnExit func(pid int)
 }
 
+// trackedShellChildren holds the shell process groups a tool started and has not
+// reaped yet (upstream utils/shell.ts trackedDetachedChildPids). Every shell is
+// detached into its own group, so the leader pid is the group to kill. Shutdown
+// sweeps this registry so a `!` command's background descendant cannot outlive
+// pier and keep a port or a file open.
+var trackedShellChildren = struct {
+	mu   sync.Mutex
+	pids map[int]bool
+}{pids: map[int]bool{}}
+
+// trackShellChild records a started shell's pid.
+func trackShellChild(pid int) {
+	if pid <= 0 {
+		return
+	}
+	trackedShellChildren.mu.Lock()
+	trackedShellChildren.pids[pid] = true
+	trackedShellChildren.mu.Unlock()
+}
+
+// untrackShellChild releases a pid once its shell has been waited for.
+func untrackShellChild(pid int) {
+	if pid <= 0 {
+		return
+	}
+	trackedShellChildren.mu.Lock()
+	delete(trackedShellChildren.pids, pid)
+	trackedShellChildren.mu.Unlock()
+}
+
+// TrackedShellChildCount reports how many started shells are still tracked (test
+// and diagnostics helper).
+func TrackedShellChildCount() int {
+	trackedShellChildren.mu.Lock()
+	defer trackedShellChildren.mu.Unlock()
+	return len(trackedShellChildren.pids)
+}
+
+// KillTrackedShellChildren kills every tracked shell's process tree and empties
+// the registry (upstream killTrackedDetachedChildren). Called on shutdown,
+// emergency terminal exit and an uncaught crash: a tool's background descendant
+// must not survive pier.
+func KillTrackedShellChildren() {
+	trackedShellChildren.mu.Lock()
+	pids := make([]int, 0, len(trackedShellChildren.pids))
+	for pid := range trackedShellChildren.pids {
+		pids = append(pids, pid)
+	}
+	clear(trackedShellChildren.pids)
+	trackedShellChildren.mu.Unlock()
+	for _, pid := range pids {
+		killProcessTreePlatform(pid)
+	}
+}
+
 // CreateLocalBashOperations builds bash operations on pi's built-in local shell
 // backend (upstream createLocalBashOperations).
 func CreateLocalBashOperations(shellPath string, onSpawn func(pid int)) BashOperations {
@@ -417,10 +472,16 @@ func (o *localShellOperations) Exec(ctx context.Context, command, cwd string, ex
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	if cmd.Process != nil && o.options.OnSpawn != nil {
-		o.options.OnSpawn(cmd.Process.Pid)
+	if cmd.Process != nil {
+		trackShellChild(cmd.Process.Pid)
+		if o.options.OnSpawn != nil {
+			o.options.OnSpawn(cmd.Process.Pid)
+		}
 	}
 	defer func() {
+		if cmd.Process != nil {
+			untrackShellChild(cmd.Process.Pid)
+		}
 		if cmd.Process != nil && o.options.OnExit != nil {
 			o.options.OnExit(cmd.Process.Pid)
 		}

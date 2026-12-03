@@ -340,3 +340,32 @@ func TestBashUpdateThrottleCoalesces(t *testing.T) {
 		t.Fatal("a chunk after the interval must emit immediately")
 	}
 }
+
+// D657: upstream tracks every started shell's pid (utils/shell.ts
+// trackDetachedChildPid) and killTrackedDetachedChildren kills the surviving
+// trees on shutdown. The port started detached shells but tracked none, so a
+// `!` command's background descendant outlived pier.
+func TestKillTrackedShellChildrenSweepsARunningShell(t *testing.T) {
+	operations := CreateLocalShellOperations(LocalShellOptions{ShellName: "bash"})
+	done := make(chan struct{})
+	go func() {
+		_, _ = ExecuteBashWithOperations(context.Background(), "sleep 30", t.TempDir(), operations, &BashExecutorOptions{})
+		close(done)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for TrackedShellChildCount() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := TrackedShellChildCount(); got != 1 {
+		t.Fatalf("tracked shells while one runs = %d, want 1", got)
+	}
+	KillTrackedShellChildren()
+	if got := TrackedShellChildCount(); got != 0 {
+		t.Fatalf("tracked shells after the sweep = %d, want 0", got)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("killing the tracked shell did not release ExecuteBash")
+	}
+}

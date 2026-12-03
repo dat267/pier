@@ -746,6 +746,8 @@ func CreateShellTool(cwd string, config ShellToolConfig, options *BashToolOption
 			}
 			startedAt := time.Now()
 			pgid := cmd.Process.Pid
+			trackShellChild(pgid)
+			defer untrackShellChild(pgid)
 			// The guard owns the tree's kill handle: a Windows job object, the
 			// process group identity on unix (D178).
 			guard := newProcessTreeGuard(pgid)

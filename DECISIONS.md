@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D656)
+# Deliberate divergences from pi (D1–D657)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12469,3 +12469,29 @@ it: a source that was already stored in this session directory is the user's own
 file and stays.
 
 Tests: `TestImportCwdFailureRemovesTheCopy`.
+
+### D657
+
+**Every started shell is tracked, and each exit path kills the surviving trees.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/coding-agent/src/utils/shell.ts`:
+`trackDetachedChildPid`/`untrackDetachedChildPid` maintain
+`trackedDetachedChildPids`, `createLocalShellOperations` calls the first for
+every spawn and the second in its `finally`, and `killTrackedDetachedChildren`
+kills what remains. `interactive-mode.ts` calls it on all three exit paths:
+`shutdown` (signal and interactive), `emergencyTerminalExit` and `uncaughtCrash`.
+
+The port started each shell detached (its own process group, so a tree kill can
+reach a command's background descendants) and killed that tree on abort and
+timeout, but never at exit, and it wired no `KillDetachedChildren` hook at all:
+`LifecycleOptions.KillDetachedChildren` was only ever set by tests. A `!`
+command that left a server or a `sleep` in the background therefore outlived
+pier, keeping its port and open files.
+
+`coding` now keeps the same registry (`trackShellChild`/`untrackShellChild`, fed
+by both the executor and the bash tool) and exports
+`KillTrackedShellChildren`, which `app.go` installs as
+`KillDetachedChildren`, so shutdown, emergency exit and an uncaught crash each
+sweep it. `TrackedShellChildCount` is the diagnostics and test helper.
+
+Tests: `TestKillTrackedShellChildrenSweepsARunningShell`.

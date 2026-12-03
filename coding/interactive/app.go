@@ -672,6 +672,10 @@ func NewApp(options AppOptions) *App {
 		OnUncaughtException: options.OnUncaughtException,
 
 		DisableThemeAutoSync: func() { StopThemeWatcher() },
+		// Every exit path sweeps a tool's surviving shell tree (upstream
+		// killTrackedDetachedChildren): a `!` command's background descendant must
+		// not outlive pier and keep a port or a file open.
+		KillDetachedChildren: coding.KillTrackedShellChildren,
 		OnTuiModeSwitched: func() {
 			app.theme.RebindTUI()
 			app.uiState.RebindExtensionTerminalInputListeners()
