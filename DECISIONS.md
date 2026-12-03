@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D604)
+# Deliberate divergences from pi (D1–D605)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11064,3 +11064,48 @@ classes (`[[:alpha:]]`), which the `MatchGlob` doc comment already declares
 unimplemented and which model ids never use. Excluding those, 113,276 cases agree.
 
 `Test:` `TestMatchGlobBareNegationMatchesEmptySegments`.
+
+### D605
+
+**A Windows `find` path pattern is matched with minimatch instead of fd's
+`--full-path`.**
+
+Reference: pi v1.7.0 (`fb0fe823`) `core/tools/find.ts`, added by upstream
+`463b8f893` (#11972). fd before 10.5.1 never matches `--full-path` globs on
+Windows, and the workarounds for that break on 10.5.1 itself
+(sharkdp/fd#2067). pi cannot pin an fd version: it uses whatever is on `PATH` or
+in the agent's `bin` directory and downloads the latest release only when none
+exists. So on Windows a path pattern (one containing `/` after the backslash
+normalization) takes a separate branch: fd is told to list every entry with
+`-- "" <searchPath>`, and each result is matched by minimatch with
+`{ dot: true, noext: true, nocase: <smart case> }` against the path relative to
+the search root, or against the absolute line for an absolute pattern. A trailing
+`/**` becomes `/**/*` because minimatch's `src/**` also matches `src` itself and
+fd's does not.
+
+`coding/tools_search.go` instead carried an invented rewrite: every `/` in the
+pattern became the class `[/\\]` and the pattern was still passed with
+`--full-path`. That class appears nowhere in the reference, and the glob it built
+is exactly the `--full-path` form the reference says no fd version matches on
+Windows, so `find` with a path pattern returned nothing there. A basename pattern
+(no `/`) was already correct on both: fd matches basenames on every version, so
+no matcher is built.
+
+The port now builds the same branch: `findWindowsPathMatcher` returns the
+minimatch pattern and whether to match the relativized result or the absolute
+line; the tool then lists every entry, with no `--glob` or `--max-results`, and
+filters. `MatchGlob`
+gained a `dot` option (`MatchGlobDot`) threaded through the segment matcher, the
+globstar, and the extglob simulation, because minimatch's `dot: true` lets `*`,
+`?`, a class and a globstar all reach a leading dot. `MatchGlob` keeps
+`dot: false`, so model-scope resolution is unchanged.
+
+Verified against the pinned `minimatch` 11.0.3: 494 pattern/value/nocase triples
+agree with `dot: false` (the existing behavior, unchanged) and 800 agree with
+`dot: true` (the new path), covering dotfiles, dot directories under a globstar,
+trailing `/**`, brace groups and smart case. The only divergence, `+(a|b)` being
+treated as an extglob where the reference passes `noext: true`, is pre-existing in
+`MatchGlob` and affects both modes equally; it is not reachable from a find
+pattern in practice and is not part of this change.
+
+`Test:` `TestFindWindowsPathPatternUsesTheMatcher`.

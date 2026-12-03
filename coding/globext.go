@@ -265,13 +265,15 @@ type globExtSim struct {
 	dots bool
 	// dotStart: the value starts with "." (minimatch's dot option is off).
 	dotStart bool
+	// dot: minimatch's `dot: true`, which lifts both dot restrictions.
+	dot bool
 }
 
 // restricted reports whether a wildcard may not match at index i; inside a
 // negated sub-pattern it never applies, since the negation itself can not
 // match a leading dot.
 func (sim globExtSim) restricted(i int, top bool) bool {
-	return top && (sim.dots || (sim.dotStart && i == 0))
+	return top && !sim.dot && (sim.dots || (sim.dotStart && i == 0))
 }
 
 func (sim globExtSim) add(state *globExtState, node *globExtNode, i int, top bool) {
@@ -384,8 +386,8 @@ func globExtSegment(pattern []rune) *globExtNode {
 }
 
 // matchGlobExt runs the compiled segment over a non-empty value.
-func matchGlobExt(start *globExtNode, value []rune) bool {
-	sim := globExtSim{}
+func matchGlobExt(start *globExtNode, value []rune, dot bool) bool {
+	sim := globExtSim{dot: dot}
 	if text := string(value); text == "." || text == ".." {
 		sim.dots = true
 	} else {

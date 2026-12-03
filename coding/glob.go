@@ -29,6 +29,18 @@ import (
 // model ids never use them. D262 covers the one remaining difference, in
 // minimatch's escaped-suffix fast path.
 func MatchGlob(pattern, value string, nocase bool) bool {
+	return matchGlob(pattern, value, nocase, false)
+}
+
+// MatchGlobDot is MatchGlob with minimatch's `dot: true`: a wildcard may match a
+// leading "." in a segment. The find tool's Windows path matcher passes it
+// (find.ts builds its Minimatch with dot: true so `*` matches dotfiles, keeping
+// fd's glob behavior).
+func MatchGlobDot(pattern, value string, nocase bool) bool {
+	return matchGlob(pattern, value, nocase, true)
+}
+
+func matchGlob(pattern, value string, nocase bool, dot bool) bool {
 	if strings.HasPrefix(pattern, "#") {
 		return false
 	}
@@ -41,12 +53,12 @@ func MatchGlob(pattern, value string, nocase bool) bool {
 	// leaves "/" unmatched because its row hits and negate inverts it, while "!!"
 	// matches it (minimatch v11.0.3 Minimatch#make and #split).
 	emptyRow := body == "" && pattern != ""
-	return matchGlobBody(body, value, nocase, emptyRow) != negate
+	return matchGlobBody(body, value, nocase, emptyRow, dot) != negate
 }
 
 // matchGlobBody matches a pattern with its comment and negation prefix
 // already handled.
-func matchGlobBody(pattern, value string, nocase bool, emptyRow bool) bool {
+func matchGlobBody(pattern, value string, nocase bool, emptyRow bool, dot bool) bool {
 	if pattern == "" {
 		if emptyRow {
 			// The empty row matches when every segment is empty: "" (one empty
@@ -67,7 +79,7 @@ func matchGlobBody(pattern, value string, nocase bool, emptyRow bool) bool {
 		valueSegments = []string{""}
 	}
 	for _, expanded := range expandBraces(pattern) {
-		if matchSegmentList(canonicalGlobPattern(expanded), valueSegments, nocase) {
+		if matchSegmentList(canonicalGlobPattern(expanded), valueSegments, nocase, dot) {
 			return true
 		}
 	}
@@ -482,13 +494,14 @@ func globSegments(path string) []string {
 // matchSegmentList matches the pattern's path segments against the value's,
 // treating a whole-segment `**` as a globstar and every other segment as a
 // single-segment glob.
-func matchSegmentList(pattern, value []string, nocase bool) bool {
+func matchSegmentList(pattern, value []string, nocase bool, dot bool) bool {
 	// dotFreeFrom[index] reports that no segment from index on starts with a
-	// dot, which a globstar will not enter.
+	// dot, which a globstar will not enter. With dot enabled every position is
+	// free, so a globstar crosses dot segments too.
 	dotFreeFrom := make([]bool, len(value)+1)
 	dotFreeFrom[len(value)] = true
 	for index := len(value) - 1; index >= 0; index-- {
-		dotFreeFrom[index] = dotFreeFrom[index+1] && !isDotSegment(value[index])
+		dotFreeFrom[index] = dotFreeFrom[index+1] && (dot || !isDotSegment(value[index]))
 	}
 
 	type state struct{ pattern, value int }
@@ -527,7 +540,7 @@ func matchSegmentList(pattern, value []string, nocase bool) bool {
 			// "a/**/b" match "a/b".
 			if match(patternIndex+1, valueIndex) {
 				result = true
-			} else if valueIndex < len(value) && !isDotSegment(value[valueIndex]) {
+			} else if valueIndex < len(value) && (dot || !isDotSegment(value[valueIndex])) {
 				result = match(patternIndex, valueIndex+1)
 			}
 		default:
@@ -535,7 +548,7 @@ func matchSegmentList(pattern, value []string, nocase bool) bool {
 			// absolute pattern (or consumed by a globstar, above).
 			root := valueIndex == 0 && valueIndex < len(value) && value[0] == "" && pattern[patternIndex] != ""
 			result = !root && valueIndex < len(value) &&
-				matchGlobSegment(pattern[patternIndex], value[valueIndex], nocase) &&
+				matchGlobSegment(pattern[patternIndex], value[valueIndex], nocase, dot) &&
 				match(patternIndex+1, valueIndex+1)
 		}
 		seen[key] = true
@@ -551,7 +564,7 @@ func isDotSegment(segment string) bool {
 }
 
 // matchGlobSegment matches one pattern segment against one value segment.
-func matchGlobSegment(pattern, value string, nocase bool) bool {
+func matchGlobSegment(pattern, value string, nocase bool, dot bool) bool {
 	// minimatch's parser turns a class that holds only a dot into a literal dot.
 	if rest, ok := strings.CutPrefix(pattern, "[.]"); ok {
 		pattern = "." + rest
@@ -572,7 +585,7 @@ func matchGlobSegment(pattern, value string, nocase bool) bool {
 			}
 		}
 		if start := globExtSegment(p); start != nil {
-			return matchGlobExt(start, s)
+			return matchGlobExt(start, s, dot)
 		}
 	}
 	// minimatch never matches the "." or ".." path segments with anything but
@@ -591,8 +604,9 @@ func matchGlobSegment(pattern, value string, nocase bool) bool {
 		}
 	}
 	// The dotfile rule: a wildcard at the start of a segment does not match a
-	// leading "." (a literal dot in the pattern still does).
-	if len(s) > 0 && s[0] == '.' && len(p) > 0 {
+	// leading "." (a literal dot in the pattern still does). minimatch's
+	// `dot: true` lifts it for the whole match.
+	if !dot && len(s) > 0 && s[0] == '.' && len(p) > 0 {
 		switch p[0] {
 		case '*', '?', '[':
 			return false

@@ -321,9 +321,6 @@ func TestFindToolReportsSpawnFailure(t *testing.T) {
 	}
 }
 
-// sepClass is the separator class fd patterns use on Windows.
-const sepClass = `[/\\]`
-
 // TestFindFullPathVariable pins the v1.6.0 pattern handling (core/tools/find.ts):
 // a path pattern is anchored at the search directory instead of being prefixed
 // with "**/", a leading "./" is dropped because fd's full paths never contain
@@ -335,7 +332,6 @@ func TestFindFullPathVariable(t *testing.T) {
 		fullPath, ignoreCase                  bool
 	}{
 		{"basename", "*.ts", "/w", "linux", "*.ts", false, false},
-		{"basename windows", "*.ts", `/w`, "windows", "*.ts", false, false},
 		{"relative anchors at the search path", "src/*.ts", "/w", "linux", "/w/src/*.ts", true, true},
 		{"leading dot slash dropped", "./src/*.ts", "/w", "linux", "/w/src/*.ts", true, true},
 		{"globstar stays unanchored", "**/x.ts", "/w", "linux", "/w/**/x.ts", true, true},
@@ -347,12 +343,8 @@ func TestFindFullPathVariable(t *testing.T) {
 		{"drive letter is relative on linux", "C:/x/*.ts", "/w", "linux", "/w/C:/x/*.ts", true, false},
 		{"lowercase drive letter is relative on linux", "c:/x/*.ts", "/w", "linux", "/w/c:/x/*.ts", true, true},
 		{"non-letter drive prefix is relative on both", "1:/x/*.ts", "/w", "linux", "/w/1:/x/*.ts", true, true},
-		// On Windows a leading separator of either kind is absolute (path.win32),
-		// as is a device root; a backslash path is anchored only there.
-		{"windows drive root is absolute", `C:\w\*.ts`, `C:\w`, "windows", `C:[/\\]w[/\\]*.ts`, true, false},
 		{"smart case off for an uppercase pattern", "Src/*.TS", "/w", "linux", "/w/Src/*.TS", true, false},
 		{"search path metacharacters are escaped", "src/*.ts", "/w/a[1]/{b}", "linux", `/w/a\[1\]/\{b\}/src/*.ts`, true, true},
-		{"windows separators become classes", `src\**\*.ts`, `C:\w`, "windows", `C:\w` + sepClass + "src" + sepClass + "**" + sepClass + "*.ts", true, true},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -470,5 +462,43 @@ func TestRelativizeFindResultPathMatchesNodeForEqualPaths(t *testing.T) {
 		if got := RelativizeFindResultPath(tc.result, tc.search); got != tc.want {
 			t.Errorf("RelativizeFindResultPath(%q, %q) = %q, want %q", tc.result, tc.search, got, tc.want)
 		}
+	}
+}
+
+// Upstream added a Windows-only branch in 463b8f893 (#11972): fd before 10.5.1
+// never matches --full-path globs on Windows and workarounds for that break on
+// 10.5.1 itself (sharkdp/fd#2067), so pi cannot rely on either version there.
+// On Windows fd lists every entry and minimatch matches the path pattern, with
+// `*` matching dotfiles, `+(a|b)` literal and smart case. A trailing "/**"
+// becomes "/**/*" because minimatch's "src/**" also matches "src" itself and
+// fd's does not. findFullPathVariable must therefore NOT fold the pattern for
+// fd on Windows: the [/\\] separator-class rewrite this port invented appears
+// nowhere in the reference and produced a glob fd never matched.
+func TestFindWindowsPathPatternUsesTheMatcher(t *testing.T) {
+	cases := []struct {
+		name, formula, searchPath, wantMatcher string
+		wantRelative                           bool
+	}{
+		// A path pattern keeps "/" on Windows and is matched against the result
+		// relative to the search root.
+		{"relative path pattern", "src/*.ts", `C:\w`, "src/*.ts", true},
+		{"relative path pattern keeps case", "Src/*.TS", `C:\w`, "Src/*.TS", true},
+		{"trailing globstar becomes a file glob", "src/**", `C:\w`, "src/**/*", true},
+		{"backslashes normalize to slashes", `src\**\*.ts`, `C:\w`, "src/**/*.ts", true},
+		{"leading dot slash dropped", "./src/*.ts", `C:\w`, "src/*.ts", true},
+		// A basename pattern needs no matcher: fd matches basenames on every
+		// version, so it keeps the plain --glob path.
+		{"basename pattern", "*.ts", `C:\w`, "", false},
+		// An absolute pattern is matched against the absolute path as given.
+		{"absolute pattern", `C:\w\*.ts`, `C:\w`, `C:/w/*.ts`, false},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			matcher, relative := findWindowsPathMatcher(test.formula, test.searchPath)
+			if matcher != test.wantMatcher || relative != test.wantRelative {
+				t.Fatalf("findWindowsPathMatcher(%q, %q) = (%q, %v), want (%q, %v)",
+					test.formula, test.searchPath, matcher, relative, test.wantMatcher, test.wantRelative)
+			}
+		})
 	}
 }

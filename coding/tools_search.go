@@ -110,6 +110,42 @@ func findFullPathVariable(pattern, searchPath, goos string) (effectivePattern st
 	return effectivePattern, true, ignoreCase
 }
 
+// findWindowsPathMatcher mirrors the Windows path-pattern branch find.ts takes
+// instead of fd's --full-path (upstream 463b8f893, #11972): fd before 10.5.1
+// never matches --full-path globs on Windows and the workarounds for that break
+// on 10.5.1 (sharkdp/fd#2067), and pi cannot pin an fd version because it uses
+// whatever is installed or downloads the latest. On Windows fd therefore lists
+// every entry and minimatch matches each result.
+//
+// It returns the minimatch pattern, matched against the result relative to the
+// search root when relative is true and against the absolute line otherwise. An
+// empty pattern means fd handles the pattern itself: a basename pattern needs no
+// matcher on any fd version.
+//
+// The options keep fd's glob behavior: `*` matches dotfiles, `+(a|b)` is
+// literal, and smart case follows the user's pattern. A trailing "/**" becomes
+// "/**/*" because minimatch's "src/**" also matches "src" itself and fd's does
+// not.
+func findWindowsPathMatcher(pattern, searchPath string) (matcher string, relative bool) {
+	// `pattern.replaceAll("\\", "/")` on Windows, then the "./" drop.
+	effectivePattern := strings.ReplaceAll(pattern, `\`, "/")
+	for strings.HasPrefix(effectivePattern, "./") {
+		effectivePattern = effectivePattern[2:]
+	}
+	if !strings.Contains(effectivePattern, "/") {
+		return "", false
+	}
+	relative = !isAbsoluteGlobPattern(effectivePattern, "windows")
+	matcher = effectivePattern
+	// `effectivePattern.replace(/\/\*\*$/, "/**/*")`, applied after the
+	// backslash normalization: only a pattern that already ends in "/**" grows.
+	matcher = strings.TrimSuffix(matcher, "/**") + "/**/*"
+	if !strings.HasSuffix(effectivePattern, "/**") {
+		matcher = effectivePattern
+	}
+	return matcher, relative
+}
+
 // isAbsoluteGlobPattern reports whether a pattern is absolute on goos, following
 // path.isAbsolute: a leading "/" on POSIX, and additionally a drive letter or UNC
 // prefix on Windows. A drive-letter pattern is RELATIVE on Linux, so it anchors at
@@ -193,7 +229,7 @@ func CreateFindTool(cwd string) agent.AgentTool {
 				return agent.AgentToolResult{}, errOperationAborted
 			}
 
-			args := []string{"--glob", "--color=never", "--hidden"}
+			args := []string{"--color=never", "--hidden"}
 			// fd normally ignores .gitignore outside git repos, so keep
 			// --no-require-git there; inside repos use fd's git-aware default
 			// so parent .gitignore rules stop at nested repo boundaries.
@@ -212,21 +248,35 @@ func CreateFindTool(cwd string) agent.AgentTool {
 			if !insideGitRepo {
 				args = append(args, "--no-require-git")
 			}
-			// One result past the limit tells "exactly N matches" apart from
-			// "more than N".
-			args = append(args, "--max-results", formatToolNumber(effectiveLimit+1))
-
-			// fd --glob matches basenames unless --full-path; a path pattern is
-			// anchored at the search directory and matched case-insensitively when
-			// the user's pattern is all lowercase (pi v1.6.0 find.ts).
-			effectivePattern, fullPath, ignoreCase := findFullPathVariable(input.Pattern, searchPath, runtime.GOOS)
-			if fullPath {
-				args = append(args, "--full-path")
+			// On Windows a path pattern is matched with minimatch instead of fd's
+			// --full-path, which no fd version handles reliably there (#11972).
+			// fd lists every entry, with no --glob or --max-results, and the
+			// matcher filters the results below.
+			var windowsMatcher string
+			windowsMatcherRelative := false
+			if runtime.GOOS == "windows" {
+				matcher, relative := findWindowsPathMatcher(input.Pattern, searchPath)
+				if matcher != "" {
+					windowsMatcher, windowsMatcherRelative = matcher, relative
+					args = append(args, "--", "", searchPath)
+				}
 			}
-			if ignoreCase {
-				args = append(args, "--ignore-case")
+			if windowsMatcher == "" {
+				// One result past the limit tells "exactly N matches" apart from
+				// "more than N".
+				args = append(args, "--glob", "--max-results", formatToolNumber(effectiveLimit+1))
+				// fd --glob matches basenames unless --full-path; a path pattern is
+				// anchored at the search directory and matched case-insensitively
+				// when the user's pattern is all lowercase (pi v1.6.0 find.ts).
+				effectivePattern, fullPath, ignoreCase := findFullPathVariable(input.Pattern, searchPath, runtime.GOOS)
+				if fullPath {
+					args = append(args, "--full-path")
+				}
+				if ignoreCase {
+					args = append(args, "--ignore-case")
+				}
+				args = append(args, "--", effectivePattern, searchPath)
 			}
-			args = append(args, "--", effectivePattern, searchPath)
 
 			cmd := exec.CommandContext(ctx, fdPath, args...)
 			var stdout, stderr strings.Builder
@@ -264,7 +314,17 @@ func CreateFindTool(cwd string) agent.AgentTool {
 				if line == "" {
 					continue
 				}
-				relativized = append(relativized, RelativizeFindResultPath(line, searchPath))
+				result := RelativizeFindResultPath(line, searchPath)
+				if windowsMatcher != "" {
+					candidate := line
+					if windowsMatcherRelative {
+						candidate = result
+					}
+					if !MatchGlobDot(windowsMatcher, candidate, strings.ToLower(windowsMatcher) == windowsMatcher) {
+						continue
+					}
+				}
+				relativized = append(relativized, result)
 			}
 			resultLimitReached := float64(len(relativized)) > effectiveLimit
 			// Compare as a number before converting: a limit above the int range
