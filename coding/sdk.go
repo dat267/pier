@@ -171,8 +171,13 @@ func CreateAgentSession(ctx context.Context, options *CreateAgentSessionOptions)
 	model := options.Model
 	var modelFallbackMessage string
 	var scopedThinkingLevel ai.ThinkingLevel
-	if model == nil && hasExistingSession && existingSession.Model != nil {
-		ref := existingSession.Model
+	// Upstream reads getBranchSelection, not the projection's model reference:
+	// "Assistant messages name the physical model that answered, so a virtual
+	// selection is only in model_change entries" (core/sdk.ts:217). A virtual
+	// model_change therefore holds over the responses that followed it (D625).
+	sessionModel := GetBranchSelection(sessionManager.GetBranch(""), modelRuntime.GetModel)
+	if model == nil && hasExistingSession && sessionModel != nil {
+		ref := sessionModel
 		restored := modelRuntime.GetModel(ref.Provider, ref.ModelID)
 		if restored != nil && modelRuntime.HasConfiguredAuth(restored.Provider) {
 			model = restored

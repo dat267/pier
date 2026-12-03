@@ -2,6 +2,7 @@ package coding
 
 import (
 	ctxpkg "context"
+	"encoding/json"
 	"path/filepath"
 	"testing"
 
@@ -69,5 +70,61 @@ func TestReopeningASessionWithAMissingModelWarnsAgain(t *testing.T) {
 	}
 	if after := countModelChanges(); after != before {
 		t.Fatalf("model_change entries = %d after two opens, want %d", after, before)
+	}
+}
+
+// TestRestoreUsesTheBranchSelectionNotTheLastResponse: core/sdk.ts:217-219 in
+// the pin reads `getBranchSelection(sessionManager.getBranch(), ...)` and says
+// why in a comment: "Assistant messages name the physical model that answered,
+// so a virtual selection is only in model_change entries." A virtual
+// model_change therefore holds over the responses that follow it. The port read
+// `Projection().Model`, which is the last model reference on the branch, so a
+// session whose router answered last restored the physical model the router
+// routed to instead of the router (D625).
+func TestRestoreUsesTheBranchSelectionNotTheLastResponse(t *testing.T) {
+	tempAgentDir(t)
+	ctx := ctxpkg.Background()
+	runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{
+		AuthPath:        filepath.Join(GetAgentDir(), "auth.json"),
+		ModelsPath:      filepath.Join(GetAgentDir(), "models.json"),
+		Credentials:     newMemoryCredentialStore(),
+		RefreshOnCreate: new(false),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.SetRuntimeAPIKey(ctx, "anthropic", "sk-1"); err != nil {
+		t.Fatal(err)
+	}
+	physical := runtime.GetModels("anthropic")[0]
+	if err := runtime.RegisterVirtualModel(VirtualModelDefinition{
+		Provider: "anthropic", ID: "router", Name: "Router",
+		ThinkingLevels: []string{"off", "high"},
+		Route: func(ModelRouteRequest) (ModelRoute, error) {
+			return ModelRoute{Model: &ai.Model{Provider: physical.Provider, ID: physical.ID}, State: json.RawMessage(`{}`)}, nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cwd := t.TempDir()
+	settings := NewSettingsManagerFromFiles(cwd, GetAgentDir(), SettingsManagerCreateOptions{})
+	manager := NewSessionManager(cwd, nil)
+	manager.AppendModelChange("anthropic", "router")
+	manager.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "hello"}})
+	manager.AppendMessage(&ai.AssistantMessage{
+		API: physical.API, Provider: physical.Provider, Model: physical.ID,
+		Content: ai.ContentList{ai.TextContent{Text: "answered"}}, StopReason: ai.StopStop, Timestamp: 2,
+	})
+
+	result, err := CreateAgentSession(ctx, &CreateAgentSessionOptions{
+		Cwd: cwd, AgentDir: GetAgentDir(), ModelRuntime: runtime,
+		SettingsManager: settings, SessionManager: manager,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := result.Session.Model()
+	if restored == nil || restored.Provider != "anthropic" || restored.ID != "router" {
+		t.Fatalf("restored model = %+v, want the anthropic/router selection", restored)
 	}
 }

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D624)
+# Deliberate divergences from pi (D1–D625)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11695,3 +11695,45 @@ The same `V8`-shaped coercion covers the `thought` text, since the reference
 concatenates `part.text` into the thinking block too.
 
 `Test:` `TestGooglePartTextCoercesLikeJavaScript`.
+
+### D625
+
+**A resumed session restores the model its branch selection records, not the model of its last response.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `core/sdk.ts` `createAgentSession` reads
+
+```js
+// Assistant messages name the physical model that answered, so a virtual
+// selection is only in model_change entries.
+const sessionModel = getBranchSelection(sessionManager.getBranch(), (provider, modelId) =>
+	modelRuntime.getModel(provider, modelId),
+);
+```
+
+and restores from `sessionModel`. `getBranchSelection` (`core/virtual-models.ts`)
+walks the branch backwards: a `model_change` returns its own reference; an
+assistant message returns its provider and model, unless the nearest preceding
+`model_change` names a virtual model that is still registered, in which case that
+`model_change` holds.
+
+The port read `sessionManager.Projection().Model` instead, which is the last
+model reference on the branch. For a session whose router answered, that is the
+physical model the router routed to, so resuming silently dropped the router:
+the session came back on `anthropic/claude-fable-5` where the reference comes
+back on `anthropic/router`, losing the virtual selection and its routing state.
+The port already had `GetBranchSelection` and used it elsewhere
+(`recordModelSelection`), so only this call site was wrong.
+
+`CreateAgentSession` now resolves `GetBranchSelection(sessionManager.GetBranch(""),
+modelRuntime.GetModel)`, which also keeps the reference's rule that a virtual
+model which is no longer registered does not hold, so the selection falls back to
+the physical response.
+
+A second difference at the same call site was left alone as unreachable: the port
+guards the restored thinking level with `existingSession.ThinkingLevel != ""`,
+while the reference takes the stored value unconditionally and clamps it. Both
+sides append only a clamped, non-empty level (`CreateAgentSession` writes the
+level it just resolved, `SetThinkingLevel` writes the effective one), so an empty
+durable entry needs a hand-edited session file.
+
+`Test:` `TestRestoreUsesTheBranchSelectionNotTheLastResponse`.
