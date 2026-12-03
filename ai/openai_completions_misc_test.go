@@ -541,3 +541,63 @@ func TestOpenAICompletionsCustomDeltasFormTheToolArguments(t *testing.T) {
 		t.Fatalf("call = %+v, want arguments %s", message.Content[0], want)
 	}
 }
+
+// Reference: pi v1.7.0 fb0fe823
+// api/openai-completions-reasoning.ts isOpenAIReasoningDetail. The payload
+// field is checked with `typeof detail.text === "string"` (and the same for
+// summary and data), and the shared fields with
+// `candidate.index === undefined || typeof candidate.index === "number"`.
+// `typeof null` is "object", so a null payload is NOT a string and the entry is
+// rejected. The port decoded each field into a Go string, and
+// `json.Unmarshal(null, &string)` succeeds leaving "", so every one of them was
+// accepted: a null payload detail entered the reasoning list and merged into the
+// previous entry as an empty fragment (D621).
+func TestIsOpenAIReasoningDetailRejectsNullPayloads(t *testing.T) {
+	cases := []struct {
+		detail string
+		want   bool
+	}{
+		// Well-formed entries.
+		{`{"type":"reasoning.text","text":"a"}`, true},
+		{`{"type":"reasoning.text","text":""}`, true},
+		{`{"type":"reasoning.summary","summary":"s"}`, true},
+		{`{"type":"reasoning.encrypted","data":"e"}`, true},
+		// A null payload is not a string in JavaScript.
+		{`{"type":"reasoning.text","text":null}`, false},
+		{`{"type":"reasoning.summary","summary":null}`, false},
+		{`{"type":"reasoning.encrypted","data":null}`, false},
+		// A missing payload is not a string either.
+		{`{"type":"reasoning.text"}`, false},
+		{`{"type":"reasoning.summary"}`, false},
+		// A non-string payload is rejected.
+		{`{"type":"reasoning.text","text":1}`, false},
+		{`{"type":"reasoning.summary","summary":true}`, false},
+		{`{"type":"reasoning.text","text":[]}`, false},
+		// The shared fields: id allows null, format and index do not.
+		{`{"type":"reasoning.text","text":"a","id":null}`, true},
+		{`{"type":"reasoning.text","text":"a","format":null}`, false},
+		{`{"type":"reasoning.text","text":"a","index":null}`, false},
+		{`{"type":"reasoning.text","text":"a","index":2}`, true},
+		{`{"type":"reasoning.text","text":"a","index":"2"}`, false},
+		{`{"type":"reasoning.text","text":"a","id":2}`, false},
+		// The optional signature is a string when present.
+		{`{"type":"reasoning.text","text":"a","signature":"s"}`, true},
+		{`{"type":"reasoning.text","text":"a","signature":null}`, true},
+		{`{"type":"reasoning.text","text":"a","signature":2}`, false},
+		// A null with surrounding whitespace decodes to the same null; the port
+		// compared the raw bytes against "null" and missed these.
+		{`{"type":"reasoning.text","text": null}`, false},
+		{`{"type":"reasoning.text","text":"a","format": null }`, false},
+		{`{"type":"reasoning.text","text":"a","index" : null }`, false},
+		// Unknown types and non-objects.
+		{`{"type":"reasoning.other","data":"d"}`, false},
+		{`"a string"`, false},
+		{`[]`, false},
+		{`not json`, false},
+	}
+	for _, testCase := range cases {
+		if got := isOpenAIReasoningDetail(json.RawMessage(testCase.detail)); got != testCase.want {
+			t.Errorf("%s = %v, want %v", testCase.detail, got, testCase.want)
+		}
+	}
+}

@@ -968,20 +968,37 @@ func isOpenAIReasoningDetail(raw json.RawMessage) bool {
 	if err := json.Unmarshal(raw, &candidate); err != nil {
 		return false
 	}
+	// The reference's hasValidCommonReasoningDetailFields:
+	//   (id === undefined || id === null || typeof id === "string") &&
+	//   (format === undefined || typeof format === "string") &&
+	//   (index === undefined || typeof index === "number")
+	// so a null id is allowed and a null format or index is not. Decoding into a
+	// Go value cannot express the difference: json.Unmarshal accepts null for a
+	// string and leaves "" (and 0 for a number), so each key's shape is checked
+	// before it is decoded (D621).
+	isNullJSON := func(raw json.RawMessage) bool {
+		return string(bytes.TrimSpace(raw)) == "null"
+	}
 	hasValidCommon := func() bool {
-		if idRaw, ok := candidate["id"]; ok && string(idRaw) != "null" {
+		if idRaw, ok := candidate["id"]; ok && !isNullJSON(idRaw) {
 			var s string
 			if json.Unmarshal(idRaw, &s) != nil {
 				return false
 			}
 		}
-		if formatRaw, ok := candidate["format"]; ok && string(formatRaw) != "null" {
+		if formatRaw, ok := candidate["format"]; ok {
+			if isNullJSON(formatRaw) {
+				return false
+			}
 			var s string
 			if json.Unmarshal(formatRaw, &s) != nil {
 				return false
 			}
 		}
-		if indexRaw, ok := candidate["index"]; ok && string(indexRaw) != "null" {
+		if indexRaw, ok := candidate["index"]; ok {
+			if isNullJSON(indexRaw) {
+				return false
+			}
 			var f float64
 			if json.Unmarshal(indexRaw, &f) != nil {
 				return false
@@ -997,26 +1014,33 @@ func isOpenAIReasoningDetail(raw json.RawMessage) bool {
 	if json.Unmarshal(typeRaw, &typ) != nil {
 		return false
 	}
+	// The payload fields are checked with `typeof === "string"`, which a null is
+	// not; decoding alone would accept it as "".
+	isStringJSON := func(raw json.RawMessage) bool {
+		if isNullJSON(raw) {
+			return false
+		}
+		var s string
+		return json.Unmarshal(raw, &s) == nil
+	}
 	switch typ {
 	case "reasoning.summary":
 		if summaryRaw, ok := candidate["summary"]; ok {
-			var s string
-			return json.Unmarshal(summaryRaw, &s) == nil && hasValidCommon()
+			return isStringJSON(summaryRaw) && hasValidCommon()
 		}
 		return false
 	case "reasoning.encrypted":
 		if dataRaw, ok := candidate["data"]; ok {
-			var s string
-			return json.Unmarshal(dataRaw, &s) == nil && hasValidCommon()
+			return isStringJSON(dataRaw) && hasValidCommon()
 		}
 		return false
 	case "reasoning.text":
 		if textRaw, ok := candidate["text"]; ok {
-			var s string
-			if json.Unmarshal(textRaw, &s) != nil {
+			if !isStringJSON(textRaw) {
 				return false
 			}
-			if sigRaw, ok := candidate["signature"]; ok && string(sigRaw) != "null" {
+			// signature: undefined, null, or a string.
+			if sigRaw, ok := candidate["signature"]; ok && !isNullJSON(sigRaw) {
 				var sig string
 				if json.Unmarshal(sigRaw, &sig) != nil {
 					return false

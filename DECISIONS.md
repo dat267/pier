@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D620)
+# Deliberate divergences from pi (D1–D621)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11568,3 +11568,36 @@ happens to be discarded.
 accepts `1`, `1.0` and `1e0` and rejects `"1"`, `true` and `null`.
 
 `Test:` `TestParseTextSignatureMatchesUpstream`.
+
+### D621
+
+**A reasoning detail is checked by JavaScript shape, not by what a Go decode accepts.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `api/openai-completions-reasoning.ts`
+`isOpenAIReasoningDetail`. The payload field is
+`typeof detail.text === "string"` (the same for `summary` and `data`), the
+signature is `undefined || null || typeof === "string"`, and the shared fields are
+
+```ts
+(candidate.id === undefined || candidate.id === null || typeof candidate.id === "string") &&
+(candidate.format === undefined || typeof candidate.format === "string") &&
+(candidate.index === undefined || typeof candidate.index === "number")
+```
+
+`typeof null` is `"object"`, so a null payload is rejected, as is a null
+`format` or `index`; a null `id` and a null `signature` are accepted.
+
+The port decoded each field into a Go value and used the decode error as the
+validity test. `json.Unmarshal(null, &s)` succeeds and leaves `""`, and `null`
+into a `float64` leaves `0`, so every one of those keys passed: a detail with a
+null payload entered the reasoning list and then merged into the previous entry
+as an empty fragment, and a null `format` or `index` accepted an entry the
+reference drops. The `!= "null"` guards that were meant to cover this compared
+raw bytes, so a padded `null` slipped past them too.
+
+Each key is now shape-checked before it is decoded: a null is recognised after
+trimming whitespace, `id` and `signature` allow it, `format`, `index` and the
+payload fields do not. A 25-case table covers the accepted and rejected forms,
+including the whitespace-padded nulls.
+
+`Test:` `TestIsOpenAIReasoningDetailRejectsNullPayloads`.
