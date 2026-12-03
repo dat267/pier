@@ -275,7 +275,7 @@ func requestOpenAIChatGPTToken(ctx context.Context, body url.Values) (*openAICha
 	defer func() { _ = response.Body.Close() }()
 	raw, readErr := readCappedDocument(response.Body, oauthDocumentBodyLimit)
 	if response.StatusCode >= 400 {
-		return nil, fmt.Errorf("OpenAI OAuth token request failed (%d): %s", response.StatusCode, strings.TrimSpace(string(raw)))
+		return nil, fmt.Errorf("OpenAI OAuth token request failed (%d): %s", response.StatusCode, tokenErrorDetail(raw, response))
 	}
 	if readErr != nil {
 		return nil, readErr

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D650)
+# Deliberate divergences from pi (D1–D651)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12318,3 +12318,28 @@ Reading the query is unchanged: the 404 is served before any settle, so a stray
 request cannot complete a login.
 
 Test: `TestChatGPTCallbackAnswersAnUnknownPathWithItsErrorPage`.
+
+### D651
+
+**A failed token request that sent no body reports the HTTP reason phrase.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/ai/src/auth/oauth/openai-chatgpt.ts`:139
+and `packages/ai/src/auth/oauth/openai-codex.ts`:125. Both build the error as
+`... failed (${status}): ${text || response.statusText}`, so an endpoint that
+answers with a bare status still names what went wrong. In JavaScript only the
+empty string is falsy there, so a whitespace-only body is kept unchanged.
+
+The port dropped that fallback in both readers, which made an empty-bodied
+failure unreadable in different ways: `OpenAI OAuth token request failed (500): `
+ended at the colon with nothing after it, and
+`OpenAI Codex token exchange failed (500): 500 Internal Server Error` repeated the
+number because it fell back to `response.Status` instead of the phrase. A
+rejected request or a proxy in front of the token endpoint can return an empty
+body, so this reached a user through the login path.
+
+Both readers now call `tokenErrorDetail`, which returns the body when there is
+one and otherwise the reason phrase from the response status line, falling back to
+`http.StatusText` and finally `unknown error`. A body that arrives is reported
+byte for byte, so the existing messages are unchanged.
+
+Tests: `TestOpenAITokenErrorsNameTheReasonPhraseWithoutABody`.

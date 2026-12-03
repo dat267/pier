@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -185,4 +186,63 @@ func TestChatGPTCallbackAnswersAnUnknownPathWithItsErrorPage(t *testing.T) {
 	if server.isSettled() {
 		t.Fatal("a request for another path settled the callback")
 	}
+}
+
+// Reference: openai-chatgpt.ts:139 (`requestToken`) reports
+// `OpenAI OAuth token request failed (${status}): ${responseBody || response.statusText}`,
+// and openai-codex.ts:125 (`readTokenResponse`) reports the same shape with
+// `${text || response.statusText}`. Both therefore name the HTTP reason phrase
+// when the endpoint sends no body, which is what a proxy or a rejected request
+// with an empty payload produces.
+//
+// pier dropped that fallback in both readers: the ChatGPT flow left the message
+// ending in "failed (500): " with nothing after it, and the Codex flow repeated
+// the code ("failed (500): 500 Internal Server Error") because it fell back to
+// `response.Status` instead of the reason phrase (D651 is that row).
+func TestOpenAITokenErrorsNameTheReasonPhraseWithoutABody(t *testing.T) {
+	t.Run("chatgpt", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		defer server.Close()
+		previous := OpenAIChatGPTTokenURL
+		OpenAIChatGPTTokenURL = server.URL
+		defer func() { OpenAIChatGPTTokenURL = previous }()
+
+		_, err := requestOpenAIChatGPTToken(context.Background(), url.Values{"grant_type": {"authorization_code"}})
+		if err == nil {
+			t.Fatal("an empty-bodied 500 was accepted")
+		}
+		if want := "OpenAI OAuth token request failed (500): Internal Server Error"; err.Error() != want {
+			t.Fatalf("err = %q, want %q", err, want)
+		}
+	})
+
+	t.Run("codex", func(t *testing.T) {
+		response := &http.Response{
+			StatusCode: http.StatusInternalServerError,
+			Status:     "500 Internal Server Error",
+			Body:       io.NopCloser(strings.NewReader("")),
+		}
+		_, err := ReadOpenAICodexTokenResponse(response, "exchange")
+		if err == nil {
+			t.Fatal("an empty-bodied 500 was accepted")
+		}
+		if want := "OpenAI Codex token exchange failed (500): Internal Server Error"; err.Error() != want {
+			t.Fatalf("err = %q, want %q", err, want)
+		}
+	})
+
+	// A body still wins over the reason phrase, and keeps its own bytes.
+	t.Run("body wins", func(t *testing.T) {
+		response := &http.Response{
+			StatusCode: http.StatusBadGateway,
+			Status:     "502 Bad Gateway",
+			Body:       io.NopCloser(strings.NewReader("upstream said no")),
+		}
+		_, err := ReadOpenAICodexTokenResponse(response, "refresh")
+		if err == nil || err.Error() != "OpenAI Codex token refresh failed (502): upstream said no" {
+			t.Fatalf("err = %v", err)
+		}
+	})
 }

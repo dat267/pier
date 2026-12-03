@@ -140,11 +140,7 @@ func GetOpenAICodexAccountID(accessToken string) string {
 func ReadOpenAICodexTokenResponse(response *http.Response, operation string) (*OpenAICodexTokenResponse, error) {
 	raw, readErr := readCappedDocument(response.Body, oauthDocumentBodyLimit)
 	if response.StatusCode >= 400 {
-		text := string(raw)
-		if text == "" {
-			text = response.Status
-		}
-		return nil, fmt.Errorf("OpenAI Codex token %s failed (%d): %s", operation, response.StatusCode, text)
+		return nil, fmt.Errorf("OpenAI Codex token %s failed (%d): %s", operation, response.StatusCode, tokenErrorDetail(raw, response))
 	}
 	if readErr != nil {
 		return nil, readErr
