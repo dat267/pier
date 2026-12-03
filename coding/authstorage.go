@@ -46,8 +46,14 @@ type AuthStorageBackend interface {
 	WithLockAsync(ctx context.Context, fn func(current *string) (LockResult, error)) (any, error)
 }
 
-// authFileWriteMode applies only on creation so administrator-managed modes and
-// ACLs remain intact.
+// authFileWriteMode is the mode auth.json is written with. Upstream's comment
+// says it "applies only on creation so administrator-managed modes and ACLs
+// remain intact", which is true of its `writeFileSync`: truncating in place
+// keeps the existing inode's mode. Pier publishes by renaming a temp file into
+// place (D454), so the mode always applies and a mode an administrator set on
+// auth.json is reset on the next save. That is deliberate: D293 keeps every
+// credentials file at 0600 on each rewrite rather than preserving a
+// destination's mode.
 const authFileWriteMode = 0o600
 
 var (
