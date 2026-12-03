@@ -79,21 +79,27 @@ func metaRequestContext(ctx context.Context) (context.Context, context.CancelFun
 	return context.WithTimeout(ctx, metaRequestTimeout)
 }
 
-// metaDo runs one request and decodes a JSON object body. The status is
-// returned even on an error response so callers can branch on it.
-func metaDo(loginCtx context.Context, request *http.Request) (int, map[string]any, error) {
+// metaDo runs one request and decodes a JSON body. The status is returned even
+// on an error response so callers can branch on it, and the raw parsed value is
+// returned alongside the object view: upstream's readJson yields `null` for a
+// body that is not a JSON object, and the invalid-response error echoes the
+// parsed value, so `null`, `[]` and `[1,2]` must render as themselves rather
+// than collapsing to `{}`.
+func metaDo(loginCtx context.Context, request *http.Request) (int, map[string]any, any, error) {
 	response, err := doFetchRequest(request)
 	if err != nil {
 		if loginCtx != nil && loginCtx.Err() != nil {
-			return 0, nil, errors.New(DeviceCodeCancelMessage)
+			return 0, nil, nil, errors.New(DeviceCodeCancelMessage)
 		}
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
 	defer func() { _ = response.Body.Close() }()
 	raw, readErr := readCappedDocument(response.Body, oauthDocumentBodyLimit)
 	if response.StatusCode < 400 && readErr != nil {
-		return 0, nil, readErr
+		return 0, nil, nil, readErr
 	}
+	// The object view stays empty for a body that is not an object, but the raw
+	// value keeps what parsed so the error can print it the way upstream does.
 	body := map[string]any{}
 	var parsed any
 	if err := json.Unmarshal(raw, &parsed); err == nil {
@@ -101,10 +107,10 @@ func metaDo(loginCtx context.Context, request *http.Request) (int, map[string]an
 			body = record
 		}
 	}
-	return response.StatusCode, body, nil
+	return response.StatusCode, body, parsed, nil
 }
 
-func metaPostForm(ctx context.Context, requestURL string, fields map[string]string) (int, map[string]any, error) {
+func metaPostForm(ctx context.Context, requestURL string, fields map[string]string) (int, map[string]any, any, error) {
 	requestCtx, cancel := metaRequestContext(ctx)
 	defer cancel()
 	form := url.Values{}
@@ -113,15 +119,29 @@ func metaPostForm(ctx context.Context, requestURL string, fields map[string]stri
 	}
 	request, err := http.NewRequestWithContext(requestCtx, http.MethodPost, requestURL, strings.NewReader(form.Encode()))
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	return metaDo(ctx, request)
 }
 
+// metaParsedBodyJSON renders a parsed body the way upstream's
+// `JSON.stringify(json)` does: a body that did not parse as an object is
+// `null`, because readJson returns null and JSON.stringify(null) is "null".
+func metaParsedBodyJSON(parsed any) string {
+	if parsed == nil {
+		return "null"
+	}
+	encoded, err := MarshalJSON(parsed)
+	if err != nil {
+		return "null"
+	}
+	return string(encoded)
+}
+
 func metaStartDeviceAuthorization(ctx context.Context) (*metaDeviceAuthorization, error) {
-	status, body, err := metaPostForm(ctx, metaDeviceAuthorizationURL, map[string]string{"client_id": metaOAuthClientID})
+	status, body, parsedBody, err := metaPostForm(ctx, metaDeviceAuthorizationURL, map[string]string{"client_id": metaOAuthClientID})
 	if err != nil {
 		return nil, err
 	}
@@ -135,8 +155,7 @@ func metaStartDeviceAuthorization(ctx context.Context) (*metaDeviceAuthorization
 		verificationURI = metaTrustedHTTPURL(body["verification_uri"])
 	}
 	if deviceCode == "" || userCode == "" || verificationURI == "" {
-		encoded, _ := MarshalJSON(body)
-		return nil, fmt.Errorf("Invalid Meta device authorization response: %s", encoded)
+		return nil, fmt.Errorf("Invalid Meta device authorization response: %s", metaParsedBodyJSON(parsedBody))
 	}
 	device := &metaDeviceAuthorization{DeviceCode: deviceCode, UserCode: userCode, VerificationURI: verificationURI}
 	if interval, ok := body["interval"].(float64); ok && interval > 0 {
@@ -157,7 +176,7 @@ func metaPollForIdentityToken(ctx context.Context, device *metaDeviceAuthorizati
 		WaitBeforeFirstPoll: true,
 		Ctx:                 ctx,
 		Poll: func() (OAuthDeviceCodePollResult[string], error) {
-			status, body, err := metaPostForm(ctx, metaDeviceTokenURL, map[string]string{
+			status, body, _, err := metaPostForm(ctx, metaDeviceTokenURL, map[string]string{
 				"grant_type":  deviceCodeGrantType,
 				"device_code": device.DeviceCode,
 				"client_id":   metaOAuthClientID,
@@ -207,7 +226,7 @@ func metaMintAPIKey(ctx context.Context, identityToken string) (*OAuthCredential
 	request.Header.Set("Authorization", "Bearer "+identityToken)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("x-api-version", "1.0.0")
-	status, body, err := metaDo(ctx, request)
+	status, body, _, err := metaDo(ctx, request)
 	if err != nil {
 		return nil, err
 	}

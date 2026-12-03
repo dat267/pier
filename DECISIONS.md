@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D654)
+# Deliberate divergences from pi (D1–D655)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12423,3 +12423,25 @@ upstream returns `args` untouched, so `edits` keeps its index there, and
 `{"edits":{"oldText":…,"newText":…},"path":"f"}` still keeps `edits` first.
 
 Tests: `TestPrepareEditArgumentsMovesEditsLastWhenFoldingLegacyFields`.
+
+### D655
+
+**An invalid Meta device response prints the parsed body, not an empty object.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/ai/src/auth/oauth/meta.ts`
+`startDeviceAuthorization`: when the response lacks a device code, user code or
+trusted verification URI it throws
+``Invalid Meta device authorization response: ${JSON.stringify(json)}``, where
+`json` is `readJson`'s result. `readJson` returns `null` for a body that is not a
+JSON object and for one that fails to parse, so `JSON.stringify` renders `null`,
+`[]`, `[1,2]` literally, and echoes a partial object's real fields.
+
+The port decoded the body into a `map[string]any` initialised to an empty map,
+so every non-object body printed `{}` and a body that parsed as `null` or an
+array lost the only diagnostic the user gets for an unexpected response.
+
+`metaDo`/`metaPostForm` now also return the parsed value, and
+`metaParsedBodyJSON` renders it with `MarshalJSON` (an unparsed body is `null`,
+matching `JSON.stringify(null)`). Callers that only read fields are unchanged.
+
+Tests: `TestMetaInvalidDeviceResponsePrintsTheParsedBody`.

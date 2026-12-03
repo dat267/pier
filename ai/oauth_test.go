@@ -582,3 +582,34 @@ func TestOAuthPageUsesTheColouredLogo(t *testing.T) {
 		}
 	}
 }
+
+// D655: upstream renders the invalid device response with JSON.stringify(json),
+// where readJson returns null for a body that is not an object. A body that
+// parses as null or as an array must therefore print as "null" or "[…]", not as
+// the empty object the port produced.
+func TestMetaInvalidDeviceResponsePrintsTheParsedBody(t *testing.T) {
+	cases := []struct{ body, want string }{
+		{`not json`, `Invalid Meta device authorization response: null`},
+		{`null`, `Invalid Meta device authorization response: null`},
+		{`[]`, `Invalid Meta device authorization response: []`},
+		{`[1,2]`, `Invalid Meta device authorization response: [1,2]`},
+		{`{"user_code":"u"}`, `Invalid Meta device authorization response: {"user_code":"u"}`},
+	}
+	for _, test := range cases {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(test.body))
+		}))
+		previous := metaDeviceAuthorizationURL
+		metaDeviceAuthorizationURL = server.URL
+		_, err := metaStartDeviceAuthorization(context.Background())
+		metaDeviceAuthorizationURL = previous
+		server.Close()
+		if err == nil {
+			t.Fatalf("%q: expected an error", test.body)
+		}
+		if err.Error() != test.want {
+			t.Errorf("%q: message = %q, want %q", test.body, err.Error(), test.want)
+		}
+	}
+}
