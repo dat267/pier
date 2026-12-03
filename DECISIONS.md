@@ -6974,121 +6974,43 @@ inline only when there is no queue, which is a test app and also its only writer
 Tests: `TestMCPReplacementDoesNotWaitForTheClose`, which blocks in the transport's
 `Close` and fails if the rebind waits for it.
 
-### D445
+### D445/D446/D447/D448/D449/D450
 
-**The session picker sanitizes a stored cwd and path; the reference renders them
-verbatim.**
+**Stored session text is sanitized wherever the port shows it or seeds an editor with it; the reference renders it verbatim.**
 
-Reference: pi v1.5.0 `f9a26365` `modes/interactive/components/session-selector.ts:466`
-puts `shortenHomePath(session.cwd)` into the row as-is, and the path toggle does
-the same with the session path.
+Reference: pi v1.5.0 `f9a26365` interpolates these strings as they are:
+`components/session-selector.ts:466` puts `shortenHomePath(session.cwd)` into the
+row and `:818` seeds the rename editor with `session?.name`;
+`components/tree-selector.ts:747` interpolates `flatNode.node.label`;
+`components/user-message.ts:47` builds its Markdown from `this.text` unchanged
+(and the Markdown renderer forwards escape sequences, verified by rendering one
+through `tui.NewMarkdown`); `components/footer.ts:165` draws
+`formatCwdForFooter(...)` without sanitizing, guarding only the extension
+statuses; `core/tools/render-utils.ts:107` builds a collapsed argument preview as
+`` `${key}=${JSON.stringify(value)}` ``, where the value is safe by accident
+because `JSON.stringify` escapes controls but the key is not;
+`interactive-mode.ts:6776` prints `Session name: ${currentName}` and `:6791` prints
+`Session name set: ${displayName}`.
 
-Both strings are untrusted in the port's terms: `SessionInfo.Cwd` is the session
-header's `cwd` copied straight out of a JSONL file (`coding/session_manager.go`),
-so a shared, imported or otherwise planted session file chooses the bytes shown
-in every row of the all-projects scope. Escape sequences there reach the terminal
-verbatim, which is a clipboard write away from `\x1b]52;c;…\x07` and a screen
-clear away from `\x1b[2J`. The row already sanitized its name and message
-columns, and D342/D422 make sanitizing untrusted terminal text the port's rule,
-so the metadata columns now get the same treatment: escape sequences are dropped
-and remaining control characters become spaces.
+Every one of those strings comes from somewhere pier does not control: a cwd, a
+path and a name live in the session JSONL header and records, a tree bookmark
+label lives in the same file, a replayed user message is a stored transcript
+entry, and a tool call's argument keys are model output that also persists there.
+A shared, imported or planted session file therefore chooses bytes the reference
+draws directly, so the transcript executes what they contain: `\x1b[2J` clears the
+screen and `\x1b]52;c;…\x07` writes the clipboard. The footer needs no command at
+all, because it is always visible, so merely opening the session is enough.
 
-Tests: `TestSessionListSanitizesStoredCwd`.
+The port applies its rule for untrusted terminal text (D342, D422) at each seam
+and drops the sequences instead, including in the collapsed MCP frame header and
+in the name that seeds the rename editor. An unrecognized message role takes the
+row's default branch too, but is not reachable from a stored message.
 
-### D446
-
-**The tree sanitizes a label bookmark; the reference renders it verbatim.**
-
-Reference: pi v1.5.0 `f9a26365` `modes/interactive/components/tree-selector.ts:747`
-interpolates `flatNode.node.label` into the row as-is.
-
-A label lives in the session JSONL, so a shared, imported or planted session file
-chooses those bytes, and the tree shows them in every row that carries the
-bookmark. As with the picker's cwd (D445), the port applies its rule for
-untrusted terminal text (D342, D422) and drops escape sequences instead.
-
-An unrecognized message role takes the row's default branch too, but it is not
-reachable the same way: a stored message whose role is not one the tree knows
-produces no tree node at all (probed), so only the label is treated here.
-
-Tests: `TestTreeRenderSanitizesStoredRowFields`.
-
-### D447
-
-**A user message's text is sanitized before it reaches the terminal; the reference
-renders it verbatim.**
-
-Reference: pi v1.5.0 `f9a26365` `modes/interactive/components/user-message.ts:47`
-builds its Markdown from `this.text` unchanged, and the Markdown renderer forwards
-escape sequences (verified by rendering one through `tui.NewMarkdown`).
-
-A resumed session replays its stored user messages through this component, so a
-shared, imported or planted session file chooses those bytes, and the transcript
-executes whatever they contain: `\x1b[2J` clears the screen, `\x1b]52;c;…\x07`
-writes the clipboard. Assistant text, status lines, tool frames and error
-messages already go through the port's rule for untrusted terminal text (D342,
-D422); the user-message component now does too, in `rebuild`, which covers both
-construction and `SetText`.
-
-Tests: `TestUserMessageSanitizesStoredText`.
-
-### D448
-
-**A stored session name is sanitized wherever the port shows it or seeds an editor
-with it; the reference interpolates it verbatim.**
-
-Reference: pi v1.5.0 `f9a26365` renders the name raw in three places:
-`modes/interactive/interactive-mode.ts:6776` (`Session name: ${currentName}`),
-`:6791` (`Session name set: ${displayName}`), and
-`modes/interactive/components/session-selector.ts:818`, which seeds the rename
-editor with `session?.name`.
-
-The name lives in the session JSONL, so a shared, imported or planted session
-file chooses those bytes, and the port would draw them in the transcript or right
-inside the editor, where `\x1b[2J` clears the screen and `\x1b]52;c;…\x07`
-writes the clipboard. The picker's own rows already sanitized the name; these
-three paths had not, so they now follow the port's rule for untrusted terminal
-text (D342, D422).
-
-Tests: `TestStoredSessionNameIsSanitized`, whose two subtests fail independently
-when either path is reverted.
-
-### D449
-
-**An MCP call's argument keys are sanitized in the frame header; the reference
-interpolates them verbatim.**
-
-Reference: pi v1.5.0 `f9a26365` `core/tools/render-utils.ts:107` builds the
-collapsed argument preview as `` `${key}=${JSON.stringify(value)}` ``. The value
-is safe by accident, because `JSON.stringify` escapes control characters, but the
-key is not: a key such as `"\u001b[2J"` in the call's JSON decodes to a real
-escape byte and reaches the terminal, where it clears the screen or writes the
-clipboard (OSC 52).
-
-A tool call is model output and also lives in the session JSONL, so both a
-prompt-injected model and a shared session file can carry such a key. The port
-sanitizes the key and the value when it assembles the line, following D342/D422;
-an unparseable value falls back to its raw text, so it is covered too.
-
-Tests: `TestStoredSessionTextRendersOnlyThemeEscapes`, the `mcp call header`
-case.
-
-### D450
-
-**The footer sanitizes the cwd it shows; the reference renders it verbatim.**
-
-Reference: pi v1.5.0 `f9a26365` `modes/interactive/components/footer.ts:165` builds
-its pwd as `formatCwdForFooter(sessionManager.getCwd(), HOME…)` and draws it
-without sanitizing; only the extension statuses go through `sanitizeStatusText`.
-
-The cwd comes from the session file's header (`coding/session_manager.go` sets it
-from `header.Cwd`), so a shared, imported or planted session chooses those bytes.
-The footer is always visible, so unlike the tree or the rename prompt this needs
-no command: opening the session is enough, and `ESC[2J` or an OSC 52 clipboard
-write lands on the first frame. The port sanitizes the cwd and, defensively, the
-statuses it is handed, following D342/D422.
-
-Tests: `TestFooterLineSanitizesStoredCwd`.
+Tests: `TestSessionListSanitizesStoredCwd`,
+`TestTreeRenderSanitizesStoredRowFields`, `TestUserMessageSanitizesStoredText`,
+`TestStoredSessionNameIsSanitized`, `TestFooterLineSanitizesStoredCwd`, and
+`TestStoredSessionTextRendersOnlyThemeEscapes`, whose `mcp call header` case
+covers the argument keys (D449).
 
 ### D451
 
