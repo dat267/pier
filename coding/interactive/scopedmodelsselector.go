@@ -375,13 +375,12 @@ func (c *ScopedModelsSelectorComponent) refreshList() {
 	} else {
 		c.filteredItems = items
 	}
-	// A query selects the top row, the best match (same rule as /login and
-	// /model; scoped-models-selector.ts, v1.6.0, #12245).
-	if query != "" {
-		c.selectedIndex = 0
-	} else {
-		c.selectedIndex = min(c.selectedIndex, max(0, len(c.filteredItems)-1))
-	}
+	// The index is clamped, never reset, even when a query changes the list
+	// (upstream refresh(): Math.min(selectedIndex, Math.max(0, length-1))).
+	// refreshList runs after every toggle, enable-all, clear-all and provider
+	// toggle, so resetting threw the row the user had just acted on back to the
+	// top of the list (D677).
+	c.selectedIndex = min(c.selectedIndex, max(0, len(c.filteredItems)-1))
 	c.updateList()
 	c.footerText.SetText(c.getFooterText())
 }

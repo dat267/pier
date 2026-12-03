@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D676)
+# Deliberate divergences from pi (D1–D677)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12937,3 +12937,23 @@ leaf, and `hasInitial` gates the override so the production entrances that pass
 
 Test: `TestTreeSelectorOpensWithTheSavedFilterMode` and
 `TestTreeSelectorPreselectsTheRequestedEntry`.
+
+### D677
+
+**A scoped-model toggle keeps the row it was made on selected.**
+
+Reference: pi v1.7.0 (fb0fe823) `components/scoped-models-selector.ts` `refresh()`
+ends with `this.selectedIndex = Math.min(this.selectedIndex, Math.max(0,
+this.filteredItems.length - 1));` — a clamp, in both branches, whether or not a
+search query is typed.
+
+The port reset the index to `0` whenever a query was active, citing a "#12245"
+rule it does not implement anywhere else either. `refreshList` runs after every
+toggle, enable-all, clear-all and provider toggle, so with a search active the
+row the user had just acted on jumped to the top of the filtered list, and the
+next `↑`/`↓`/toggle hit a different model than the one on screen.
+
+The index is now clamped, never reset, which is what the reference does. Without
+a query the behaviour is unchanged (the clamp was already the other branch).
+
+Test: `TestScopedModelsSelectorKeepsTheToggledRowSelected`.

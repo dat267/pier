@@ -71,3 +71,50 @@ func TestModelSelectorCatalogFieldsCannotEmitTerminalControls(t *testing.T) {
 		t.Fatal("display sanitization changed selected model identity")
 	}
 }
+
+// D677: a toggle keeps the row it happened on selected, query or not.
+// Reference: pi v1.7.0 (fb0fe823) components/scoped-models-selector.ts
+// `refresh()` sets `this.selectedIndex = Math.min(this.selectedIndex,
+// Math.max(0, this.filteredItems.length - 1));` — a clamp, never a reset. The
+// port forced index 0 whenever a search query was active, and refreshList runs
+// after every toggle, enable-all, clear-all and provider toggle, so with a query
+// typed the row the user acted on jumped to the top of the list and the next
+// keypress hit a different model.
+func TestScopedModelsSelectorKeepsTheToggledRowSelected(t *testing.T) {
+	newRendererTestTheme(t)
+	models := []*ai.Model{
+		{Provider: "alpha", ID: "one", Name: "One"},
+		{Provider: "alpha", ID: "two", Name: "Two"},
+		{Provider: "beta", ID: "three", Name: "Three"},
+	}
+
+	// Without a query the selection already followed the toggled row.
+	plain := NewScopedModelsSelectorComponent(ModelsConfig{AllModels: models}, ModelsCallbacks{})
+	plain.HandleInput("\x1b[B")
+	plain.HandleInput("\x1b[B")
+	picked := plain.filteredItems[plain.selectedIndex].fullID
+	pickedIndex := plain.selectedIndex
+	plain.HandleInput("\r")
+	if plain.selectedIndex != pickedIndex {
+		t.Fatalf("selection moved from %d to %d after toggling %q", pickedIndex, plain.selectedIndex, picked)
+	}
+
+	// With a query it did not: the reset threw the row away.
+	searched := NewScopedModelsSelectorComponent(ModelsConfig{AllModels: models}, ModelsCallbacks{})
+	searched.searchInput.SetValue("a")
+	searched.refreshList()
+	if len(searched.filteredItems) < 3 {
+		t.Fatalf("filtered items = %d, want at least 3 to walk down", len(searched.filteredItems))
+	}
+	searched.HandleInput("\x1b[B")
+	searched.HandleInput("\x1b[B")
+	picked = searched.filteredItems[searched.selectedIndex].fullID
+	pickedIndex = searched.selectedIndex
+	searched.HandleInput("\r")
+	if searched.selectedIndex != pickedIndex {
+		t.Fatalf("selection moved from %d to %d after toggling %q under a query", pickedIndex, searched.selectedIndex, picked)
+	}
+	if after := searched.filteredItems[searched.selectedIndex].fullID; after != picked {
+		t.Fatalf("selected %q after toggling %q under a query", after, picked)
+	}
+}
