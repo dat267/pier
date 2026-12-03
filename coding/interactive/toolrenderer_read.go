@@ -91,9 +91,11 @@ func formatReadResult(args map[string]any, result *SortToolResultContent, option
 	// A model without image input saw pi-ai's placeholder, not the image; the
 	// stored result names that model so the card can say so (read.ts's renderer,
 	// v1.6.0, #12139).
+	// read.ts gates on `unsupportedBy ?` — string truthiness, not presence — so an
+	// empty model id suppresses the warning (D683).
 	imageWarning := ""
 	if details := toolDetailsFrom[coding.ReadToolDetails](result.Details); details != nil &&
-		details.ImageUnsupportedByModel != nil {
+		details.ImageUnsupportedByModel != nil && *details.ImageUnsupportedByModel != "" {
 		imageWarning = "\n" + theme.Fg("warning",
 			"["+*details.ImageUnsupportedByModel+" does not support images; it saw a placeholder instead]")
 	}

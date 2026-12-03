@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D682)
+# Deliberate divergences from pi (D1–D683)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13094,3 +13094,26 @@ terminal sends one to four hex digits per channel, and 256 overflows a double.
 Tests: `TestParseOscColorResponseToleratesALongChannel` pins the `(0, true)`
 sentinel and the 255-vs-256 boundary; its comment previously claimed the value
 was "clamped", which no code did.
+
+### D683
+
+**An empty model id suppresses the read card's image warning.**
+
+Reference: pi v1.7.0 (fb0fe823) `core/tools/renderers/read.ts:118-121` reads
+`const unsupportedBy = result.details?.imageUnsupportedByModel` and then tests
+`unsupportedBy ? ... : ""`. That is JavaScript string truthiness, so the detail
+being present with an **empty** value renders no warning at all.
+
+Pier tested the detail pointer for nil, so a present-but-empty id printed
+`[ does not support images; it saw a placeholder instead]` with a blank name.
+The port now tests the string as well. The detail itself is still written for an
+empty id, because `core/tools/read.ts:293` and `coding/tools_fs.go:270` both store
+whatever `model.id`/`model.ID` holds; only the renderer's gate differs.
+
+Reachable: a models.json custom model may carry `"id": ""`. Neither side
+validates it (`provider-composer.ts:235` copies `definition.id` straight through,
+as does `coding/providercomposer.go:326`), so selecting that model and reading an
+image stores `imageUnsupportedByModel: ""`.
+
+Test: `TestReadCardStaysQuietWhenTheModelIDIsEmpty` in
+`coding/interactive/toolrenderer_read_test.go`.

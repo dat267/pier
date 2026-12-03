@@ -37,3 +37,30 @@ func renderReadResultCard(t *testing.T, result *SortToolResultContent, expanded 
 		&ToolRenderContext{Cwd: "/tmp/proj", ShowImages: false})
 	return coding.StripAnsi(strings.Join(component.Render(80), "\n"))
 }
+
+// read.ts's renderer gate is `const unsupportedBy = result.details?.imageUnsupportedByModel`
+// followed by `unsupportedBy ? ... : ""`, a string truthiness test, so an empty
+// id suppresses the warning. The port tested the detail pointer for nil, so an
+// empty model id printed "[ does not support images; it saw a placeholder
+// instead]" with an empty name. A models.json model may carry `"id": ""` (both
+// provider-composer.ts:235 and coding/providercomposer.go:326 copy it through
+// unvalidated), so this is reachable. D683.
+func TestReadCardStaysQuietWhenTheModelIDIsEmpty(t *testing.T) {
+	theme := newRendererTestTheme(t)
+	for _, details := range []string{
+		`{"imageUnsupportedByModel":""}`,
+		`{}`,
+	} {
+		result := &SortToolResultContent{
+			Content: []ToolResultContent{{Type: "text", Text: "Read image file [image/png]"}},
+			Details: []byte(details),
+		}
+		for _, expanded := range []bool{false, true} {
+			rendered := renderReadResultCard(t, result, expanded, theme)
+			if strings.Contains(rendered, "does not support images") {
+				t.Errorf("details=%s expanded=%v card = %q, want no warning for an empty model id",
+					details, expanded, rendered)
+			}
+		}
+	}
+}
