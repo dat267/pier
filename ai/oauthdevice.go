@@ -435,14 +435,15 @@ func StartKimiDeviceAuthorization(ctx context.Context, oauthHost string) (*KimiD
 		return nil, errors.New(message)
 	}
 	body := response.Body
-	deviceCode, _ := body["device_code"].(string)
-	userCode, _ := body["user_code"].(string)
-	verificationURI, _ := body["verification_uri"].(string)
-	completeRaw, _ := body["verification_uri_complete"].(string)
-	complete, completeOK := trustedHTTPURL(completeRaw)
-	trustedVerification, verificationOK := trustedHTTPURL(verificationURI)
-	if deviceCode == "" || userCode == "" || verificationURI == "" || completeRaw == "" ||
-		!completeOK || !verificationOK {
+	// The reference's field test is `typeof x !== "string"`, so an empty string
+	// is a valid device_code or user_code; only a missing or wrong-typed member
+	// is rejected. The two verification URIs still have to pass trustedHttpUrl,
+	// which rejects a non-string and an empty value alike (D629).
+	deviceCode, deviceCodeOK := body["device_code"].(string)
+	userCode, userCodeOK := body["user_code"].(string)
+	complete, completeOK := trustedHTTPURL(body["verification_uri_complete"])
+	trustedVerification, verificationOK := trustedHTTPURL(body["verification_uri"])
+	if !deviceCodeOK || !userCodeOK || !completeOK || !verificationOK {
 		encoded, _ := MarshalJSON(body)
 		return nil, fmt.Errorf("Invalid Kimi Code device authorization response: %s", encoded)
 	}

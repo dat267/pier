@@ -303,6 +303,31 @@ func TestKimiDeviceAuthorizationValidation(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 
+	// The reference's field test is typeof, not a non-empty check: an empty
+	// device_code or user_code is a valid string and is accepted, and only a
+	// missing or wrong-typed member is rejected (D629).
+	emptyServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"device_code":"","user_code":"","verification_uri":"https://kimi.example/","verification_uri_complete":"https://kimi.example/?c=1"}`))
+	}))
+	defer emptyServer.Close()
+	device, err := StartKimiDeviceAuthorization(context.Background(), emptyServer.URL)
+	if err != nil {
+		t.Fatalf("an empty device_code must pass the typeof field check: %v", err)
+	}
+	if device.DeviceCode != "" || device.UserCode != "" {
+		t.Fatalf("device = %+v", device)
+	}
+	// A wrong-typed member is still rejected.
+	numberServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"device_code":7,"user_code":"u","verification_uri":"https://kimi.example/","verification_uri_complete":"https://kimi.example/?c=1"}`))
+	}))
+	defer numberServer.Close()
+	if _, err := StartKimiDeviceAuthorization(context.Background(), numberServer.URL); err == nil {
+		t.Fatal("a numeric device_code must be rejected")
+	}
+
 	// A failing status reports upstream's message.
 	failServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.WriteHeader(http.StatusBadGateway)

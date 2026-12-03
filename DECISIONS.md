@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D628)
+# Deliberate divergences from pi (D1–D629)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11856,3 +11856,45 @@ Generative AI) go through the shared `SSEDecoder`, which already joins with
 `"\n"`; `pi-messages` was the only reader that re-implemented the split.
 
 `Test:` `TestPiMessagesJoinsMultiLineDataFields`.
+
+### D629
+
+**A Kimi device authorization accepts an empty `device_code` or `user_code`.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `auth/oauth/kimi-coding.ts`:
+
+```js
+if (typeof deviceCode !== "string" || typeof userCode !== "string" || !verificationUri || !verificationUriComplete) {
+	throw new Error(`Invalid Kimi Code device authorization response: ${JSON.stringify(json)}`);
+}
+```
+
+The two codes are tested only with `typeof`, so `""` passes; the two
+verification URIs are the ones that get a truthiness check, through
+`trustedHttpUrl(...)` returning null for an empty or non-http(s) value.
+
+The port decoded both codes into Go strings and then required them to be
+non-empty, which is the same Go zero-value test standing in for a JavaScript
+`typeof` that D621, D624 and D626 each corrected elsewhere. A provider that
+returns an empty code was rejected outright with "Invalid Kimi Code device
+authorization response" where the reference proceeds and fails later at the
+token endpoint.
+
+`StartKimiDeviceAuthorization` now checks the decode's `ok` for each code rather
+than comparing to `""`, and reads both verification URIs through
+`trustedHTTPURL` directly, so a missing or wrong-typed member is still rejected
+and an untrusted URI is still refused.
+
+The asymmetry is deliberate and matches the reference: `parseKimiTokenResponse`
+keeps its `!accessToken || !refreshToken` test because upstream has
+`!accessToken || !refreshToken` there, and the xAI flow keeps
+`oauthRequiredString`'s empty check because `requiredString` upstream has
+`value.length === 0`. Only the Kimi device fields lacked it.
+
+Checked alongside this: `oauthPositiveNumber` cannot see a non-finite value
+(`1e999` fails the JSON decode before reaching it), and the verification-URI
+gate rejects every non-https scheme. Its only difference from WHATWG parsing is
+that a backslash in the authority (`https://x\y`) is refused where `new URL`
+reads it as a path separator and accepts; refusing is the safe direction.
+
+`Test:` `TestKimiDeviceAuthorizationValidation`.
