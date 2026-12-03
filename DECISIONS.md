@@ -4614,46 +4614,38 @@ and Bedrock's fallback total and repeated one-hour cache details.
 `TestClassifierUsageSaturatesHugeFiniteCounts` cover the non-streaming image and
 classifier parsers.
 
-### D368
+### D368/D369
 
-**Goal token totals saturate rather than losing budget accounting.**
+**A token total saturates at the int64 bounds instead of wrapping negative.**
 
-D223's native goal feature has no counterpart in pinned pi v1.5.0 (`f9a26365`).
-Its token accounting follows the positive-usage accumulation of the originally
-ported extension. The pinned `packages/coding-agent/src/core/usage-totals.ts`
-uses JavaScript Number addition, which cannot wrap positive counts negative.
-Pier's per-run goal total and live/replayed cumulative totals saturate at
-MaxInt64 instead. Negative reports remain ignored. Ordinary counts, budget
-limits, activation and entry/message shapes are unchanged. D253 retains the
+Reference: pi v1.5.0 (`f9a26365`) adds usage with JavaScript Numbers.
+`packages/coding-agent/src/core/usage-totals.ts` and `agent-session.ts`
+`getSessionStats` therefore cannot wrap positive counts negative. The native goal
+feature (D223) has no counterpart in the pin; its token accounting follows the
+positive-usage accumulation of the originally ported extension.
+
+Pier's per-run goal total, its live and replayed cumulative totals, and the shared
+session usage fold all saturate at MaxInt64 instead. The session fold saturates
+each int64 field addition at its representation bounds, and its final four-field
+total uses Number arithmetic that saturates at int64 bounds too; session
+statistics and cached/reference cost breakdowns use that same fold, and the
+session-info and compaction-notice displays sum through Number-space helpers
+instead of wrapping the saturated columns. Negative usage reports remain ignored.
+Ordinary counts, budget limits, activation, cost arithmetic, bucket
+ordering/filtering and persistence layouts are unchanged, and D253 keeps the
 native integer spelling on disk, including a saturated round's usage.
 
 Reproducers: `TestGoalRoundUsageDoesNotOverflowBeforeBudgetCheck` restores a
-valid token budget and supplies two positive `6e18` assistant records. The
-previous wrapped round total was discarded as negative, bypassing the budget.
+valid token budget and supplies two positive `6e18` assistant records, where the
+previous wrapped round total was discarded as negative, bypassing the budget;
 `TestGoalMachineDoesNotWrapCumulativeRoundUsage` and
-`TestFoldGoalDoesNotWrapCumulativeRoundUsage` pin live/replayed round sums.
-The controller regression also replays its emitted durable entries.
-
-### D369
-
-**Session usage totals saturate instead of wrapping or dropping model buckets.**
-
-Reference: pi v1.5.0 (`f9a26365`),
-`packages/coding-agent/src/core/usage-totals.ts` and `agent-session.ts`
-`getSessionStats` add usage with JavaScript Numbers. Pier's shared usage fold
-saturates each int64 field addition at its representation bounds. The final
-four-field total uses Number arithmetic and saturates at int64 bounds too.
-Session statistics and cached/reference cost breakdowns use that same fold.
-The session-info and compaction-notice displays also sum through Number-space
-helpers instead of wrapping the saturated columns. Ordinary counts, cost
-arithmetic, bucket ordering/filtering and persistence layouts are unchanged.
-Native integer spellings remain governed by D253.
-
-Reproducers: `TestSessionStatsDoNotWrapPositiveUsage` covers huge cross-field
-sums, repeated column additions and ordinary controls.
-`TestUsageCostBreakdownDoesNotDropHugeTokenBuckets` verifies both paths retain
-a positive-token model bucket even with zero cost, rather than filtering it out
-after its total wraps negative. `TestSessionInfoSaturatesHugeTokenColumns` and
+`TestFoldGoalDoesNotWrapCumulativeRoundUsage` pin live and replayed round sums,
+and the controller regression replays its emitted durable entries.
+`TestSessionStatsDoNotWrapPositiveUsage` covers huge cross-field sums, repeated
+column additions and ordinary controls,
+`TestUsageCostBreakdownDoesNotDropHugeTokenBuckets` verifies both paths retain a
+positive-token model bucket even with zero cost rather than filtering it out after
+its total wraps negative, and `TestSessionInfoSaturatesHugeTokenColumns` and
 `TestCompactionCostNoticeSaturatesHugeUsage` cover the display sums.
 
 ### D370
