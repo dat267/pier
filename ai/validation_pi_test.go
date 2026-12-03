@@ -353,6 +353,35 @@ func TestIDNAndIRIReferenceKeepTheApproximateRules(t *testing.T) {
 // "::ffff:1.2.3.4" is a valid IPv6 value. The port rejected every IPv4-mapped form
 // because net.ParseIP reports To4() != nil for it, the same signal it uses to
 // recognize a bare IPv4 address.
+func TestPiFormatValidURIUsesTheRFC3986Grammar(t *testing.T) {
+	// typebox/uri.ts IsUri tests the whole value against the RFC 3986 URI
+	// grammar: a scheme, then the uri-reference body. The format used to be a
+	// character check plus url.Parse, which accepted a bare quote or a square
+	// bracket in the path and rejected an IPvFuture host, so those four moved
+	// (D611).
+	for _, tc := range []struct {
+		value string
+		want  bool
+	}{
+		{`http://example.com/a"b`, false},
+		{`http://example.com/[`, false},
+		{`http://example.com/]`, false},
+		{"http://[v1.foo]/x", true},
+		// An ordinary URL keeps working, including an embedded IPv4 tail.
+		{"http://example.com/path?q=1#f", true},
+		{"http://[::1]/x", true},
+		{"http://[::ffff:1.2.3.4]/x", true},
+		{"mailto:a@b.c", true},
+		// A relative value has no scheme, so it is not a URI.
+		{"/relative", false},
+		{"https://x/y", true},
+	} {
+		if got := piFormatValid("uri", tc.value); got != tc.want {
+			t.Errorf(`piFormatValid("uri", %q) = %v, want %v`, tc.value, got, tc.want)
+		}
+	}
+}
+
 func TestPiFormatValidIPv6AcceptsAnEmbeddedIPv4Tail(t *testing.T) {
 	for _, tc := range []struct {
 		value string

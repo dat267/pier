@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D610)
+# Deliberate divergences from pi (D1–D611)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11254,3 +11254,32 @@ chain because `0 ?? next` is `0`. The clamp (`min(promptTokens, max(0, value))`)
 and the D333 out-of-range handling are unchanged.
 
 `Test:` `TestMistralCachedTokensStopAtANonNumberKey`.
+
+### D611
+
+**The `uri` format tests the RFC 3986 grammar, not a character check.**
+
+Reference: pi v1.7.0 (`fb0fe823`),
+`packages/schema/src/formats/typebox/uri.ts` `IsUri` tests the whole value
+against one anchored RFC 3986 regex: a scheme (`[a-z][a-z0-9+\-.]*:`) followed by
+the uri-reference body, in one piece. The port used `validURIText`, a per-byte
+character check, plus `url.Parse` for the scheme, which is not the same language.
+Four inputs came out wrong:
+
+- `http://example.com/a"b` was accepted; a quote is not in the path character
+  set.
+- `http://example.com/[` and `http://example.com/]` were accepted; a bare square
+  bracket only appears around an IP literal in the authority.
+- `http://[v1.foo]/x` was rejected; the grammar allows an IPvFuture host
+  (`v<hex>.<chars>`), which `url.Parse` does not accept.
+
+The two false accepts matter more than the false reject: a tool argument that the
+reference rejects was accepted, so a schema with `"format": "uri"` was weaker than
+upstream's. `uri` now uses `piURIRE`, the reference regex transliterated the same
+way `piURIReferenceRE` already was (`\d` becomes `[0-9]` outside a character class
+and `0-9` inside one). `iri` keeps `validURIText(value, true)` and `url` keeps
+`absoluteURL`, because the reference formats differ there deliberately: `iri`
+admits a `"` in the path and non-ASCII text, and `url` follows WHATWG rather than
+RFC 3986.
+
+`Test:` `TestPiFormatValidURIUsesTheRFC3986Grammar`.
