@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D691)
+# Deliberate divergences from pi (D1–D692)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13368,3 +13368,24 @@ suspended ends it with `signal: interrupt`; with it, the process survives and
 exits 0.
 
 `Test: TestSuspendIgnoresSigintUntilResumed`
+
+### D692
+
+**The browser launcher detaches on Windows too, unlike the clipboard helper.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `utils/open-browser.ts:24` spawns with
+`detached: true` unconditionally, while `utils/clipboard-command.ts:19` passes
+`detached: process.platform !== "win32"`. The port ran both through one
+`detachHelperCommand`, whose `!unix` twin is a no-op that cites the clipboard's
+exemption, so the browser launcher lost its Windows detachment: it shared pier's
+console control group, and Node's `detached` also keeps a child alive after the
+parent exits, which a login flow that opens the browser and then quits needs.
+`OpenBrowser` now calls a dedicated `detachBrowserCommand`: `setsid()` on unix as
+before, and `CREATE_NEW_PROCESS_GROUP` on Windows (Node's `detached` sets
+`UV_PROCESS_DETACHED`, which libuv turns into that flag; `syscall` exposes no
+`CREATE_*` constants on Windows, so the value is written out). The clipboard
+helper keeps its exemption, so the two rules are no longer merged. The win32 half
+is compiler-verified only, because CI has no Windows runner; the unix twin is
+executable.
+
+Test: `TestOpenBrowserDetachesIntoItsOwnSession`
