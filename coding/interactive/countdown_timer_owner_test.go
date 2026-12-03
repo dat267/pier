@@ -3,6 +3,7 @@ package interactive
 import (
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -93,4 +94,61 @@ func TestCountdownTimerDisposeSuppressesQueuedTick(t *testing.T) {
 		default:
 		}
 	})
+}
+
+// D675: every countdown tick repaints the owner loop.
+// Reference: pi v1.7.0 (fb0fe823) components/countdown-timer.ts runs
+// `this.remainingSeconds--; this.onTick(...); this.tui?.requestRender();`
+// inside its interval, so the new second is painted even when onTick only
+// stores text. The port posts the tick through its host and never asks for a
+// render: both real callers' onTick mutate text alone
+// (`Loader.SetMessage` invalidates, `Text.SetText` invalidates), so the visible
+// digit stopped changing and a dialog's "closing in Ns" froze while the count
+// still ran down.
+func TestCountdownTimerRequestsARenderOnEveryTick(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		host := &countdownRenderHost{posts: make(chan func(), 4)}
+		ticks := make(chan int, 4)
+		timer := NewCountdownTimer(3000, host, func(seconds int) { ticks <- seconds }, nil)
+		defer timer.Dispose()
+
+		if got := <-ticks; got != 3 {
+			t.Fatalf("initial tick = %d, want 3", got)
+		}
+		for want := 2; want >= 1; want-- {
+			select {
+			case fn := <-host.posts:
+				fn()
+				if got := <-ticks; got != want {
+					t.Fatalf("posted tick = %d, want %d", got, want)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatalf("no tick delivered for second %d", want)
+			}
+		}
+		if host.renderCount() < 2 {
+			t.Fatalf("renders after two ticks = %d, want at least 2", host.renderCount())
+		}
+	})
+}
+
+// countdownRenderHost posts callbacks and counts render requests.
+type countdownRenderHost struct {
+	posts   chan func()
+	mu      sync.Mutex
+	renders int
+}
+
+func (h *countdownRenderHost) Post(fn func()) { h.posts <- fn }
+
+func (h *countdownRenderHost) RequestRender(bool) {
+	h.mu.Lock()
+	h.renders++
+	h.mu.Unlock()
+}
+
+func (h *countdownRenderHost) renderCount() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.renders
 }

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D674)
+# Deliberate divergences from pi (D1–D675)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12886,3 +12886,28 @@ comparison once per child per render, and its alternative was a full
 identity paths and reads the same type word once per component.
 
 Test: `TestCustomMessageRebuildReplacesASliceBackedComponent`.
+
+### D675
+
+**Every countdown tick repaints the owner loop.**
+
+Reference: pi v1.7.0 (fb0fe823)
+`components/countdown-timer.ts` runs, inside its one-second interval:
+`this.remainingSeconds--; this.onTick(...); this.tui?.requestRender();`. The
+render request is the timer's own, issued after the callback, so a callback that
+only stores text still gets its new second painted.
+
+The port posts the tick through its host and never asked for a render. Both real
+callers' `onTick` mutate text alone (`Loader.SetMessage` and `Text.SetText`
+invalidate their caches but request nothing), so the visible digit stopped
+changing: a retry indicator kept "in 15s..." and the extension selector's
+"closing in Ns" froze while the count still ran down. Probed with a host that
+counts render requests: **0 renders** across the ticks.
+
+`CountdownTimerHost` now optionally exposes `RequestRender`, and the timer calls
+it after each tick, in the reference's order. `countdownHostAdapter` gained the
+method (its `ui` field is named, not embedded, so it was not promoted), and the
+retry path already passes a `tui.TUI`, which has it. A host that cannot request a
+render keeps the previous behaviour.
+
+Test: `TestCountdownTimerRequestsARenderOnEveryTick`.

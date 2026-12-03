@@ -82,6 +82,15 @@ type CountdownTimerHost interface {
 	Post(fn func())
 }
 
+// countdownRenderRequester is the optional half of the host a countdown needs to
+// repaint. The reference's CountdownTimer calls `this.tui?.requestRender()`
+// after every tick, so a caller whose onTick only stores text (both of pier's
+// do) still shows the new second (D675). A host that cannot request a render
+// keeps the previous behaviour.
+type countdownRenderRequester interface {
+	RequestRender(force bool)
+}
+
 // CountdownTimer ticks down a dialog timeout.
 type CountdownTimer struct {
 	host     CountdownTimerHost
@@ -134,10 +143,18 @@ func NewCountdownTimer(timeoutMS int, host CountdownTimerHost, onTick func(secon
 						}
 					}
 				}
-				if timer.host != nil {
-					timer.host.Post(deliverTick)
-				} else {
+				tickAndPaint := func() {
 					deliverTick()
+					// After the tick, like the reference: the callback stores the
+					// new text and the render paints it (D675).
+					if renderer, ok := timer.host.(countdownRenderRequester); ok {
+						renderer.RequestRender(false)
+					}
+				}
+				if timer.host != nil {
+					timer.host.Post(tickAndPaint)
+				} else {
+					tickAndPaint()
 				}
 				if seconds <= 0 {
 					return

@@ -80,6 +80,9 @@ type countdownHostAdapter struct{ ui tui.TUI }
 
 func (c countdownHostAdapter) Post(fn func()) { c.ui.Post(fn) }
 
+// RequestRender repaints after a countdown tick (D675).
+func (c countdownHostAdapter) RequestRender(force bool) { c.ui.RequestRender(force) }
+
 func (c *ExtensionSelectorComponent) updateList() {
 	theme := ActiveTheme()
 	c.listContainer.Clear()
