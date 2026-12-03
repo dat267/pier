@@ -254,3 +254,42 @@ func TestEmptyForkSelectorCancelsOnlyThroughTheLoop(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 }
+
+// D674: a custom message drops the component it rendered before, even when that
+// component is a slice-backed value.
+// Reference: pi v1.7.0 (fb0fe823) compares components with `===`, which is total
+// for every value, so `Container.removeChild` always removes what was added. The
+// port guards the Go interface comparison with a recover because a slice-backed
+// dynamic type panics; the guard reads the panic as "not the same component", so
+// a value component such as the transcript's `preparedFrameLines` is never
+// matched. `CustomMessageComponent.rebuild` removes its previous extension
+// component first, so a renderer returning a slice-backed value appended a new
+// child on every rebuild: one message, several copies, and another copy on each
+// expand/collapse toggle.
+func TestCustomMessageRebuildReplacesASliceBackedComponent(t *testing.T) {
+	InitTheme("dark", false)
+	renderer := func(CustomMessagePayload, MessageRenderOptions, *Theme) tui.Component {
+		return sliceBackedValue{"custom line"}
+	}
+	component := NewCustomMessageComponent(
+		CustomMessagePayload{CustomType: "t", Text: "body"}, renderer, nil, 0)
+	baseline := len(component.Container.Children)
+	if baseline != 2 {
+		t.Fatalf("children after build = %d, want 2 (custom + box)", baseline)
+	}
+	component.rebuild()
+	if got := len(component.Container.Children); got != baseline {
+		t.Fatalf("children after rebuild = %d, want %d: the previous component was not removed", got, baseline)
+	}
+	component.SetExpanded(true)
+	if got := len(component.Container.Children); got != baseline {
+		t.Fatalf("children after expand = %d, want %d", got, baseline)
+	}
+}
+
+// sliceBackedValue is a Component with a value receiver over a slice, like the
+// transcript's preparedFrameLines: non-comparable, so a bare interface == panics.
+type sliceBackedValue []string
+
+func (s sliceBackedValue) Render(int) []string { return s }
+func (sliceBackedValue) Invalidate()           {}

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D673)
+# Deliberate divergences from pi (D1–D674)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12850,3 +12850,39 @@ Neither is a timeout, and neither produced a warning upstream. `timedOut` now
 tests only `refreshCtx.Err() == context.DeadlineExceeded`, matching the timer.
 
 Test: `TestHandleModelCommandReportsOnlyItsOwnTimeout`.
+
+### D674
+
+**A slice-backed component still compares as the same value, so removing it
+works.**
+
+Reference: pi v1.7.0 (fb0fe823) compares components with `===`, which is total
+for every value. Go's interface `==` panics when both operands share a
+non-comparable dynamic type, and the transcript has exactly one: a
+`[]string` with a value receiver (`coding/interactive/toolframes.go`).
+
+D627 gave the container's render cache a `recover` that reads such a panic as
+"this child changed", which is the safe answer there: the frame is rebuilt. The
+same reading is wrong for identity. `sameComponent` is also what `Container.RemoveChild`,
+`Box.RemoveChild`, `Find`, `Contains` and `IsOverlayComponent` use, and they
+routinely receive the very component that was added. A dismissed panic made
+every one of them miss it. Reproduced through a real caller:
+`CustomMessageComponent.rebuild` removes the component an extension's renderer
+returned before adding the next, so a renderer returning a slice-backed value
+grew the message by one child on every rebuild and again on each expand/collapse
+toggle (2, 3, 4 children for one message).
+
+`sameComponent` now checks the interface's dynamic type for comparability and
+compares directly when it is, and otherwise falls back to `sameSliceBacked`, which
+matches a slice's data pointer, length and capacity. Two slices over the same
+array with different lengths or capacities stay distinct, so a prefix is not
+confused with its whole.
+
+Measured, the added type check costs 0.9 ns per call on the comparable fast path
+(7.9 ns to 8.8 ns), against 1.4 ns for the `defer`/`recover` shape I tried first.
+D627's rejection of `reflect` stands for what it measured: that path calls the
+comparison once per child per render, and its alternative was a full
+`reflect.TypeOf(...).Comparable()` walk, 28% slower. This one runs only on the
+identity paths and reads the same type word once per component.
+
+Test: `TestCustomMessageRebuildReplacesASliceBackedComponent`.

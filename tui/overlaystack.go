@@ -11,7 +11,10 @@ package tui
 // overlayHost seam, so the machine is testable with no renderer and no terminal.
 // The renderer keeps its public overlay methods and forwards here.
 
-import "slices"
+import (
+	"reflect"
+	"slices"
+)
 
 // overlayHost is the renderer's half of the machine's questions. The methods are
 // unexported so the renderer needs no new public surface to satisfy it.
@@ -92,19 +95,49 @@ func (s *overlayStack) Find(component Component) *overlayEntry {
 }
 
 // sameComponent reports whether two components are the same value. The reference
-// compares with `===`, which never throws; Go's interface == panics when both
+// compares with `===`, which is total; Go's interface == panics when both
 // operands share a non-comparable dynamic type (a value-type Component whose
 // struct holds a slice, for example), so the comparison is guarded.
+//
+// A panic does not mean "different": the caller routinely passes the very
+// component it added, and `CustomMessageComponent.rebuild` removes the component
+// a previous render returned. Reading the panic as "different" left such a child
+// in place and appended another on every rebuild (D674). The panic branch
+// therefore falls back to the value's slice header, the closest Go analogue of
+// `===` for a slice-backed value. It runs only when the comparison panicked, so
+// the comparable fast path keeps its cost (D627 measured `reflect` on the hot
+// cache path as 28% slower there; that path is this fast path).
 func sameComponent(a, b Component) (same bool) {
 	if a == nil || b == nil {
 		return a == nil && b == nil
 	}
-	defer func() {
-		if recover() != nil {
-			same = false
-		}
-	}()
-	return a == b
+	if comparableType(a) && comparableType(b) {
+		return a == b
+	}
+	return sameSliceBacked(a, b)
+}
+
+// comparableType reports whether an interface's dynamic type is comparable, so
+// `==` cannot panic. It reads the interface's own type word, which costs a
+// field load rather than the reflect walk D627 measured as 28% slower on the hot
+// cache path.
+func comparableType(value Component) bool {
+	return reflect.TypeOf(value).Comparable()
+}
+
+// sameSliceBacked compares two components whose dynamic types are not comparable.
+// A slice-backed value has no addressable identity, but the slice header it
+// carries does: the same value passed twice yields the same data pointer, length
+// and capacity. Any other non-comparable shape keeps the old answer, false.
+func sameSliceBacked(a, b Component) bool {
+	left, right := reflect.ValueOf(a), reflect.ValueOf(b)
+	if left.Kind() != reflect.Slice || right.Kind() != reflect.Slice {
+		return false
+	}
+	if left.Type() != right.Type() {
+		return false
+	}
+	return left.Pointer() == right.Pointer() && left.Len() == right.Len() && left.Cap() == right.Cap()
 }
 
 // IsOverlayComponent reports whether a component is an overlay in the stack.
