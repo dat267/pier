@@ -368,3 +368,61 @@ func (c *cloudflarePresenceContext) Env(name string) (string, bool) {
 }
 
 func (*cloudflarePresenceContext) FileExists(string) bool { return false }
+
+// D666: an already-aborted signal does not stop a credential that supplies every
+// field. Upstream's resolveValue checks signal.throwIfAborted() only after a
+// credential miss, so a credential carrying the key and the account id resolves
+// without consulting the signal at all; verified against the pinned module, which
+// returns a working auth for an aborted signal in that case and throws only when
+// it has to fall back to the ambient environment.
+//
+// Reference: pi v1.5.2 (b4afdddf) providers/cloudflare-auth.ts resolveValue.
+func TestCloudflareAuthResolvesACompleteCredentialDespiteAnAbort(t *testing.T) {
+	ambient := &cloudflarePresenceContext{}
+	credential := &ai.ApiKeyCredential{
+		Key: "ck",
+		Env: map[string]string{CloudflareAccountIDEnv: "cacct", CloudflareGatewayIDEnv: "cgw"},
+	}
+	for _, testCase := range []struct {
+		name string
+		auth *ai.ApiKeyAuth
+	}{
+		{"workers-ai", CloudflareWorkersAIAuth()},
+		{"ai-gateway", CloudflareAIGatewayAuth()},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			result, err := testCase.auth.Resolve(ai.AuthResolveInput{
+				Ctx: ambient, Ctx2: ctx, Credential: credential,
+			})
+			if err != nil {
+				t.Fatalf("a complete credential failed on an aborted signal: %v", err)
+			}
+			if result == nil {
+				t.Fatal("a complete credential resolved nothing")
+			}
+			if result.Env[CloudflareAccountIDEnv] != "cacct" {
+				t.Fatalf("env = %v", result.Env)
+			}
+		})
+	}
+
+	// With no credential the ambient lookup runs, so the abort still fails.
+	for _, testCase := range []struct {
+		name string
+		auth *ai.ApiKeyAuth
+	}{
+		{"workers-ai", CloudflareWorkersAIAuth()},
+		{"ai-gateway", CloudflareAIGatewayAuth()},
+	} {
+		t.Run(testCase.name+"/ambient", func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			result, err := testCase.auth.Resolve(ai.AuthResolveInput{Ctx: ambient, Ctx2: ctx})
+			if !errors.Is(err, context.Canceled) || result != nil {
+				t.Fatalf("ambient resolution after an abort: result = %v, err = %v", result != nil, err)
+			}
+		})
+	}
+}

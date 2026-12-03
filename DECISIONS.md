@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D665)
+# Deliberate divergences from pi (D1–D666)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12669,3 +12669,26 @@ under the lock. The whole-tree gate `TestNoCallbacksUnderLocks` reports no new
 finding with the corrected rule.
 
 Test: `TestDeferredUnlockInANestedBlockKeepsTheLockHeld`.
+
+### D666
+
+**A cancellation check runs only where the reference runs one.**
+
+Reference: pi v1.5.2 (b4afdddf)
+`packages/ai/src/providers/cloudflare-auth.ts` `resolveValue` returns the
+credential value before its first `signal.throwIfAborted()`, and `resolve` has no
+entry or trailing check. A stored credential carrying the key and the account id
+therefore resolves on an already-aborted signal; only a lookup that falls back to
+the ambient environment can throw.
+
+Pier checked the signal on entry to `cloudflareResolveValue`, on entry to
+`cloudflareResolver`, and after the resolve. So a complete stored credential
+failed with `context canceled` where the reference returned working auth, and the
+abort also surfaced as an absent result (`nil, nil`) rather than an error.
+`cloudflareResolveValue` now checks only on the ambient path and reports the
+cancellation as an error, and `cloudflareResolver` has no entry or trailing
+check. Verified against the pinned module over 16 combinations: credential
+complete, credential missing an env field, empty key, no credential, each live and
+aborted, for both providers.
+
+Test: `TestCloudflareAuthResolvesACompleteCredentialDespiteAnAbort`.

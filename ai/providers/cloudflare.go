@@ -35,41 +35,56 @@ const (
 // cloudflareResolveValue merges one field: the credential value wins, then the
 // ambient environment (upstream resolveValue's per-field merge, so a key-only
 // credential still picks up the account id from the environment).
-func cloudflareResolveValue(signal context.Context, name string, ctx ai.AuthContext, credential *ai.ApiKeyCredential) (string, bool) {
-	if ctxErrOf(signal) != nil {
-		return "", false
-	}
+//
+// The signal is checked only on the ambient path: upstream's resolveValue calls
+// `if (fromCredential !== undefined) return fromCredential;` before its first
+// throwIfAborted, so a complete credential resolves even after an abort (D666).
+// A cancellation on that path is reported as the error, not as an absent value,
+// because upstream's throwIfAborted raises it.
+func cloudflareResolveValue(signal context.Context, name string, ctx ai.AuthContext, credential *ai.ApiKeyCredential) (string, bool, error) {
 	if credential != nil {
 		if name == CloudflareAPIKeyEnv {
-			return credential.Key, true
+			return credential.Key, true, nil
 		} else if credential.Env != nil {
 			if value, ok := credential.Env[name]; ok {
-				return value, true
+				return value, true, nil
 			}
 		}
 	}
+	if err := ctxErrOf(signal); err != nil {
+		return "", false, err
+	}
 	if ctx == nil {
-		return "", false
+		return "", false, nil
 	}
 	value, ok := ctx.Env(name)
-	if ctxErrOf(signal) != nil {
-		return "", false
+	if err := ctxErrOf(signal); err != nil {
+		return "", false, err
 	}
-	return value, ok
+	return value, ok, nil
 }
 
 // resolveCloudflareEnv resolves the API key plus the account/gateway ids
 // (upstream resolveCloudflareEnv).
-func resolveCloudflareEnv(signal context.Context, kind CloudflareAuthKind, ctx ai.AuthContext, credential *ai.ApiKeyCredential) (*ai.AuthResult, bool) {
-	apiKey, hasKey := cloudflareResolveValue(signal, CloudflareAPIKeyEnv, ctx, credential)
-	accountID, hasAccount := cloudflareResolveValue(signal, CloudflareAccountIDEnv, ctx, credential)
+func resolveCloudflareEnv(signal context.Context, kind CloudflareAuthKind, ctx ai.AuthContext, credential *ai.ApiKeyCredential) (*ai.AuthResult, bool, error) {
+	apiKey, hasKey, err := cloudflareResolveValue(signal, CloudflareAPIKeyEnv, ctx, credential)
+	if err != nil {
+		return nil, false, err
+	}
+	accountID, hasAccount, err := cloudflareResolveValue(signal, CloudflareAccountIDEnv, ctx, credential)
+	if err != nil {
+		return nil, false, err
+	}
 	gatewayID := ""
 	hasGateway := true
 	if kind == CloudflareAuthAIGateway {
-		gatewayID, hasGateway = cloudflareResolveValue(signal, CloudflareGatewayIDEnv, ctx, credential)
+		gatewayID, hasGateway, err = cloudflareResolveValue(signal, CloudflareGatewayIDEnv, ctx, credential)
+		if err != nil {
+			return nil, false, err
+		}
 	}
 	if !hasKey || apiKey == "" || !hasAccount || accountID == "" || !hasGateway || (kind == CloudflareAuthAIGateway && gatewayID == "") {
-		return nil, false
+		return nil, false, nil
 	}
 
 	env := ai.ProviderEnv{CloudflareAccountIDEnv: accountID}
@@ -94,7 +109,7 @@ func resolveCloudflareEnv(signal context.Context, kind CloudflareAuthKind, ctx a
 	} else {
 		auth.APIKey = apiKey
 	}
-	return &ai.AuthResult{Auth: auth, Env: env, Source: source}, true
+	return &ai.AuthResult{Auth: auth, Env: env, Source: source}, true, nil
 }
 
 // CloudflareWorkersAIAuth is the Workers AI auth (upstream
@@ -144,14 +159,14 @@ func CloudflareAIGatewayAuth() *ai.ApiKeyAuth {
 }
 
 // cloudflareResolver is the Resolve of both Cloudflare auths: it resolves the
-// kind's env, failing early and late on a cancelled context.
+// kind's env and fails late on a cancelled context, like upstream, whose
+// resolveValue checks the signal only on the ambient path and whose resolve has
+// no entry check. An entry check here would fail a complete stored credential
+// on an already-aborted signal that upstream resolves (D666).
 func cloudflareResolver(kind CloudflareAuthKind) func(ai.AuthResolveInput) (*ai.AuthResult, error) {
 	return func(input ai.AuthResolveInput) (*ai.AuthResult, error) {
-		if err := ctxErrOf(input.Ctx2); err != nil {
-			return nil, err
-		}
-		result, ok := resolveCloudflareEnv(input.Ctx2, kind, input.Ctx, input.Credential)
-		if err := ctxErrOf(input.Ctx2); err != nil {
+		result, ok, err := resolveCloudflareEnv(input.Ctx2, kind, input.Ctx, input.Credential)
+		if err != nil {
 			return nil, err
 		}
 		if !ok {
