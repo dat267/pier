@@ -926,9 +926,9 @@ responsive events/cancellation, and FIFO delivery followed by a current frame
 when a real pipe writer recovers. Backlog tests cover queued, in-flight,
 open-frame, and drained snapshots. D202 covers optional direct-output admission.
 
-### D199
+### D199/D200
 
-**Shutdown cancels optional queues but drains accepted saves.**
+**Shutdown cancels optional work but drains accepted saves, and permanent terminal exit shares one 2 s grace.**
 
 `internal/offloop.Group.Queue` is mandatory: accepted session/settings tasks
 drain FIFO without a cancellation deadline. `Group.OptionalQueue` rejects new
@@ -937,66 +937,53 @@ worker ignoring cancellation. `StopAll` starts every shutdown before awaiting
 mandatory drains, so a blocked save cannot delay optional cancellation.
 Explicit `Flush`/`FlushAll` still wait for running optional work.
 
-The app classifies theme loads, transcript pre-rendering, and keyboard clipboard
-reads as optional; paste coalescing is per app. `StopMode` and `Close` stop owned
-queues, with `StopMode` retaining explicit collaborator flushes outside the group.
-Theme reads check cancellation before publishing; watcher lifetime follows queue
-context. Posted theme switches/previews/pastes check again on execution.
-Transcript warming checks between children and cannot publish or request render
-after cancellation.
+The app classifies theme loads, transcript pre-rendering, keyboard clipboard
+reads, `/copy`, fullscreen selection and OAuth URL copies as optional, all
+sharing the app's optional FIFO rather than a process-global queue; paste
+coalescing is per app, and keyboard/Windows right-click reads share coalesced
+paste ownership while right-click focus/insertion apply on-owner. Detached
+bash/compaction inherits mode lifetime and active run context. `StopMode` and
+`Close` stop owned queues, with `StopMode` retaining explicit collaborator
+flushes outside the group. Stop/Close cancels that lifetime before mandatory
+drains. Theme reads check cancellation before publishing; watcher lifetime
+follows queue context; posted theme switches/previews/pastes check again on
+execution; the stable UI forwarder gates posts at both submission and execution,
+including already-queued callbacks. Transcript warming checks between children
+and cannot publish or request render after cancellation.
 
-Cancellation does not kill arbitrary goroutines, reads, preparation, or legacy
-clipboard providers; late results are ignored and clipboard subprocess timeouts
-remain. Clipboard subprocess cancellation closes the parent's reader/writer
-pipes as well as killing the direct child, so daemonized descendants cannot
-strand a pipe read or input-copy goroutine after timeout. The descendants are
-not killed merely for retaining clipboard ownership. This original policy did
-not cover process-wide copy queues/detached work; D200 extends ownership and
-bounds permanent terminal exit. Session/provider serialization is unchanged;
-accepted saves still have no timeout.
-
-`TestGroupShutdownCancelsOptionalWorkButDrainsSaves` uses `testing/synctest` to
-hold a save and cancellation-ignoring worker: cancellation precedes save release,
-saves remain ordered, shutdown need not release the optional worker, and
-queued/late tasks never run. App tests cover StopMode/Close, late reads/watchers,
-posted switch/preview callbacks, paste, and canceled transcript publication.
-
-### D200
-
-**Optional producers are mode-owned, and terminal exit shares one 2 s grace.**
-
-D199's cancellation rules extend to clipboard copies and explicit detached
-work. `/copy`, fullscreen selection, and OAuth URL copies share the app's
-optional FIFO instead of a process-global queue. Platform helpers receive its
-context; cancellation stops fallback commands and cannot fall through to OSC 52.
-Keyboard/Windows right-click reads share coalesced paste ownership; right-click
-focus/insertion apply on-owner.
-
-Detached bash/compaction inherits mode lifetime and active run context. Stop/Close
-cancels that lifetime before mandatory drains. The stable UI forwarder gates
-posts at both submission and execution, including already-queued callbacks.
-Standalone clipboard/component APIs keep legacy defaults or may opt into
-context-aware helpers. Arbitrary goroutines and console syscalls cannot be
-forcibly terminated.
+Cancellation does not kill arbitrary goroutines, reads, preparation, console
+syscalls or legacy clipboard providers; late results are ignored, and
+standalone clipboard/component APIs keep legacy defaults or may opt into
+context-aware helpers. Clipboard subprocess cancellation closes the parent's
+reader/writer pipes as well as killing the direct child, so daemonized
+descendants cannot strand a pipe read or input-copy goroutine after timeout; the
+descendants are not killed merely for retaining clipboard ownership. Platform
+helpers receive the queue context, so cancellation stops fallback commands and
+cannot fall through to OSC 52.
 
 After accepted saves drain, permanent interactive teardown shares **2 s** across
-fullscreen replay, protocol restoration, post-stop hooks, and resume hint.
-`App.Close` uses this policy when run cancellation bypasses `Lifecycle.Shutdown`.
-Temporary stops, editor handoffs, and ordinary library stops remain lossless and
-unbounded unless a caller explicitly starts a grace period.
-
-Timeout ends flush waits without dropping/reordering the in-memory FIFO; CLI
+fullscreen replay, protocol restoration, post-stop hooks and the resume hint.
+`App.Close` uses this policy when run cancellation bypasses
+`Lifecycle.Shutdown`. Temporary stops, editor handoffs and ordinary library stops
+remain lossless and unbounded unless a caller explicitly starts a grace period.
+Timeout ends flush waits without dropping or reordering the in-memory FIFO; CLI
 exit can lose undelivered display/protocol output, never accepted saves. Raw-mode
 restoration is still attempted. The resume hint uses the same FIFO and remaining
 budget, or is skipped on timeout. Finalization closes admission and tells the
-writer to drain/exit if the console recovers; it neither kills nor closes stdout.
-Serialization/provider payloads are unchanged.
+writer to drain and exit if the console recovers; it neither kills nor closes
+stdout. Serialization and provider payloads are unchanged, and accepted saves
+still have no timeout.
 
-Virtual-time tests cover the exact 2 s/shared deadline, FIFO retention, late
-rejection, and finalization. Lifecycle tests cover hint suppression/routing,
-finalization before Exit, and canceled-run Close. Mode/helper tests cover copy
-ownership/cancellation, right-click async reads, detached cancellation,
-already-posted rejection, and pre-canceled commands/OSC 52 fallback.
+`TestGroupShutdownCancelsOptionalWorkButDrainsSaves` uses `testing/synctest` to
+hold a save and a cancellation-ignoring worker: cancellation precedes save
+release, saves remain ordered, shutdown need not release the optional worker, and
+queued or late tasks never run. Other tests cover mode stop/close, late reads and
+watchers, posted switch/preview callbacks, paste, canceled transcript
+publication, copy ownership and cancellation, right-click async reads, detached
+cancellation, already-posted rejection, pre-canceled commands with OSC 52
+fallback, the exact 2 s shared deadline, FIFO retention, late rejection,
+finalization, hint suppression and routing, finalization before Exit, and
+canceled-run Close.
 
 ### D201
 
