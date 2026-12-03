@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D627)
+# Deliberate divergences from pi (D1–D628)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11828,3 +11828,31 @@ fires costs nothing measurable. The obvious alternative, a per-child
 that only a slice-backed child triggers.
 
 `Test:` `TestContainerRendersASliceBackedChild`.
+
+### D628
+
+**Every `data:` field of an SSE block is joined, not just the first.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `utils/sse.ts` `SseDecoder.decodeLine` pushes
+each `data` value into a list and `flush` returns
+`data: this.data.join("\n")`. `api/pi-messages.ts` then parses
+`data.trim()` as one JSON payload. A provider is therefore free to split one
+JSON document across several `data:` lines, which is legal SSE.
+
+The port's `parsePiMessagesEvent` scanned the block's lines and stopped at the
+first one beginning `data:`, decoded only that value as the whole payload, and
+reported the block's parse error. A payload split over two `data:` lines failed
+with "unexpected end of JSON input", and `readPiMessagesEvents` treats an
+`emit` error as terminal, so the whole stream aborted and the turn failed.
+
+The block's `data:` values are now collected in order and joined with `"\n"`
+before the decode, one optional space after the colon is dropped per field as
+the reference does, and a comment line is skipped. Trailing whitespace is still
+trimmed from the joined payload, which matches the reference's `data.trim()` on
+the same joined value.
+
+The other three stream readers (Anthropic, OpenAI Completions, Google
+Generative AI) go through the shared `SSEDecoder`, which already joins with
+`"\n"`; `pi-messages` was the only reader that re-implemented the split.
+
+`Test:` `TestPiMessagesJoinsMultiLineDataFields`.

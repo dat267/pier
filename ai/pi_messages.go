@@ -386,21 +386,32 @@ func appendPiMessagesRewriteDiagnostic(message *AssistantMessage, rewrite *PiMes
 
 // parsePiMessagesEvent decodes one SSE block.
 func parsePiMessagesEvent(raw string) (*PiMessagesEvent, error) {
-	data := ""
+	// SSE joins a block's data values with "\n" (utils/sse.ts SseDecoder
+	// decodeLine pushes each value and flush joins them), so one JSON payload
+	// may arrive split across several data lines (D628). The reference also
+	// drops one optional space after the colon and skips comment lines.
+	var data strings.Builder
+	found := false
 	for line := range strings.SplitSeq(raw, "\n") {
-		if strings.HasPrefix(line, "data:") {
-			data = strings.TrimSpace(line[5:])
-			break
+		if !strings.HasPrefix(line, "data:") {
+			continue
 		}
+		value := strings.TrimPrefix(line[len("data:"):], " ")
+		if found {
+			data.WriteByte('\n')
+		}
+		data.WriteString(value)
+		found = true
 	}
-	if data == "" || data == "[DONE]" {
+	joined := strings.TrimSpace(data.String())
+	if joined == "" || joined == "[DONE]" {
 		return nil, nil
 	}
 	var event PiMessagesEvent
-	if err := json.Unmarshal([]byte(data), &event); err != nil {
+	if err := json.Unmarshal([]byte(joined), &event); err != nil {
 		return nil, err
 	}
-	event.Raw = json.RawMessage(data)
+	event.Raw = json.RawMessage(joined)
 	return &event, nil
 }
 

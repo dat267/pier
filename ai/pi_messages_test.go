@@ -603,3 +603,38 @@ func TestPiMessagesDiagnosticDetailsKeepTheReferenceKeyOrder(t *testing.T) {
 		}
 	}
 }
+
+// TestPiMessagesJoinsMultiLineDataFields: SSE joins a block's `data:` values
+// with "\n" (utils/sse.ts SseDecoder.decodeLine pushes each value and flush
+// returns strings.Join(data, "\n")), so a provider that splits one JSON payload
+// across two data lines is legal and parses. The port read only the first
+// data line, so the partial JSON failed to decode and aborted the whole stream
+// with "unexpected end of JSON input" (D628).
+func TestPiMessagesJoinsMultiLineDataFields(t *testing.T) {
+	half := `{"type":"text_delta",` + "\n" + `"index":0,"delta":"hi"}`
+	body := []byte("data: " + strings.ReplaceAll(half, "\n", "\ndata: ") + "\n\n")
+	var deltas []string
+	err := readPiMessagesEvents(context.Background(), &chunkedReader{data: body, chunkSize: 7}, func(event *PiMessagesEvent) bool {
+		deltas = append(deltas, event.Delta)
+		return true
+	})
+	if err != nil {
+		t.Fatalf("read events: %v", err)
+	}
+	if strings.Join(deltas, ",") != "hi" {
+		t.Fatalf("deltas = %v, want [hi]", deltas)
+	}
+
+	// A comment line is skipped and does not stop the data field being read.
+	withComment := []byte("data: {\"type\":\"text_delta\",\"index\":0,\"delta\":\"a\"}\n: keep-alive\n\n")
+	deltas = nil
+	if err := readPiMessagesEvents(context.Background(), &chunkedReader{data: withComment, chunkSize: 5}, func(event *PiMessagesEvent) bool {
+		deltas = append(deltas, event.Delta)
+		return true
+	}); err != nil {
+		t.Fatalf("read events with a comment: %v", err)
+	}
+	if strings.Join(deltas, ",") != "a" {
+		t.Fatalf("deltas = %v, want [a]", deltas)
+	}
+}
