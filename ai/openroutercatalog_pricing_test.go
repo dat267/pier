@@ -91,3 +91,36 @@ func TestOpenRouterModelCostBuildsPromptTiers(t *testing.T) {
 		t.Fatalf("second tier = %+v", cost.Tiers[1])
 	}
 }
+
+// D667: an explicit `min_prompt_tokens: null` selects a tier, it does not drop
+// it. The reference tests `override.min_prompt_tokens === undefined`, so a wire
+// `null` (which JSON.parse keeps as null) passes the guard and becomes a tier
+// whose threshold JavaScript coerces to 0; every request then matches it, and
+// `ModelCostTier.InputTokensAbove` records that as 0. Go decodes the field into a
+// *int64, where null and absent are the same nil, so the port dropped the tier
+// and charged the base rate instead.
+//
+// Reference: pi v1.5.2 (b4afdddf) providers/openrouter-api.ts openRouterCost.
+func TestOpenRouterModelCostKeepsATierWithANullThreshold(t *testing.T) {
+	pricing := openRouterPricing{
+		Prompt: rawPrice("0.000001"),
+		Overrides: []openRouterPricingOverride{
+			// Explicit null on the wire: a tier at threshold 0.
+			{MinPromptTokens: nil, Prompt: rawPrice("0.000005")},
+		},
+	}
+	// A raw decode, so the JSON spelling is what the production path sees.
+	raw := []byte(`{"prompt":"0.000001","overrides":[{"min_prompt_tokens":null,"prompt":"0.000005"}]}`)
+	var decoded openRouterPricing
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	cost := openRouterModelCost(decoded)
+	if len(cost.Tiers) != 1 {
+		t.Fatalf("tiers = %+v, want one tier for an explicit null threshold", cost.Tiers)
+	}
+	if cost.Tiers[0].InputTokensAbove != 0 || cost.Tiers[0].Input != 5 {
+		t.Fatalf("tier = %+v, want threshold 0 and input 5", cost.Tiers[0])
+	}
+	_ = pricing
+}

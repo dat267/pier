@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D666)
+# Deliberate divergences from pi (D1–D667)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12692,3 +12692,23 @@ complete, credential missing an env field, empty key, no credential, each live a
 aborted, for both providers.
 
 Test: `TestCloudflareAuthResolvesACompleteCredentialDespiteAnAbort`.
+
+### D667
+
+**An explicit `min_prompt_tokens: null` still selects a tier.**
+
+Reference: pi v1.5.2 (b4afdddf)
+`packages/ai/src/providers/openrouter-api.ts` `openRouterCost` skips an override
+only when `override.min_prompt_tokens === undefined`, and the three `utc_*` fields
+on `!== undefined`. A wire `null` therefore passes: the tier is kept, and
+`calculateCost`'s `inputTokens > tier.inputTokensAbove` coerces `null` to `0`, so
+every request matches it and the override rate applies.
+
+Pier decoded the field into a `*int64`, where JSON `null` and an absent key are
+both nil, so it dropped the tier and charged the base rate instead. The override
+struct now records whether the key appeared; a present-but-null threshold becomes
+a tier at `0`, matching the reference. The `utc_*` rejection stays keyed on a
+present, non-empty value, which is what the reference's `!== undefined` does for
+the non-null values a real document carries.
+
+Test: `TestOpenRouterModelCostKeepsATierWithANullThreshold`.

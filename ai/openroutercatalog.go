@@ -142,14 +142,52 @@ type openRouterPricing struct {
 }
 
 type openRouterPricingOverride struct {
-	MinPromptTokens *int64          `json:"min_prompt_tokens"`
-	UTCStart        json.RawMessage `json:"utc_start"`
-	UTCEnd          json.RawMessage `json:"utc_end"`
-	UTCDays         json.RawMessage `json:"utc_days"`
-	Prompt          json.RawMessage `json:"prompt"`
-	Completion      json.RawMessage `json:"completion"`
-	InputCacheRead  json.RawMessage `json:"input_cache_read"`
-	InputCacheWrite json.RawMessage `json:"input_cache_write"`
+	// MinPromptTokens is a pointer so an absent key is distinguishable from a
+	// present one, but JSON null decodes to the same nil, so MinPromptTokensSet
+	// records that the key appeared at all: the reference keeps a tier for an
+	// explicit null (D667).
+	MinPromptTokens    *int64          `json:"min_prompt_tokens"`
+	MinPromptTokensSet bool            `json:"-"`
+	UTCStart           json.RawMessage `json:"utc_start"`
+	UTCEnd             json.RawMessage `json:"utc_end"`
+	UTCDays            json.RawMessage `json:"utc_days"`
+	Prompt             json.RawMessage `json:"prompt"`
+	Completion         json.RawMessage `json:"completion"`
+	InputCacheRead     json.RawMessage `json:"input_cache_read"`
+	InputCacheWrite    json.RawMessage `json:"input_cache_write"`
+}
+
+// UnmarshalJSON records whether min_prompt_tokens appeared, because a JSON null
+// and an absent key both decode into a nil pointer otherwise (D667).
+func (o *openRouterPricingOverride) UnmarshalJSON(data []byte) error {
+	type alias openRouterPricingOverride
+	var fields struct {
+		alias
+		MinPromptTokens json.RawMessage `json:"min_prompt_tokens"`
+	}
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	*o = openRouterPricingOverride(fields.alias)
+	o.MinPromptTokensSet = len(fields.MinPromptTokens) > 0
+	if value := fields.MinPromptTokens; len(value) > 0 && string(value) != "null" {
+		var threshold int64
+		if err := json.Unmarshal(value, &threshold); err == nil {
+			o.MinPromptTokens = &threshold
+		} else {
+			// A non-numeric value is not a usable threshold; the reference's
+			// comparisons would be false for it too.
+			o.MinPromptTokensSet = false
+		}
+	}
+	return nil
+}
+
+// minPromptTokensPresent reports whether the wire carried the key at all. A
+// non-nil pointer is a numeric threshold, and the set flag covers the explicit
+// null UnmarshalJSON saw; a literal struct with a pointer is present too (D667).
+func (o openRouterPricingOverride) minPromptTokensPresent() bool {
+	return o.MinPromptTokensSet || o.MinPromptTokens != nil
 }
 
 func openRouterModelCost(pricing openRouterPricing) ModelCost {
@@ -161,11 +199,19 @@ func openRouterModelCost(pricing openRouterPricing) ModelCost {
 	}
 	cost := ModelCost{ModelCostRates: base}
 	for _, override := range pricing.Overrides {
-		if override.MinPromptTokens == nil || len(override.UTCStart) > 0 || len(override.UTCEnd) > 0 || len(override.UTCDays) > 0 {
+		// The reference requires min_prompt_tokens !== undefined and rejects the
+		// three utc fields on !== undefined too, so a null threshold is kept
+		// (its JavaScript comparisons coerce null to 0) and a null utc field
+		// still skips the tier (D667).
+		if !override.minPromptTokensPresent() || len(override.UTCStart) > 0 || len(override.UTCEnd) > 0 || len(override.UTCDays) > 0 {
 			continue
 		}
+		var threshold int64
+		if override.MinPromptTokens != nil {
+			threshold = *override.MinPromptTokens
+		}
 		cost.Tiers = append(cost.Tiers, ModelCostTier{
-			InputTokensAbove: *override.MinPromptTokens,
+			InputTokensAbove: threshold,
 			Input:            openRouterPerMillion(override.Prompt, base.Input),
 			Output:           openRouterPerMillion(override.Completion, base.Output),
 			CacheRead:        openRouterPerMillion(override.InputCacheRead, base.CacheRead),
