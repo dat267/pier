@@ -157,6 +157,14 @@ func TestCheckCompactionOverflowError(t *testing.T) {
 	if omission == nil {
 		t.Fatal("recovery omission context_edit entry not persisted")
 	}
+	// A recovery that continues records the response it replaces, so a routed
+	// selection's next request reports reason "retry" with that failure: upstream
+	// does `const retry = await this._runAutoCompaction("overflow", willRetry);
+	// if (retry) this._failedResponse = assistantMessage;`. The port ignored the
+	// return value, so the router saw a plain continuation (D636).
+	if session.routeFailure != failed {
+		t.Fatalf("routeFailure = %+v, want the overflowed response", session.routeFailure)
+	}
 
 	// A second overflow cannot recover again.
 	second := &ai.AssistantMessage{

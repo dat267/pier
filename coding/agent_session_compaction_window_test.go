@@ -11,9 +11,12 @@ import (
 )
 
 // A model with no context window cannot size a compaction threshold. Upstream
-// compares `contextTokens > contextWindow - reserveTokens`; with an undefined
-// window that is NaN and therefore false, so no compaction runs. The port's
-// zero window made the threshold negative and compacted at every boundary.
+// guards its pre-request check with `if (model.contextWindow <= 0) return false;`
+// (_exceedsCompactionThreshold), and `_checkCompaction` reads the window as
+// `(messageModel ?? this.model)?.contextWindow ?? 0`, so `contextTokens >
+// contextWindow - reserveTokens` would otherwise hold for any non-empty context
+// and compact at every boundary. The port's zero window made the threshold
+// negative and did exactly that (D637).
 func TestCheckCompactionSkipsAnUnknownContextWindow(t *testing.T) {
 	ctx := context.Background()
 	provider := ai.CreateProvider(ai.CreateProviderOptions{

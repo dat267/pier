@@ -145,7 +145,19 @@ func (s *AgentSession) CheckCompaction(ctx context.Context, assistant *ai.Assist
 		if err := s.omitRecoveryAttempt(assistant); err != nil {
 			return false, err
 		}
-		return s.RunAutoCompaction(ctx, CompactionOverflow, willRetry)
+		retry, err := s.RunAutoCompaction(ctx, CompactionOverflow, willRetry)
+		if err != nil {
+			return false, err
+		}
+		// A recovery that continues records the response it replaces, so a routed
+		// selection's next request reports reason "retry" with that failure
+		// (upstream `if (retry) this._failedResponse = assistantMessage`). A
+		// threshold compaction returns true for a queued message instead, so only
+		// this willRetry path records one (D636).
+		if retry {
+			s.setRouteFailure(assistant)
+		}
+		return retry, nil
 	}
 
 	// Case 3: threshold compaction without retry. Error or zero-usage messages
@@ -174,10 +186,11 @@ func (s *AgentSession) CheckCompaction(ctx context.Context, assistant *ai.Assist
 	}
 
 	// An unknown window (a selection that declares none, with a message whose
-	// model the catalog no longer has) cannot size a threshold. Upstream
-	// compares against `undefined - reserveTokens`, which is NaN and therefore
-	// false, so nothing compacts; a zero window here makes the threshold
-	// negative and compacts at every boundary.
+	// model the catalog no longer has) cannot size a threshold. Upstream guards
+	// the pre-request check with `if (model.contextWindow <= 0) return false;`
+	// (_exceedsCompactionThreshold); this path computes `contextWindow ?? 0`, so
+	// `contextTokens > 0 - reserveTokens` would otherwise hold for any non-empty
+	// context and compact at every boundary (D637).
 	if contextWindow <= 0 {
 		return false, nil
 	}

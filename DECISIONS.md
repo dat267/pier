@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D635)
+# Deliberate divergences from pi (D1–D637)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12136,3 +12136,62 @@ this change too, where the reference joins two paragraphs the port splits; it is
 left recorded rather than guessed at.
 
 `Test:` `TestSetextUnderlineFollowsTheLHeadingLookahead`.
+
+### D636
+
+**An overflow recovery that continues records the failed response for the model
+router.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `core/agent-session.ts` `_checkCompaction`:
+
+```ts
+this._overflowRecoveryAttempted = true;
+this._omitRecoveryAttempt(assistantMessage);
+const retry = await this._runAutoCompaction("overflow", willRetry);
+if (retry) this._failedResponse = assistantMessage;
+return retry;
+```
+
+`_failedResponse` is read once by `prepareRequest`, which passes it to the
+router as `{ reason: failed ? "retry" : …, failed }`, so a virtual selection can
+see which response the retry replaces and why.
+
+The port has the same field (`routeFailure`) and sets it from the retry path, but
+the overflow-recovery branch returned `RunAutoCompaction`'s result directly and
+dropped it, so a routed selection reported `"continuation"` with no failed
+response after an overflow recovery. The branch now records the response when the
+recovery continues, mirroring upstream. Only the `willRetry` path records one:
+`_runAutoCompaction` also returns true when a queued message must be delivered
+after a threshold compaction, and upstream does not touch `_failedResponse`
+there.
+
+`Test:` `TestCheckCompactionOverflowError`.
+
+### D637
+
+**An unknown context window skips threshold compaction.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `core/agent-session.ts`. The pre-request
+threshold check guards itself:
+
+```ts
+private _exceedsCompactionThreshold(model: Model<any>, projection: SessionProjection): boolean {
+	if (model.contextWindow <= 0) return false;
+```
+
+`_checkCompaction` has no such guard: it reads `const contextWindow =
+(messageModel ?? this.model)?.contextWindow ?? 0` and passes that to
+`shouldCompact`, which is `contextTokens > contextWindow - settings.reserveTokens`.
+With an unknown window the threshold is `-reserveTokens`, so the comparison holds
+for any non-empty context and compaction would run at every boundary.
+
+The port applies the guard on this path too, so a selection whose model declares
+no window never compacts. The behaviour is the one upstream reaches on the other
+path, and compacting on every assistant message would be worse than not
+compacting at all; the port keeps the guard.
+
+The comment at the guard and at
+`TestCheckCompactionSkipsAnUnknownContextWindow` said the reference compares
+against `undefined`, which makes the threshold `NaN` and therefore false. That is
+not what `?? 0` does, so both now state the reference's actual arithmetic and the
+guard it has elsewhere.
