@@ -33,7 +33,7 @@ for (const provider of ["hyper", "commandcode"]) {
   catalogs[provider] = JSON.parse(
     extractArray(src, "CATALOG")
       .replace(/(\d)_(?=\d)/g, "$1")
-      .replace(/([{,]\s*)([A-Za-z_]\w*):/g, "\"$2\":")
+      .replace(/([{,]\s*)([A-Za-z_]\w*):/g, "$1\"$2\":")
       .replace(/,\s*\}/g, "}")
       .replace(/,\s*\]/g, "]"),
   );
