@@ -290,15 +290,40 @@ func ParseTextSignature(signature string) *TextSignatureV1 {
 		return nil
 	}
 	if strings.HasPrefix(signature, "{") {
-		var parsed TextSignatureV1
-		if json.Unmarshal(json.RawMessage(signature), &parsed) == nil && parsed.V == 1 && parsed.ID != "" {
-			if parsed.Phase == "commentary" || parsed.Phase == "final_answer" {
-				return &TextSignatureV1{V: 1, ID: parsed.ID, Phase: parsed.Phase}
+		// `typeof parsed.id === "string"` accepts the empty string, so a v1
+		// payload with "id":"" parses to an empty id rather than falling back
+		// to the whole signature. The replay site treats an empty id as "use
+		// the generated one", so only the exported function's result differs
+		// from a decoded value here (D620).
+		var parsed struct {
+			V     any    `json:"v"`
+			ID    any    `json:"id"`
+			Phase string `json:"phase"`
+		}
+		if err := json.Unmarshal(json.RawMessage(signature), &parsed); err == nil && jsonNumberIs(parsed.V, 1) {
+			if id, ok := parsed.ID.(string); ok {
+				if parsed.Phase == "commentary" || parsed.Phase == "final_answer" {
+					return &TextSignatureV1{V: 1, ID: id, Phase: parsed.Phase}
+				}
+				return &TextSignatureV1{V: 1, ID: id}
 			}
-			return &TextSignatureV1{V: 1, ID: parsed.ID}
 		}
 	}
 	return &TextSignatureV1{V: 1, ID: signature}
+}
+
+// jsonNumberIs reports whether a decoded JSON value is the number n, which is
+// `parsed.v === 1` in the reference: JSON has one number type, so `1`, `1.0`
+// and `1e0` all compare equal to 1.
+func jsonNumberIs(value any, n float64) bool {
+	switch typed := value.(type) {
+	case float64:
+		return typed == n
+	case json.Number:
+		parsed, err := typed.Float64()
+		return err == nil && parsed == n
+	}
+	return false
 }
 
 // ConvertResponsesMessagesOptions tune message conversion.

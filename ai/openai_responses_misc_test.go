@@ -465,3 +465,100 @@ func TestOpenAIResponsesStreamEventsMatchUpstream(t *testing.T) {
 		}), &OpenAIResponsesOptions{APIKey: "test-key"})
 	})
 }
+
+// Reference: pi v1.7.0 fb0fe823 api/openai-responses-shared.ts
+// parseTextSignature tests `parsed.v === 1 && typeof parsed.id === "string"` and
+// `encodeTextSignatureV1` sets `phase` only when it is truthy. JSON has a single
+// number type, so `"v": 1.0` parses like `"v": 1`, and `"id": ""` is a string, so
+// it parses to an empty id instead of falling back to the whole signature
+// string. The port required `v` to decode into an int (rejecting 1.0) and
+// required the id to be non-empty, so both fell back to using the raw JSON as
+// the message id (D620).
+func TestParseTextSignatureMatchesUpstream(t *testing.T) {
+	cases := []struct {
+		signature string
+		wantID    string
+		wantPhase string
+		wantNil   bool
+	}{
+		{`{"v":1,"id":"abc"}`, "abc", "", false},
+		{`{"v":1,"id":"abc","phase":"commentary"}`, "abc", "commentary", false},
+		{`{"v":1,"id":"abc","phase":"final_answer"}`, "abc", "final_answer", false},
+		// An unknown phase is dropped, and an empty one is not a phase.
+		{`{"v":1,"id":"abc","phase":"bogus"}`, "abc", "", false},
+		{`{"v":1,"id":"abc","phase":""}`, "abc", "", false},
+		// JSON numbers: 1.0 and 1e0 are 1.
+		{`{"v":1.0,"id":"abc"}`, "abc", "", false},
+		{`{"v":1e0,"id":"abc"}`, "abc", "", false},
+		// A present but empty string id is still a string.
+		{`{"v":1,"id":""}`, "", "", false},
+		// Anything else falls back to the whole signature as a legacy id.
+		{`{"v":1,"id":123}`, `{"v":1,"id":123}`, "", false},
+		{`{"v":1,"id":null}`, `{"v":1,"id":null}`, "", false},
+		{`{"v":1,"id":true}`, `{"v":1,"id":true}`, "", false},
+		{`{"v":1,"id":[]}`, `{"v":1,"id":[]}`, "", false},
+		{`{"v":2,"id":"abc"}`, `{"v":2,"id":"abc"}`, "", false},
+		{`{"v":"1","id":"abc"}`, `{"v":"1","id":"abc"}`, "", false},
+		{`{"id":"abc"}`, `{"id":"abc"}`, "", false},
+		{`{"v":1}`, `{"v":1}`, "", false},
+		{`{bad json`, `{bad json`, "", false},
+		{`plain-id`, "plain-id", "", false},
+		{"", "", "", true},
+	}
+	for _, testCase := range cases {
+		got := ParseTextSignature(testCase.signature)
+		if testCase.wantNil {
+			if got != nil {
+				t.Errorf("%q: got %+v, want nil", testCase.signature, got)
+			}
+			continue
+		}
+		if got == nil {
+			t.Errorf("%q: got nil", testCase.signature)
+			continue
+		}
+		if got.ID != testCase.wantID || got.Phase != testCase.wantPhase {
+			t.Errorf("%q: got {ID:%q Phase:%q}, want {ID:%q Phase:%q}",
+				testCase.signature, got.ID, got.Phase, testCase.wantID, testCase.wantPhase)
+		}
+	}
+
+	// `if (phase) payload.phase = phase`, so an empty phase is omitted.
+	if got := EncodeTextSignatureV1("abc", ""); got != `{"v":1,"id":"abc"}` {
+		t.Errorf("encode without phase = %s", got)
+	}
+	if got := EncodeTextSignatureV1("abc", "commentary"); got != `{"v":1,"id":"abc","phase":"commentary"}` {
+		t.Errorf("encode with phase = %s", got)
+	}
+
+	// The replayed item id is where the v-number check shows: a signature with
+	// "v": 1.0 must yield "abc", and the fallback id is only for an absent one.
+	raw := json.RawMessage(`{"role":"assistant","api":"openai-responses","provider":"openai","model":"gpt",` +
+		`"content":[{"type":"text","text":"hello","textSignature":"{\"v\":1.0,\"id\":\"abc\"}"}]}`)
+	message, err := UnmarshalMessage(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, err := ConvertResponsesMessages(
+		&Model{ID: "gpt", API: "openai-responses", Provider: "openai", Input: []string{"text"}},
+		TranscriptContext{Messages: []Message{message}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var items []map[string]any
+	if err := json.Unmarshal(input, &items); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, item := range items {
+		if item["type"] == "message" && item["role"] == "assistant" {
+			found = true
+			if id, _ := item["id"].(string); id != "abc" {
+				t.Errorf("replayed item id = %q, want abc", id)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no assistant message item in %s", input)
+	}
+}

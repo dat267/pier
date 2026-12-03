@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D619)
+# Deliberate divergences from pi (D1–D620)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11533,3 +11533,38 @@ claiming parity. The rule agrees with the reference for every path that goes
 through a rebuild, which is where composition errors come from.
 
 `Test:` `TestModelRuntimeGetErrorListsProvidersDeterministically`.
+
+### D620
+
+**A text signature's `v` is any JSON number equal to 1, and an empty string id is an id.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `api/openai-responses-shared.ts`
+`parseTextSignature`:
+
+```ts
+const parsed = JSON.parse(signature) as Partial<TextSignatureV1>;
+if (parsed.v === 1 && typeof parsed.id === "string") { ... }
+```
+
+JSON has one number type, so `"v": 1.0` and `"v": 1e0` both satisfy `v === 1`,
+and `typeof "" === "string"`, so `"id": ""` parses to an empty id instead of
+falling back to the whole signature string.
+
+The port decoded `v` into an `int`, which rejects `1.0`, and also required the
+id to be non-empty. Both made a valid payload fall through to the legacy branch,
+where the signature itself becomes the message id. That id reaches the wire: a
+replayed assistant message whose signature was `{"v":1.0,"id":"abc"}` was sent
+with `"id": "{\"v\":1.0,\"id\":\"abc\"}"` instead of `"abc"`, which is neither
+the id the provider issued nor under the 64-character limit OpenAI requires.
+Measured through `ConvertResponsesMessages` before and after the change.
+
+The empty-id half is invisible end to end, because the replay site already reads
+`parsedSignature?.id` and falls back to `msg_pi_<n>` when it is empty, exactly as
+the reference does. It is fixed anyway so the exported `ParseTextSignature`
+returns what the reference's parser returns rather than a different value that
+happens to be discarded.
+
+`v` is now read as a decoded JSON value and compared with `jsonNumberIs`, which
+accepts `1`, `1.0` and `1e0` and rejects `"1"`, `true` and `null`.
+
+`Test:` `TestParseTextSignatureMatchesUpstream`.
