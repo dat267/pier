@@ -327,3 +327,70 @@ func TestEveryCitedDRowHasAnEntry(t *testing.T) {
 			len(missing), strings.Join(missing, ", D"))
 	}
 }
+
+// aCite matches an audit-finding citation, `A` followed by two or more digits.
+// A UUID such as `123E4567-E89B-12D3-A456-426614174000` contains a group that
+// looks like one, so the number must be a whole word in a run of hex-free text.
+var aCite = regexp.MustCompile(`\bA\d{2,}\b`)
+
+// citesAnAuditRow reports whether line cites an `A<n>` audit finding, ignoring
+// the `A`-prefixed hex group of a hyphenated UUID.
+func citesAnAuditRow(line string) bool {
+	return aCite.MatchString(uuid.ReplaceAllString(line, " "))
+}
+
+var uuid = regexp.MustCompile(`[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}`)
+
+// TestNoOrphanAuditCitations fails when Go source or a root document cites an
+// `A<n>` audit finding. That namespace never had a document: no revision of
+// DECISIONS.md, ARCHITECTURE.md, docs/DIVERGENCES.md or the audit notes ever
+// defined one, so 53 distinct ids were cited from 157 sites and 49 of them
+// cannot be resolved at all, while the divergence each described already has a
+// `D` row (agent/proxy.go cited `A463` for the 4096-block cap that D421 owns).
+// A citation a reader cannot follow is worse than none, so the tree keeps `D`
+// rows only.
+func TestNoOrphanAuditCitations(t *testing.T) {
+	for _, file := range docs {
+		for i, line := range strings.Split(readDoc(t, file), "\n") {
+			if citesAnAuditRow(line) {
+				t.Errorf("%s:%d cites an A-row, which no document defines: %s",
+					file, i+1, strings.TrimSpace(line))
+			}
+		}
+	}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case ".git", "pi", "tmp", "bin", "testdata", "node_modules":
+				if path != root {
+					return filepath.SkipDir
+				}
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, path)
+		if filepath.Dir(path) == filepath.Join(root, "internal", "docscheck") {
+			return nil
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			if citesAnAuditRow(line) {
+				t.Errorf("%s:%d cites an A-row, which no document defines: %s",
+					rel, i+1, strings.TrimSpace(line))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk: %v", err)
+	}
+}
