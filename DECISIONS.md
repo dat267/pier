@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D648)
+# Deliberate divergences from pi (D1–D649)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12634,3 +12634,41 @@ Those three rows in the table are the reference's own URLs, captured by driving
 source.
 
 Test: `TestVertexRequestURLLayout`.
+
+### D649
+
+**A token response's `expires_in` is a JSON number, so a fractional lifetime must decode.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/ai/src/auth/oauth/anthropic.ts`:123-136,
+`packages/ai/src/auth/oauth/radius.ts`:121-131 (and `github-copilot.ts`, which the port
+already handled).
+
+Every OAuth token response is typed `{ ..., expires_in: number }` and turned into an
+expiry with `Date.now() + expires_in * 1000 - skew`, so a fractional lifetime is valid
+and exact there. Three Go decoders declared the field `int64`, which makes
+`encoding/json` reject the entire document:
+
+- `ExchangeAnthropicAuthorizationCode` reported
+  `Token exchange returned invalid JSON. ... cannot unmarshal number 3600.5 into ...
+  expires_in of type int64` for a successful exchange, discarding an access and refresh
+  token the server had just issued;
+- `RefreshAnthropicToken` failed the same way, so a credential whose token endpoint
+  reports a fraction could never be refreshed;
+- `RequestRadiusOAuthToken` returned the raw unmarshal error.
+
+`cacheVertexToken` had the same `int64` field. It reads the ADC and metadata-server
+documents, where Google reports whole seconds, but a proxy in front of them need not,
+and a fraction there discarded a working token.
+
+Each field is `float64` now and reaches `oauthExpiryFromLifetime`, which already took a
+float; the Vertex cache truncates through `jsnum.ToInt64` like the rest of the port.
+Whole-second responses round-trip unchanged.
+
+Probed and matching, so unchanged: `ParseAuthorizationInput` for Anthropic and OpenRouter
+(34 and 37 inputs; the only differences are an empty string versus absent, which both
+profiles treat as "missing code"), `parseOpenRouterImagesUsage` across 12 usage shapes,
+and the loopback callback servers, which stayed race-free under 16 concurrent callbacks
+plus 4 concurrent cancels with `-race -count=3`.
+
+Tests: `TestOAuthTokenResponsesAcceptAFractionalExpiresIn`,
+`TestRadiusTokenAcceptsAFractionalExpiresIn`.

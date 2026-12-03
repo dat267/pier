@@ -21,6 +21,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dat267/pier/internal/jsnum"
+
 	"github.com/dat267/pier/internal/boundedio"
 )
 
@@ -471,9 +473,12 @@ func metadataAccessToken(ctx ctxpkg.Context, env ProviderEnv) (string, error) {
 // expires_in counts as an hour), and returns it. A response without a token
 // fails with missingTokenMessage.
 func cacheVertexToken(raw []byte, cacheKey, fingerprint, missingTokenMessage string) (string, error) {
+	// expires_in is a JSON number, so a fractional lifetime decodes instead of
+	// failing the whole document (the ADC metadata server reports whole seconds,
+	// but a proxy in front of it need not).
 	var payload struct {
-		AccessToken string `json:"access_token"`
-		ExpiresIn   int64  `json:"expires_in"`
+		AccessToken string  `json:"access_token"`
+		ExpiresIn   float64 `json:"expires_in"`
 	}
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return "", err
@@ -481,7 +486,7 @@ func cacheVertexToken(raw []byte, cacheKey, fingerprint, missingTokenMessage str
 	if payload.AccessToken == "" {
 		return "", errors.New(missingTokenMessage)
 	}
-	expiresIn := payload.ExpiresIn
+	expiresIn := jsnum.ToInt64(payload.ExpiresIn)
 	if expiresIn <= 0 {
 		expiresIn = 3600
 	}

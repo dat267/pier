@@ -291,10 +291,14 @@ func ExchangeAnthropicAuthorizationCode(ctx context.Context, code, state, verifi
 			"Token exchange request failed. url=%s; redirect_uri=%s; response_type=authorization_code; details=%s",
 			anthropicTokenURL(), redirectURI, FormatOAuthErrorDetails(err))
 	}
+	// expires_in is a JSON number upstream (auth/oauth/anthropic.ts:123), not an
+	// integer, so a fractional lifetime must survive the decode: an int64 field
+	// made encoding/json reject the whole document and discard a token the server
+	// had issued. jsnum.ToInt keeps the reference's truncation toward zero.
 	var tokenData struct {
-		AccessToken  string `json:"access_token"`
-		RefreshToken string `json:"refresh_token"`
-		ExpiresIn    int64  `json:"expires_in"`
+		AccessToken  string  `json:"access_token"`
+		RefreshToken string  `json:"refresh_token"`
+		ExpiresIn    float64 `json:"expires_in"`
 	}
 	if err := json.Unmarshal([]byte(responseBody), &tokenData); err != nil {
 		return nil, fmt.Errorf("Token exchange returned invalid JSON. url=%s; body=%s; details=%s",
@@ -303,7 +307,7 @@ func ExchangeAnthropicAuthorizationCode(ctx context.Context, code, state, verifi
 	return &OAuthCredential{
 		Refresh: tokenData.RefreshToken,
 		Access:  tokenData.AccessToken,
-		Expires: oauthExpiryFromLifetime(float64(tokenData.ExpiresIn), 5*60*1000)}, nil
+		Expires: oauthExpiryFromLifetime(tokenData.ExpiresIn, 5*60*1000)}, nil
 }
 
 // RefreshAnthropicToken refreshes an Anthropic OAuth credential (upstream
@@ -319,10 +323,10 @@ func RefreshAnthropicToken(ctx context.Context, refreshToken string) (*OAuthCred
 			anthropicTokenURL(), FormatOAuthErrorDetails(err))
 	}
 	var data struct {
-		AccessToken  string `json:"access_token"`
-		RefreshToken string `json:"refresh_token"`
-		ExpiresIn    int64  `json:"expires_in"`
-		Scope        string `json:"scope"`
+		AccessToken  string  `json:"access_token"`
+		RefreshToken string  `json:"refresh_token"`
+		ExpiresIn    float64 `json:"expires_in"`
+		Scope        string  `json:"scope"`
 	}
 	if err := json.Unmarshal([]byte(responseBody), &data); err != nil {
 		return nil, fmt.Errorf("Anthropic token refresh returned invalid JSON. url=%s; body=%s; details=%s",
@@ -331,7 +335,7 @@ func RefreshAnthropicToken(ctx context.Context, refreshToken string) (*OAuthCred
 	return &OAuthCredential{
 		Refresh: data.RefreshToken,
 		Access:  data.AccessToken,
-		Expires: oauthExpiryFromLifetime(float64(data.ExpiresIn), 5*60*1000)}, nil
+		Expires: oauthExpiryFromLifetime(data.ExpiresIn, 5*60*1000)}, nil
 }
 
 // AnthropicAuthorizeURL builds the authorize URL for a PKCE challenge

@@ -187,10 +187,10 @@ func RequestRadiusOAuthToken(ctx context.Context, gateway string, fields map[str
 		return nil, err
 	}
 	var payload struct {
-		AccessToken  string `json:"access_token"`
-		RefreshToken string `json:"refresh_token"`
-		ExpiresIn    int64  `json:"expires_in"`
-		Scope        string `json:"scope"`
+		AccessToken  string  `json:"access_token"`
+		RefreshToken string  `json:"refresh_token"`
+		ExpiresIn    float64 `json:"expires_in"`
+		Scope        string  `json:"scope"`
 	}
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return nil, err
@@ -202,7 +202,7 @@ func RequestRadiusOAuthToken(ctx context.Context, gateway string, fields map[str
 	return &OAuthCredential{
 		Access:  payload.AccessToken,
 		Refresh: payload.RefreshToken,
-		Expires: oauthExpiryFromLifetime(float64(payload.ExpiresIn), float64(radiusTokenSkewMS)),
+		Expires: oauthExpiryFromLifetime(payload.ExpiresIn, float64(radiusTokenSkewMS)),
 		Extra:   extra}, nil
 }
 

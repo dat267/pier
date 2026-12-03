@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Reference: pi v1.5.2 (b4afdddf) auth/oauth/anthropic.ts. `anthropicOAuth.login`
@@ -208,5 +209,70 @@ func TestAnthropicCallbackServerAcceptsOnlyGetAndHandlesOnce(t *testing.T) {
 	}
 	if value, ok := settled(); ok {
 		t.Fatalf("a repeated callback settled the wait again with %+v", value)
+	}
+}
+
+// pi v1.7.0 (fb0fe823) declares every OAuth token response as
+// `{ ..., expires_in: number }` and computes
+// `expires: Date.now() + expires_in * 1000 - skew` (auth/oauth/anthropic.ts:123-136,
+// auth/oauth/radius.ts:121-131). `expires_in` is a JSON number, not an integer: a
+// service that reports a fractional lifetime is valid there and yields the exact
+// product. The port decoded it into `int64`, so encoding/json rejected the whole
+// document and a successful exchange was reported as invalid JSON, discarding a
+// token the server had just issued.
+func TestOAuthTokenResponsesAcceptAFractionalExpiresIn(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(writer, `{"access_token":"at","refresh_token":"rt","expires_in":3600.5}`)
+	}))
+	defer server.Close()
+
+	previous := anthropicTokenURLValue
+	anthropicTokenURLValue = server.URL
+	defer func() { anthropicTokenURLValue = previous }()
+
+	before := time.Now().UnixMilli()
+	credential, err := ExchangeAnthropicAuthorizationCode(context.Background(), "code", "state", "verifier", "redirect")
+	if err != nil {
+		t.Fatalf("exchange: %v", err)
+	}
+	if credential.Access != "at" || credential.Refresh != "rt" {
+		t.Fatalf("credential = %+v", credential)
+	}
+	// The reference keeps the fraction: now + 3600500 - 300000.
+	want := before + 3600_500 - 300_000
+	if delta := credential.Expires - want; delta < -5_000 || delta > 5_000 {
+		t.Fatalf("expires = %d, want about %d (delta %d)", credential.Expires, want, delta)
+	}
+
+	refreshed, err := RefreshAnthropicToken(context.Background(), "rt")
+	if err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	if refreshed.Access != "at" {
+		t.Fatalf("refreshed = %+v", refreshed)
+	}
+}
+
+// Radius shares the shape (auth/oauth/radius.ts:121-131), so its token request is
+// covered by the same regression.
+func TestRadiusTokenAcceptsAFractionalExpiresIn(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(writer, `{"access_token":"at","refresh_token":"rt","expires_in":600.5,"scope":"s"}`)
+	}))
+	defer server.Close()
+
+	before := time.Now().UnixMilli()
+	credential, err := RequestRadiusOAuthToken(context.Background(), server.URL, map[string]string{"grant_type": "refresh_token"})
+	if err != nil {
+		t.Fatalf("radius token: %v", err)
+	}
+	if credential.Access != "at" || credential.Refresh != "rt" {
+		t.Fatalf("credential = %+v", credential)
+	}
+	want := before + 600_500 - radiusTokenSkewMS
+	if delta := credential.Expires - want; delta < -5_000 || delta > 5_000 {
+		t.Fatalf("expires = %d, want about %d (delta %d)", credential.Expires, want, delta)
 	}
 }
