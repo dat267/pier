@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -514,14 +515,17 @@ func ResolveBedrockRegion(model *Model, options *BedrockOptions, configuredRegio
 }
 
 // bedrockARNRegion extracts the region from an inference-profile ARN.
+// bedrockARNRegionPattern is the reference's inference-profile ARN match
+// (bedrock-converse-stream.ts:213): the partition suffix is [a-z0-9-]+, and the
+// region is a whole [a-z0-9-]+ run that the next ":" must follow.
+var bedrockARNRegionPattern = regexp.MustCompile(`^arn:aws(?:-[a-z0-9-]+)?:bedrock:([a-z0-9-]+):`)
+
+// bedrockARNRegion extracts the region from an inference-profile ARN, or "" when
+// the id is not one.
 func bedrockARNRegion(modelID string) string {
-	if !strings.HasPrefix(modelID, "arn:aws") {
+	match := bedrockARNRegionPattern.FindStringSubmatch(modelID)
+	if match == nil {
 		return ""
 	}
-	parts := strings.Split(modelID, ":")
-	// arn:aws[-partition]:bedrock:REGION:...
-	if len(parts) < 4 || parts[2] != "bedrock" {
-		return ""
-	}
-	return parts[3]
+	return match[1]
 }

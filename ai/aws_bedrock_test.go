@@ -606,3 +606,55 @@ func TestSigV4CanonicalPathIsDoubleEncoded(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.7.0 (fb0fe823) api/bedrock-converse-stream.ts:213 extracts the region
+// with
+//
+//	const arnRegionMatch = model.id.match(/^arn:aws(?:-[a-z0-9-]+)?:bedrock:([a-z0-9-]+):/);
+//
+// so the match is anchored, the partition suffix must be [a-z0-9-]+, and the
+// region must be a whole [a-z0-9-]+ run followed by a colon. Splitting the ARN
+// on ":" and taking part 3 accepted a truncated ARN, an uppercase region and a
+// region containing characters AWS never allows, so a model id like
+// "arn:aws:bedrock:us.east:1:x" pinned config.region to "us.east".
+func TestBedrockARNRegionFollowsTheReferencePattern(t *testing.T) {
+	tests := []struct {
+		modelID string
+		want    string
+	}{
+		// A whole ARN with a region.
+		{"arn:aws:bedrock:us-east-1:123456789012:inference-profile/x", "us-east-1"},
+		{"arn:aws-cn:bedrock:cn-north-1:1:x", "cn-north-1"},
+		{"arn:aws-us-gov:bedrock:us-gov-west-1:1:x", "us-gov-west-1"},
+		{"arn:aws:bedrock:1:1:x", "1"},
+		{"arn:aws:bedrock:---:1:x", "---"},
+		// The region run must be followed by a colon.
+		{"arn:aws:bedrock:us-east-1", ""},
+		{"arn:aws:bedrock:us-east-1:", "us-east-1"},
+		// Only [a-z0-9-] characters.
+		{"arn:aws:bedrock:US-EAST-1:1:x", ""},
+		{"arn:aws:bedrock:us_east_1:1:x", ""},
+		{"arn:aws:bedrock:us.east:1:x", ""},
+		{"arn:aws:bedrock:us-east-1 extra:1:x", ""},
+		{"arn:aws:bedrock::1:x", ""},
+		// The partition suffix is [a-z0-9-]+, lowercase, and optional.
+		{"arn:aws:bedrock:us-east-1:1:x", "us-east-1"},
+		{"arn:awsx:bedrock:us-east-1:1:x", ""},
+		{"arn:aws-US:bedrock:us-east-1:1:x", ""},
+		// Not a bedrock ARN, or not an ARN at all.
+		{"arn:aws:s3:us-west-2:1:x", ""},
+		{"ARN:AWS:BEDROCK:US-EAST-1:1:x", ""},
+		{"arn:aws:bedrock", ""},
+		{"anthropic.claude-sonnet-4-5-v1:0", ""},
+	}
+	for _, test := range tests {
+		if got := bedrockARNRegion(test.modelID); got != test.want {
+			t.Errorf("bedrockARNRegion(%q) = %q, want %q", test.modelID, got, test.want)
+		}
+	}
+	// The resolved region reaches the config path the same way.
+	arnModel := &Model{ID: "arn:aws:bedrock:us.east:1:x"}
+	if region := ResolveBedrockRegion(arnModel, nil, "eu-west-1", "", true, false); region != "eu-west-1" {
+		t.Errorf("region = %q, want the configured region when the ARN region is invalid", region)
+	}
+}

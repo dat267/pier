@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D646)
+# Deliberate divergences from pi (D1–D647)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12556,3 +12556,45 @@ the response, and a cancel between fetches makes every later fetch an error), th
 
 Tests: `TestFauxStreamRecoversAThrowingCallback`,
 `TestFauxDeferredConcurrentFetchesResolveOnce`.
+
+### D647
+
+**A Bedrock inference-profile ARN's region is recognised by the reference's pattern, not by splitting on colons.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/ai/src/api/bedrock-converse-stream.ts`:213:
+
+```ts
+const arnRegionMatch = model.id.match(/^arn:aws(?:-[a-z0-9-]+)?:bedrock:([a-z0-9-]+):/);
+```
+
+The port split the id on `:` and took part 3 whenever part 2 was `bedrock`, which
+accepts far more than the reference. It also wins over the configured region and the
+profile, so a bad match pinned `config.region`:
+
+- a truncated id with no colon after the region (`arn:aws:bedrock:us-east-1`)
+  matched, where the reference's `:` after the region is required;
+- the region was not restricted to `[a-z0-9-]+`, so `arn:aws:bedrock:us_east_1:1:x`,
+  `arn:aws:bedrock:us.east:1:x` and `arn:aws:bedrock:us-east-1 extra:1:x` each
+  produced a region AWS never accepts, and `arn:aws:bedrock:US-EAST-1:1:x` kept its
+  uppercase form (the reference matches nothing, so the configured region applies);
+- the partition suffix was not checked at all, so `arn:awsx:bedrock:us-east-1:1:x`
+  and `arn:aws-US:bedrock:us-east-1:1:x` matched (the reference needs
+  `-[a-z0-9-]+`, lowercase).
+
+`bedrockARNRegion` now uses the reference's pattern verbatim and returns the first
+capture group. The greedy partition group reproduces the reference's backtracking,
+so `arn:aws-a:bedrock:bedrock:us-east-1:1:x` reads its region as `bedrock` and
+`arn:aws--:bedrock:us-east-1:1:x` as `us-east-1`, as the regex does.
+
+Probed and matching, so unchanged: `getStandardBedrockEndpointRegion` (15 hosts
+including FIPS, `.com.cn`, an uppercase host, a trailing dot, a port, a path and
+`.amazonaws.com.evil.com`), `mapStopReason` against the SDK's `StopReason` enum,
+`isReservedHeader` (`x-amz-` prefix plus `authorization`/`host`, case-insensitive),
+`getConfiguredBedrockRegion`'s `region || AWS_REGION || AWS_DEFAULT_REGION` order,
+`shouldUseExplicitBedrockEndpoint` and the `getProviderEnvValue` precedence. One
+apparent gap is not one: `appendBedrockFailureDiagnostic` takes its fallback already
+normalised because the reference's only call site normalises first (`:341`), so
+pier's normalisation inside the callee has the same effect and the existing
+over-long-id assertion is correct.
+
+Test: `TestBedrockARNRegionFollowsTheReferencePattern`.
