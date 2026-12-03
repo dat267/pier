@@ -7232,116 +7232,47 @@ reordered message as changed.
 
 `Test:` `TestAnthropicMessageThreadsPrefixHashNormalization`.
 
-### D460
+### D460/D461/D462/D463/D464
 
-**An authorization server's text is sanitized before the login paths print it.**
+**A diagnostic that carries text pier did not write is sanitized before it is printed.**
 
-`Reference:` `packages/coding-agent/src/cli/auth-login.ts` and
-`modes/interactive/components/login-dialog.ts`, pi v1.5.2 (b4afdddf). Both print
-the device flow's `user_code`, the authorization URL's `instructions`, and an
-info event's `message` and link labels exactly as the server sent them, so a
-provider that returns `ESC]0;title BEL` in any of them reaches the terminal and
-can retitle the window, emit an OSC 8 hyperlink over its own text, or erase the
-screen during sign-in.
+Reference: pi v1.5.2 (b4afdddf). Every one of these paths prints a string from
+outside the program to a terminal that is only showing a diagnostic:
+`cli/auth-login.ts` and `components/login-dialog.ts` print the device flow's
+`user_code`, the authorization URL's `instructions`, and an info event's `message`
+and link labels exactly as the server sent them; `cli/auth-logout.ts` lists the
+stored provider ids from `auth.json` verbatim when the named provider has no
+credential; `cli/list-models.ts` prints the `provider` and `model` columns as they
+arrive from configuration; `modes/print-mode.ts` writes the request's failure
+message to stderr, and that message carries the provider's HTTP body verbatim (up
+to the truncation cap); and `cli/` reporting with `core/mcp/config.ts` prints
+warnings and errors before any renderer runs, where an invalid MCP server name
+keeps its own bytes (`coding.validateMcpServerConfig` quotes it raw).
 
-The port passes those four strings through `tui.SanitizeUntrustedText`, the
-helper every other remote string already uses (D342, D458): escape sequences and
-C0 controls are dropped while newlines and tabs survive, so a multi-line
-instruction keeps its layout. URLs keep their own path (`DisplayURL` normalizes
-web URLs and replaces control runs in the rest), and the dialog's own styling
-and OSC 8 links are unchanged. A legitimate user code, instruction or message
-carries no control characters, so ordinary sign-in output is unchanged.
+Any of those can carry `ESC]0;title BEL` or `ESC[2J`, so a provider, a catalog
+entry, a repository's `.pi/mcp.json` or a shared session file can retitle the
+window, emit an OSC 8 hyperlink over its own text, or erase the screen while the
+user is signing in, asking which credentials exist, listing models, or reading an
+error.
 
-The sign-in URL block (`components/auth-url.ts`) shows the server's URL as both
-the link target and its label; pier sanitizes it and frames it through
-`webLink` (`coding/interactive/weblink.go`), which falls back to plain text
-when the value is not a web URL,
-so a control character cannot end the hyperlink early.
+The port runs the message through `tui.SanitizeUntrustedText` (D342, D422) at each
+seam. `FormatCLIDiagnostic`, `FormatCLIError` and `FormatCLIWarning` in
+`coding/clidiagnostics.go` are the single CLI choke point, because every CLI line
+goes through one of them, and pier's own messages carry no controls to change.
+For `--list-models` the column widths are measured on the sanitized text so they
+stay aligned, while sorting and filtering still use the raw values so the order
+matches upstream. stderr is a diagnostic channel; stdout carries the model's
+answer and stays raw, because it is data that users pipe into other programs.
+`--json` mode is unchanged: encoding already escapes the controls. Ids and
+messages without control characters render unchanged.
 
-The renderer's own framing is the last line of defence: `tui.Hyperlink` drops
-control characters from the target it is given, because an OSC 8 body ends at ST
-or BEL and a target that a caller did not write would otherwise end the link
-early. An ordinary target, including an empty one, is emitted unchanged.
-
-`Test:` `TestAuthLoginNotifyDropsProviderTerminalControl`,
+Tests: `TestAuthLoginNotifyDropsProviderTerminalControl`,
 `TestLoginDialogDropsProviderTerminalControl`,
-`TestStoredSessionTextRendersOnlyThemeEscapes/auth_url`,
-`TestHyperlinkKeepsControlCharactersOutOfTheFraming`.
-
-### D461
-
-**A stored provider id is sanitized before the logout listing prints it.**
-
-`Reference:` `packages/coding-agent/src/cli/auth-logout.ts`, pi v1.5.2
-(b4afdddf). When the named provider has no stored credential, it lists the
-stored ones as they are in `auth.json`. A provider id comes from provider
-configuration (a `models.json` entry or a pi.dev catalog entry), so an id
-carrying `ESC]0;title BEL` retitles the terminal while the user is only asking
-which credentials exist.
-
-The port passes each id through `tui.SanitizeUntrustedText` (D342, D460) before
-joining the list. Ordinary ids have no control character, so the listing is
-unchanged, and the user's own typed provider name in the same message was
-already sanitized.
-
-`Test:` `TestAuthLogoutSanitizesStoredProviderIDs`, `TestAuthLogoutSanitizesProviderName`.
-
-### D462
-
-**The model list sanitizes a provider or model id before printing it.**
-
-`Reference:` `packages/coding-agent/src/cli/list-models.ts`, pi v1.5.2
-(b4afdddf). The table prints `provider` and `model` as they arrive from provider
-configuration, which pier reads from `models.json` and the pi.dev catalog, so a
-id carrying `ESC]0;title BEL` or `ESC[2J` reaches the user's terminal when they
-run `--list-models`.
-
-The port passes both columns through `tui.SanitizeUntrustedText` (D342, D461)
-when it builds each row, so the column widths are measured on the sanitized
-text and stay aligned. Sorting and filtering still use the raw values, so the
-order matches upstream. Ids without control characters render unchanged.
-
-`Test:` `TestListModelsTextSanitizesCatalogIdentifiers`.
-
-### D463
-
-**Print mode sanitizes a failed request's message before printing it.**
-
-`Reference:` `packages/coding-agent/src/modes/print-mode.ts`, pi v1.5.2
-(b4afdddf). Text mode writes the request's failure message to stderr, and that
-message carries the provider's HTTP body verbatim (up to the truncation cap).
-A body containing `ESC]0;title BEL` or `ESC[2J` therefore reaches a terminal
-that is only showing a diagnostic.
-
-The port sanitizes the message with `tui.SanitizeUntrustedText` (D342, D462) on
-the two stderr paths that can carry provider text: the run failure and the
-assistant's error message. stderr is a diagnostic channel; stdout carries the
-model's answer and stays raw, because it is data that users pipe into other
-programs. `--json` mode is unchanged: encoding already escapes the controls.
-
-`Test:` `TestPrintModeProviderErrorKeepsTerminalControlsOut`.
-
-### D464
-
-**A CLI diagnostic sanitizes its message before printing it.**
-
-`Reference:` `packages/coding-agent/src/cli/` reporting and
-`packages/coding-agent/src/core/mcp/config.ts`, pi v1.5.2 (b4afdddf). The CLI
-prints warnings and errors to stderr before any renderer runs, and some of those
-messages carry text pier did not write: a provider's HTTP body, or a project
-`.pi/mcp.json` entry. An invalid MCP server name keeps its own bytes in the
-validation message (`coding.validateMcpServerConfig` quotes it raw), so a
-repository can put `ESC]0;title BEL` on the user's terminal through a warning.
-
-`FormatCLIDiagnostic`, `FormatCLIError` and `FormatCLIWarning` in
-`coding/clidiagnostics.go` run the message through `tui.SanitizeUntrustedText`
-(D342, D463) before adding the colors. Every CLI line goes through one of those
-three functions, so this is the single seam; pier's own messages carry no control
-character and render unchanged. The warning matters for the same reason: the
-resume warning prints a session file's stored cwd, which upstream writes raw
-through `chalk.yellow`, so a crafted session file could retitle the terminal.
-
-Tests: `TestMCPConfigErrorsKeepTerminalControlsOutOfStderr`,
+`TestHyperlinkKeepsControlCharactersOutOfTheFraming`,
+`TestAuthLogoutSanitizesStoredProviderIDs`, `TestAuthLogoutSanitizesProviderName`,
+`TestListModelsTextSanitizesCatalogIdentifiers`,
+`TestPrintModeProviderErrorKeepsTerminalControlsOut`,
+`TestMCPConfigErrorsKeepTerminalControlsOutOfStderr`, and
 `TestFormatCLIWarningSanitizesTerminalControls`.
 
 ### D465
