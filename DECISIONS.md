@@ -8403,9 +8403,9 @@ Each reader now copies the entry shells (and, for the tree, the label maps) unde
 
 `TestGetEntriesDoesNotHoldTheManagerLockWhileHydrating` pins it with a controlled handshake: it holds the payload reader so the hydration pass cannot finish, then requires another goroutine to take the manager lock and a per-frame read to return while the snapshot is still blocked. Before the change the lock was never released and the test failed with "the snapshot held the manager lock while it was blocked hydrating".
 
-### D503
+### D503/D504
 
-**An over-wide rendered line is reported, not thrown.**
+**A renderer or editor failure is reported to its caller, not thrown through the owner loop.**
 
 `tui-main-screen.ts` writes the crash log, stops the screen and
 `throw new Error(errorMsg)` out of the render path. A Go renderer cannot throw
@@ -8417,26 +8417,20 @@ that to `lifecycle.UncaughtCrash`, which is the handler the reference's
 `uncaughtException` path also ends in. The crash log text and location are
 unchanged.
 
-The divergence was already in the code and in the file's header comment, but no
-D-row recorded it and no test covered the path.
-
-Test: `TestMainScreenReportsAnOverwideLineInsteadOfThrowing`.
-
-### D504
-
-**A deleted external-editor prompt file is a failed result, not a throw.**
-
-Reference: pi v1.6.0 `packages/coding-agent/src/modes/interactive/external-editor.ts`
-reads the temp file with `stripBom(readFileSync(filePath, "utf-8"))`; the `finally`
-only removes the directory, so an editor that deletes the prompt file makes the
-synchronous read throw out of `editInExternalEditor`. The Go port returns a failed
-result whose message is `Failed to read the edited prompt: …` instead of panicking
+The same rule covers the external editor. pi v1.6.0
+`packages/coding-agent/src/modes/interactive/external-editor.ts` reads the temp
+file with `stripBom(readFileSync(filePath, "utf-8"))`; the `finally` only removes
+the directory, so an editor that deletes the prompt file makes the synchronous
+read throw out of `editInExternalEditor`. The Go port returns a failed result
+whose message is `Failed to read the edited prompt: …` instead of panicking
 through its caller, which is the same contract as its other failure branches
 (launch failure, non-zero exit).
 
-The file's header comment recorded the difference; no D-row and no test did.
+Both divergences were already in the code and in each file's header comment, but
+no D-row recorded them and no test covered either path.
 
-Test: `TestExternalEditorReportsADeletedPromptFile`.
+Tests: `TestMainScreenReportsAnOverwideLineInsteadOfThrowing`,
+`TestExternalEditorReportsADeletedPromptFile`.
 
 ### D505
 
