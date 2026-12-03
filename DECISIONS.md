@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D657)
+# Deliberate divergences from pi (D1–D658)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12495,3 +12495,21 @@ by both the executor and the bash tool) and exports
 sweep it. `TrackedShellChildCount` is the diagnostics and test helper.
 
 Tests: `TestKillTrackedShellChildrenSweepsARunningShell`.
+
+### D658
+
+**A rejected detached slot still applies the settings the reload committed.**
+
+`/reload` reloads settings, keybindings and implicit project trust on the loop,
+then asks for a detached slot for the MCP rebuild. `ReloadNow` writes those
+changes to disk and into the live managers, so a rejected admission cannot roll
+them back; the reference applies the reloaded settings on the same synchronous
+path that reloads them, and only defers the extension/MCP half.
+
+The port used to restore the editor and warn without reapplying, so the session
+behaved per the new settings while the transcript, theme, output padding and
+autocomplete kept the old ones until the next reload. The rejection path now
+calls `ApplyReloadedSettings` before restoring, which is the state the reload
+already committed.
+
+Test: `TestReloadAppliesCommittedSettingsWhenDetachedWorkIsRejected`.

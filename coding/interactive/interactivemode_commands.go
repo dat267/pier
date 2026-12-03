@@ -501,6 +501,13 @@ func (w *CommandWiring) HandleReloadCommand() {
 			deliver(manager, built, connectionErrors)
 		})
 		if !accepted {
+			// ReloadNow already committed the settings, keybindings and implicit
+			// project trust to disk, and a rejected admission cannot roll that
+			// back. Apply them anyway, or the UI keeps the old theme, padding and
+			// autocomplete while the session behaves per the new file (D658).
+			if w.ApplyReloadedSettings != nil {
+				w.ApplyReloadedSettings()
+			}
 			restore()
 			w.showWarning("MCP servers were not reloaded: background work is busy.")
 		}

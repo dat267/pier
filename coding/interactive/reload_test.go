@@ -3,6 +3,7 @@ package interactive
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -211,4 +212,42 @@ func TestReloadMCPBuildsOffLoopAndAppliesOnTheLoop(t *testing.T) {
 		app.ui.RenderNow(true)
 		return app.mcpManager != nil && app.mcpManager == built
 	}, 5*time.Second)
+}
+
+// TestReloadAppliesCommittedSettingsWhenDetachedWorkIsRejected covers the
+// admission seam: ReloadNow reloads settings, keybindings and implicit project
+// trust on the loop before the MCP rebuild asks for a detached slot. When that
+// slot is busy the reload stops, but the settings it already committed cannot be
+// rolled back, so the UI must reapply them or it keeps the old theme, padding,
+// autocomplete and chat while the session already behaves per the new file.
+//
+// D658: the rejection applies the committed settings instead of leaving the UI
+// stale. Reference: pi v1.7.0 (fb0fe823) modes/interactive/interactive-mode.ts
+// handleReloadCommand applies the reloaded settings on the same synchronous path
+// that reloads them; only the MCP half is deferred.
+func TestReloadAppliesCommittedSettingsWhenDetachedWorkIsRejected(t *testing.T) {
+	wiring, _ := newReloadTestWiring(t)
+	var order []string
+	wiring.ReloadNow = func() (string, bool, error) {
+		order = append(order, "reload")
+		return "", false, nil
+	}
+	wiring.ReloadMCP = func() ReloadMCPPlan {
+		return ReloadMCPPlan{Build: func(context.Context) (*coding.McpManager, []string) {
+			return nil, nil
+		}}
+	}
+	wiring.RunDetached = func(func()) bool { return false }
+	wiring.ApplyReloadedSettings = func() { order = append(order, "apply") }
+	wiring.ShowWarning = func(message string) { order = append(order, "warn") }
+	// newReloadTestWiring wires no theme; ApplyReloadedSettings is the only app
+	// state the rejection path has to touch here.
+	wiring.HandleReloadCommand()
+
+	if len(order) < 2 || order[0] != "reload" {
+		t.Fatalf("order = %v, want the reload first", order)
+	}
+	if !slices.Contains(order, "apply") {
+		t.Fatalf("the committed settings were never applied to the UI: %v", order)
+	}
 }
