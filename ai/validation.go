@@ -1,8 +1,11 @@
 package ai
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"math"
 	"math/big"
 	"regexp"
@@ -70,53 +73,85 @@ func (o *schemaObject) delete(key string) {
 }
 
 // decodeSchemaValue decodes JSON preserving object key order.
+//
+// A schema can come from a provider, an MCP server or a stored session, so
+// malformed bytes are untrusted input: they decode to the zero value rather than
+// panicking or looping. The reference parses the same text with JSON.parse, which
+// throws a catchable SyntaxError, so this is a reject, not a crash (D661).
 func decodeSchemaValue(data []byte) *schemaValue {
-	dec := json.NewDecoder(strings.NewReader(string(data)))
+	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
 	tok, err := dec.Token()
 	if err != nil {
 		return &schemaValue{}
 	}
-	return decodeTokenValue(dec, tok)
+	value, err := decodeTokenValue(dec, tok)
+	if err != nil {
+		return &schemaValue{}
+	}
+	// JSON.parse rejects trailing data after the value; so does this decoder,
+	// which otherwise accepted `{}}` (D661).
+	if _, err := dec.Token(); err != io.EOF {
+		return &schemaValue{}
+	}
+	return value
 }
 
-func decodeTokenValue(dec *json.Decoder, tok json.Token) *schemaValue {
+// decodeTokenValue reads one value. It reports an error for malformed input
+// instead of asserting a token type or looping on a failed decode: the object
+// loop consumed a broken member forever (`[1,2` never ended) and the key
+// assertion panicked on the EOF token (`{"a":1,}`).
+func decodeTokenValue(dec *json.Decoder, tok json.Token) (*schemaValue, error) {
 	switch t := tok.(type) {
 	case nil:
-		return &schemaValue{Null: true}
+		return &schemaValue{Null: true}, nil
 	case bool:
-		return &schemaValue{Bool: t, IsBool: true}
+		return &schemaValue{Bool: t, IsBool: true}, nil
 	case json.Number:
 		f, _ := t.Float64()
-		return &schemaValue{Number: f, IsNumber: true}
+		return &schemaValue{Number: f, IsNumber: true}, nil
 	case string:
-		return &schemaValue{String: t, IsString: true}
+		return &schemaValue{String: t, IsString: true}, nil
 	case json.Delim:
 		switch t {
 		case '{':
 			out := &schemaValue{Object: &schemaObject{values: map[string]*schemaValue{}}}
 			for dec.More() {
-				keyTok, _ := dec.Token()
-				key := keyTok.(string)
+				keyTok, err := dec.Token()
+				if err != nil {
+					return nil, err
+				}
+				key, ok := keyTok.(string)
+				if !ok {
+					return nil, errors.New("object key is not a string")
+				}
 				var raw json.RawMessage
-				_ = dec.Decode(&raw)
+				if err := dec.Decode(&raw); err != nil {
+					return nil, err
+				}
 				inner := decodeSchemaValue(raw)
 				out.Object.set(key, inner)
 			}
-			_, _ = dec.Token() // }
-			return out
+			if _, err := dec.Token(); err != nil { // }
+				return nil, err
+			}
+			return out, nil
 		case '[':
 			out := &schemaValue{IsArray: true}
 			for dec.More() {
 				var raw json.RawMessage
-				_ = dec.Decode(&raw)
+				if err := dec.Decode(&raw); err != nil {
+					return nil, err
+				}
 				out.Array = append(out.Array, decodeSchemaValue(raw))
 			}
-			_, _ = dec.Token() // ]
-			return out
+			if _, err := dec.Token(); err != nil { // ]
+				return nil, err
+			}
+			return out, nil
 		}
 	}
-	return &schemaValue{}
+	return &schemaValue{}, nil
 }
 
 // encodeSchemaValue re-encodes preserving key order.

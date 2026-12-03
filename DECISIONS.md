@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D660)
+# Deliberate divergences from pi (D1–D661)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -12554,3 +12554,29 @@ for `type`, and reports the reference's message. A genuine `""` member is still
 valid.
 
 Test: `TestStrictSchemaRejectsANonStringRequiredMember`.
+
+### D661
+
+**A malformed schema is rejected, not a panic and not a hang.**
+
+Reference: pi v1.5.2 (b4afdddf)
+`packages/ai/src/utils/validation.ts` `validateToolArguments` parses the arguments
+and the schema with `JSON.parse`, which throws a catchable `SyntaxError` for
+malformed text. The failure is a validation error either way.
+
+Pier's `decodeSchemaValue` asserted the object key token without checking it and
+kept looping after a failed `Decode`: `{"a":1,}` panicked with "interface
+conversion: json.Token is nil, not string", and `[1,2` never returned, spinning
+the calling goroutine forever. It also accepted trailing data, so `{}}` parsed as
+`{}`. `decodeTokenValue` now returns an error and the outer loop stops on it,
+the closing delimiter and EOF are required, and the caller maps a failure to the
+zero value, which the existing "A schema must be an object or a boolean" check
+reports.
+
+Today's callers prepare their schemas through `JSON.parse`-equivalent paths
+(`mcpToolParameters` re-marshals, and `Finish` reports malformed model arguments
+through `ArgumentsError`), so this is a latent defect, not a live one. A panic
+or an unbounded loop is still the wrong failure for untrusted bytes, and D563 and
+D564 fixed the same class the same way: an error where the reference throws.
+
+Test: `TestValidateToolArgumentsRejectsMalformedSchemas`.

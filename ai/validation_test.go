@@ -592,3 +592,45 @@ func TestStrictSchemaMatchesThePin(t *testing.T) {
 		}
 	}
 }
+
+// D661: the tool-schema decoder must reject malformed JSON instead of panicking
+// or spinning. decodeSchemaValue type-asserted the object key token without
+// checking it and looped on dec.More() after a failed Decode, so a truncated
+// schema either panicked (`{"a":1,}` -> "interface conversion: json.Token is
+// nil, not string") or never returned (`[1,2` spun forever). A tool schema comes
+// from a provider, an MCP server or a stored session, and the reference rejects
+// the same bytes with a catchable SyntaxError (JSON.parse), so a parse failure
+// here is a validation error, not a crash or a hang.
+//
+// Reference: pi v1.5.2 (b4afdddf) packages/ai/src/utils/validation.ts
+// validateToolArguments, whose getValidator(...).parse runs after JSON.parse.
+func TestValidateToolArgumentsRejectsMalformedSchemas(t *testing.T) {
+	malformed := []string{
+		`{`, `{"a":1,}`, `{"a":}`, `{"a":tru}`, `[1,2`, `{"a":[1,2}`, `{"a"`, `{}}`,
+		`{"type":"object","properties":{"a":`, `{"type":"object"`, `[]`, `"s"`, `null`,
+	}
+	for _, schema := range malformed {
+		t.Run(schema, func(t *testing.T) {
+			// The call must return; a hang fails the subtest on the package timeout.
+			_, err := ValidateToolArguments(
+				Tool{Name: "t", Parameters: json.RawMessage(schema)},
+				ToolCall{Name: "t", Arguments: json.RawMessage(`{}`)})
+			if err == nil {
+				t.Fatalf("a malformed schema was accepted")
+			}
+		})
+	}
+}
+
+// A well-formed schema still validates, so the guard did not reject everything.
+func TestValidateToolArgumentsAcceptsAWellFormedSchema(t *testing.T) {
+	out, err := ValidateToolArguments(
+		Tool{Name: "t", Parameters: json.RawMessage(`{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]}`)},
+		ToolCall{Name: "t", Arguments: json.RawMessage(`{"a":"x"}`)})
+	if err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if string(out) != `{"a":"x"}` {
+		t.Fatalf("out = %s", out)
+	}
+}
