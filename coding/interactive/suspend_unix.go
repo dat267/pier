@@ -14,6 +14,14 @@ import (
 // resumed (upstream handleCtrlZ's SIGCONT handler). The process keeps a live
 // signal subscription while stopped, so fg resumes it and the UI repaints.
 func suspendProcess(ui tui.TUI) {
+	// D691: a backgrounded job must not die when Ctrl+C is aimed at it, so
+	// SIGINT is discarded until the process resumes (upstream's
+	// `process.on("SIGINT", ignoreSigint)`). The resumed handler and the error
+	// path both release it, so Ctrl+C works again after fg.
+	ignoreSigint := make(chan os.Signal, 1)
+	signal.Notify(ignoreSigint, syscall.SIGINT)
+	stopIgnoring := func() { signal.Stop(ignoreSigint) }
+
 	resumed := make(chan os.Signal, 1)
 	signal.Notify(resumed, syscall.SIGCONT)
 	done := make(chan struct{})
@@ -24,6 +32,7 @@ func suspendProcess(ui tui.TUI) {
 		case <-resumed:
 		}
 		signal.Stop(resumed)
+		stopIgnoring()
 		if ui != nil {
 			ui.Start()
 			ui.RequestRender(true)
@@ -36,6 +45,7 @@ func suspendProcess(ui tui.TUI) {
 		// listener; the waiter must be released the same way, or it blocks on a
 		// channel that will never receive once the subscription is stopped.
 		signal.Stop(resumed)
+		stopIgnoring()
 		close(done)
 	}
 }

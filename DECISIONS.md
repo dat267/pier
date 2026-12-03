@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D690)
+# Deliberate divergences from pi (D1–D691)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13350,3 +13350,21 @@ not call them, and adding them without a caller would be unverified.
 Test: `TestAnalysisFindsBlockingPaths` in `internal/uiblock/analysis_test.go`,
 whose `V2Surface.Invalidate` decodes with `jsonv2.Unmarshal` alone. Without the
 two entries the fixture reports 11 findings and the test wants 12.
+
+### D691
+
+**A suspended process ignores SIGINT until it resumes.**
+
+`handleCtrlZ` registers `process.on("SIGINT", ignoreSigint)` before sending
+SIGTSTP and removes it in both the SIGCONT handler and the catch
+(`modes/interactive/interactive-mode.ts:4727-4737`, v1.7.0 fb0fe823). A Ctrl+C
+aimed at a backgrounded job would otherwise terminate it: the whole process
+group receives SIGINT, and pier installs no SIGINT handler of its own, so the
+default action applied. `suspendProcess` now subscribes a sink to SIGINT for the
+duration of the suspension and releases it on resume and on the failed-suspend
+path, so Ctrl+C is discarded while stopped and works again after `fg`. Measured
+with a real child process in its own session: without the ignore, SIGINT while
+suspended ends it with `signal: interrupt`; with it, the process survives and
+exits 0.
+
+`Test: TestSuspendIgnoresSigintUntilResumed`
