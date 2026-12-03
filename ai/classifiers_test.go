@@ -362,3 +362,27 @@ func TestSystemOneResponseIDOmitsAnEmptyID(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.7.0 (fb0fe823) radius.ts:32-38 builds its cold-start baseline from three
+// catalogs — RADIUS_MODELS, RADIUS_CLASSIFIER_MODELS (pi-decision) and
+// RADIUS_IMAGE_MODELS (pi-image) — and radius.json ships 7 pi-decision models.
+// Pier ports neither `api/pi-decision.lazy.ts` nor `api/pi-image.lazy.ts`
+// (codemode is out of scope, the same reason `TestImageCatalog` records for
+// pi-image), so a radius provider built here exposes chat models only. This pins
+// that as a known, deliberate gap rather than a catalog that silently lost rows:
+// if a pi-decision port ever lands, this test should be replaced by one asserting
+// the 7 classifiers are present and dispatchable.
+func TestRadiusClassifierBaselineIsUnported(t *testing.T) {
+	if got := GetBuiltinClassifierModels("radius"); len(got) != 0 {
+		t.Fatalf("radius classifier models = %d, want 0: a pi-decision port would make them reachable", len(got))
+	}
+	provider := RadiusProvider(RadiusProviderOptions{})
+	for _, model := range provider.GetAllModels() {
+		if model.Type == "classifier" {
+			t.Fatalf("radius provider exposes classifier %q, which has no pi-decision implementation", model.ID)
+		}
+	}
+	if impls := provider.GetClassifierImplementations(); len(impls) != 0 {
+		t.Fatalf("radius classifier implementations = %v, want none", impls)
+	}
+}
