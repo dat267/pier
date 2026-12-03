@@ -3331,32 +3331,25 @@ export-security divergence.
 Test: `TestGenerateSessionHTMLEscapesCustomExportCSS` reproduces and prevents
 an injected script in the generated style element.
 
-### D292
+### D292/D293
 
-**Exported session HTML files are private on POSIX.**
+**Files pier writes itself are private on POSIX: session HTML exports and the debug log.**
 
 Reference: pi v1.4.0 `packages/coding-agent/src/core/export-html/index.ts`
-uses `writeFileSync` defaults, so new transcript exports honor the process
-umask and existing destination modes are preserved. Pier creates and rewrites
-export files with mode 0600 to prevent conversation contents from being
-readable under permissive umasks. Windows inherited ACLs are not changed.
+and `modes/interactive/interactive-mode.ts`. Both use `writeFileSync` defaults,
+so new files honor the process umask and existing destination modes are
+preserved.
 
-Test: `TestExportHTMLWritesPrivateFiles` checks both export entry points under
-umask 000, including pre-existing 0644 destinations.
+Pier creates and rewrites both with mode 0600, including when replacing an
+existing file: an export carries conversation contents, and the debug log
+carries rendered UI lines and agent context messages, so neither should be
+readable under a permissive umask. The debug log's parent directory policy is
+unchanged. Windows inherited ACLs are not changed.
 
-### D293
-
-**Debug log files are private on POSIX.**
-
-Reference: pi v1.4.0 `packages/coding-agent/src/modes/interactive/interactive-mode.ts`
-creates the debug log with `writeFileSync` defaults after recursively creating
-its parent directory. The debug log includes rendered UI lines and agent
-context messages. Pier writes the file with mode 0600, including when replacing
-an existing file; its parent directory policy is unchanged. Windows inherited
-ACLs are not modified.
-
-Test: `TestWriteDebugLogFileUsesPrivateMode` checks new and existing files
-under umask 000.
+Tests: `TestExportHTMLWritesPrivateFiles` checks both export entry points under
+umask 000, including pre-existing 0644 destinations, and
+`TestWriteDebugLogFileUsesPrivateMode` checks new and existing files under umask
+000.
 
 ### D294
 
@@ -3388,55 +3381,27 @@ Tests: `TestGlobalSettingsFileUsesPrivateMode` checks new and existing global
 files under umask 000; `TestProjectSettingsFileUsesNodeDefaultMode` pins the
 unchanged project file behavior.
 
-### D296
+### D296/D297/D298/D299
 
-**Crash log files are private on POSIX.**
+**Every diagnostic and state file pier writes is private on POSIX: crash logs, TUI crash and write logs, and the trust store.**
 
-Reference: pi v1.4.0 `packages/coding-agent/src/core/crash-log.ts` uses
-`writeFileSync` defaults. Crash records may contain error details, stack paths,
-session paths, and cwd. Pier writes new and updated crash logs with mode
-0600. Windows inherited ACLs are not changed.
+Reference: pi v1.4.0 `writeFileSync` defaults in `core/crash-log.ts`,
+`packages/tui/src/tui-main-screen.ts`, `core/trust-manager.ts` and
+`packages/tui/src/terminal.ts`. Each file pier writes carries data another local
+user should not read. A crash record holds error details, stack paths, session
+paths and cwd; the TUI's `pi-tui-crash.log` holds every rendered line; the opt-in
+`PI_TUI_WRITE_LOG` capture holds prompts and responses; and `trust.json` controls
+whether project resources are trusted and contains project paths, so another user
+able to modify it could silently authorize them.
 
-Test: `TestCrashLogUsesPrivateMode` checks new and existing files under umask
-000.
+Pier creates and rewrites all four with mode 0600. The trust store additionally
+hardens its agent-data directory to mode 0700 before access (D300). Windows
+inherited ACLs are not changed in any of them.
 
-### D297
-
-**TUI overwide-line crash logs are private on POSIX.**
-
-Reference: pi v1.4.0 `packages/tui/src/tui-main-screen.ts` writes all rendered
-lines to `pi-tui-crash.log` with `writeFileSync` defaults. Rendered output may
-contain secrets. Pier creates and rewrites the diagnostic with mode 0600;
-Windows inherited ACLs are not changed.
-
-Test: Linux `TestMainScreenCrashLogUsesPrivateMode` checks new and existing
-files.
-
-### D298
-
-**Trust decision files are private on POSIX.**
-
-Reference: pi v1.4.0 `packages/coding-agent/src/core/trust-manager.ts` writes
-`trust.json` with `writeFileSync` defaults. The file controls whether project
-resources are trusted and contains project paths; another local user able to
-modify it could silently authorize project resources. Pier creates and rewrites
-it with mode 0600; the trust store hardens its agent-data directory to mode
-0700 before access (D300). Windows inherited ACLs are not changed.
-
-Test: `TestTrustFileUsesPrivateMode` checks new and existing files under umask
-000.
-
-### D299
-
-**Opt-in TUI terminal-write logs are private on POSIX.**
-
-Reference: pi v1.4.0 `packages/tui/src/terminal.ts` appends raw terminal
-output to `PI_TUI_WRITE_LOG` with Node defaults. The capture can include
-prompts and responses. Pier creates and updates these logs with mode 0600;
-Windows inherited ACLs are not changed.
-
-Test: Linux `TestTerminalWriteLogUsesPrivateMode` checks new and existing
-files under umask 000.
+Tests: Linux `TestMainScreenCrashLogUsesPrivateMode` and
+`TestTerminalWriteLogUsesPrivateMode` check new and existing files;
+`TestCrashLogUsesPrivateMode` and `TestTrustFileUsesPrivateMode` check new and
+existing files under umask 000.
 
 ### D300
 
