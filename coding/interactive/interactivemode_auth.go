@@ -901,11 +901,11 @@ func newAuthWiring(app *App) *AuthWiring {
 		UpdateAvailableProviderCount: func() { app.startup.UpdateAvailableProviderCount() },
 		UpdateEditorBorderColor:      func() { app.updateEditorBorderColor() },
 		OnAuthenticated: func(model *ai.Model, hasModel bool) {
-			// The legacy login run's daxnuts hook, shared with the model selector
-			// (see newModelWiring). hasModel is false when the login selected none.
-			if hasModel && model != nil && app.commands != nil {
-				app.commands.CheckDaxnutsEasterEgg(model.Provider, model.ID, app.ui)
-			}
+			// D693: the pin removed the daxnuts easter egg (v1.7.0, 1c1e9c0ef), so a
+			// successful login no longer adds anything to the chat. hasModel is false
+			// when the login selected none.
+			_ = model
+			_ = hasModel
 		},
 		RequestRender: func() { app.ui.RequestRender(false) },
 		AuthPath:      coding.GetAgentDir() + "/auth.json"}

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/tui"
 )
 
@@ -94,7 +95,8 @@ func TestEasterComponentsAgainstUpstreamGolden(t *testing.T) {
 	checkGolden(t, golden, "announcement@60", normalizeRender(NewEarendilAnnouncementComponent().Render(60)))
 }
 
-// TestEasterDeterministicParts covers the daxnuts/armin image data.
+// TestEasterDeterministicParts covers the armin image data. Daxnuts is not
+// ported: the pin removed it (v1.7.0, 1c1e9c0ef), see D693.
 func TestEasterDeterministicParts(t *testing.T) {
 	SetCustomThemesDir(t.TempDir())
 	SetRegisteredThemes(nil)
@@ -102,49 +104,8 @@ func TestEasterDeterministicParts(t *testing.T) {
 	SetStyleColorsEnabled(true)
 	InitTheme("dark", false)
 
-	if len(daxnutsRGBHexData) != daxnutsWidth*daxnutsHeight*6 {
-		t.Fatalf("daxnuts data length = %d", len(daxnutsRGBHexData))
-	}
-	// The length check above cannot see a typo INSIDE the literal, which would
-	// show as a wrong-coloured pixel. Pin the exact bytes against the data copied
-	// from the reference's dist/modes/interactive/components (daxnuts.js and
-	// armin.js are no longer in the reference source).
-	if got, want := sha256Hex(daxnutsRGBHexData), "4a1df9e4bdd8ecbf6beb4ddc6c7dfa6b80a16f0ff6e18fb9e0139d415ad59f1d"; got != want {
-		t.Fatalf("daxnuts data sha256 = %s, want %s", got, want)
-	}
 	if got, want := sha256HexBytes(arminXBM), "0c85d4ba6dfe136373ec94d9c366b81bc5bfa8a963d93fc42c5ef56e2d081744"; got != want {
 		t.Fatalf("armin XBM sha256 = %s, want %s", got, want)
-	}
-	pixels := parseDaxnutsPixels()
-	if len(pixels) != daxnutsHeight || len(pixels[0]) != daxnutsWidth {
-		t.Fatalf("pixels = %dx%d", len(pixels), len(pixels[0]))
-	}
-	image := buildDaxnutsImage()
-	if len(image) != daxnutsHeight/2 {
-		t.Fatalf("image rows = %d", len(image))
-	}
-	if !strings.Contains(image[0], "▄") || !strings.Contains(image[0], "\x1b[48;2;") {
-		t.Fatalf("image line = %q", image[0])
-	}
-
-	// The daxnuts reveal is a pure function of the tick.
-	component := NewDaxnutsComponent(nil)
-	first := component.Render(40)
-	if len(first) == 0 {
-		t.Fatal("empty render")
-	}
-	if got := component.Render(40); len(got) != len(first) {
-		t.Fatal("cache mismatch")
-	}
-	component.SetTick(5)
-	mid := component.Render(40)
-	if len(mid) != len(first) {
-		t.Fatalf("tick render rows = %d", len(mid))
-	}
-	component.SetTick(25)
-	final := component.Render(40)
-	if !strings.Contains(strings.Join(final, "\n"), "Free Kimi K2.5 via OpenCode Zen") {
-		t.Fatal("final text missing")
 	}
 
 	// Armin: the final grid is deterministic and the render pads to the width.
@@ -228,28 +189,6 @@ func TestArminDrivesRendererAnimation(t *testing.T) {
 	}
 }
 
-// TestDaxnutsAnimationCompletes drives the daxnuts scanline reveal to its final
-// tick through the tui.Animator seam.
-func TestDaxnutsAnimationCompletes(t *testing.T) {
-	component := NewDaxnutsComponent(nil)
-	for frames := 0; ; frames++ {
-		if frames > 1000 {
-			t.Fatal("daxnuts: reveal never finished")
-		}
-		needs, delay := component.AnimationFrame(time.Now())
-		if !needs {
-			break
-		}
-		if delay <= 0 {
-			t.Fatal("daxnuts: non-positive frame delay")
-		}
-		component.AnimationTick()
-	}
-	if component.Tick() != component.maxTicks {
-		t.Fatalf("daxnuts tick = %d, want %d", component.Tick(), component.maxTicks)
-	}
-}
-
 func findNonSpace(grid [][]string) (string, bool) {
 	for _, row := range grid {
 		for _, cell := range row {
@@ -261,32 +200,22 @@ func findNonSpace(grid [][]string) (string, bool) {
 	return "", false
 }
 
-// Reference: pi v1.5.2 (b4afdddf) coding-agent
-// dist/modes/interactive/components/daxnuts.js, whose TypeScript source is not
-// in the pinned checkout: `maxTicks = 25; // ~2 seconds at 80ms` with
-// `setInterval(..., 80)`. The port ticked every 50 ms, so the reveal finished
-// in 1.25 s instead of 2 s.
-func TestDaxnutsRevealRunsTwoSeconds(t *testing.T) {
-	component := NewDaxnutsComponent(nil)
-	needs, delay := component.AnimationFrame(time.Now())
-	if !needs {
-		t.Fatal("a fresh component must ask for a frame")
-	}
-	if delay != 80*time.Millisecond {
-		t.Fatalf("frame interval = %v, want 80ms", delay)
-	}
-	if total := time.Duration(component.maxTicks) * delay; total != 2*time.Second {
-		t.Fatalf("reveal lasts %v over %d ticks, want 2s", total, component.maxTicks)
-	}
-	component.SetTick(component.maxTicks)
-	if needs, _ := component.AnimationFrame(time.Now()); needs {
-		t.Fatal("a finished reveal must stop asking for frames")
-	}
-}
-
 func sha256Hex(value string) string { return sha256HexBytes([]byte(value)) }
 
 func sha256HexBytes(value []byte) string {
 	sum := sha256.Sum256(value)
 	return hex.EncodeToString(sum[:])
+}
+
+// D693: the pin removed the daxnuts easter egg entirely, so selecting
+// opencode/kimi-k2.5 must add nothing to the chat.
+func TestDaxnutsTriggerIsGoneAfterThePin(t *testing.T) {
+	app, cleanup := newTestApp(t)
+	defer cleanup()
+
+	before := len(app.chat.Children)
+	newModelWiring(app).OnModelSelected(&ai.Model{Provider: "opencode", ID: "kimi-k2.5"})
+	if got := len(app.chat.Children); got != before {
+		t.Fatalf("chat children %d -> %d: the pin removed the daxnuts easter egg", before, got)
+	}
 }

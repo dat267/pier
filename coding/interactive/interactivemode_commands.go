@@ -1208,20 +1208,6 @@ func (w *CommandWiring) HandleDementedDelves() {
 	w.requestRender()
 }
 
-// HandleDaxnuts shows the daxnuts easter egg.
-func (w *CommandWiring) HandleDaxnuts(host tui.RenderRequester) {
-	w.Chat.AddChild(tui.NewSpacer(1))
-	w.Chat.AddChild(NewDaxnutsComponent(host))
-	w.requestRender()
-}
-
-// CheckDaxnutsEasterEgg shows daxnuts for the OpenCode Kimi K2.5 model.
-func (w *CommandWiring) CheckDaxnutsEasterEgg(provider string, modelID string, host tui.RenderRequester) {
-	if provider == "opencode" && strings.Contains(strings.ToLower(modelID), "kimi-k2.5") {
-		w.HandleDaxnuts(host)
-	}
-}
-
 // HandleCompactCommand compacts the session (upstream shape: clear the
 // indicator, then compact).
 func (w *CommandWiring) HandleCompactCommand(ctx context.Context, customInstructions string) {

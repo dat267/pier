@@ -615,11 +615,8 @@ func newModelWiring(app *App) *ModelWiring {
 			if app.startup != nil {
 				go app.startup.MaybeWarnAboutAnthropicSubscriptionAuth(context.Background(), model)
 			}
-			// The legacy selector run's daxnuts hook; the pin dropped the egg, so
-			// this completes the legacy surface rather than following faac5858.
-			if model != nil {
-				app.commands.CheckDaxnutsEasterEgg(model.Provider, model.ID, app.ui)
-			}
+			// D693: the pin dropped the daxnuts egg (v1.7.0, 1c1e9c0ef), so selecting
+			// a model adds nothing to the chat.
 		},
 		RequestRender: func() { app.ui.RequestRender(false) },
 	}

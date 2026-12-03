@@ -3,7 +3,6 @@ package interactive
 import (
 	"cmp"
 	"math/rand"
-	"strconv"
 	"strings"
 	"time"
 
@@ -11,7 +10,8 @@ import (
 )
 
 // Port of src/modes/interactive/components/{skill-invocation-message,
-// first-time-setup,earendil-announcement,daxnuts,armin}.ts.
+// first-time-setup,earendil-announcement,armin}.ts. daxnuts is not ported: the
+// pin removed it (v1.7.0, 1c1e9c0ef).
 //
 // Divergences: the XBM/RGB easter eggs use an injectable random source because
 // the upstream effects call Math.random; the bundled announcement image asset
@@ -263,189 +263,6 @@ func NewEarendilAnnouncementComponent() *EarendilAnnouncementComponent {
 	component.AddChild(tui.NewSpacer(1))
 	component.AddChild(NewDynamicBorder(func(text string) string { return theme.Fg("accent", text) }))
 	return component
-}
-
-// ---- Daxnuts easter egg ----
-
-const (
-	daxnutsWidth  = 32
-	daxnutsHeight = 32
-
-	// daxnutsTickInterval is the scanline reveal frame interval: the reference
-	// arms `setInterval(..., 80)` with `maxTicks = 25`, about two seconds. Its
-	// TypeScript source is not in the pinned checkout, so the compiled
-	// dist/modes/interactive/components/daxnuts.js is the reference.
-	daxnutsTickInterval = 80 * time.Millisecond
-)
-
-// DaxnutsComponent renders the daxnuts easter egg with a scanline reveal.
-type DaxnutsComponent struct {
-	image    []string
-	tick     int
-	maxTicks int
-	host     tui.RenderRequester
-
-	cachedLines []string
-	cachedWidth int
-	cachedTick  int
-}
-
-// NewDaxnutsComponent creates the component.
-func NewDaxnutsComponent(host tui.RenderRequester) *DaxnutsComponent {
-	return &DaxnutsComponent{
-		image:      buildDaxnutsImage(),
-		maxTicks:   25,
-		host:       host,
-		cachedTick: -1,
-	}
-}
-
-func buildDaxnutsImage() []string {
-	pixels := parseDaxnutsPixels()
-	var lines []string
-	for row := 0; row < daxnutsHeight; row += 2 {
-		var builder strings.Builder
-		for x := range daxnutsWidth {
-			top := pixels[row][x]
-			bottom := top
-			if row+1 < daxnutsHeight {
-				bottom = pixels[row+1][x]
-			}
-			builder.WriteString(rgbANSI(bottom[0], bottom[1], bottom[2], false))
-			builder.WriteString(rgbANSI(top[0], top[1], top[2], true))
-			builder.WriteString("▄")
-		}
-		builder.WriteString("\x1b[0m")
-		lines = append(lines, builder.String())
-	}
-	return lines
-}
-
-func parseDaxnutsPixels() [][][3]int {
-	pixels := make([][][3]int, 0, daxnutsHeight)
-	for y := range daxnutsHeight {
-		row := make([][3]int, 0, daxnutsWidth)
-		for x := range daxnutsWidth {
-			index := (y*daxnutsWidth + x) * 6
-			r := parseHexByte(daxnutsRGBHexData[index : index+2])
-			g := parseHexByte(daxnutsRGBHexData[index+2 : index+4])
-			b := parseHexByte(daxnutsRGBHexData[index+4 : index+6])
-			row = append(row, [3]int{r, g, b})
-		}
-		pixels = append(pixels, row)
-	}
-	return pixels
-}
-
-func parseHexByte(value string) int {
-	parsed, err := strconv.ParseInt(value, 16, 32)
-	if err != nil {
-		return 0
-	}
-	return int(parsed)
-}
-
-func rgbANSI(r int, g int, b int, background bool) string {
-	prefix := "38"
-	if background {
-		prefix = "48"
-	}
-	return "\x1b[" + prefix + ";2;" + strconv.Itoa(r) + ";" + strconv.Itoa(g) + ";" + strconv.Itoa(b) + "m"
-}
-
-// SetTick sets the animation tick (test seam for the timer).
-func (c *DaxnutsComponent) SetTick(tick int) {
-	c.tick = tick
-}
-
-// Tick returns the current tick.
-func (c *DaxnutsComponent) Tick() int { return c.tick }
-
-// Advance increments the tick.
-func (c *DaxnutsComponent) Advance() {
-	c.tick++
-	if c.tick >= c.maxTicks {
-		c.tick = c.maxTicks
-	}
-	c.cachedWidth = 0
-	if c.host != nil {
-		c.host.RequestRender(false)
-	}
-}
-
-// Invalidate drops the cache.
-func (c *DaxnutsComponent) Invalidate() { c.cachedWidth = 0 }
-
-// AnimationFrame implements tui.Animator: the scanline reveal asks for one
-// frame per interval until the tick reaches maxTicks.
-func (c *DaxnutsComponent) AnimationFrame(now time.Time) (bool, time.Duration) {
-	if c.tick >= c.maxTicks {
-		return false, 0
-	}
-	return true, daxnutsTickInterval
-}
-
-// AnimationTick advances the reveal one frame (owner loop).
-func (c *DaxnutsComponent) AnimationTick() {
-	if c.tick >= c.maxTicks {
-		return
-	}
-	c.Advance()
-}
-
-// Render renders the scanline reveal.
-func (c *DaxnutsComponent) Render(width int) []string {
-	if width == c.cachedWidth && c.cachedTick == c.tick {
-		return c.cachedLines
-	}
-	theme := ActiveTheme()
-	var lines []string
-
-	center := func(value string) string {
-		visible := tui.VisibleWidth(value)
-		left := max(0, (width-visible)/2)
-		return strings.Repeat(" ", left) + value
-	}
-
-	lines = append(lines, "")
-
-	revealedRows := min(len(c.image), c.tick*(len(c.image)+3)/c.maxTicks)
-	for i := range len(c.image) {
-		switch {
-		case i < revealedRows:
-			lines = append(lines, center(c.image[i]))
-		case i == revealedRows:
-			scanline := strings.Repeat("▓", daxnutsWidth)
-			lines = append(lines, center(rgbANSI(100, 200, 255, false)+scanline+"\x1b[0m"))
-		default:
-			lines = append(lines, center(strings.Repeat(" ", daxnutsWidth)))
-		}
-	}
-
-	lines = append(lines, "")
-
-	textPhase := c.tick - c.maxTicks*6/10
-	if textPhase > 0 || c.tick >= c.maxTicks {
-		lines = append(lines, center(theme.Fg("accent", "Free Kimi K2.5 via OpenCode Zen")))
-		lines = append(lines, center(theme.Fg("success", "\"Powered by daxnuts\"")))
-		lines = append(lines, center(theme.Fg("muted", "— @thdxr")))
-	} else {
-		lines = append(lines, "", "", "")
-	}
-
-	lines = append(lines, "")
-	if textPhase > 2 || c.tick >= c.maxTicks {
-		lines = append(lines, center(theme.Fg("dim", "Try OpenCode")))
-		lines = append(lines, center(theme.Fg("mdLink", "https://mistral.ai/news/mistral-vibe-2-0")))
-	} else {
-		lines = append(lines, "", "")
-	}
-	lines = append(lines, "")
-
-	c.cachedLines = lines
-	c.cachedWidth = width
-	c.cachedTick = c.tick
-	return lines
 }
 
 // ---- Armin easter egg ----
@@ -841,10 +658,6 @@ func (c *ArminComponent) Render(width int) []string {
 func (c *ArminComponent) Invalidate() { c.cachedWidth = 0 }
 
 var (
-	_ tui.Component       = (*DaxnutsComponent)(nil)
-	_ tui.Animator        = (*DaxnutsComponent)(nil)
-	_ tui.AnimationTicker = (*DaxnutsComponent)(nil)
-
 	_ tui.Component       = (*ArminComponent)(nil)
 	_ tui.Animator        = (*ArminComponent)(nil)
 	_ tui.AnimationTicker = (*ArminComponent)(nil)

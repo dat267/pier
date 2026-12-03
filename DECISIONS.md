@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D692)
+# Deliberate divergences from pi (D1–D693)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13389,3 +13389,26 @@ is compiler-verified only, because CI has no Windows runner; the unix twin is
 executable.
 
 Test: `TestOpenBrowserDetachesIntoItsOwnSession`
+
+### D693
+
+**The daxnuts easter egg is not ported: the pin removed it.**
+
+Reference: pi v1.7.0 (`fb0fe823`) has no daxnuts reference anywhere —
+`git show 1c1e9c0ef` (`feat(coding-agent): remove daxnuts easter egg`) is an
+ancestor of the pin, and that commit deletes
+`src/modes/interactive/components/daxnuts.ts` (164 lines), its
+`components/index.ts` export and the sixteen-line trigger that mounted it from
+the model selector. Its CHANGELOG names this exact behaviour: "Removed the
+daxnuts easter egg shown when selecting `opencode/kimi-k2.5`". The port still
+carried the component, its 32x32 RGB hex payload, the 80 ms / 25-tick scanline
+reveal, and two live call sites (`newModelWiring`'s `OnModelSelected` and the
+login path's `OnAuthenticated`), so selecting that model still appended a spacer
+and a "Powered by daxnuts" card that upstream no longer shows. Everything is
+removed: the component and its two animation tests, the `daxnutsRGBHexData`
+literal, `HandleDaxnuts` / `CheckDaxnutsEasterEgg`, and both triggers. A stale
+comment on `OnModelSelected` had even said "the pin dropped the egg" while the
+call beneath it stayed. Armin, the first-time-setup and the announcement eggs are
+unchanged; they still exist upstream.
+
+Test: `TestDaxnutsTriggerIsGoneAfterThePin`
