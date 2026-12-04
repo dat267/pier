@@ -206,6 +206,50 @@ func TestFormatResumeCommand(t *testing.T) {
 	}
 }
 
+// TestFormatResumeCommandResumesAnotherProjectsSessionByPath pins D785 and
+// completes pi v1.8.0 9063e9d1f (interactive-mode.ts:381-383): an ID only finds
+// files in the session directory, so a session file from another project's store
+// folder must be resumed by its path. Before this the hint printed the bare ID,
+// which the lookup could not resolve from the current project.
+func TestFormatResumeCommandResumesAnotherProjectsSessionByPath(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("PI_CODING_AGENT_DIR", base)
+	cwdA := filepath.Join(base, "a")
+	cwdB := filepath.Join(base, "b")
+
+	saved := coding.NewSessionManager(cwdA, nil)
+	saved.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "hi"}})
+	if err := saved.FlushWrites(); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := coding.OpenSession(saved.GetSessionFile(), "", cwdB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := FormatResumeCommand(opened, "pier", true)
+	// No --session-dir: the session now belongs to the current project's default
+	// folder, and the file itself is reached by path.
+	want := "pier --agent-dir " + QuoteIfNeeded(coding.GetAgentDir()) +
+		" --session " + QuoteIfNeeded(saved.GetSessionFile())
+	if command != want {
+		t.Fatalf("command = %q, want %q", command, want)
+	}
+}
+
+func TestFormatResumeCommandUsesTheIDInsideTheSessionDir(t *testing.T) {
+	dir := t.TempDir()
+	manager := coding.NewSessionManager("/tmp/proj", &coding.SessionManagerOptions{SessionDir: dir})
+	if err := os.WriteFile(manager.GetSessionFile(), []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	command := FormatResumeCommand(manager, "pier", true)
+	want := "pier --agent-dir " + QuoteIfNeeded(coding.GetAgentDir()) +
+		" --session-dir " + QuoteIfNeeded(dir) + " --session " + manager.GetSessionID()
+	if command != want {
+		t.Fatalf("command = %q, want %q", command, want)
+	}
+}
+
 // TestFormatResumeCommandResolvesARelativeAgentDir pins pi v1.7.0
 // interactive-mode.ts:357-373: getResumeArgs wraps the agent dir in
 // resolvePath, so a relative PI_CODING_AGENT_DIR is printed as an absolute

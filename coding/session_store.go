@@ -1745,6 +1745,21 @@ func DefaultSessionDir(cwd string, agentDir string) string {
 	return dir
 }
 
+// IsDefaultSessionDirOfAnyProject reports whether dir is a per-cwd folder inside
+// pier's own session store (~/.pi/agent/sessions/<encoded-cwd>), for this or any
+// other project. A session opened by path from such a folder is not a custom
+// --session-dir, unlike a directory the user chose (D785).
+func IsDefaultSessionDirOfAnyProject(dir string) bool {
+	if dir == "" {
+		return false
+	}
+	root := NormalizePath(DefaultSessionsDir(), PathInputOptions{})
+	if root == "" || root == "." {
+		return false
+	}
+	return PathsEqual(filepath.Dir(NormalizePath(dir, PathInputOptions{})), root)
+}
+
 // LoadEntriesFromFile loads JSONL entries, appending a newline when the file
 // ends mid-line (port of loadEntriesFromFile).
 func LoadEntriesFromFile(filePath string) ([]FileEntry, error) {

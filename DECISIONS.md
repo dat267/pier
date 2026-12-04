@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D784)
+# Deliberate divergences from pi (D1–D785)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16482,3 +16482,39 @@ hand. The reader is injected so a test can supply a WSL kernel string without
 touching the host.
 
 Tests: `TestUseWindowsKeybindingsDetectsSystemdWSL`, `TestIsWaylandSessionAndWSL`
+
+### D785
+
+**A session opened by path adopts the current project's default directory, and a resume hint names the file when the ID cannot find it.**
+
+Upstream did not store whether the user chose a custom session directory; it
+guessed from paths. `open()` without a `sessionDir` took the opened file's
+folder, and `usesDefaultSessionDir()` compared that folder with the default of the
+cwd. A session saved in project A's store folder and resumed from project B
+therefore looked like a custom `--session-dir` the user never chose (pi v1.8.0
+`9063e9d1f`, `session-manager.ts`).
+
+Measured on pier before the fix, with cwd A saved and resumed from cwd B:
+
+| | reference | pier (before) |
+| --- | --- | --- |
+| session dir | B's default | **A's folder** |
+| `UsesDefaultSessionDir` | true | **false** |
+| `/new`, `/fork`, `/clone` write to | B's folder | **A's folder** |
+| `/resume` All lists | every project | **only A's folder** |
+| resume hint | `--session <file>` | **`--session <id>`, which resolves nowhere** |
+
+The last row is the visible failure: `resolveSessionPath` matches a bare ID only
+inside a session store, so the printed command opened nothing. Both halves of the
+commit are ported, and the hint now names the file whenever
+`dirname(sessionFile) != sessionDir` (`interactive-mode.ts:381-383`).
+
+A directory reached by path that is **not** inside pier's own store stays exactly
+as it was: it keeps placement and its mode (D289/M73). The new predicate is
+`coding.IsDefaultSessionDirOfAnyProject`, which tests that the folder's parent is
+the sessions root, so a shared or user-owned directory is still never chmodded.
+
+Tests: `TestOpenedStoreSessionUsesTheCurrentProjectsDefaultDir`,
+`TestOpenedArbitraryDirStaysDerived`,
+`TestFormatResumeCommandResumesAnotherProjectsSessionByPath`,
+`TestFormatResumeCommandUsesTheIDInsideTheSessionDir`

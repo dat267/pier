@@ -834,3 +834,82 @@ func TestScanSessionDirOrdersNamesByDescendingLocaleCollation(t *testing.T) {
 		t.Fatalf("order = %q, want %q", got, want)
 	}
 }
+
+// TestOpenedStoreSessionUsesTheCurrentProjectsDefaultDir pins D785. Upstream
+// stored whether the user chose a custom session directory and guessed it from
+// paths instead: `open()` without a `sessionDir` took the opened file's folder,
+// and `usesDefaultSessionDir()` compared that folder with the default of the
+// cwd. A session saved under project A's store folder, resumed from project B
+// after A was removed, therefore looked like a custom `--session-dir`: /new,
+// /fork and /clone wrote into A's folder, /resume "All" listed only that folder,
+// and the resume hint printed a `--session-dir` the user never chose
+// (pi v1.8.0 9063e9d1f, session-manager.ts).
+//
+// A directory inherited from a file opened by path is still the user's and keeps
+// its mode (D289/M73) — only pier's own store is resolved to the cwd's default.
+func TestOpenedStoreSessionUsesTheCurrentProjectsDefaultDir(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("PI_CODING_AGENT_DIR", base)
+	cwdA := filepath.Join(base, "a")
+	cwdB := filepath.Join(base, "b")
+
+	saved := NewSessionManager(cwdA, nil)
+	saved.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "hi"}})
+	if err := saved.FlushWrites(); err != nil {
+		t.Fatal(err)
+	}
+	dirA, dirB := DefaultSessionDir(cwdA, ""), DefaultSessionDir(cwdB, "")
+	if got := saved.GetSessionDir(); got != dirA {
+		t.Fatalf("saved dir = %q, want %q", got, dirA)
+	}
+
+	opened, err := OpenSession(saved.GetSessionFile(), "", cwdB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The file stays where it is; the cwd is the override's.
+	if got := opened.GetCwd(); got != ResolvePath(cwdB, "", PathInputOptions{}) {
+		t.Fatalf("cwd = %q, want %q", got, cwdB)
+	}
+	if !opened.UsesDefaultSessionDir() {
+		t.Fatalf("opened dir = %q reports as a custom session dir; want the cwd's default", opened.GetSessionDir())
+	}
+	if got := opened.GetSessionDir(); got != dirB {
+		t.Fatalf("opened dir = %q, want the current project's default %q", got, dirB)
+	}
+	// New sessions of the current project land in the current project's folder.
+	opened.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "next"}})
+	if err := opened.FlushWrites(); err != nil {
+		t.Fatal(err)
+	}
+	fresh := NewSessionManager(cwdB, &SessionManagerOptions{
+		SessionDir:        opened.GetSessionDir(),
+		SessionDirDerived: !opened.SessionDirManaged(),
+	})
+	if got := filepath.Dir(fresh.GetSessionFile()); got != dirB {
+		t.Fatalf("new session dir = %q, want %q", got, dirB)
+	}
+}
+
+func TestOpenedArbitraryDirStaysDerived(t *testing.T) {
+	shared := filepath.Join(t.TempDir(), "shared")
+	if err := os.MkdirAll(shared, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(shared, "session.jsonl")
+	content := `{"type":"session","version":3,"id":"s1","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/tmp"}` + "\n"
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := OpenSession(path, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// D289/M73: a user directory reached by path keeps placement and its mode.
+	if opened.SessionDirManaged() {
+		t.Fatal("a user directory reached by path reported as managed")
+	}
+	if got := opened.GetSessionDir(); got != shared {
+		t.Fatalf("derived dir = %q, want %q", got, shared)
+	}
+}

@@ -324,9 +324,19 @@ func OpenSession(path string, sessionDir string, cwdOverride string) (*SessionMa
 			return nil, err
 		}
 	} else {
-		// Inherited from the file for placement only; it is the user's
-		// directory, so it keeps its mode (M73).
-		m.sessionDir = filepath.Dir(resolvedPath)
+		// No explicit directory. A file inside pier's own session store for some
+		// other project is not a custom --session-dir: guess-the-folder made a
+		// session resumed from another cwd look like one, so /new, /fork and
+		// /clone wrote into the old project's folder and the resume hint printed
+		// a --session-dir the user never chose (D785; pi v1.8.0 9063e9d1f). Such
+		// a session resolves to the cwd's default. Any other directory is the
+		// user's own: it keeps placement and its mode (D289/M73).
+		if derived := filepath.Dir(resolvedPath); IsDefaultSessionDirOfAnyProject(derived) {
+			m.sessionDir = DefaultSessionDir(m.cwd, "")
+			m.sessionDirManaged = true
+		} else {
+			m.sessionDir = derived
+		}
 	}
 
 	if PathExists(resolvedPath) {

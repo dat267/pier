@@ -176,7 +176,15 @@ func FormatResumeCommand(manager *coding.SessionManager, appName string, stdoutI
 	if !manager.UsesDefaultSessionDir() {
 		args = append(args, "--session-dir", QuoteIfNeeded(manager.GetSessionDir()))
 	}
-	args = append(args, "--session", manager.GetSessionID())
+	// An ID only finds files in the session directory; a file opened from
+	// elsewhere is resumed by its path (pi v1.8.0 interactive-mode.ts:381-383).
+	// Printing the bare ID made the hint open nothing for a session file the
+	// lookup could not reach (D785).
+	target := manager.GetSessionID()
+	if file := manager.GetSessionFile(); file != "" && !coding.PathsEqual(filepath.Dir(file), manager.GetSessionDir()) {
+		target = file
+	}
+	args = append(args, "--session", target)
 	return strings.Join(args, " ")
 }
 
