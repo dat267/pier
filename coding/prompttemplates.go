@@ -222,6 +222,11 @@ func loadTemplateWithDiagnostics(filePath string, sourceInfo SourceInfo) (*Promp
 		return nil, &ResourceDiagnostic{Type: "warning", Message: err.Error(), Path: filePath}
 	}
 	parsed := ParseFrontmatter(DecodeUTF8WithReplacement(raw))
+	if parsed.Err != "" {
+		// Upstream catches the yaml throw and drops the template with a warning
+		// (core/prompt-templates.ts) (D712).
+		return nil, &ResourceDiagnostic{Type: "warning", Message: parsed.Err, Path: filePath}
+	}
 
 	name := strings.TrimSuffix(filepath.Base(filePath), ".md")
 

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D711)
+# Deliberate divergences from pi (D1–D712)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14017,3 +14017,51 @@ space, with the comment explaining that a limit past the int64 range must simply
 never fire instead of overflowing.
 
 Test: `TestGrepToolClampsHugeContextToMaxSafeInteger`
+
+### D712
+
+**A frontmatter block with a duplicate key rejects the file.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `utils/frontmatter.ts:32-39` parses the block
+with the real `yaml` package:
+
+```ts
+const parsed = parse(yamlString);
+```
+
+`parse` throws `Map keys must be unique` on a repeated key, and both callers turn
+that throw into a rejected file:
+
+- `core/skills.ts:293-302` pushes a warning (only for a declared `SKILL.md`) and
+  returns no skill;
+- `core/prompt-templates.ts:141-150` pushes a warning and returns no template.
+
+Pier's hand-written parser kept the **last** value for a repeated key, so
+
+```yaml
+---
+name: a
+name: b
+description: d
+---
+```
+
+loaded a skill named `b`, where the reference loads nothing and warns. A prompt
+template behaved the same way. The first definition silently won over the second
+in the reference and the second over the first here, so the two disagreed about
+which skill a file describes.
+
+`ParsedFrontmatter` now carries an `Err` that `ParseFrontmatter` sets on a
+duplicate key, and both loaders return no skill/template with a warning when it is
+non-empty — matching the reference's throw-and-drop shape. Only a declared
+`SKILL.md` reports the diagnostic, exactly as `core/skills.ts` gates it.
+
+Probed 23 block shapes against the pinned `yaml` package (quoted and plain scalars,
+`|`/`>`/`|-`/`|+` block scalars, folding continuations, `null`/`~`/numeric/boolean
+values, `TRUE` casing, inline comments, `0x1F`/`0o17` radix integers,
+`disable-model-invocation` truthiness). After the fix every shape the production
+loaders read (`name`, `description`, `disable-model-invocation`) agrees with the
+reference; the duplicate-key case was the only observable divergence.
+
+Tests: `TestParseFrontmatterReportsADuplicateKey`,
+`TestLoadSkillsRejectsADuplicateKey`

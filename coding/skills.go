@@ -30,6 +30,10 @@ type ParsedFrontmatter struct {
 	Booleans    map[string]bool
 	NonStrings  map[string]bool
 	Body        string
+	// Err is non-empty when the block is not valid YAML. The reference parses it
+	// with the real `yaml` package and both callers reject the file on a throw,
+	// so a caller must treat a non-empty Err as "drop this file".
+	Err string
 }
 
 const bomRune = "\uFEFF"
@@ -111,6 +115,11 @@ func ParseFrontmatter(content string) ParsedFrontmatter {
 				value += tail
 				index = next
 			}
+		}
+		if _, duplicate := result.Frontmatter[key]; duplicate {
+			// yaml's `parse` throws "Map keys must be unique", and both
+			// utils/frontmatter.ts callers turn that into a rejected file (D712).
+			result.Err = "Map keys must be unique"
 		}
 		result.Frontmatter[key] = value
 		if !quoted && !yamlPlainScalarIsString(value) {
@@ -618,6 +627,14 @@ func loadSkillFromFile(filePath string, source string) (*Skill, []ResourceDiagno
 	}
 
 	parsed := ParseFrontmatter(DecodeUTF8WithReplacement(rawContent))
+	if parsed.Err != "" {
+		// The reference catches the yaml throw and drops the file; only a declared
+		// SKILL.md reports the reason (core/skills.ts) (D712).
+		if isDeclaredSkill {
+			diagnostics = append(diagnostics, ResourceDiagnostic{Type: "warning", Message: parsed.Err, Path: filePath})
+		}
+		return nil, diagnostics
+	}
 	description := parsed.Frontmatter["description"]
 	if parsed.NonStrings["description"] {
 		description = ""

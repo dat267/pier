@@ -38,6 +38,47 @@ func TestParseFrontmatterSkipsCommentLines(t *testing.T) {
 	}
 }
 
+// utils/frontmatter.ts parses the block with the real `yaml` package, which
+// throws "Map keys must be unique" on a repeated key; core/skills.ts and
+// core/prompt-templates.ts both catch that and reject the whole file with a
+// warning. The hand-written parser took the last value and loaded the skill
+// (D712).
+func TestParseFrontmatterReportsADuplicateKey(t *testing.T) {
+	parsed := ParseFrontmatter("---\nname: a\nname: b\ndescription: d\n---\nbody")
+	if parsed.Err == "" {
+		t.Fatalf("duplicate key was accepted: frontmatter = %v", parsed.Frontmatter)
+	}
+	if !strings.Contains(parsed.Err, "unique") {
+		t.Fatalf("error = %q; want the yaml duplicate-key wording", parsed.Err)
+	}
+}
+
+// A repeated key makes the reference drop the skill with a warning.
+func TestLoadSkillsRejectsADuplicateKey(t *testing.T) {
+	dir := t.TempDir()
+	skillDir := filepath.Join(dir, "dup-skill")
+	if err := os.MkdirAll(skillDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := "---\nname: a\nname: b\ndescription: d\n---\nbody"
+	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	result := LoadSkillsFromDir(dir)
+	if len(result.Skills) != 0 {
+		t.Fatalf("skills = %d; a duplicate key must drop the skill", len(result.Skills))
+	}
+	found := false
+	for _, diagnostic := range result.Diagnostics {
+		if diagnostic.Type == "warning" && strings.Contains(diagnostic.Message, "unique") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("diagnostics = %+v; want a parse warning", result.Diagnostics)
+	}
+}
+
 func TestParseFrontmatterTrimsJavaScriptWhitespaceFromBody(t *testing.T) {
 	got := ParseFrontmatter("---\nname: test\n---\n" + "\uFEFF" + "body" + "\uFEFF").Body
 	if got != "body" {
