@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D828)
+# Deliberate divergences from pi (D1–D829)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17841,3 +17841,41 @@ Fifth and sixth sites of the class. `oklch` and the hex/rgba patterns beside the
 in their literals, so pass 428's structural precondition clears them.
 
 Tests: `TestLatexCasesConditionFoldsASCIIOnly`, `TestParseOkhslFoldsASCIIOnly`
+
+### D829
+
+**An aborted autocomplete walk stops reading fd's output at once.**
+
+Reference: pi v1.8.0 (`867444aa`), `packages/tui/src/autocomplete.ts` spawns fd with a
+`signal`, kills the child on abort and resolves `[]` from the `close` handler.
+`walkDirectoryWithFd` used `exec.CommandContext(ctx, ...)` with a `strings.Builder` as
+Stdout. That deadline reaches only the **direct** child, and a Writer makes `Run` return only
+once the stdout pipe reaches EOF, so any process still holding the write end kept the walk
+alive. Measured with a stub on the fd path:
+
+| stub | budget | before | after |
+| --- | --- | --- | --- |
+| `sleep 5` as the direct child | 200 ms | **5.00 s** | 0.20 s |
+| child exits at once, leaves `( sleep 5; echo late ) &` | 250 ms | **3.01 s** | 0.01 s |
+
+This is the trap D731 records for the tmux probe and D733 for the shell lookup, on the
+**per-keystroke** autocomplete path: `editor.go` cancels `autocompleteCancel` on the next
+keystroke, but the goroutine stayed blocked in `Run` and could not observe the result anyway.
+
+Two fixes were tried and rejected before this one:
+
+- `WaitDelay` set from inside a `Cancel` wrapper (the `resolveconfigvalue.go` pattern) does
+  nothing here, because fd usually exits **before** the context is done: `watchCtx` then hands
+  off with no timer and never calls `Cancel`. Probed: still 5.01 s.
+- `WaitDelay` set up front does stop the stall (10 ms) but bounds **every** run, so a normal
+  fd invocation races the timer for its own output. `TestAutocompleteFDQueryTreatsMetacharactersLiterally`
+  went intermittently red against the real binary. Reverted.
+
+The fix holds the read end with `StdoutPipe`, so an aborted walk closes it, which ends both
+the copy and `Wait`; an un-aborted walk still collects the whole listing. The first attempt
+abandoned the `Wait` goroutine and leaked 4 goroutines into `internal/leakcheck` under
+`-count=2`, which is why both goroutines are joined on both paths. `./tui` dropped from 7.2 s
+to 4.4 s once nothing leaked.
+
+Test: `TestAutocompleteFDStopsWhenTheContextIsCancelled`,
+`TestAutocompleteFDStopsWhenOnlyADescendantHoldsThePipe`

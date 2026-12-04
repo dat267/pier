@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -260,11 +261,39 @@ func walkDirectoryWithFd(ctx context.Context, baseDir string, fdPath string, que
 	}
 
 	command := exec.CommandContext(ctx, fdPath, args...)
-	var stdout strings.Builder
-	command.Stdout = &stdout
-	if err := command.Run(); err != nil {
+	// D829: the reference spawns fd with a `signal`, kills it on abort and
+	// resolves [] on `close`. A context alone reaches only the direct child, and
+	// a Stdout Writer makes Run return only once the pipe reaches EOF, so a
+	// descendant fd left behind kept the walk alive far past the deadline:
+	// measured 3.01 s against a 250 ms budget (the trap D731 records). Hold the
+	// read end here so it can be closed on abort, which ends both the copy and
+	// the Wait.
+	stdoutPipe, pipeErr := command.StdoutPipe()
+	if pipeErr != nil {
 		return nil
 	}
+	if err := command.Start(); err != nil {
+		return nil
+	}
+	var stdout strings.Builder
+	copied := make(chan struct{})
+	go func() {
+		defer close(copied)
+		_, _ = io.Copy(&stdout, stdoutPipe)
+	}()
+	waited := make(chan struct{})
+	go func() {
+		_ = command.Wait()
+		close(waited)
+	}()
+	select {
+	case <-waited:
+	case <-ctx.Done():
+		// Closing the read end unblocks the copy so both goroutines finish.
+		_ = stdoutPipe.Close()
+		<-waited
+	}
+	<-copied
 	if ctx.Err() != nil {
 		return nil
 	}
