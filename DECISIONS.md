@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D716)
+# Deliberate divergences from pi (D1–D717)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14160,3 +14160,29 @@ keys; the model path did not.
 same helper, before filtering to keys the decoded object actually holds.
 
 Test: `TestModelConfigProviderIDSortOrder`
+
+### D717
+
+**A persisted `compaction.modelOverrides` keeps the file's key order.**
+
+Reference: pi v1.7.0 (`fb0fe823`) serializes settings with
+`JSON.stringify(mergedSettings, null, 2)` (`core/settings-manager.ts:641`). The member
+is a plain JavaScript object, so its keys are written in JavaScript's own order:
+array-index keys first in ascending numeric order, then the rest in insertion order.
+
+Pier holds it as a Go `map[string]SettingsCompactionOverride`, which has no order.
+`SettingsCompaction.MarshalJSON` passed that map to the shared field writer, so
+`encoding/json` sorted every key, and any settings save rewrote the user's file with
+its `modelOverrides` alphabetised — `{"zeta":{},"alpha":{},"mid":{}}` came back as
+`{"alpha":{},"mid":{},"zeta":{}}`. The order is content the user wrote, so a save
+silently reordered their file and produced a diff on every write. The sibling
+`models.json` path already solved this (`modelConfigObjectKeys` →
+`jsnum.ObjectKeyOrder`); the settings path had not.
+
+`SettingsCompaction.UnmarshalJSON` now records the member's file order with
+`readJSONObjectOrdered` and `jsnum.ObjectKeyOrder`, and `orderedModelOverrides`
+writes the map back in that order through `ai.MarshalJSON`, falling back to
+`jsnum.ObjectKeyOrder` over the live keys for a map assembled in memory rather than
+decoded.
+
+Test: `TestSettingsCompactionModelOverridesKeepFileOrder`

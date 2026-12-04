@@ -480,6 +480,40 @@ func TestSettingsDefaultToolsAndPaths(t *testing.T) {
 	}
 }
 
+// TestSettingsCompactionModelOverridesKeepFileOrder pins the reference's key
+// ordering for the persisted map: a settings save round-trips modelOverrides
+// through JSON.stringify, which keeps array-index keys first in numeric order and
+// the rest in the object's own order (settings-manager.ts:641). A Go map has no
+// order, so the decode records the file's order on the struct (D717).
+func TestSettingsCompactionModelOverridesKeepFileOrder(t *testing.T) {
+	in := `{"enabled":true,"modelOverrides":{"zeta":{},"alpha":{},"mid":{}}}`
+	var compaction SettingsCompaction
+	if err := compaction.UnmarshalJSON([]byte(in)); err != nil {
+		t.Fatal(err)
+	}
+	out, err := compaction.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(out), `{"enabled":true,"modelOverrides":{"zeta":{},"alpha":{},"mid":{}}}`; got != want {
+		t.Fatalf("round-trip = %s\nwant          %s", got, want)
+	}
+
+	// Integer-like keys lead, ascending, whatever their file position.
+	mixed := `{"modelOverrides":{"zeta":{},"10":{},"alpha":{},"9":{}}}`
+	var indexed SettingsCompaction
+	if err := indexed.UnmarshalJSON([]byte(mixed)); err != nil {
+		t.Fatal(err)
+	}
+	indexedOut, err := indexed.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(indexedOut), `{"modelOverrides":{"9":{},"10":{},"zeta":{},"alpha":{}}}`; got != want {
+		t.Fatalf("indexed round-trip = %s\nwant                  %s", got, want)
+	}
+}
+
 func TestSettingsCompactionTokenResolution(t *testing.T) {
 	manager := NewInMemorySettingsManager(nil, SettingsManagerCreateOptions{})
 	reserve, err := manager.GetCompactionReserveTokens(nil)

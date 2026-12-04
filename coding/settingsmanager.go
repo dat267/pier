@@ -185,6 +185,9 @@ type SettingsCompaction struct {
 	reserveTokensNull    bool
 	keepRecentTokensNull bool
 	modelOverridesNull   bool
+	// modelOverridesOrder is the member's file key order, so a save writes the
+	// keys as JSON.stringify would instead of Go's sorted map order (D717).
+	modelOverridesOrder []string
 	// reserveTokensText and keepRecentTokensText hold a numeric value the field
 	// cannot store (a fraction or an out-of-range number) so the getter can name
 	// it in the invalid-setting error, as the reference does.
@@ -285,6 +288,12 @@ func (settings *SettingsCompaction) UnmarshalJSON(data []byte) error {
 			var values map[string]SettingsCompactionOverride
 			if json.Unmarshal(raw, &values) == nil {
 				parsed.ModelOverrides = values
+				// Record the file's order: JSON.stringify writes a plain object
+				// with array-index keys first, then its own order, and a save
+				// round-trips this member (D717).
+				if keys, _, err := readJSONObjectOrdered(raw); err == nil {
+					parsed.modelOverridesOrder = jsnum.ObjectKeyOrder(keys)
+				}
 			}
 		}
 	}
@@ -315,7 +324,7 @@ func (settings SettingsCompaction) MarshalJSON() ([]byte, error) {
 		{"enabled", settings.Enabled, settings.enabledNull},
 		{"reserveTokens", reserveTokens, settings.reserveTokensNull},
 		{"keepRecentTokens", keepRecentTokens, settings.keepRecentTokensNull},
-		{"modelOverrides", settings.ModelOverrides, settings.modelOverridesNull},
+		{"modelOverrides", settings.orderedModelOverrides(), settings.modelOverridesNull},
 	} {
 		if !field.null && isNilSettingsValue(field.value) {
 			continue
@@ -326,6 +335,54 @@ func (settings SettingsCompaction) MarshalJSON() ([]byte, error) {
 	}
 	builder.WriteByte('}')
 	return []byte(builder.String()), nil
+}
+
+// orderedModelOverrides renders the override map with its recorded file order.
+// A map with no recorded order (built in memory rather than decoded) falls back to
+// jsnum.ObjectKeyOrder over whatever keys it holds, which is what JSON.stringify
+// would do for an object assembled in that order.
+func (settings SettingsCompaction) orderedModelOverrides() any {
+	if settings.ModelOverrides == nil {
+		return settings.ModelOverrides
+	}
+	order := settings.modelOverridesOrder
+	if len(order) == 0 {
+		order = jsnum.ObjectKeyOrder(slices.Collect(maps.Keys(settings.ModelOverrides)))
+	}
+	var builder strings.Builder
+	builder.WriteByte('{')
+	first := true
+	written := make(map[string]bool, len(settings.ModelOverrides))
+	emit := func(key string) {
+		value, ok := settings.ModelOverrides[key]
+		if !ok || written[key] {
+			return
+		}
+		written[key] = true
+		if !first {
+			builder.WriteByte(',')
+		}
+		first = false
+		encodedKey, keyErr := ai.MarshalJSON(key)
+		if keyErr != nil {
+			encodedKey = []byte(`""`)
+		}
+		builder.Write(encodedKey)
+		builder.WriteByte(':')
+		encoded, err := ai.MarshalJSON(value)
+		if err != nil {
+			encoded = []byte("{}")
+		}
+		builder.Write(encoded)
+	}
+	for _, key := range order {
+		emit(key)
+	}
+	for _, key := range jsnum.ObjectKeyOrder(slices.Collect(maps.Keys(settings.ModelOverrides))) {
+		emit(key)
+	}
+	builder.WriteByte('}')
+	return json.RawMessage(builder.String())
 }
 
 func isNilSettingsValue(value any) bool {
