@@ -28,6 +28,62 @@ func TestAgentDefaultState(t *testing.T) {
 	}
 }
 
+// TestAgentStateSystemPromptFollowsTheTranscript pins D813: upstream's
+// agent.state.systemPrompt is a live getter over messages
+// (packages/agent/src/agent.ts:90-92, v1.8.0), so it follows every transcript
+// mutation. Pier stored it eagerly, refreshing only on message_end, and the HTML
+// export reads the stored field (coding/interactive/exporthtml.go:718,728).
+func TestAgentStateSystemPromptFollowsTheTranscript(t *testing.T) {
+	newAgent := func(t *testing.T) *Agent {
+		t.Helper()
+		agent, err := NewAgent(&AgentOptions{StreamFn: unusedStreamFn()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return agent
+	}
+	system := &ai.SystemMessage{Content: ai.StringOrBlocks{Text: "You are a helpful assistant."}}
+
+	t.Run("SetMessages", func(t *testing.T) {
+		agent := newAgent(t)
+		agent.SetMessages([]ai.Message{system})
+		if got := agent.State().SystemPrompt; got != "You are a helpful assistant." {
+			t.Fatalf("systemPrompt = %q, want the transcript's system message", got)
+		}
+	})
+
+	t.Run("AppendMessages", func(t *testing.T) {
+		agent := newAgent(t)
+		agent.AppendMessages(system)
+		if got := agent.State().SystemPrompt; got != "You are a helpful assistant." {
+			t.Fatalf("systemPrompt = %q, want the transcript's system message", got)
+		}
+	})
+
+	t.Run("SetMessages clearing", func(t *testing.T) {
+		agent := newAgent(t)
+		agent.SetMessages([]ai.Message{system})
+		agent.SetMessages(nil)
+		if got := agent.State().SystemPrompt; got != "" {
+			t.Fatalf("systemPrompt = %q, want empty after the transcript was cleared", got)
+		}
+	})
+
+	t.Run("Reset", func(t *testing.T) {
+		agent := newAgent(t)
+		agent.SetMessages([]ai.Message{
+			system,
+			&ai.UserMessage{Content: ai.StringOrBlocks{Text: "hi"}},
+		})
+		if err := agent.Reset(); err != nil {
+			t.Fatal(err)
+		}
+		if got := agent.State().SystemPrompt; got != "You are a helpful assistant." {
+			t.Fatalf("systemPrompt = %q, want the retained baseline", got)
+		}
+	})
+}
+
 func TestAgentCustomInitialState(t *testing.T) {
 	customModel := &ai.Model{ID: "gpt-4o-mini", Name: "gpt-4o-mini", API: "openai-responses", Provider: "openai"}
 	agent, err := NewAgent(&AgentOptions{

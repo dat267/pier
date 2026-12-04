@@ -510,6 +510,7 @@ func (a *Agent) AppendMessages(messages ...ai.Message) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.state.Messages = append(slices.Clip(a.state.Messages), messages...)
+	a.refreshSystemPromptLocked()
 }
 
 // SetMessages replaces the transcript (copied).
@@ -517,6 +518,16 @@ func (a *Agent) SetMessages(messages []ai.Message) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.state.Messages = append([]ai.Message{}, messages...)
+	a.refreshSystemPromptLocked()
+}
+
+// refreshSystemPromptLocked replays the current prompt from the transcript, as
+// upstream's live systemPrompt getter does (packages/agent/src/agent.ts:90-92).
+// Every transcript mutation refreshes it, so State().SystemPrompt is never
+// stale for the readers that do not re-derive it (the HTML export,
+// coding/interactive/exporthtml.go:718).
+func (a *Agent) refreshSystemPromptLocked() {
+	a.state.SystemPrompt = ai.GetCurrentSystemPrompt(a.state.Messages)
 }
 
 // MessagePrefixIsCurrent captures the current transcript prefix and returns a
@@ -668,6 +679,7 @@ func (a *Agent) Reset() error {
 	a.state.StreamingMessage = nil
 	a.state.PendingToolCalls = map[string]bool{}
 	a.state.ErrorMessage = ""
+	a.refreshSystemPromptLocked()
 	a.followUpQueue.clear()
 	a.steeringQueue.clear()
 	return nil
@@ -979,7 +991,7 @@ func (a *Agent) processEvents(ctx context.Context, event AgentEvent) error {
 	case MessageEnd:
 		a.state.StreamingMessage = nil
 		a.state.Messages = append(a.state.Messages, event.Message)
-		a.state.SystemPrompt = ai.GetCurrentSystemPrompt(a.state.Messages)
+		a.refreshSystemPromptLocked()
 	case ToolExecutionStart:
 		a.state.PendingToolCalls[event.ToolCallID] = true
 	case ToolExecutionEnd:

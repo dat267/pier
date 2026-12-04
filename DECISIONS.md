@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D812)
+# Deliberate divergences from pi (D1–D813)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17349,3 +17349,40 @@ cannot hold one, so the entry count matches the reference even where a single un
 cannot.
 
 Test: `TestWithProgressTokenSpreadsParamsLikeTheReference`
+
+### D813
+
+**The agent's `SystemPrompt` is refreshed at every transcript mutation, not only on `message_end`.**
+
+Upstream's state carries the prompt as a live getter over the transcript
+(`packages/agent/src/agent.ts:90-92`, v1.8.0):
+
+```js
+get systemPrompt() {
+  return getCurrentSystemPrompt(messages);
+}
+```
+
+`getCurrentSystemPrompt` is O(transcript) with a map allocation, so pier stores the
+resolved string instead. But it refreshed the stored copy only in `processEvents` on
+`message_end`, so every other transcript mutation left it stale:
+
+| mutation | transcript | `State().SystemPrompt` before |
+| --- | --- | --- |
+| `SetMessages([system])` (`sdk.go:618`, a resume) | `[system]` | `""` |
+| `AppendMessages(system)` | `[system]` | `""` |
+| `SetMessages(nil)` | `nil` | the previous prompt |
+| `Reset()` | `[baseline]` | the previous prompt |
+
+The HTML export is the reader that trusts the stored field: it copies
+`state.SystemPrompt` into the payload (`coding/interactive/exporthtml.go:718,728`) rather
+than re-deriving it, so a session resumed and then exported lost its system prompt from
+the exported file. `AppendMessages`, `SetMessages`, `Reset` and `processEvents` now all go
+through `refreshSystemPromptLocked`, so the field is current whenever `Messages` changed,
+which is the one rule the live getter states.
+
+A live `State()` getter was rejected: it is read 29 times in production but never per
+frame, while `GetCurrentSystemPrompt` scans the whole transcript and allocates a section
+map, so re-deriving on every read would cost more than refreshing on every write.
+
+Test: `TestAgentStateSystemPromptFollowsTheTranscript`
