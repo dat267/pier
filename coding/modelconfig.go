@@ -202,6 +202,11 @@ type ModelsJSONCompat struct {
 	SupportsLongCacheRetention                  *bool                                  `json:"supportsLongCacheRetention,omitempty"`
 	PromptCacheKeyMode                          *string                                `json:"promptCacheKeyMode,omitempty"`
 	VLLMPriority                                *float64                               `json:"vllmPriority,omitempty"`
+	// Bedrock (compat-schema.ts:543).
+	SupportsReasoningReplay *bool `json:"supportsReasoningReplay,omitempty"`
+	// System One (compat-schema.ts:585,591).
+	ImageInput           *string `json:"imageInput,omitempty"`
+	SendImageOptInHeader *bool   `json:"sendImageOptInHeader,omitempty"`
 	// OpenAI Responses.
 	SupportsMaxOutputTokens         *bool `json:"supportsMaxOutputTokens,omitempty"`
 	SupportsAdditionalTools         *bool `json:"supportsAdditionalTools,omitempty"`
@@ -784,6 +789,11 @@ var compatFields = []compatField{
 	{name: "supportsMidConvoEffort", kind: compatBool},
 	{name: "supportsMessageThreads", kind: compatBool},
 	{name: "allowedFallbackModels", kind: compatFallbackModels},
+	// BedrockCompatProperties (compat-schema.ts:543).
+	{name: "supportsReasoningReplay", kind: compatBool},
+	// SystemOneCompatProperties (compat-schema.ts:585,591).
+	{name: "imageInput", kind: compatLiteral, literals: []string{"assets", "images", "state-image-urls"}},
+	{name: "sendImageOptInHeader", kind: compatBool},
 }
 
 func validateCompat(value any, path string, errors *[]validationError) {

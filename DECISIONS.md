@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D745)
+# Deliberate divergences from pi (D1–D746)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15061,3 +15061,39 @@ mutated (it is copied, and the merge writes only the copy).
 
 Tests: `TestApplyModelOverrideKeepsImageOutputCost`,
 `TestModelFromJSONKeepsImageOutputCost`
+
+### D746
+
+**Every reference compat field is settable from `models.json`.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/ai/src/providers/compat-schema.ts`.
+The models.json compat union is assembled from seven property blocks —
+`OpenAICompletions`, `OpenAIResponses`, `AnthropicMessages`, `Bedrock`,
+`MistralConversations`, `Google` and `SystemOne` — giving **47** distinct keys.
+
+The port's `ModelsJSONCompat` struct and its hand-maintained `compatFields`
+validation table each carried 44. Three fields were missing from **both**, so a
+user could not set them at all:
+
+| field | reference | consumed by |
+| --- | --- | --- |
+| `supportsReasoningReplay` | `compat-schema.ts:543` | `bedrock-converse-stream.ts:1092`, `ai/bedrock_converse.go:407` |
+| `imageInput` (`assets` / `images` / `state-image-urls`) | `compat-schema.ts:585` | `system-one-shared.ts:218` |
+| `sendImageOptInHeader` | `compat-schema.ts:591` | System One image requests |
+
+The loss was silent: decoding a compat that set them and re-marshalling produced
+`{}`, and — because the fields were also absent from `compatFields` — validation
+did not report them either, so `models.json` looked accepted while the setting
+went nowhere.
+
+This is the D745 class again, in the sibling structure: a hand-written mirror of
+a generated schema drifts when the schema grows, and nothing fails at compile
+time. The `ai`-side structs already had all three (`ai.BedrockCompat`,
+`ai.SystemOneCompat`), so only the models.json decode layer was short.
+
+Both the struct and the validation table now carry all 47, and the
+`imageInput` literal list matches the reference's three values exactly. Verified
+by extracting every key from all seven property blocks and diffing both
+directions: **47 reference keys, 47 Go fields, 0 missing, 0 extra** on both.
+
+Tests: `TestModelConfigKeepsEveryCompatField`

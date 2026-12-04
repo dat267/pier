@@ -453,3 +453,64 @@ func TestModelConfigKeyOrderMatchesJavaScriptEnumeration(t *testing.T) {
 		}
 	}
 }
+
+// D746: compat-schema.ts spreads seven property blocks into the union. Three of
+// its fields were missing from ModelsJSONCompat and from the compatFields
+// validation table, so models.json could not set them at all:
+//
+//   - supportsReasoningReplay (BedrockCompatProperties, compat-schema.ts:543),
+//     read at request time by bedrock-converse-stream.ts:1092 and by
+//     ai/bedrock_converse.go:407;
+//   - imageInput and sendImageOptInHeader (SystemOneCompatProperties,
+//     compat-schema.ts:585,591), read by system-one-shared.ts:218.
+//
+// The typed decode dropped them silently: re-marshalling a compat that set them
+// produced `{}`.
+func TestModelConfigKeepsEveryCompatField(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "models.json")
+	document := `{"providers":{"bedrock-provider":{
+		"baseUrl":"https://bedrock.example.com",
+		"models":[{"id":"kimi","api":"bedrock-converse-stream","compat":{"supportsStrictMode":true,"supportsReasoningReplay":false}}]
+	},"one-provider":{
+		"baseUrl":"https://one.example.com",
+		"models":[{"id":"clf","api":"typesafe-system-one","compat":{"imageInput":"assets","sendImageOptInHeader":true}}]
+	}}}`
+	if err := os.WriteFile(path, []byte(document), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := LoadModelConfig(path)
+	if message := config.GetError(); message != "" {
+		t.Fatalf("load failed: %s", message)
+	}
+
+	bedrockCompat := config.GetProvider("bedrock-provider").Models[0].Compat
+	if bedrockCompat.SupportsReasoningReplay == nil || *bedrockCompat.SupportsReasoningReplay {
+		t.Fatalf("supportsReasoningReplay = %v, want an explicit false", bedrockCompat.SupportsReasoningReplay)
+	}
+	oneCompat := config.GetProvider("one-provider").Models[0].Compat
+	if oneCompat.ImageInput == nil || *oneCompat.ImageInput != "assets" {
+		t.Fatalf("imageInput = %v, want assets", oneCompat.ImageInput)
+	}
+	if oneCompat.SendImageOptInHeader == nil || !*oneCompat.SendImageOptInHeader {
+		t.Fatalf("sendImageOptInHeader = %v, want true", oneCompat.SendImageOptInHeader)
+	}
+
+	// The fields must survive the round trip into the request-facing compat.
+	bedrockModel := compatFromConfig(bedrockCompat, ai.APIBedrockConverse)
+	if bedrockModel == nil || bedrockModel.Bedrock == nil || bedrockModel.Bedrock.SupportsReasoningReplay == nil {
+		t.Fatalf("bedrock compat lost supportsReasoningReplay: %+v", bedrockModel)
+	}
+	oneModel := compatFromConfig(oneCompat, ai.APITypeSafeSystemOne)
+	if oneModel == nil || oneModel.SystemOne == nil || oneModel.SystemOne.ImageInput == nil {
+		t.Fatalf("system-one compat lost imageInput: %+v", oneModel)
+	}
+	// An invalid imageInput literal is rejected, like the other closed unions.
+	document = `{"providers":{"p":{"baseUrl":"https://p.example.com","models":[{"id":"m","api":"typesafe-system-one","compat":{"imageInput":"nope"}}]}}}`
+	if err := os.WriteFile(path, []byte(document), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if message := LoadModelConfig(path).GetError(); !strings.Contains(message, "imageInput") {
+		t.Fatalf("an unknown imageInput literal was accepted: %q", message)
+	}
+}
