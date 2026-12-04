@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D695)
+# Deliberate divergences from pi (D1–D696)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13457,3 +13457,24 @@ other value the field cannot hold, which leaves the default `1`, while `0`,
 `0.0`, `-0` and an integral float still decode to their exact value.
 
 Test: `TestGetOutputPadDoesNotTruncateAFractionToZero`
+
+### D696
+
+**A coerced session timestamp writes ISO 8601's expanded year.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `core/session-manager.ts:619-627` keeps any
+line `JSON.parse` accepted, and a stamp's only reader is `new Date(...)`
+(`agent-session.ts:3142`), where a number is milliseconds and `null` is 0. Pier
+stores the stamp as a string, so `coerceSessionTimestamp` rewrites a numeric
+stamp to the text `new Date(ms).toISOString()` would produce.
+
+A year outside 0000-9999 is where that matters: `toISOString` writes an ISO 8601
+expanded year, six digits with a **mandatory** sign, so `253402300800000` is
+`+010000-01-01T00:00:00.000Z` and `-62167219200001` is
+`-000001-12-31T23:59:59.999Z`. Go's `2006` layout renders `10000` and `-1`
+instead, which is not a date to `Date.parse` or to RFC 3339: the stamp reads
+back as **no time** where the reference reads the instant, so the entry would
+sort as if undated. The renderer now emits the sign and six-digit form for a
+year outside the four-digit range, and keeps the plain layout inside it.
+
+Test: `TestCoercedTimestampUsesISOExpandedYears`

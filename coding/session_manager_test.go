@@ -770,3 +770,35 @@ func TestGetEntriesDoesNotHoldTheManagerLockWhileHydrating(t *testing.T) {
 	reader.mu.Unlock()
 	<-snapshotDone
 }
+
+// Reference: pi v1.7.0 (fb0fe823), core/session-manager.ts:617 keeps whatever
+// JSON.parse accepted, and the stamp's only reader is `new Date(...)`
+// (agent-session.ts:3142). When a stamp member is a number outside 0000-9999,
+// new Date(ms).toISOString() writes an ISO 8601 expanded year: six digits with
+// a mandatory sign, so 253402300800000 is "+010000-01-01T00:00:00.000Z" and
+// -62167219200001 is "-000001-12-31T23:59:59.999Z". D696: Go's layout drops
+// the sign and writes "10000"/"-1", which reads back as no time at all.
+func TestCoercedTimestampUsesISOExpandedYears(t *testing.T) {
+	for _, testCase := range []struct {
+		ms   string
+		want string
+	}{
+		{"253402300799999", "9999-12-31T23:59:59.999Z"},
+		{"253402300800000", "+010000-01-01T00:00:00.000Z"},
+		{"-62167219200000", "0000-01-01T00:00:00.000Z"},
+		{"-62167219200001", "-000001-12-31T23:59:59.999Z"},
+		{"-1e15", "-029719-04-05T22:13:20.000Z"},
+		{"8640000000000000", "+275760-09-13T00:00:00.000Z"},
+		{"-8640000000000000", "-271821-04-20T00:00:00.000Z"},
+	} {
+		line := `{"type":"message","timestamp":` + testCase.ms + `}`
+		coerced, ok := coerceSessionTimestamp([]byte(line))
+		if !ok {
+			t.Fatalf("%s: not coerced", testCase.ms)
+		}
+		want := `{"type":"message","timestamp":"` + testCase.want + `"}`
+		if string(coerced) != want {
+			t.Fatalf("%s coerces to %s, want %s", testCase.ms, coerced, want)
+		}
+	}
+}

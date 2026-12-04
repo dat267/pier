@@ -1100,7 +1100,19 @@ func sessionTimestampFromMilliseconds(ms float64) string {
 		// caller that compares times: an unparseable stamp reads as no time.
 		return ""
 	}
-	return time.UnixMilli(int64(ms)).UTC().Format(sessionTimestampLayout)
+	instant := time.UnixMilli(int64(ms)).UTC()
+	// ISO 8601 writes a year outside 0000-9999 as an expired/expanded form: six
+	// digits with a mandatory sign ("+010000", "-000001"). Go's layout renders
+	// "10000" and "-1" instead, which is not a valid date to Date.parse or to
+	// RFC 3339, so the stamp would read back as no time at all.
+	if year := instant.Year(); year < 0 || year > 9999 {
+		sign := "+"
+		if year < 0 {
+			sign, year = "-", -year
+		}
+		return fmt.Sprintf("%s%06d%s", sign, year, instant.Format("-01-02T15:04:05.000Z"))
+	}
+	return instant.Format(sessionTimestampLayout)
 }
 
 // UnmarshalFileEntry decodes one JSONL line.
