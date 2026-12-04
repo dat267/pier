@@ -316,6 +316,26 @@ goldens:
 		"scripts/gen_bedrock_wire.mjs ai/bedrock_wire_schema.go" \
 		"scripts/gen_language_order.mjs internal/highlight/lang_order.go")
 
+	# gen_wordbreak.py also writes a committed Go source, but it reads a UCD
+	# directory this repo does not vendor (Unicode 17.0.0, six files), so it cannot
+	# regenerate here. Name it rather than leave it silently outside the gate: a
+	# hand-edited wordbreak_table.go in a script the tests do not sample otherwise
+	# passes every check (measured: corrupting U+1C80..U+1C8A passes `just goldens`
+	# and the whole ./tui suite). Pass the directory as WORD_BREAK_UCD to verify it.
+	if [[ -n "${WORD_BREAK_UCD:-}" ]]; then
+		checked=$((checked + 1))
+		if ! python3 scripts/gen_wordbreak.py "$WORD_BREAK_UCD" | gofmt >"$tmp/wb.go" 2>"$tmp/err"; then
+			echo "error: scripts/gen_wordbreak.py" >&2
+			sed -n '1,5p' "$tmp/err" >&2
+			failed=$((failed + 1))
+		elif ! cmp -s "$tmp/wb.go" tui/wordbreak_table.go; then
+			echo "drift: tui/wordbreak_table.go does not match scripts/gen_wordbreak.py" >&2
+			failed=$((failed + 1))
+		fi
+	else
+		notcovered="$notcovered scripts/gen_wordbreak.py:tui/wordbreak_table.go:needs-WORD_BREAK_UCD "
+	fi
+
 	# The interactive families share a loader that takes the reference root and
 	# pier's palette, so they regenerate as one unit instead of through the loop.
 	if [[ -d pi ]]; then
@@ -330,7 +350,7 @@ goldens:
 
 	echo "goldens: $((checked - failed))/$checked regenerate from the pin"
 	if [[ -n "$notcovered" ]]; then
-		echo "goldens: not covered by this gate (no golden.json):"
+		echo "goldens: not covered by this gate:"
 		for dir in $notcovered; do echo "  $dir"; done
 	fi
 	[[ "$failed" -eq 0 ]] || exit 1

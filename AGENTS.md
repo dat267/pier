@@ -174,6 +174,11 @@ value-shaped loops on the UI thread.
   uncovered. A `scripts/gen_*.mjs` whose output is a committed Go source rather
   than a testdata fixture is compared the same way, so a hand-edited table
   (`ai/bedrock_wire_schema.go`, `internal/highlight/lang_order.go`) fails the gate.
+  `scripts/gen_wordbreak.py` writes `tui/wordbreak_table.go` from a Unicode 17.0.0
+  UCD directory this repo does not vendor, so `just goldens` lists it as not
+  covered; set `WORD_BREAK_UCD` to that directory to check it. Its table is
+  sampled by `tui/wordbreak_test.go`, not pinned byte for byte, so a hand edit
+  outside the sampled scripts passes the tests and would pass an unconfigured gate.
   Generators that need the reference's npm packages resolve them from
   `./pi/node_modules` (after `npm ci`), not from a temporary install.
 
