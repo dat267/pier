@@ -17,6 +17,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/dat267/pier/internal/whatwgurl"
 	"sync"
 )
 
@@ -734,12 +736,41 @@ func shortenImagePath(filename string) string {
 	return filename
 }
 
+// pathToFileURL renders an absolute path the way Node's pathToFileURL does
+// (terminal-image.ts:838): the path is percent-encoded with `~` escaped, run
+// through the WHATWG path normalization (dot segments resolved, repeated
+// slashes collapsed) and rooted under a file:// authority (D721).
 func pathToFileURL(path string) string {
 	trimmed := strings.ReplaceAll(path, "\\", "/")
 	if !strings.HasPrefix(trimmed, "/") {
 		trimmed = "/" + trimmed
 	}
-	return "file://" + (&url.URL{Path: trimmed}).EscapedPath()
+	// node:url escapes `~`, which Go's EscapedPath leaves literal.
+	escaped := strings.ReplaceAll((&url.URL{Path: trimmed}).EscapedPath(), "~", "%7E")
+	// The URL parser drops an empty segment before it resolves dot segments, so
+	// `/a/b//../c` is `/a/c` rather than `/a/b/c`.
+	rawSegments := strings.Split(escaped, "/")
+	densified := make([]string, 0, len(rawSegments))
+	for _, segment := range rawSegments {
+		if segment == "" {
+			continue
+		}
+		densified = append(densified, segment)
+	}
+	joined := whatwgurl.ResolvePath("/" + strings.Join(densified, "/"))
+	if !strings.HasPrefix(joined, "/") {
+		joined = "/" + joined
+	}
+	// node:url keeps a trailing slash only when the input had one: `/a/b/` stays
+	// `/a/b/` while `/a/b/.` resolves to `/a/b` without it.
+	if strings.HasSuffix(trimmed, "/") {
+		if !strings.HasSuffix(joined, "/") {
+			joined += "/"
+		}
+	} else if joined != "/" {
+		joined = strings.TrimSuffix(joined, "/")
+	}
+	return "file://" + joined
 }
 
 // ImageFallback is the text shown when a terminal cannot render the image.

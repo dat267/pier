@@ -625,3 +625,36 @@ func TestImageDimensionsDecodeLikeBufferFrom(t *testing.T) {
 		t.Fatal("a non-image payload must not report dimensions")
 	}
 }
+
+// pathToFileURL must reproduce Node's pathToFileURL (terminal-image.ts:838):
+// it percent-encodes `~` and normalizes dot segments. The port appended the
+// escaped path to a bare "file://", so a home-prefixed or `..`-containing path
+// produced a link Node never produces (D721).
+func TestPathToFileURLMatchesNode(t *testing.T) {
+	cases := []struct{ path, want string }{
+		{"/a/b.png", "file:///a/b.png"},
+		{"/a b.png", "file:///a%20b.png"},
+		{"/a%b.png", "file:///a%25b.png"},
+		{"/a#b.png", "file:///a%23b.png"},
+		{"/a?b.png", "file:///a%3Fb.png"},
+		{"/\u00e9.png", "file:///%C3%A9.png"},
+		{"/", "file:///"},
+		// `~` is percent-encoded by Node, never left literal.
+		{"/~", "file:///%7E"},
+		{"/~user/x.png", "file:///%7Euser/x.png"},
+		{"/~x", "file:///%7Ex"},
+		// Dot segments collapse against the filesystem root.
+		{"/a/b/../c.png", "file:///a/c.png"},
+		{"/a/./b", "file:///a/b"},
+		{"/a//b", "file:///a/b"},
+		{"/a/b/.", "file:///a/b"},
+		{"/a/b/", "file:///a/b/"},
+		{"/a/..", "file:///"},
+		{"/x/y/../../z", "file:///z"},
+	}
+	for _, c := range cases {
+		if got := pathToFileURL(c.path); got != c.want {
+			t.Fatalf("pathToFileURL(%q) = %q, want %q", c.path, got, c.want)
+		}
+	}
+}

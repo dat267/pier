@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D720)
+# Deliberate divergences from pi (D1–D721)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14259,3 +14259,29 @@ Both now use `ai.JSTrim`, the documented `\s`-class helper.
 
 Tests: `TestSelectInTerminalTrimsTheAnswerLikeStringTrim`,
 `TestValidateAuthCommandArgsTrimsLikeStringTrim`
+
+### D721
+
+**An image fallback's `file://` link is the URL Node's `pathToFileURL` builds.**
+
+Reference: pi v1.7.0 (`fb0fe823`) `terminal-image.ts:838` wraps the image
+fallback's name in `pathToFileURL(filename).href` from `node:url`. That function
+does not append an escaped path to a literal prefix: it runs the path through
+the WHATWG URL parser, which percent-encodes `~`, resolves dot segments against
+the filesystem root, collapses repeated slashes, and keeps a trailing slash only
+when the input had one.
+
+The port appended `"file://" + url.URL{Path: p}.EscapedPath()`, so every
+divergence the parser would have applied stayed visible:
+
+- `~` stayed literal, where Node writes `%7E`. This is reachable whenever a home
+  directory contains `~`, and `~` is left literal by Go's `EscapedPath`.
+- `..` and `.` were never resolved, so `/a/b/../c.png` linked to a path that does
+  not exist, where Node links `file:///a/c.png`.
+- Repeated slashes were kept, so `//x` gave `file:////x` instead of `file:///x`.
+
+Paths are now encoded, densified, resolved through `whatwgurl.ResolvePath` and
+re-rooted under the `file://` authority, matching `node:url` for every probed
+input including the trailing-slash and trailing-dot cases.
+
+Test: `TestPathToFileURLMatchesNode`
