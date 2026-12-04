@@ -117,3 +117,55 @@ func TestHandleRightClickPasteInsertsClipboardFilePaths(t *testing.T) {
 		t.Fatalf("editor text = %q", text)
 	}
 }
+
+// TestHandleRightClickPasteRejectsControlCharactersInFilePaths covers upstream
+// handleClipboardPaste's guard: a copied path containing a control character is
+// rejected with an error instead of being inserted. Inserting it would splice a
+// newline or an escape sequence into the prompt, and in bash mode an embedded
+// newline runs as a second command (D799).
+func TestHandleRightClickPasteRejectsControlCharactersInFilePaths(t *testing.T) {
+	app, cleanup := newTestApp(t)
+	defer cleanup()
+	app.Init(context.Background())
+
+	SetClipboardFilePathsReader(func(context.Context) ([]string, error) {
+		return []string{"/tmp/ok.txt", "/tmp/bad\necho pwned"}, nil
+	})
+	t.Cleanup(func() { SetClipboardFilePathsReader(nil) })
+
+	before := app.defaultEditor.GetText()
+	app.handleRightClickPaste()
+	app.pasteQueue.Flush()
+	app.ui.RenderNow(false)
+
+	got := app.defaultEditor.GetText()
+	if strings.Contains(got, "echo pwned") {
+		t.Fatalf("editor text = %q, want the control-character path rejected", got)
+	}
+	if got != before {
+		t.Fatalf("editor text changed to %q, want it left at %q", got, before)
+	}
+}
+
+// TestHandleRightClickPasteQuotesPathsInBashMode covers the bash-mode half of
+// upstream handleClipboardPaste: copied paths are shell-quoted and space
+// separated there, so a pasted path with a space stays one argument (D799).
+func TestHandleRightClickPasteQuotesPathsInBashMode(t *testing.T) {
+	app, cleanup := newTestApp(t)
+	defer cleanup()
+	app.Init(context.Background())
+
+	app.queue.SetBashMode(true)
+	SetClipboardFilePathsReader(func(context.Context) ([]string, error) {
+		return []string{"/tmp/a file.txt", "/tmp/b.txt"}, nil
+	})
+	t.Cleanup(func() { SetClipboardFilePathsReader(nil) })
+
+	app.handleRightClickPaste()
+	app.pasteQueue.Flush()
+	app.ui.RenderNow(false)
+
+	if got := app.defaultEditor.GetText(); !strings.Contains(got, "'/tmp/a file.txt' /tmp/b.txt") {
+		t.Fatalf("editor text = %q, want quoted, space-separated paths", got)
+	}
+}

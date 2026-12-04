@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"golang.org/x/term"
 
@@ -1232,8 +1233,17 @@ func (a *App) handleRightClickPaste() {
 			return
 		}
 		// Copied files win over an image and text (upstream handleClipboardPaste):
-		// the paths are inserted directly.
+		// the paths are inserted directly. A path carrying a control character is
+		// rejected rather than spliced into the prompt: a newline would start a
+		// second command in bash mode, and an escape sequence would reach the
+		// terminal (D799).
 		if paths, ok := a.readClipboardFilePaths(ctx); ok {
+			if _, bad := controlCharacterPath(paths); bad {
+				a.ui.Post(func() {
+					a.showWarning("Failed to paste from clipboard: Clipboard file path contains control characters")
+				})
+				return
+			}
 			a.ui.Post(func() {
 				if a.ui.GetFocusedComponent() != target {
 					return
@@ -1242,7 +1252,17 @@ func (a *App) handleRightClickPaste() {
 				if !ok {
 					return
 				}
-				handler.HandleInput("\x1b[200~" + strings.Join(paths, "\n") + "\x1b[201~")
+				// Upstream joins on a newline in prompt mode and shell-quotes,
+				// space-separated, in bash mode, where a newline would end the command.
+				pasted := strings.Join(paths, "\n")
+				if a.queue != nil && a.queue.IsBashMode() {
+					quoted := make([]string, len(paths))
+					for i, path := range paths {
+						quoted[i] = QuoteIfNeeded(path)
+					}
+					pasted = strings.Join(quoted, " ")
+				}
+				handler.HandleInput("\x1b[200~" + pasted + "\x1b[201~")
 				a.ui.RequestRender(false)
 			})
 			return
@@ -1280,6 +1300,17 @@ func (a *App) handleRightClickPaste() {
 			a.ui.RequestRender(false)
 		})
 	})
+}
+
+// controlCharacterPath reports whether a copied path contains a control
+// character, which upstream rejects before inserting any path.
+func controlCharacterPath(paths []string) (string, bool) {
+	for _, path := range paths {
+		if strings.ContainsFunc(path, func(r rune) bool { return unicode.IsControl(r) }) {
+			return path, true
+		}
+	}
+	return "", false
 }
 
 // readClipboardFilePaths reads file paths copied to the clipboard, reporting

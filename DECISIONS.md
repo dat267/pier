@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D798)
+# Deliberate divergences from pi (D1–D799)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16967,3 +16967,36 @@ becomes the 1 ms value `setTimeout` clamps to.
 Tests: `TestFlashingScreenAsksForAFrameAtTheFlashExpiry`,
 `TestExpiredFlashIsGoneAndRepainted`, `TestExplicitZeroFlashUsesTimerMinimum`,
 `TestOversizedFlashDurationUsesJavaScriptTimerClamp`
+
+### D799
+
+**A clipboard file path is rejected when it carries a control character, and bash mode quotes the paths.**
+
+Upstream `handleClipboardPaste` (`interactive-mode.ts:3389-3405`, pi v1.8.0) guards the
+copied paths twice before touching the prompt, and the port did neither:
+
+| | reference | pier before |
+| --- | --- | --- |
+| a control character in any path | `throw new Error("Clipboard file path contains control characters")` → shown as a paste error | inserted literally |
+| bash mode | `filePaths.map(quoteIfNeeded).join(" ")` | `strings.Join(paths, "\n")`, the same as prompt mode |
+
+Both are reachable from an ordinary copy: a file name may contain a newline on every
+Unix, and the clipboard is whatever another process put there. The newline case is the
+one that matters, because in bash mode a newline in the prompt ends the command and
+starts a second one, so a copied path could add a command the user never typed. The
+guard covers it before the paste, and the quoting keeps a path with a space as one
+argument.
+
+`controlCharacterPath` mirrors the reference's `/\p{Cc}/u` test with
+`unicode.IsControl`. The bash-mode join uses the existing `QuoteIfNeeded`, which is an
+exact port of the reference's `quoteIfNeeded`: verified identical on `/tmp/a.txt`,
+`/tmp/a file.txt`, `it's`, the empty string, `a'b` and a non-ASCII path.
+
+The reference also pads a leading and trailing space around the inserted text when the
+cursor touches a non-space character. That half is not missing from the port: it lives
+in the editor's own `handlePaste` (`tui/editor.go:1100-1111`), which prepends a space
+for a `/`, `~` or `.` path after a word character, so the same padding happens one layer
+down where upstream's editor also does it.
+
+Test: `TestHandleRightClickPasteRejectsControlCharactersInFilePaths`,
+`TestHandleRightClickPasteQuotesPathsInBashMode`
