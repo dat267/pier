@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/internal/jsnum"
@@ -577,13 +578,18 @@ func withProgressToken(params any, token int64) (json.RawMessage, error) {
 		merged = make(map[string]any, len(object)+1)
 		maps.Copy(merged, object)
 	} else if params != nil {
-		var decoded map[string]any
+		var decoded any
 		enc, err := ai.MarshalJSON(params)
 		if err != nil {
 			return nil, err
 		}
-		if json.Unmarshal(enc, &decoded) == nil && decoded != nil {
-			merged = decoded
+		if json.Unmarshal(enc, &decoded) == nil {
+			// Upstream spreads the value into an object literal
+			// (client.js:526-528), so a non-object with enumerable keys still
+			// contributes them: an array becomes {"0":…,"1":…} and a string
+			// becomes its characters. Only a primitive spread contributes
+			// nothing (D812).
+			merged = spreadIntoObject(decoded)
 		}
 	}
 	if merged == nil {
@@ -598,6 +604,34 @@ func withProgressToken(params any, token int64) (json.RawMessage, error) {
 	meta["progressToken"] = token
 	merged["_meta"] = meta
 	return ai.MarshalJSON(merged)
+}
+
+// spreadIntoObject reproduces `{ ...value }` for a decoded JSON value: an
+// object's members, an array's indexes, a string's characters, and nothing for a
+// number, boolean or null.
+func spreadIntoObject(value any) map[string]any {
+	switch typed := value.(type) {
+	case map[string]any:
+		merged := make(map[string]any, len(typed)+1)
+		maps.Copy(merged, typed)
+		return merged
+	case []any:
+		merged := make(map[string]any, len(typed)+1)
+		for index, item := range typed {
+			merged[strconv.Itoa(index)] = item
+		}
+		return merged
+	case string:
+		// JavaScript spreads a string per UTF-16 code unit, so an astral
+		// character appears as its two lone surrogates.
+		units := utf16.Encode([]rune(typed))
+		merged := make(map[string]any, len(units)+1)
+		for index, unit := range units {
+			merged[strconv.Itoa(index)] = string(utf16.Decode([]uint16{unit}))
+		}
+		return merged
+	}
+	return nil
 }
 
 func (c *Client) requireTransport(allowConnecting bool) (Transport, error) {

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D811)
+# Deliberate divergences from pi (D1–D812)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17318,3 +17318,34 @@ openai SDK's own `errorResponse?.["error"]` fallback there broke that golden, so
 helpers legitimately differ.
 
 Test: `TestAnthropicAPIErrorMessageMatchesTheSDK`
+
+### D812
+
+**`withProgressToken` spreads non-object params into an object, as the reference does.**
+
+Upstream builds request params as a spread (`packages/mcp/dist/client.js:526-528`):
+
+```js
+const requestParams = progressToken === undefined ? metaParams
+  : { ...metaParams, _meta: { ...(isObject(metaParams?._meta) ? metaParams._meta : {}), progressToken } };
+```
+
+Spreading a non-object still yields an object with the value's enumerable keys, so an
+array becomes `{"0":…,"1":…}` and a string becomes one entry per **UTF-16 code unit**.
+Pier rebuilt the map only from a `map[string]any`, so a slice or string `params` lost
+every element and only `_meta` reached the server:
+
+| params | reference | pier before |
+| --- | --- | --- |
+| `[]int{1,2}` | `{"0":1,"1":2,"_meta":{"progressToken":7}}` | `{"_meta":{"progressToken":7}}` |
+| `"abc"` | `{"0":"a","1":"b","2":"c","_meta":…}` | `{"_meta":…}` |
+| `"😀"` | two entries (a surrogate pair) | `{"_meta":…}` |
+
+`Client.Request` takes `params any`, so a caller can pass either. `spreadIntoObject` now
+reproduces the spread for an object, an array and a string, and contributes nothing for a
+number, boolean or null (which the reference also spreads to an empty object). A lone
+surrogate still renders as U+FFFD, which is D253's documented normalisation: a Go string
+cannot hold one, so the entry count matches the reference even where a single unit's value
+cannot.
+
+Test: `TestWithProgressTokenSpreadsParamsLikeTheReference`

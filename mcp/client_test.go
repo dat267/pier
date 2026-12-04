@@ -531,3 +531,39 @@ func TestProgressTokenAcceptsAStringToken(t *testing.T) {
 		t.Fatal("the progress notification cancelled its request")
 	}
 }
+
+// TestWithProgressTokenSpreadsParamsLikeTheReference pins D812. Upstream builds
+// the request params as `{ ...metaParams, _meta: {...} }` (client.js:526-528):
+// spreading a non-object still yields an object, so an array becomes
+// {"0":...,"1":...} and a string becomes {"0":..,"1":..}. Pier rebuilt a map
+// only from a map, so a slice or string params lost every element and only
+// `_meta` reached the server.
+func TestWithProgressTokenSpreadsParamsLikeTheReference(t *testing.T) {
+	cases := []struct {
+		name   string
+		params any
+		want   string
+	}{
+		{"nil", nil, `{"_meta":{"progressToken":7}}`},
+		{"empty map", map[string]any{}, `{"_meta":{"progressToken":7}}`},
+		{"existing meta", map[string]any{"_meta": map[string]any{"a": 1}},
+			`{"_meta":{"a":1,"progressToken":7}}`},
+		{"existing token", map[string]any{"_meta": map[string]any{"progressToken": 99}},
+			`{"_meta":{"progressToken":7}}`},
+		{"meta not an object", map[string]any{"_meta": "str"}, `{"_meta":{"progressToken":7}}`},
+		{"slice", []int{1, 2}, `{"0":1,"1":2,"_meta":{"progressToken":7}}`},
+		{"string", "abc", `{"0":"a","1":"b","2":"c","_meta":{"progressToken":7}}`},
+		{"number", 5, `{"_meta":{"progressToken":7}}`},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			out, err := withProgressToken(testCase.params, 7)
+			if err != nil {
+				t.Fatalf("err = %v", err)
+			}
+			if string(out) != testCase.want {
+				t.Fatalf("withProgressToken = %s, want %s", out, testCase.want)
+			}
+		})
+	}
+}
