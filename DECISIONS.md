@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D797)
+# Deliberate divergences from pi (D1–D798)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16934,3 +16934,36 @@ the reference's value and asks the generated catalog whether the default resolve
 which is a fact the table cannot supply.
 
 Test: `TestDefaultModelPerProviderMatchesTheReference`
+
+### D798
+
+**A flash message hides on the render loop's frame deadline, not by its own timer.**
+
+Upstream gives each flash its own `setTimeout` whose callback removes the entry and
+calls `requestRender()`, so a flash lives exactly its duration with no cooperation
+from the renderer. The port has no per-entry timer: a flash carries an `expiresAt`
+deadline and `AnimationFrame` reports when the walk has to wake, so the hide rides
+the same clock as every other animation (pi v1.8.0 `components/alt-screen-flash.ts`).
+
+This is a deliberate difference, not a port of the same shape, and it needed work to
+keep the behaviour identical:
+
+| | reference | pier |
+| --- | --- | --- |
+| who hides the flash | its own timer | the animation walk, at the reported deadline |
+| what happens on an idle screen | the timer fires anyway | **nothing asked for a frame, so `Copied!` stayed on screen indefinitely** |
+| a paint after the deadline | entry already gone | `Render` expires too, so a paint never shows a stale flash |
+
+The middle row was a real bug in the first version: `AltScreen.AnimationFrame`
+considered only the selection drag, so nothing woke the walk at a flash's expiry. It
+now includes the flash container's deadline, and an expired entry asks for one more
+frame so the removal paints.
+
+The deadline rather than a timer keeps the hide on the single render clock, and the
+JavaScript timer quirks are reproduced in the deadline instead of a `time.Timer`:
+an explicit zero duration becomes the 1 ms timer minimum, and an oversized duration
+becomes the 1 ms value `setTimeout` clamps to.
+
+Tests: `TestFlashingScreenAsksForAFrameAtTheFlashExpiry`,
+`TestExpiredFlashIsGoneAndRepainted`, `TestExplicitZeroFlashUsesTimerMinimum`,
+`TestOversizedFlashDurationUsesJavaScriptTimerClamp`
