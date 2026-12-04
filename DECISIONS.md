@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D809)
+# Deliberate divergences from pi (D1–D810)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17260,3 +17260,26 @@ ${file.error}`).
 already latched through `abandonSpillLocked`; this closes the other half.
 
 Test: `TestOutputAccumulatorLatchesAFailedSpillCreate`
+
+### D810
+
+**A configured `anthropic-beta` list is trimmed the way `String.prototype.trim` trims.**
+
+`GetBetaFeatures` splits a caller-supplied `anthropic-beta` header on commas and trims
+each part. The reference maps `feature.trim()` over them
+(`api/anthropic-messages.ts:1267-1276`), which removes JavaScript's `\s` plus `U+FEFF`.
+Pier used `strings.TrimSpace`, whose set is `unicode.IsSpace`. The two disagree on exactly
+two code points, in opposite directions:
+
+| input | reference | pier before |
+| --- | --- | --- |
+| `"\uFEFFa\uFEFF,b"` | `["a","b"]` | `["\uFEFFa\uFEFF","b"]` (BOM kept on the wire) |
+| `"\u0085a\u0085"` | `["\u0085a\u0085"]` | `["a"]` (NEL stripped) |
+| `"\uFEFF"` | `[]` | `["\uFEFF"]` |
+| `"\u0085"` | `["\u0085"]` | `[]` |
+
+Both reach the wire: a BOM-wrapped feature sent a beta name with a stray BOM attached, and
+a NEL-wrapped one silently dropped the feature the user configured. The split now runs
+through `ai.JSTrim`, the same helper D718 uses for a proxy SSE payload.
+
+Test: `TestGetBetaFeaturesTrimsLikeJSTrim`

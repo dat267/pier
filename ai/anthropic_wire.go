@@ -839,7 +839,9 @@ func GetBetaFeatures(model *Model, context TranscriptContext, isOAuthToken, nati
 		seen := map[string]bool{}
 		var out []string
 		for feature := range strings.SplitSeq(*configured, ",") {
-			feature = strings.TrimSpace(feature)
+			// String.prototype.trim, not strings.TrimSpace (D810): the two sets
+			// disagree on U+0085 (Go-only) and U+FEFF (JS-only).
+			feature = JSTrim(feature)
 			if feature == "" || seen[feature] {
 				continue
 			}

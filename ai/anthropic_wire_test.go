@@ -782,3 +782,42 @@ func TestGetClientAPIKeyFoldsTheHeaderNameTheJavaScriptWay(t *testing.T) {
 		t.Fatalf("an API key must be returned as-is, got %q %v", got, err)
 	}
 }
+
+// TestGetBetaFeaturesTrimsLikeJSTrim pins D810. Upstream splits a configured
+// anthropic-beta header and maps `feature.trim()` over the parts
+// (anthropic-messages.ts:1267-1276), which removes JavaScript's `\s` plus
+// U+FEFF. Pier used strings.TrimSpace, whose set is unicode.IsSpace: it includes
+// U+0085 (NEL) and excludes U+FEFF, so a NEL-wrapped feature was dropped and a
+// BOM-wrapped one was kept with the BOM still attached — the beta set on the
+// wire differed from the reference's for both.
+func TestGetBetaFeaturesTrimsLikeJSTrim(t *testing.T) {
+	model := testAnthropicModel()
+	cases := []struct {
+		name   string
+		header string
+		want   []string
+	}{
+		{"plain list", "a,b", []string{"a", "b"}},
+		{"spaces", " a , b ", []string{"a", "b"}},
+		{"empty parts", "a,,b", []string{"a", "b"}},
+		{"only separators", ",", []string{}},
+		{"only spaces", "  ", []string{}},
+		// U+FEFF is in JavaScript's trim set but not in unicode.IsSpace.
+		{"BOM-wrapped", "\uFEFFa\uFEFF,b", []string{"a", "b"}},
+		{"BOM only", "\uFEFF", []string{}},
+		// U+0085 is in unicode.IsSpace but not in JavaScript's trim set.
+		{"NEL-wrapped", "\u0085a\u0085", []string{"\u0085a\u0085"}},
+		{"NEL only", "\u0085", []string{"\u0085"}},
+		{"NEL then comma", "\u0085,", []string{"\u0085"}},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			value := testCase.header
+			got := GetBetaFeatures(model, TranscriptContext{}, false, false, false,
+				&AnthropicOptions{Headers: ProviderHeaders{"anthropic-beta": &value}})
+			if !slices.Equal(got, testCase.want) {
+				t.Fatalf("GetBetaFeatures(%q) = %q, want %q", testCase.header, got, testCase.want)
+			}
+		})
+	}
+}
