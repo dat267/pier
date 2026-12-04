@@ -1,0 +1,64 @@
+[
+	{
+		"name": "truncate plain",
+		"lines": [
+			"          ",
+			" hello\u001b[0m...\u001b[0m ",
+			"          "
+		]
+	},
+	{
+		"name": "truncate multi",
+		"lines": [
+			"first   "
+		]
+	},
+	{
+		"name": "truncate ansi",
+		"lines": [
+			" \u001b[31mred\u001b[0m \u001b[0m...\u001b[0m "
+		]
+	},
+	{
+		"name": "truncate narrow",
+		"lines": [
+			"  \u001b[0m.\u001b[0m  "
+		]
+	},
+	{
+		"name": "loader verbatim",
+		"lines": [
+			"",
+			" * <m>Working</m>   "
+		]
+	},
+	{
+		"name": "loader custom",
+		"lines": [
+			"",
+			" x <m>Working</m>   "
+		]
+	},
+	{
+		"name": "loader noframe",
+		"lines": [
+			"",
+			" <m>Working</m>     "
+		]
+	},
+	{
+		"name": "loader message",
+		"lines": [
+			"",
+			" <m>Updated</m>     "
+		]
+	},
+	{
+		"name": "loader default-frame0",
+		"lines": [
+			"",
+			" <c>⠋</c>           ",
+			" <m>Loading...</m>  "
+		]
+	}
+]
