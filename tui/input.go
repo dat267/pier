@@ -66,7 +66,17 @@ func (in *Input) Value() string { return in.value }
 // SetValue replaces the value and puts the cursor after it, so typing and
 // Backspace continue a prefilled value instead of editing from wherever the cursor
 // happened to be (pi v1.8.0 35b9817da, input.ts Editor.setText).
+//
+// It is one undo step and it ends the edit in progress, as Editor.setText does:
+// without that, typing after a programmatic clear coalesced with the typing before
+// it so undo skipped the cleared value, a later kill appended to the previous
+// kill-ring entry, and yank-pop deleted characters of the new value
+// (pi v1.8.0 1baa42441).
 func (in *Input) SetValue(value string) {
+	in.lastAction = ""
+	if value != in.value {
+		in.pushUndo()
+	}
 	in.value = value
 	in.cursor = len(value)
 }

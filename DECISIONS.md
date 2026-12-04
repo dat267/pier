@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D795)
+# Deliberate divergences from pi (D1–D796)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16879,3 +16879,32 @@ to it.
 
 Tests: `TestLifecycleTerminalErrorDuringShutdownDoesNotCutItShort`,
 `TestLifecycleTerminalLostExitsAfterCleanup`, `TestLifecycleCrashPaths`
+
+### D796
+
+**`Input.SetValue` ends the edit in progress and is one undo step.**
+
+`SetValue` replaced the value without touching `lastAction` and without recording an
+undo snapshot. Three symptoms followed from that one omission (pi v1.8.0
+`1baa42441`, `components/input.ts`; `Editor.setText` already did it right):
+
+| | reference | pier (before) |
+| --- | --- | --- |
+| typing after a programmatic clear | a new typing action | **coalesced with the typing before it, so undo skipped the cleared value** |
+| a kill after it | a new kill-ring entry | **appended to the previous entry** |
+| yank-pop after it | returns immediately | **deleted characters of the new value** |
+
+Measured: type `abc`, `SetValue("")`, type `xy`, then undo twice. The reference
+yields `""` then `"abc"`; pier yielded `""` then `""`, because the cleared value was
+never a snapshot. The kill-ring row measured 1 entry where the reference has 2.
+
+`SetValue` now clears `lastAction` and pushes an undo snapshot when the value
+actually changes, so a programmatic set is a step of its own.
+
+**A pre-existing test encoded the third symptom.** `TestInputYankPopClampsLikeJSSlice`
+asserted that a `yankPop` after `SetValue` produced `"LONGVALUE"`, which only
+happened because `lastAction` survived the set. The reference's `setValue` sets it to
+null, so `yankPop` returns before touching the value. The test now expects the value
+to be untouched, and keeps its original point (the clamp does not panic).
+
+Test: `TestInputSetValueResetsEditHistory`

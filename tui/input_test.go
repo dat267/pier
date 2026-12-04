@@ -457,12 +457,14 @@ func TestInputYankPopClampsLikeJSSlice(t *testing.T) {
 	in.killRing.Push("LONGVALUE", KillRingPushOptions{})
 	in.killRing.Push("bb", KillRingPushOptions{})
 	in.yank()        // inserts "bb", cursor=2, lastAction=yank
-	in.SetValue("x") // cursor clamps to 1, below len("bb")
+	in.SetValue("x") // ends the yank: cursor after "x", lastAction reset (D796)
 	in.yankPop()
-	// The reference ends with value "" and cursor 1 (remove 0 units, rotate to
-	// "LONGVALUE", then insert it), so compare the whole state.
-	if in.value != "LONGVALUE" || in.cursor != len("LONGVALUE") {
-		t.Fatalf("value=%q cursor=%d, want %q at %d", in.value, in.cursor, "LONGVALUE", len("LONGVALUE"))
+	// setValue resets lastAction, so yankPop returns before it touches the value:
+	// it never maps the old yank onto the new value, which is the bug it used to
+	// cause (a yank-pop deleting characters of the replacement text). The clamp
+	// assertion still holds because the value is untouched.
+	if in.value != "x" || in.cursor != len("x") {
+		t.Fatalf("value=%q cursor=%d, want %q at %d", in.value, in.cursor, "x", len("x"))
 	}
 }
 
@@ -490,5 +492,50 @@ func TestInputAcceptsModifyOtherKeysPrintable(t *testing.T) {
 	input.HandleInput("\x1b[27;2;127~") // Shift+Backspace
 	if got := input.Value(); got != "" {
 		t.Fatalf("value = %q; a DEL sequence must not insert", got)
+	}
+}
+
+// TestInputSetValueResetsEditHistory pins D796. SetValue replaced the value
+// without ending the edit in progress, so the typing after a programmatic clear
+// coalesced with the typing before it (undo skipped the cleared value), a kill
+// after it was appended to the previous kill-ring entry, and yank-pop deleted
+// characters of the new value. Editor.setText already reset the action and pushed
+// an undo snapshot; SetValue now does the same
+// (pi v1.8.0 1baa42441, components/input.ts).
+func TestInputSetValueResetsEditHistory(t *testing.T) {
+	input := NewInput(InputOptions{})
+	for _, char := range "abc" {
+		input.HandleInput(string(char))
+	}
+	// A dialog clears the field before prefilling it.
+	input.SetValue("")
+	for _, char := range "xy" {
+		input.HandleInput(string(char))
+	}
+	if got := input.Value(); got != "xy" {
+		t.Fatalf("value = %q", got)
+	}
+	// The first undo returns to the cleared value, the second to the text before it.
+	input.HandleInput("\x1f")
+	if got := input.Value(); got != "" {
+		t.Fatalf("undo 1 = %q; want the cleared value", got)
+	}
+	input.HandleInput("\x1f")
+	if got := input.Value(); got != "abc" {
+		t.Fatalf("undo 2 = %q; want \"abc\" (typing must not coalesce across SetValue)", got)
+	}
+
+	// A kill after SetValue starts a new kill-ring entry instead of appending to
+	// the one from before it.
+	kills := NewInput(InputOptions{})
+	kills.SetValue("abc")
+	kills.HandleInput("\x15") // ctrl+u: SetValue leaves the cursor at the end, so this kills
+	if entries := kills.killRing.Len(); entries != 1 {
+		t.Fatalf("kill ring = %d, want 1", entries)
+	}
+	kills.SetValue("hello")
+	kills.HandleInput("\x15")
+	if entries := kills.killRing.Len(); entries != 2 {
+		t.Fatalf("kill ring = %d, want 2; a kill after SetValue must not append to the earlier entry", entries)
 	}
 }
