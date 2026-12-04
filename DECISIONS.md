@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D731)
+# Deliberate divergences from pi (D1–D732)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14599,3 +14599,38 @@ reader goroutine is left to finish when the writers close, and it holds no state
 the caller reads, so nothing is leaked or raced.
 
 Tests: `TestTmuxForwardsHyperlinksGivesUpAtTheTimeout`
+
+### D732
+
+**A row or column percentage divides before multiplying, as the reference
+writes it.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/tui/src/tui.ts:1421-1447`:
+
+```js
+const maxRow = Math.max(0, availHeight - effectiveHeight);
+const percent = parseFloat(match[1]) / 100;
+row = marginTop + Math.floor(maxRow * percent);
+```
+
+The port computed `math.Floor(maxRow * percent / 100)`. `Math.floor` is not
+distributive over those two spellings: `0.29` is a little below the decimal
+value, so `100 * 0.29 = 28.999999999999996` floors to **28**, where
+`100 * 29 / 100` lands exactly on **29**. Measured 86 differing
+(row, percent) pairs over `maxRow` 0-400 and percent 0-100 in tenths; for
+example 29% of 100 rows, 58% of 50, 70% of 90, and 5.6% of 125 (reference 6,
+port 7). An overlay placed by `row: "29%"` sat one row lower than upstream, and
+a `col` percentage one column further right.
+
+`percentOf`, which resolves a width or maxHeight percentage, is **unchanged**:
+the reference's `parseSizeValue` (`tui.ts:253-262`) multiplies first there,
+`Math.floor((referenceSize * parseFloat(match[1])) / 100)`, so the port's
+`floor(reference * percent / 100)` already matches. Only `percentPosition` had
+the order reversed.
+
+Reachable through the exported `OverlayOptions.RowPercent`/`ColPercent`, which
+`tui/render.go:970,979` resolves for every overlay. No caller inside either tree
+passes a row or column percentage today, so no shipped screen changed; the API
+promised upstream's placement and now delivers it.
+
+Tests: `TestOverlayPercentPositionMatchesTheReferenceOrder`

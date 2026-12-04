@@ -100,8 +100,14 @@ func percentOf(reference int, percent float64) int {
 	return jsnum.ToInt(math.Floor(float64(reference) * percent / 100))
 }
 
+// percentPosition is the reference's row/col percentage arithmetic. `Math.floor`
+// is not distributive over the two ways of writing the same fraction:
+// tui.ts:1421-1447 divides the percentage first
+// (`maxRow * (percent / 100)`), which rounds differently from
+// `maxRow * percent / 100` whenever the product is not exactly representable
+// (D732).
 func percentPosition(base int, reference int, percent float64) int {
-	value := float64(base) + math.Floor(float64(reference)*percent/100)
+	value := float64(base) + math.Floor(float64(reference)*(percent/100))
 	return jsnum.ToInt(value)
 }
 

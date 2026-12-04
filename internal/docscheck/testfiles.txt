@@ -1025,6 +1025,7 @@ tui/mousesplit_test.go
 tui/oklab_test.go
 tui/oklch_test.go
 tui/optional_output_test.go
+tui/overlay_test.go
 tui/overlaystack_test.go
 tui/overwide_clamp_test.go
 tui/padding_test.go
