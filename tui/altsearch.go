@@ -7,6 +7,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
+
 	"github.com/dat267/pier/ai"
 )
 
@@ -311,8 +314,14 @@ func formatAltScreenSearchKey(key string, hasKey bool) string {
 			continue
 		}
 		if part != "" {
+			// alt-screen-search.ts:269 is `part.charAt(0).toUpperCase() +
+			// part.slice(1)`: charAt(0) is one UTF-16 unit, so a supplementary
+			// letter's leading surrogate is selected unchanged (D762), and the
+			// upper case is the FULL mapping, so "ß" becomes "SS".
 			first, size := utf8.DecodeRuneInString(part)
-			parts[index] = strings.ToUpper(string(first)) + part[size:]
+			if size > 0 && first <= 0xffff {
+				parts[index] = cases.Upper(language.Und).String(part[:size]) + part[size:]
+			}
 		}
 	}
 	return strings.Join(parts, "+")

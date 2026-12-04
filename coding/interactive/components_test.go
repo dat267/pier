@@ -312,3 +312,38 @@ func TestCustomEntryTakesTheConfiguredOutputPad(t *testing.T) {
 			base, wider, wider-base)
 	}
 }
+
+// TestFormatKeyTextExpandsAFullCaseMapping pins D762. Upstream is
+// `displayPart.charAt(0).toUpperCase() + displayPart.slice(1)`
+// (keybinding-hints.ts:12-15), and String.prototype.toUpperCase applies the FULL
+// Unicode mapping: "ß" becomes "SS" and "ﬁ" becomes "FI". Go's
+// unicode.ToUpper on the first rune is a simple 1:1 mapping, so the port left
+// both unchanged. charAt(0) also means U+0130 and the astral case already match:
+// U+0130 maps to itself and a lone high surrogate is unchanged.
+func TestFormatKeyTextExpandsAFullCaseMapping(t *testing.T) {
+	cases := []struct{ key, want string }{
+		{"escape", "Escape"},
+		{"alt+left", "Alt+Left"},
+		{"é", "É"},
+		{"ö/x", "Ö/X"},
+		{"e\u0301/x", "E\u0301/X"},
+		// Full mappings that expand beyond one rune.
+		{"ß/escape", "SS/Escape"},
+		{"ﬁ/x", "FI/X"},
+		{"ﬅ/x", "ST/X"},
+		{"ŉ/x", "\u02bcN/X"},
+		// A supplementary letter's leading surrogate is not capitalized.
+		{"😀/x", "😀/X"},
+		{"𝔞/x", "𝔞/X"},
+		// U+0130 maps to itself.
+		{"İ/x", "İ/X"},
+		// The non-capitalizing path is untouched.
+		{"ß/x", "ß/x"},
+	}
+	for _, tc := range cases {
+		options := KeyTextFormatOptions{Capitalize: tc.key != "ß/x"}
+		if got := FormatKeyText(tc.key, options); got != tc.want {
+			t.Errorf("FormatKeyText(%q) = %q, want %q", tc.key, got, tc.want)
+		}
+	}
+}

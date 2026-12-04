@@ -8,6 +8,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
+
 	"github.com/dat267/pier/tui"
 )
 
@@ -29,8 +32,12 @@ func formatKeyPart(part string, options KeyTextFormatOptions) string {
 		// one UTF-16 unit then the rest. Slicing the first byte split a
 		// multi-byte character and produced invalid UTF-8 for any non-ASCII key
 		// name (a user binding such as "é" rendered as "\xa9").
-		first, size := utf8.DecodeRuneInString(displayPart)
-		displayPart = strings.ToUpper(string(first)) + displayPart[size:]
+		// charAt(0) is one UTF-16 unit, so a supplementary letter's leading
+		// surrogate is selected and toUpperCase leaves it alone; and the casing
+		// is the FULL mapping, so "ß" becomes "SS" and "ﬁ" becomes "FI" (D762).
+		if first, size := utf8.DecodeRuneInString(displayPart); size > 0 && first <= 0xffff {
+			displayPart = cases.Upper(language.Und).String(displayPart[:size]) + displayPart[size:]
+		}
 	}
 	return displayPart
 }

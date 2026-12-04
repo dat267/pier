@@ -206,6 +206,13 @@ func TestAltScreenSearchKeyLabelCapitalizesTheFirstRune(t *testing.T) {
 		{"ctrl+o", true, "Ctrl+O"},
 		{"öst", true, "Öst"},
 		{"😀x", true, "😀x"},
+		// D762: alt-screen-search.ts:269 is the same
+		// `part.charAt(0).toUpperCase() + part.slice(1)`, whose upper case is the
+		// FULL Unicode mapping, so these expand beyond one rune.
+		{"ß", true, "SS"},
+		{"ﬁx", true, "FIx"},
+		{"ﬅx", true, "STx"},
+		{"ŉx", true, "ʼNx"},
 		{"v", true, "V"},
 		{"", true, "Unbound"},
 		{"", false, "Unbound"},

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D761)
+# Deliberate divergences from pi (D1–D762)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15670,3 +15670,48 @@ carry a non-ASCII name:
 
 Test: `TestHasRequestAuthFoldsTheHeaderNameTheJavaScriptWay`,
 `TestGetClientAPIKeyFoldsTheHeaderNameTheJavaScriptWay`
+
+### D762
+
+**A capitalized first character uses the full Unicode upper mapping, not a 1:1 rune map.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `modes/interactive/components/keybinding-hints.ts:12-15`
+and `tui/src/alt-screen-search.ts:263-270`:
+
+```ts
+const displayPart = process.platform === "darwin" && part.toLowerCase() === "alt" ? "option" : part;
+return options.capitalize ? displayPart.charAt(0).toUpperCase() + displayPart.slice(1) : displayPart;
+```
+
+`String.prototype.toUpperCase` applies the **full** Unicode mapping, so one UTF-16
+unit can become several characters: `ß` becomes `SS`, `ﬁ` becomes `FI`, `ﬅ`
+becomes `ST`, `ŉ` becomes `ʼN`. Go's `unicode.ToUpper` (and `strings.ToUpper` on a
+single rune) is a simple 1:1 map and leaves those unchanged, so a keybinding whose
+first character is one of these rendered lowercased where the reference renders it
+uppercased and wider.
+
+Two sites, both rendering a keybinding name from user settings:
+
+- `coding/interactive/smallcomponents.go:27` `formatKeyPart`, behind
+  `FormatKeyText`/`KeyDisplayText`.
+- `tui/altsearch.go:315` `formatAltScreenSearchKey`, the search overlay's footer.
+
+`charAt(0)` has a second consequence the fix also pins: it selects one UTF-16
+unit, so a supplementary letter contributes only its **leading surrogate**.
+`toUpperCase` leaves a lone surrogate unchanged, so `😀x` stays `😀x` — the port's
+rune decode already matched there, and both sites now guard with `first <= 0xffff`
+so the full-mapping call is never given a rune that `charAt(0)` would have split.
+`ai/identity.go:168` already used this exact shape for the NVIDIA billing header.
+
+Three neighbouring `ToUpper` sites were examined and left alone, because each is
+provably ASCII-only:
+
+- `tui/keys.go:1071` (legacy shift+letter) is gated on
+  `key >= "a" && key <= "z"`.
+- `coding/paths.go:168` (Windows drive letter) captures `[a-zA-Z]`.
+- `ai/retry.go:491` slices a 3-byte window of ASCII body bytes.
+
+`ai/bedrock_converse.go:1407` already decodes the rune and slices by its size.
+
+Tests: `TestFormatKeyTextExpandsAFullCaseMapping`,
+`TestAltScreenSearchKeyLabelCapitalizesTheFirstRune`
