@@ -431,15 +431,20 @@ func (r *ModelRuntime) runAvailabilityRefresh(ctx context.Context, seq, errorSeq
 	}
 	credentials, credErr := r.creds.List(ctx)
 	waitGroup.Wait()
-	if credErr != nil {
-		credentials = nil
-	}
 
 	// A cancelled pass read nothing: authenticatedProviders returns the context
 	// error for every provider, so building the snapshot would replace a good one
 	// with an empty list and zero configured providers. The sequence check alone
 	// cannot tell this pass from a completed one.
 	if ctx != nil && ctx.Err() != nil {
+		return
+	}
+	// A failed credential list read nothing either. The reference awaits a
+	// Promise.all of the three reads, so a rejection throws before the snapshot is
+	// assigned and the caller records availabilityError; assigning the snapshot
+	// here would report every stored credential as absent (D744).
+	if credErr != nil {
+		r.recordFullAvailabilityError(seq, errorSeq, credErr)
 		return
 	}
 	r.mu.Lock()
@@ -472,6 +477,17 @@ func (r *ModelRuntime) runAvailabilityRefresh(ctx context.Context, seq, errorSeq
 	}
 	if errorSeq == r.availabilityErrSeq {
 		r.availabilityError = ""
+	}
+}
+
+// recordFullAvailabilityError stores a failed full-pass error the way the
+// reference's queueAvailabilityRefresh catch does: only for the newest pass, and
+// never for a cancelled one.
+func (r *ModelRuntime) recordFullAvailabilityError(seq, errorSeq int, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if seq == r.availabilitySeq && errorSeq == r.availabilityErrSeq {
+		r.availabilityError = err.Error()
 	}
 }
 

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D743)
+# Deliberate divergences from pi (D1–D744)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14986,3 +14986,42 @@ Tests: `TestNormalizeChangelogLinksRejectsAUnicodeSpacedTarget`,
 `TestChangelogLatestVersionAcceptsUnicodeSpace`,
 `TestAdjustBrightnessAcceptsUnicodeSpacesInAnRGBColor`,
 `TestProviderErrorPatternsUseJavaScriptWhitespace`
+
+### D744
+
+**A failed availability pass leaves the snapshot alone.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `core/model-runtime.ts:345-372`.
+`runAvailabilityRefresh` awaits one `Promise.all` of three reads — `getAvailable`,
+the per-provider `checkAuth` map, and `credentials.list` — and only then assigns
+`this.snapshot`. A rejection therefore propagates out of the `await` **before**
+the assignment, and `queueAvailabilityRefresh`'s catch records
+`availabilityError` and rethrows.
+
+The port awaited the two model reads, then flattened a failed credential list to
+`nil` and assigned the snapshot anyway:
+
+```go
+credentials, credErr := r.creds.List(ctx)
+waitGroup.Wait()
+if credErr != nil {
+	credentials = nil
+}
+```
+
+That is not a harmless default. A transient credential-store failure replaced a
+good snapshot with one whose `StoredProviders` was empty, so
+`GetProviderAuthStatus` returned `{Configured: false, Source: ""}` where it had
+returned `{Configured: <resolved>, Source: "stored"}`. The reference's own
+comment at `model-runtime.ts:658-661` says the stored credential must still be
+visible so "the UI can tell this apart from no credential at all"; the port
+erased that distinction, and recorded no error either, so nothing surfaced the
+failure.
+
+The port already had this guard for a **cancelled** pass, with a comment
+explaining that building a snapshot from nothing replaces a good one with an
+empty list. A failed credential read is the same shape and now takes the same
+exit, plus `recordFullAvailabilityError`, which mirrors the reference catch by
+recording only for the newest pass and only when the context is live.
+
+Tests: `TestModelRuntimeFailedCredentialListKeepsSnapshot`

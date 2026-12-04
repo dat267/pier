@@ -24,6 +24,7 @@ type memoryCredentialStore struct {
 	entries   map[string]*ai.Credential
 	modifyErr error
 	deleteErr error
+	listErr   error
 	modifies  int
 }
 
@@ -46,6 +47,9 @@ func (s *memoryCredentialStore) List(ctx ctxpkg.Context) ([]ai.CredentialInfo, e
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.listErr != nil {
+		return nil, s.listErr
+	}
 	var out []ai.CredentialInfo
 	for providerID, credential := range s.entries {
 		out = append(out, ai.CredentialInfo{ProviderID: providerID, Type: credential.Type})
