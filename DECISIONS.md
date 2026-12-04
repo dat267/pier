@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D739)
+# Deliberate divergences from pi (D1–D740)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14830,3 +14830,37 @@ reference's output is corrupt and the port's is not; the pin and the parser agre
 on every BMP input, which the 2,164-case differential above confirms.
 
 Tests: `TestLatexKeepsAnAstralArgumentWhole`
+
+### D740
+
+**A link label is lowercased before its whitespace is collapsed.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `marked` 18.0.11 as vendored in
+`pi/node_modules/marked/lib/marked.esm.js`: `def()` computes
+`t[1].toLowerCase().replace(multipleSpaceGlobal, " ")` and `reflink()` computes
+`(n[2]||n[1]).replace(multipleSpaceGlobal, " ")` then indexes with
+`s.toLowerCase()`, where `multipleSpaceGlobal` is `/\s+/g`. Lowercasing comes
+first on both paths.
+
+The port collapsed whitespace first, on the reasoning that an expansion such as
+`İ` → `i` + combining dot could otherwise introduce a space. That reasoning holds
+— no code point in Unicode lowercases into or out of the `\s` class, checked over
+U+0000–U+10FFFF — but the *order is still observable* for a different reason:
+Greek sigma lowercases to the final form `ς` only at the end of a word, and
+collapsing first turns a whitespace code point into a space, which can make a
+sigma look word-final.
+
+| label | reference | port before |
+| --- | --- | --- |
+| `aΣ\ufeffb` | `aσ b` | `aς b` |
+| `İZΣ\ufeffB` | `i̇zσ b` | `i̇zς b` |
+| `Σ\ufeffΣ` | `σ ς` | `σ σ` |
+
+The reference sees the original neighbours (BOM is not a word boundary) and gives
+`σ`; collapsing first made the sigma word-final and gave `ς`. This reaches
+resolution: a definition label and a reference label containing the same text
+still match, but a label whose sigma position differs now normalizes the same way
+both sides do. A 941-label differential against the reference expression differed
+on **3** before the change and **0** after.
+
+Tests: `TestLinkLabelLowercasesBeforeCollapsingWhitespace`

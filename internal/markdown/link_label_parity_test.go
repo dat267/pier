@@ -81,3 +81,25 @@ func TestLinkLabelUsesFullUnicodeCaseMapping(t *testing.T) {
 		t.Fatal("[x][İ] did not resolve against its own definition")
 	}
 }
+
+// D740: the label is lowercased before its whitespace is collapsed. The
+// reference is `t[1].toLowerCase().replace(/\s+/g, " ")` (marked.esm.js, def and
+// reflink), and the order is observable because lowercasing Greek sigma depends
+// on whether it ends a word: collapsing first turns U+FEFF into a space, which
+// makes a sigma before it word-final and yields the final form ς. Lowercasing
+// first sees the original neighbours and yields σ.
+func TestLinkLabelLowercasesBeforeCollapsingWhitespace(t *testing.T) {
+	for _, testCase := range []struct{ label, want string }{
+		// Reference: "aΣ\ufeffb".toLowerCase() is "aσb" (the BOM is not a word
+		// boundary), then the BOM collapses to a space.
+		{"aΣ\ufeffb", "aσ b"},
+		{"İZΣ\ufeffB", "i\u0307zσ b"},
+		// A sigma that does end the word still takes the final form.
+		{"aΣ", "aς"},
+		{"Σ\ufeffΣ", "σ ς"},
+	} {
+		if got := normalizeLinkLabel(testCase.label); got != testCase.want {
+			t.Fatalf("normalizeLinkLabel(%q) = %q, want %q", testCase.label, got, testCase.want)
+		}
+	}
+}

@@ -97,16 +97,21 @@ func registerDefinition(b *Block, offset int, links linkMap, defs []Definition) 
 // normalizeLinkLabel is Tokenizer.def's tag and Tokenizer.reflink's lookup key:
 // `toLowerCase().replace(/\s+/g, ' ')`.
 func normalizeLinkLabel(label string) string {
-	// `toLowerCase().replace(/\s+/g, ' ')`: JavaScript lowercases with full
-	// Unicode case mapping, which expands some characters to several code
-	// points (U+0130 "İ" becomes "i" plus a combining dot), while Go's
-	// unicode.ToLower applies the simple mapping and yields one. That made
-	// `[x][i]` resolve against a `[İ]:` definition here and not in the
-	// reference. Collapse whitespace first, then lowercase, so an expansion
-	// cannot introduce a space.
+	// `toLowerCase().replace(/\s+/g, ' ')`: lowercase first, then collapse. The
+	// order is observable, not just stylistic: Greek sigma lowercases to the
+	// final form ς only at the end of a word, and collapsing first turns a
+	// whitespace code point into a space, which can make a sigma look word-final
+	// (`aΣ\ufeffb` would become `aς b` instead of `aσ b`).
+	//
+	// JavaScript lowercases with full Unicode case mapping, which expands some
+	// characters to several code points (U+0130 "İ" becomes "i" plus a combining
+	// dot), while Go's unicode.ToLower applies the simple mapping and yields one.
+	// That made `[x][i]` resolve against a `[İ]:` definition here and not in the
+	// reference.
+	lowered := cases.Lower(language.Und).String(label)
 	var b strings.Builder
 	space := false
-	for _, r := range label {
+	for _, r := range lowered {
 		if isWhitespaceRune(r) {
 			space = true
 			continue
@@ -120,7 +125,7 @@ func normalizeLinkLabel(label string) string {
 	if space {
 		b.WriteByte(' ')
 	}
-	return cases.Lower(language.Und).String(b.String())
+	return b.String()
 }
 
 // unescapePunctuation is `replace(anyPunctuation, '$1')`: a backslash before
