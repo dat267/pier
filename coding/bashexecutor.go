@@ -138,7 +138,13 @@ func ExecuteBashWithOperations(ctx context.Context, command, cwd string, operati
 		tempFilePath = filepath.Join(os.TempDir(), fmt.Sprintf("pi-bash-%s.log", id))
 		file, err := createActiveTempOutput(tempFilePath)
 		if err != nil {
+			// Latch the reason the way a write failure does: finish only reports a
+			// spill it could not create through tempErr, and its call site cannot
+			// return the error to the caller (D773).
 			tempFilePath = ""
+			if tempErr == nil {
+				tempErr = err
+			}
 			return err
 		}
 		tempFile = file

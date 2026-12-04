@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D772)
+# Deliberate divergences from pi (D1–D773)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16097,3 +16097,41 @@ name. Paths are unaffected — a `)` in the output path already round-trips, bec
 the pattern's trailing `The full output is in [^\n]*\.` group accepts it.
 
 Test: `TestParseCompletionNoticeRoundTripsEveryToolName`
+
+### D773
+
+**A full-output spill that cannot even be created reports why, instead of leaving the reason unset.**
+
+`finish` (coding/bashexecutor.go) spills the rolling buffer to a temp file when
+the tail truncation says the output was cut, and that call site discards the
+error (`_ = ensureTempFile()`) because it has no way to return one. The write path
+latched its failure through `abandonTempFile`, but the **create** path returned
+before doing so:
+
+```go
+file, err := createActiveTempOutput(tempFilePath)
+if err != nil {
+    tempFilePath = ""   // no abandonTempFile call
+    return err
+}
+```
+
+So `tempErr` stayed nil and `FullOutputError` was left empty even though no file
+existed. The model was told the output had been saved to a path that was never
+created.
+
+Reachable on the tail-truncation-only path: output cut by line count
+(`DefaultMaxLines`) whose raw bytes never crossed `DefaultMaxBytes`. That output
+spills for the first time inside `finish`, so the create failure lands exactly on
+the discarded call. A missing or unwritable `TMPDIR` is the everyday case.
+
+The reference reports it: `core/tools/bash.ts:378-382` renders
+`Could not save the full output: ${file.error}` from `{kind:"failed", error}`,
+which `utils/output-files.ts` keeps in the stream's `result` even when the open
+fails (`createWriteStream` with `flags:"wx"`). Every port consumer already renders
+`FullOutputError`: `tools_bash.go:861`, `converttollm.go:119`,
+`interactive/toolrenderer_bash.go:115`.
+
+The fix latches the create error into `tempErr` the way a write failure does.
+
+Test: `TestBashExecutorReportsAFailedSpillCreate`

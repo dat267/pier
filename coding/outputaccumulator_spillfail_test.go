@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -145,5 +146,41 @@ func TestBashExecutorReportsADiscardedRollingChunk(t *testing.T) {
 	}
 	if !result.Truncated {
 		t.Error("150 KiB was discarded, so the result must report truncation")
+	}
+}
+
+// TestBashExecutorReportsAFailedSpillCreate pins D773. The write-failure path
+// above latches its error through `abandonTempFile`, but the *create* failure on
+// the tail-truncation-only path did not: `finish` calls `_ = ensureTempFile()`
+// for output truncated by line count whose raw bytes never crossed the spill
+// threshold, so the returned error was discarded and `tempErr` stayed nil. The
+// reference reports it (core/tools/bash.ts:378-382, `Could not save the full
+// output: ${file.error}`), and every port consumer renders FullOutputError
+// (tools_bash.go:861, converttollm.go:119, toolrenderer_bash.go:115).
+func TestBashExecutorReportsAFailedSpillCreate(t *testing.T) {
+	base := t.TempDir()
+	// A TMPDIR that does not exist makes createActiveTempOutput fail with ENOENT,
+	// the way an unwritable or missing temp directory does in practice.
+	t.Setenv("TMPDIR", filepath.Join(base, "missing"))
+
+	// 2001 short lines: truncated by DefaultMaxLines while the raw bytes (4 KB)
+	// stay far below DefaultMaxBytes, so the spill is attempted only in finish.
+	body := jsRepeatString("x\n", DefaultMaxLines+1)
+	zero := 0
+	result, err := ExecuteBashWithOperations(context.Background(), "cmd", base,
+		&scriptedOps{chunks: []string{body}, exitCode: &zero},
+		&BashExecutorOptions{})
+	if err != nil {
+		t.Fatalf("ExecuteBashWithOperations: %v", err)
+	}
+	if !result.Truncated {
+		t.Fatal("the output crossed the line limit, so it must report truncation")
+	}
+	if result.FullOutputPath != "" {
+		t.Errorf("the result advertises %q after a failed create", result.FullOutputPath)
+	}
+	if result.FullOutputError == "" {
+		t.Error("FullOutputError is empty after the spill could not be created; " +
+			"the model is told the output was saved when no file exists")
 	}
 }
