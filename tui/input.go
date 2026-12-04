@@ -347,8 +347,12 @@ func (in *Input) yankPop() {
 	in.pushUndo()
 
 	prevText, _ := in.killRing.Peek()
-	in.value = in.value[:in.cursor-len(prevText)] + in.value[in.cursor:]
-	in.cursor -= len(prevText)
+	// The reference slices with `cursor - prevText.length` and relies on JS
+	// String.slice clamping a negative end to "". SetValue can leave the cursor
+	// below the previously yanked length, so clamp rather than panic (D728).
+	removeStart := max(0, in.cursor-len(prevText))
+	in.value = in.value[:removeStart] + in.value[in.cursor:]
+	in.cursor = removeStart
 
 	in.killRing.Rotate()
 	text, _ := in.killRing.Peek()

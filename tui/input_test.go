@@ -441,3 +441,27 @@ func TestInputDeletesAWholeCRLFCluster(t *testing.T) {
 		t.Fatalf("backspace over a lone CR -> %q cursor=%d", lone.Value(), lone.cursor)
 	}
 }
+
+// TestInputYankPopClampsLikeJSSlice covers yankPop after SetValue shortened the
+// value, leaving the cursor below the previously yanked length. The reference
+// (pi v1.7.0, src/components/input.ts:361-372) slices with
+// `this.value.slice(0, this.cursor - prevText.length)`, and JS String.slice
+// clamps a negative end to "". Go slicing panics. D728.
+func TestInputYankPopClampsLikeJSSlice(t *testing.T) {
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("yankPop panicked instead of clamping: %v", r)
+		}
+	}()
+	in := NewInput(InputOptions{})
+	in.killRing.Push("LONGVALUE", KillRingPushOptions{})
+	in.killRing.Push("bb", KillRingPushOptions{})
+	in.yank()        // inserts "bb", cursor=2, lastAction=yank
+	in.SetValue("x") // cursor clamps to 1, below len("bb")
+	in.yankPop()
+	// The reference ends with value "" and cursor 1 (remove 0 units, rotate to
+	// "LONGVALUE", then insert it), so compare the whole state.
+	if in.value != "LONGVALUE" || in.cursor != len("LONGVALUE") {
+		t.Fatalf("value=%q cursor=%d, want %q at %d", in.value, in.cursor, "LONGVALUE", len("LONGVALUE"))
+	}
+}

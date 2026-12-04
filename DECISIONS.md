@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D727)
+# Deliberate divergences from pi (D1–D728)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14461,3 +14461,37 @@ and pier did not. The restore arm now chooses by `hasThinkingEntry` alone and a
 re-resolve an empty but present value.
 
 Tests: `TestCreateAgentSessionKeepsAStoredEmptyThinkingLevel`
+
+### D728
+
+**`yankPop` clamps its removal start instead of slicing it negative.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/tui/src/components/input.ts:361-372`:
+
+```ts
+const prevText = this.killRing.peek() || "";
+this.value = this.value.slice(0, this.cursor - prevText.length) + this.value.slice(this.cursor);
+this.cursor -= prevText.length;
+```
+
+JS `String.slice` treats a negative end as an offset from the end, so
+`"x".slice(0, -1)` is `""` and the call is harmless. Go's slice expression panics
+with `slice bounds out of range [:-1]` for the same input, which crashes the
+whole process from a keystroke.
+
+The cursor can legitimately fall below `prevText.length` while `lastAction` is
+still `"yank"`: `Input.SetValue` clamps the cursor to the new value's length but
+does not reset `lastAction`, and production callers reset a dialog's field with
+it (`coding/interactive/logindialog.go`, `sessionselector.go`,
+`scopedmodelsselector.go`, `treeselector.go`, `modelselector.go`,
+`oauthselector.go`). Yanking a long entry, then resetting the field to a short
+string, then pressing the yank-pop key reaches it. Every key arm that shortens
+the value resets `lastAction` first (`handleBackspace`, the delete-word and
+delete-to-line-start arms, `undo`), so the keyboard alone is safe; the exported
+`SetValue` is the route.
+
+Pier now computes `max(0, cursor - len(prevText))` for both the slice and the new
+cursor, matching `slice(0, n)`'s clamp. When the start is already in range the
+two are identical, so every ordinary yank-pop is unchanged.
+
+Test: `TestInputYankPopClampsLikeJSSlice`
