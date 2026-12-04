@@ -704,3 +704,81 @@ func TestGetBetaFeaturesResolvesAFoldedHeaderDeterministically(t *testing.T) {
 		})
 	}
 }
+
+// TestHasRequestAuthFoldsTheHeaderNameTheJavaScriptWay pins D761. Upstream
+// hasHeader lowercases the header name with String.prototype.toLowerCase
+// (anthropic-messages.ts:545-552), where U+0130 LATIN CAPITAL LETTER I WITH DOT
+// ABOVE becomes "i" + U+0307 and therefore cannot match "authorization". Go's
+// strings.ToLower folds it to a plain "i", so the port treated
+// `AUTHOR<U+0130>ZATION: k` as a resolved auth header: the missing-key error was
+// suppressed (anthropic-messages.ts:564) and Anthropic federation was disabled
+// (`:593`), while the reference does neither.
+func TestHasRequestAuthFoldsTheHeaderNameTheJavaScriptWay(t *testing.T) {
+	value := "k"
+	cases := []struct {
+		name   string
+		header string
+		want   bool
+	}{
+		{"plain authorization", "Authorization", true},
+		{"uppercased authorization", "AUTHORIZATION", true},
+		{"plain x-api-key", "X-API-KEY", true},
+		{"plain cf-aig-authorization", "cf-aig-authorization", true},
+		{"unrelated header", "X-Other", false},
+		// JS toLowerCase("İ") is "i̇" (i + U+0307), which is not "i".
+		{"U+0130 in authorization", "AUTHOR\u0130ZATION", false},
+		{"U+0130 inside authorization", "author\u0130zation", false},
+		{"U+0130 in x-api-key", "x-ap\u0130-key", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			headers := ProviderHeaders{tc.header: &value}
+			if got := hasRequestAuth("", headers); got != tc.want {
+				t.Fatalf("hasRequestAuth(%q) = %v, want %v", tc.header, got, tc.want)
+			}
+		})
+	}
+	// An API key still short-circuits, as `!!apiKey` does.
+	if !hasRequestAuth("key", ProviderHeaders{}) {
+		t.Fatal("an API key must count as auth")
+	}
+	// A blank header value is not auth, however the name folds.
+	blank := "   "
+	if hasRequestAuth("", ProviderHeaders{"Authorization": &blank}) {
+		t.Fatal("a whitespace-only header value must not count as auth")
+	}
+}
+
+// TestGetClientAPIKeyFoldsTheHeaderNameTheJavaScriptWay pins D761 for the OpenAI
+// Completions twin. openai-completions.ts:100-107 hasHeader folds the key with
+// String.prototype.toLowerCase, so a U+0130 spelling does not match
+// "authorization" and the missing-key error must stand (`:109-113`).
+func TestGetClientAPIKeyFoldsTheHeaderNameTheJavaScriptWay(t *testing.T) {
+	value := "Bearer x"
+	cases := []struct {
+		name   string
+		header string
+		want   string
+	}{
+		{"plain authorization", "Authorization", "unused"},
+		{"uppercased authorization", "AUTHORIZATION", "unused"},
+		{"plain cf-aig-authorization", "Cf-Aig-Authorization", "unused"},
+		{"U+0130 in authorization", "AUTHOR\u0130ZATION", ""},
+		{"U+0130 inside authorization", "author\u0130zation", ""},
+		{"x-api-key is not auth here", "X-Api-Key", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := getClientAPIKey("openai", "", ProviderHeaders{tc.header: &value})
+			if got != tc.want {
+				t.Fatalf("getClientAPIKey(%q) = %q, want %q", tc.header, got, tc.want)
+			}
+			if tc.want == "" && (err == nil || err.Error() != "No API key for provider: openai") {
+				t.Fatalf("getClientAPIKey(%q) err = %v", tc.header, err)
+			}
+		})
+	}
+	if got, err := getClientAPIKey("openai", "key", ProviderHeaders{}); got != "key" || err != nil {
+		t.Fatalf("an API key must be returned as-is, got %q %v", got, err)
+	}
+}

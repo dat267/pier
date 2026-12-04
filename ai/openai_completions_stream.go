@@ -869,7 +869,8 @@ func getClientAPIKey(provider, apiKey string, headers ProviderHeaders) (string, 
 		return apiKey, nil
 	}
 	for name, value := range headers {
-		lower := strings.ToLower(name)
+		// String.prototype.toLowerCase, not strings.ToLower (D761).
+		lower := JSLower(name)
 		if (lower == "authorization" || lower == "cf-aig-authorization") && value != nil && JSTrim(*value) != "" {
 			return "unused", nil
 		}

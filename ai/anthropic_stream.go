@@ -1053,7 +1053,9 @@ func hasRequestAuth(apiKey string, headers ProviderHeaders) bool {
 		return true
 	}
 	for name, value := range headers {
-		switch strings.ToLower(name) {
+		// String.prototype.toLowerCase, not strings.ToLower: U+0130 becomes
+		// "i"+U+0307 upstream and cannot match "authorization" (D761).
+		switch JSLower(name) {
 		case "authorization", "x-api-key", "cf-aig-authorization":
 			if value != nil && JSTrim(*value) != "" {
 				return true

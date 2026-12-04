@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D760)
+# Deliberate divergences from pi (D1–D761)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15622,3 +15622,51 @@ The local is now `float64` and takes the raw value, so the interval is fractiona
 end to end and the poll loop floors it exactly as the reference does.
 
 Test: `TestKimiDeviceAuthorizationValidation`
+
+### D761
+
+**An auth-header name is folded with JavaScript's `toLowerCase`, not Go's `ToLower`.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `api/anthropic-messages.ts:545-552` and the three
+copies of the same helper (`api/openai-completions.ts:100-107`,
+`api/openai-responses.ts:53-60`):
+
+```ts
+const expected = name.toLowerCase();
+for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === expected && value !== null && value.trim().length > 0) return true;
+}
+```
+
+`String.prototype.toLowerCase` maps U+0130 LATIN CAPITAL LETTER I WITH DOT ABOVE
+to `"i"` followed by U+0307 COMBINING DOT ABOVE, so `AUTHOR<U+0130>ZATION` folds to
+`authori̇zation` (11 code points) and does **not** equal `authorization`. Go's
+`strings.ToLower` applies the simple mapping and produces a plain `i`, so the port
+matched a header the reference ignores.
+
+Two sites were affected, and both changed behaviour when a request carried such a
+header:
+
+- `ai/anthropic_stream.go:1051` `hasRequestAuth`. Returning true suppressed the
+  missing-key error (`anthropic-messages.ts:564`) and made
+  `getAnthropicFederation` skip the federation branch (`:593`), so a request with
+  no usable credential was sent instead of failing fast.
+- `ai/openai_completions_stream.go:867` `getClientAPIKey` (shared with the
+  Responses path). Returning `"unused"` let an unauthenticated request through
+  where `openai-completions.ts:109-113` throws.
+
+Both now fold with `ai.JSLower`. This is the fifth member of the case-fold class
+after D742 (`(?i)`), D743 (`\s`), D749/D750 (`ToLower` on behaviour-selecting
+names) and the `EqualFold` sweep; the header-name fold was not covered by any of
+them.
+
+Two neighbouring folds were examined and left alone, because their input cannot
+carry a non-ASCII name:
+
+- `ai/openai_decisions.go:477` `headersToRecord` reads an `http.Header`, whose keys
+  Go canonicalises to ASCII MIME form before they reach the map.
+- `ai/streamidle.go:199` strips credentials on a cross-origin redirect from the
+  same `http.Header`, so no U+0130 spelling can defeat it.
+
+Test: `TestHasRequestAuthFoldsTheHeaderNameTheJavaScriptWay`,
+`TestGetClientAPIKeyFoldsTheHeaderNameTheJavaScriptWay`
