@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/internal/jsnum"
 )
 
@@ -46,9 +47,11 @@ func isCompleteSequence(data string) seqStatus {
 
 	switch {
 	case strings.HasPrefix(afterEsc, "["):
-		// Old-style mouse sequence: ESC[M followed by three characters.
+		// Old-style mouse sequence: ESC[M followed by three bytes. The
+		// reference counts UTF-16 code units (`data.length >= 6`), so a report
+		// whose third byte is an astral character is already complete (D715).
 		if strings.HasPrefix(afterEsc, "[M") {
-			if utf8.RuneCountInString(data) >= 6 {
+			if ai.JSLength(data) >= 6 {
 				return seqComplete
 			}
 			return seqIncomplete

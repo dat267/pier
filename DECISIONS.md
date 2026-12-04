@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D714)
+# Deliberate divergences from pi (D1–D715)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14114,3 +14114,27 @@ both accept any cased letter (`\p{Lu}|\p{Ll}|\p{Lt}`), so `[[:upper:]]` matches
 `a` and `é` but not `日`, an uncased script. `ascii` covers `\x00-\x7f`.
 
 Test: `TestMatchGlobAgainstMinimatch`
+
+### D715
+
+**A legacy mouse report is complete at six UTF-16 code units, not six runes.**
+
+Reference: pi v1.7.0 (`fb0fe823`) `packages/tui/src/stdin-buffer.ts:56`
+(`return data.length >= 6 ? "complete" : "incomplete"`) and
+`tui-alt-screen.ts:1664` (`data.length === 6`). `String.prototype.length` counts
+UTF-16 code units.
+
+Pier counted runes (`utf8.RuneCountInString(data) >= 6`). For a report whose third
+byte is an astral character the two disagree: `ESC [ M 😀 a` is six code units but
+five runes, so the reference treats it as a whole report while pier kept waiting for
+one more character. The sequence was then held until the 50 ms timeout instead of
+being emitted, so an astral coordinate delayed that mouse event and could be merged
+with the next keystroke.
+
+`isCompleteSequence` now measures `ai.JSLength`. The `tui-alt-screen.ts`
+counterpart is left as it is: `parseWheelEvent` slices the payload with
+`[]rune(data[3:])` and reads `payload[0..2]`, so counting units there without also
+decoding units would index a surrogate half. That is the astral limitation D49
+already records for this package, and it is unchanged by this row.
+
+Test: `TestStdinBufferMouseEvents`

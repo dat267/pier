@@ -378,6 +378,20 @@ func TestStdinBufferMouseEvents(t *testing.T) {
 	if got := emitted(); strings.Join(got, "|") != "\x1b[M ab" {
 		t.Fatalf("got %q", got)
 	}
+
+	// The reference counts UTF-16 code units (`data.length >= 6`,
+	// stdin-buffer.ts:56), not runes, so a legacy report whose third byte is an
+	// astral character is already complete: ESC[M + U+1F600 + "a" is six units
+	// but only five runes (D715).
+	buffer.Clear()
+	resetEmitted()
+	buffer.ProcessString("\x1b[M\U0001F600a")
+	if got := emitted(); strings.Join(got, "|") != "\x1b[M\U0001F600a" {
+		t.Fatalf("astral legacy mouse: got %q", got)
+	}
+	if buffer.GetBuffer() != "" {
+		t.Fatalf("astral legacy mouse left buffer = %q", buffer.GetBuffer())
+	}
 }
 
 func TestStdinBufferBracketedPaste(t *testing.T) {
