@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D708)
+# Deliberate divergences from pi (D1–D709)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13891,3 +13891,49 @@ A `%` followed by two hex digits is decoded even when the result is not valid
 UTF-8, which is what `URLSearchParams` does: it works on bytes, not code points.
 
 Test: `TestParseAuthorizationInput`
+
+### D709
+
+**Context usage under a virtual selection is measured against the physical model.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `core/agent-session.ts:4417-4420` reads
+`this._limitsModel()`, and `:705-707` defines it as
+
+```ts
+private _limitsModel(): Model<any> | undefined {
+	return this.routedModel?.model ?? this.model;
+}
+```
+
+`routedModel` (`:1540-1547`) is set when the selection is virtual: it is the
+**physical** model named by the latest successful response, resolved through
+`_modelRuntime.getPhysicalModel(latest.provider, latest.model)`. So the reported
+window is the one the request actually ran against, not the virtual entry's.
+
+Pier read `s.Model()` directly. A virtual definition may omit `contextWindow`
+(the catalog stores `definition.contextWindow ?? 0`), so:
+
+| selection | latest response names | reference window | pier (before) |
+| --- | --- | --- | --- |
+| virtual, `contextWindow: 0` | `anthropic/claude-haiku-4-5` | that model's window | **no report at all** |
+| virtual, `contextWindow: 1000000` | a smaller physical model | the physical window | `1000000` |
+
+With a zero window pier returned `nil`, so the footer and the RPC
+`contextUsage` field reported nothing where the reference reported real usage. With
+a mismatched non-zero window it reported a percentage against the wrong
+denominator.
+
+`GetContextUsage` now starts from `limitsModel`, which returns the selected model
+unless it is virtual, then prefers the physical model of the latest successful
+response. `FindLatestResponse` already existed with the reference's exact
+skip rule (`stopReason !== "error" && !== "aborted"`,
+`core/virtual-models.ts:110-118`), and `GetPhysicalModel` already existed in
+`modelruntime_virtual.go`, so only the selection step was missing. The fallbacks
+match the reference's `??`: an unregistered physical model, no runtime, or no
+response each keep the virtual selection.
+
+`maybeAutoCompact` still skips a virtual selection by name, which is a deliberate
+difference recorded elsewhere: a virtual model is routed per request, so the
+threshold check happens against the routed model in `prepareVirtualRequest`.
+
+Test: `TestGetContextUsageUsesThePhysicalModelForAVirtualSelection`

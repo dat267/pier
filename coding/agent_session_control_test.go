@@ -625,6 +625,47 @@ func textReplyStream(model *ai.Model, text string) *ai.AssistantMessageEventStre
 // Upstream getSessionStats returns getContextUsage(), so after a compaction
 // without post-compaction assistant usage the stats carry null tokens and
 // percent rather than an estimate.
+// Upstream getContextUsage starts from `_limitsModel()`
+// (core/agent-session.ts:4417-4420,705-707), which prefers the physical model of
+// the latest response over a virtual selection, so the reported window is the one
+// the request actually ran against. The port read `s.Model()` directly, so under
+// a virtual selection the virtual window (often 0, or an unrelated number) was
+// reported instead of the physical model's (D709).
+func TestGetContextUsageUsesThePhysicalModelForAVirtualSelection(t *testing.T) {
+	runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{
+		Credentials: ai.NewInMemoryCredentialStore(), DisableModelsJSON: true,
+	})
+	if err != nil {
+		t.Fatalf("create runtime: %v", err)
+	}
+	physical := runtime.GetModel("anthropic", "claude-haiku-4-5")
+	if physical == nil || physical.ContextWindow <= 0 {
+		t.Fatal("catalog is missing the physical model")
+	}
+	// A virtual definition may omit contextWindow, which the catalog turns into 0.
+	virtual := &ai.Model{
+		ID: "router", Name: "Router", API: VirtualModelAPI, Provider: "anthropic",
+		ContextWindow: 0, MaxTokens: 128000, Reasoning: true,
+	}
+	session := newControlSession(t, virtual, nil)
+	session.control.ModelRuntime = runtime
+	// The latest response names the physical model the router chose.
+	session.Agent.SetMessages([]ai.Message{&ai.AssistantMessage{
+		API: ai.APIAnthropicMessages, Provider: physical.Provider, Model: physical.ID,
+		Timestamp: timeNowMS(), StopReason: ai.StopStop,
+		Content: ai.ContentList{ai.TextContent{Text: "hi"}},
+		Usage:   ai.Usage{Input: 100, Output: 10, TotalTokens: 110},
+	}})
+
+	usage := session.GetContextUsage()
+	if usage == nil {
+		t.Fatal("a virtual selection with a routed response must report usage")
+	}
+	if usage.ContextWindow != physical.ContextWindow {
+		t.Fatalf("ContextWindow = %d, want the physical model's %d", usage.ContextWindow, physical.ContextWindow)
+	}
+}
+
 func TestSessionStatsContextUsageMatchesGetContextUsage(t *testing.T) {
 	model := &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 1000, MaxTokens: 100}
 	session := newControlSession(t, model, nil)

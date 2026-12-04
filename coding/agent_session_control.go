@@ -1352,6 +1352,31 @@ func (s *AgentSession) GetUserMessagesForForking() []UserMessageFork {
 	return out
 }
 
+// limitsModel is the model the context limits are measured against (upstream
+// `_limitsModel`, core/agent-session.ts:705-707): under a virtual selection it is
+// the physical model of the latest successful response, which is the model the
+// request actually ran against, and otherwise the selected model. A virtual
+// definition may omit its context window, so measuring against the selection
+// reported an unknown window where the reference reports the routed one.
+func (s *AgentSession) limitsModel() *ai.Model {
+	selected := s.Model()
+	if !IsVirtualModel(selected) {
+		return selected
+	}
+	runtime := s.ModelRuntime()
+	if runtime == nil {
+		return selected
+	}
+	latest := FindLatestResponse(s.Agent.State().Messages)
+	if latest == nil {
+		return selected
+	}
+	if physical := runtime.GetPhysicalModel(latest.Provider, latest.Model); physical != nil {
+		return physical
+	}
+	return selected
+}
+
 // ContextUsageReport is the context-window usage; Tokens and Percent are nil
 // when the count is unknown (upstream's null).
 type ContextUsageReport struct {
@@ -1362,7 +1387,7 @@ type ContextUsageReport struct {
 
 // GetContextUsage computes context usage, or nil when no model/window is known.
 func (s *AgentSession) GetContextUsage() *ContextUsageReport {
-	model := s.Model()
+	model := s.limitsModel()
 	if model == nil {
 		return nil
 	}
