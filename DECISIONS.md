@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D770)
+# Deliberate divergences from pi (D1–D771)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16024,3 +16024,45 @@ newlines, non-ASCII text and a literal U+2028.
 `ai` cannot import.
 
 Test: `TestResponsesRecordsReasoningRemovals`
+
+### D771
+
+**An `input_transformations` diagnostic keeps an empty string member, because `??` drops only null.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `api/anthropic-messages.ts:1039-1050`:
+
+```ts
+details: {
+    transformations: inputTransformations.map((transformation) => ({
+        type: transformation.type ?? undefined,
+        path: transformation.path ?? undefined,
+        reason: transformation.reason ?? undefined,
+    })),
+},
+```
+
+`??` falls back only for `null`/`undefined`, so an **empty string** survives into
+the persisted diagnostic:
+
+| entry | reference | port (before) |
+| --- | --- | --- |
+| `{path:"a", reason:""}` | `{"type":"thinking","path":"a","reason":""}` | `…"path":"a"}` |
+| `{path:"", reason:"x"}` | `{"type":"thinking","path":"","reason":"x"}` | `{"type":"thinking","reason":"x"}` |
+| `{path:"a", reason:null}` | `{"type":"thinking","path":"a"}` | ✓ |
+| `{path:null, reason:"x"}` | `{"type":"thinking","reason":"x"}` | ✓ |
+
+The port's struct used plain `string` fields with `omitempty`, which erases `""`
+and cannot tell it from the `null` the reference drops. The fields are now
+`*string`: nil is exactly the absent-or-null case, and a non-nil pointer carrying
+`""` is kept. This is the third member of the same family — D770 fixed the member
+*order* of the OpenAI twin, and this fixes the *presence* rule of the Anthropic
+twin. Both diagnostics are `json.RawMessage` in the session file, so both are
+persisted bytes.
+
+The SDK types (`BetaThinkingDroppedInputTransformation.path`,
+`BetaThinkingMismatchAllowedInputTransformation.reason`) mark both members as
+required, so a well-behaved server never sends `""` here. The divergence is still
+worth pinning: the mapping is the port's contract with a malformed or proxied
+stream, and `??` versus `omitempty` is the same class D701/D702/D754/D769 record.
+
+Test: `TestAnthropicInputTransformationDetailsKeepsAnEmptyString`

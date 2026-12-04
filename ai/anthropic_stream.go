@@ -149,10 +149,16 @@ type anthropicStreamMessageStart struct {
 	Usage                anthropicStreamUsage           `json:"usage"`
 }
 
+// anthropicInputTransformation mirrors one `input_transformations` entry. The
+// members are pointers because the diagnostic is serialized the way
+// anthropic-messages.ts:1044-1048 does it:
+// `{ type: t.type ?? undefined, path: t.path ?? undefined, reason: t.reason ?? undefined }`.
+// `??` drops null/undefined but KEEPS an empty string, so a plain string field
+// with `omitempty` would erase a `""` the reference preserves (D771).
 type anthropicInputTransformation struct {
-	Type   string `json:"type,omitempty"`
-	Path   string `json:"path,omitempty"`
-	Reason string `json:"reason,omitempty"`
+	Type   *string `json:"type,omitempty"`
+	Path   *string `json:"path,omitempty"`
+	Reason *string `json:"reason,omitempty"`
 }
 
 type anthropicStreamContentBlock struct {
@@ -839,7 +845,7 @@ func StreamAnthropic(model *Model, context TranscriptContext, options *Anthropic
 			recordAnthropicThreadReply(model, thread, output, isOAuth, compat.AllowEmptySignature)
 		}
 		if len(inputTransformations) > 0 {
-			details, _ := MarshalJSON(map[string]any{"transformations": inputTransformations})
+			details := anthropicInputTransformationDetails(inputTransformations)
 			AppendAssistantMessageDiagnostic(output, CreateAssistantMessageDiagnostic("anthropic_input_transformations", errorNil(), details))
 		}
 
@@ -1063,4 +1069,43 @@ func hasRequestAuth(apiKey string, headers ProviderHeaders) bool {
 		}
 	}
 	return false
+}
+
+// anthropicInputTransformationDetails renders the diagnostic's entries the way
+// anthropic-messages.ts:1044-1048 does: each of type/path/reason is written in
+// that order, only when it is neither absent nor null, and an empty string is
+// kept (`??` drops only null/undefined). A pointer field is nil for both absent
+// and null. The members are assembled as text because a Go map would marshal
+// them alphabetically (D770, D771).
+func anthropicInputTransformationDetails(list []anthropicInputTransformation) json.RawMessage {
+	entries := make([]string, 0, len(list))
+	for _, transformation := range list {
+		var builder strings.Builder
+		builder.WriteByte('{')
+		written := 0
+		writeMember := func(name, value string) {
+			encoded, err := MarshalJSON(value)
+			if err != nil {
+				return
+			}
+			if written > 0 {
+				builder.WriteByte(',')
+			}
+			builder.WriteString(`"` + name + `":`)
+			builder.Write(encoded)
+			written++
+		}
+		if transformation.Type != nil {
+			writeMember("type", *transformation.Type)
+		}
+		if transformation.Path != nil {
+			writeMember("path", *transformation.Path)
+		}
+		if transformation.Reason != nil {
+			writeMember("reason", *transformation.Reason)
+		}
+		builder.WriteByte('}')
+		entries = append(entries, builder.String())
+	}
+	return json.RawMessage(`{"transformations":[` + strings.Join(entries, ",") + `]}`)
 }

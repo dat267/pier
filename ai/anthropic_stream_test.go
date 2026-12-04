@@ -487,3 +487,51 @@ func TestUsageWireOrderWritesSplitsBeforeTotal(t *testing.T) {
 		})
 	}
 }
+
+// TestAnthropicInputTransformationDetailsKeepsAnEmptyString pins D771.
+// anthropic-messages.ts:1044-1048 maps each entry with
+// `{ type: t.type ?? undefined, path: t.path ?? undefined, reason: t.reason ?? undefined }`,
+// and `??` drops only null/undefined. An empty string therefore survives into the
+// persisted diagnostic, while a plain Go string field with `omitempty` erased it.
+// The member order is also fixed, so a map would marshal it alphabetically (D770).
+func TestAnthropicInputTransformationDetailsKeepsAnEmptyString(t *testing.T) {
+	ptr := func(value string) *string { return &value }
+	cases := []struct {
+		name string
+		in   anthropicInputTransformation
+		want string
+	}{
+		{
+			"an empty reason is kept",
+			anthropicInputTransformation{Type: ptr("thinking"), Path: ptr("a"), Reason: ptr("")},
+			`{"transformations":[{"type":"thinking","path":"a","reason":""}]}`,
+		},
+		{
+			"an empty path is kept",
+			anthropicInputTransformation{Type: ptr("thinking"), Path: ptr(""), Reason: ptr("x")},
+			`{"transformations":[{"type":"thinking","path":"","reason":"x"}]}`,
+		},
+		{
+			"a null reason is dropped",
+			anthropicInputTransformation{Type: ptr("thinking"), Path: ptr("a")},
+			`{"transformations":[{"type":"thinking","path":"a"}]}`,
+		},
+		{
+			"a null path is dropped",
+			anthropicInputTransformation{Type: ptr("thinking"), Reason: ptr("x")},
+			`{"transformations":[{"type":"thinking","reason":"x"}]}`,
+		},
+		{
+			"all three present keeps the reference order",
+			anthropicInputTransformation{Type: ptr("thinking"), Path: ptr("messages.0.content.1"), Reason: ptr("prefix_binding_mismatch")},
+			`{"transformations":[{"type":"thinking","path":"messages.0.content.1","reason":"prefix_binding_mismatch"}]}`,
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			if got := string(anthropicInputTransformationDetails([]anthropicInputTransformation{testCase.in})); got != testCase.want {
+				t.Fatalf("details = %s, want %s", got, testCase.want)
+			}
+		})
+	}
+}
