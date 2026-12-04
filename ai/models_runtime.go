@@ -248,12 +248,23 @@ func CreateProvider(input CreateProviderOptions) *Provider {
 	// every path that assigns dynamicModels (#12311/#12366).
 	var merged []*Model
 	currentModels := func() []*Model {
+		// A ModelsGetter derives the baseline from live state (remoteCatalogProvider
+		// layers a persisted overlay onto another provider's catalog), so its answer
+		// changes without a publish here and must never be cached: doing so served
+		// the catalog that existed at the first read for the rest of the process
+		// (D804).
+		if input.ModelsGetter != nil {
+			dynamicMu.Lock()
+			dynamic := dynamicModels
+			dynamicMu.Unlock()
+			return mergeProviderModels(input.Models, input.ModelsGetter, dynamic)
+		}
 		dynamicMu.Lock()
 		defer dynamicMu.Unlock()
 		if merged != nil {
 			return merged
 		}
-		merged = mergeProviderModels(input.Models, input.ModelsGetter, dynamicModels)
+		merged = mergeProviderModels(input.Models, nil, dynamicModels)
 		return merged
 	}
 	// setDynamicModels installs a published catalog and invalidates the merge.

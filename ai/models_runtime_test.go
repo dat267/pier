@@ -496,3 +496,46 @@ func itoa(value int) string {
 	}
 	return string(digits)
 }
+
+// TestCreateProviderGetterSeesTheCurrentBaseline covers a ModelsGetter that
+// derives the baseline from another provider's catalog, which is how
+// remoteCatalogProvider layers a persisted overlay onto the built-in models
+// (coding/remotecatalog.go:291). The D800 cache must not serve a stale baseline:
+// once the getter's answer changes, the read must change with it (D804).
+func TestCreateProviderGetterSeesTheCurrentBaseline(t *testing.T) {
+	base := []*Model{{ID: "base-1", Provider: "p", API: APIAnthropicMessages, Type: "chat"}}
+	var overlay []*Model
+	inner := CreateProvider(CreateProviderOptions{ID: "p", Auth: ProviderAuth{}, Models: base})
+	outer := CreateProvider(CreateProviderOptions{
+		ID: "p", Auth: ProviderAuth{},
+		ModelsGetter: func() []*Model {
+			return mergeCatalogModelsForTest(inner.GetAllModels(), overlay)
+		},
+	})
+
+	if got := len(outer.GetAllModels()); got != 1 {
+		t.Fatalf("models = %d, want the baseline alone", got)
+	}
+	overlay = []*Model{{ID: "remote-1", Provider: "p", API: APIAnthropicMessages, Type: "chat"}}
+	if got := len(outer.GetAllModels()); got != 2 {
+		t.Fatalf("models = %d after the overlay landed, want 2", got)
+	}
+	overlay = []*Model{{ID: "remote-2", Provider: "p", API: APIAnthropicMessages, Type: "chat"}}
+	got := outer.GetAllModels()
+	if len(got) != 2 || got[1].ID != "remote-2" {
+		t.Fatalf("models = %d (%v) after the overlay changed, want base + remote-2", len(got), got)
+	}
+}
+
+// mergeCatalogModelsForTest is the by-id overlay coding/remotecatalog.go applies.
+func mergeCatalogModelsForTest(base, overlay []*Model) []*Model {
+	merged := append([]*Model{}, base...)
+	for _, model := range overlay {
+		if index := slices.IndexFunc(merged, func(entry *Model) bool { return entry.ID == model.ID }); index >= 0 {
+			merged[index] = model
+			continue
+		}
+		merged = append(merged, model)
+	}
+	return merged
+}

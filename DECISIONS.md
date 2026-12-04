@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D802)
+# Deliberate divergences from pi (D1–D804)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17090,3 +17090,33 @@ lands in the warning channel and that no `models.json` message reaches the error
 channel; it fails with the production file stashed and passes with it.
 
 Test: `TestHandleReloadCommand`
+
+### D804
+
+**A `ModelsGetter` is read live, and only a static baseline is cached.**
+
+D800 moved the baseline+dynamic merge out of the read path, which is right for a
+provider whose baseline is a fixed slice. `remoteCatalogProvider`
+(`coding/remotecatalog.go:279-293`) is not such a provider: its `ModelsGetter` merges a
+persisted overlay onto **another** provider's catalog as it stands at that moment:
+
+```go
+ModelsGetter: func() []*ai.Model {
+	modelsMu.Lock(); models := dynamicModels; modelsMu.Unlock()
+	return mergeCatalogModels(provider.GetAllModels(), models)
+}
+```
+
+Caching that answer froze the catalog at the first read. Five remote-catalog tests
+failed — `TestOpenRouterRefreshUsesTheKeySpecificModelCatalog` reported **413 models
+where one was expected**, and `TestCreateModelRuntimeOfflineCreateLoadsTheStoreWithoutNetwork`
+found no stored overlay — because a refresh published its overlay and the reader kept
+serving the pre-refresh slice. `recomposeProvider` does not help: the new provider's
+getter derives from the same stale inner catalog.
+
+`currentModels` now takes the uncached path whenever `input.ModelsGetter != nil`, and
+still caches when the baseline is `input.Models`. The measured win D800 bought is
+unaffected: `TestCreateProviderMergesModelsOncePerPublish` still passes (8.65 s → 91 ms
+for 100 `getModel()` calls over 300 + 5,000 models).
+
+Test: `TestCreateProviderGetterSeesTheCurrentBaseline`
