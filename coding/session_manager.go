@@ -1647,8 +1647,10 @@ func scanSessionDirWithProgress(ctx context.Context, dir string, onProgress Sess
 			names = append(names, name)
 		}
 	}
-	slices.Sort(names)
-	slices.Reverse(names)
+	// The reference is `.sort((a, b) => b.localeCompare(a))`, i.e. descending
+	// root collation, not byte order reversed: an accented name sorts next to
+	// its base letter and a lowercase name after its uppercase partner (D736).
+	sort.Slice(names, func(i, j int) bool { return CompareRootCollation(names[i], names[j]) > 0 })
 	paths := make([]string, 0, len(names))
 	for _, name := range names {
 		paths = append(paths, filepath.Join(dir, name))

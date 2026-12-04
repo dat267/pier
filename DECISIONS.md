@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D734)
+# Deliberate divergences from pi (D1–D736)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14714,3 +14714,43 @@ The line now uses `ai.JSSplitWhitespace`, the same helper D599 introduced for th
 tool-prompt normalizers, so the class is JavaScript's everywhere.
 
 Tests: `TestOpenAIChatGPTCredentialSplitsScopesOnJavaScriptWhitespace`
+
+### D735
+
+**The stored-credential listing sorts provider ids by UTF-16 code units.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/coding-agent/src/cli/auth-logout.ts:41`:
+`stored.map((credential) => credential.providerId).sort()`. `Array.prototype.sort`
+with no comparator compares the strings' UTF-16 code units.
+
+The port used `slices.Sort`, which compares UTF-8 bytes. The two orders differ for
+any id holding a supplementary scalar or the replacement character, because UTF-8
+keeps the surrogate block's encodings high while UTF-16 sorts a surrogate first:
+for `["zeta", "\uFFFD", "alpha", "\U0001F600"]` JavaScript emits
+`alpha, zeta, 😀, �` and byte order emits `alpha, zeta, �, 😀`.
+
+A provider id is an `auth.json` key, so its text is arbitrary. The listing now
+sorts with `compareUTF16`, the helper D473 introduced for the compaction file
+lists.
+
+Tests: `TestAuthLogoutListsStoredProviderIDsInUTF16Order`
+
+### D736
+
+**The session listing orders file names by descending locale collation.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `core/session-manager.ts:965`:
+`.sort((a, b) => b.localeCompare(a))`. That is descending **root collation**, so an
+accented name sorts next to its base letter rather than after every ASCII name,
+and a lowercase name sorts after its uppercase partner.
+
+The port did `slices.Sort` then `slices.Reverse`, i.e. descending byte order. For
+`a.jsonl, B.jsonl, é.jsonl, z.jsonl, A.jsonl` the reference lists
+`z, é, B, A, a` and byte order listed `é, z, a, B, A`, which is the order the
+`/resume` list shows.
+
+`scanSessionDirWithProgress` now sorts with `CompareRootCollation`, the helper
+D257 introduced so provider and footer ordering use root collation rather than
+the host locale.
+
+Tests: `TestScanSessionDirOrdersNamesByDescendingLocaleCollation`

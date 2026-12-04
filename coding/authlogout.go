@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"slices"
+	"sort"
 	"strings"
 
 	"github.com/dat267/pier/ai"
@@ -68,7 +68,11 @@ func runAuthLogout(appName string, command *AuthCommand, stdout, stderr io.Write
 			// A provider id comes from provider configuration, so it is data (D461).
 			ids = append(ids, tui.SanitizeUntrustedText(info.ProviderID))
 		}
-		slices.Sort(ids)
+		// The reference is `stored.map((c) => c.providerId).sort()`, and
+		// `Array.prototype.sort` with no comparator compares UTF-16 code units,
+		// not bytes: an id holding an astral character or U+FFFD orders
+		// differently (D735).
+		sort.Slice(ids, func(i, j int) bool { return compareUTF16(ids[i], ids[j]) < 0 })
 		listed := "none"
 		if len(ids) > 0 {
 			listed = strings.Join(ids, ", ")

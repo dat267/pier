@@ -155,3 +155,29 @@ func TestAuthLogoutSanitizesProviderName(t *testing.T) {
 		t.Fatalf("the message lost the name: %q", stdout)
 	}
 }
+
+// D735: the stored-id listing is ordered like the reference's
+// `stored.map((c) => c.providerId).sort()` (cli/auth-logout.ts:41), and
+// `Array.prototype.sort` with no comparator compares UTF-16 code units.
+// `slices.Sort` compares bytes, which disagrees for any id holding an astral
+// character (UTF-8 keeps the surrogate block's high bytes together) or a
+// supplementary scalar: JavaScript orders U+1F600 before U+FFFD, Go the reverse.
+func TestAuthLogoutListsStoredProviderIDsInUTF16Order(t *testing.T) {
+	agentDir := t.TempDir()
+	t.Setenv("PI_CODING_AGENT_DIR", agentDir)
+	for _, id := range []string{"zeta", "\uFFFD", "alpha", "\U0001F600"} {
+		storeAuthCredential(t, agentDir, id, &ai.Credential{
+			Type: ai.CredentialAPIKey, APIKey: &ai.ApiKeyCredential{Key: "sk-test"},
+		})
+	}
+
+	code, _, stderr := runLogoutCommand(t, "nosuch")
+	if code != 1 {
+		t.Fatalf("code = %d, want 1", code)
+	}
+	// Reference order: alpha, zeta, U+1F600, U+FFFD.
+	want := "Stored credentials: alpha, zeta, \U0001F600, \uFFFD"
+	if !strings.Contains(stderr, want) {
+		t.Fatalf("listing = %q, want it to contain %q", stderr, want)
+	}
+}

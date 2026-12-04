@@ -3,6 +3,7 @@ package coding
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -800,5 +801,36 @@ func TestCoercedTimestampUsesISOExpandedYears(t *testing.T) {
 		if string(coerced) != want {
 			t.Fatalf("%s coerces to %s, want %s", testCase.ms, coerced, want)
 		}
+	}
+}
+
+// D736: the session listing orders files by `b.localeCompare(a)`, not by byte
+// order reversed. core/session-manager.ts:965 is
+// `.sort((a, b) => b.localeCompare(a))`, so the order is descending root
+// collation: an accented name sits next to its base letter rather than after
+// every ASCII name, and a lowercase name sorts after its uppercase partner.
+// Byte order puts "é.jsonl" first and "a.jsonl" before "B.jsonl".
+func TestScanSessionDirOrdersNamesByDescendingLocaleCollation(t *testing.T) {
+	dir := t.TempDir()
+	names := []string{"a.jsonl", "B.jsonl", "é.jsonl", "z.jsonl", "A.jsonl"}
+	for _, name := range names {
+		header := fmt.Sprintf("{\"type\":\"session\",\"version\":%d,\"id\":%q,\"timestamp\":\"2024-01-01T00:00:00.000Z\",\"cwd\":%q}\n",
+			CurrentSessionVersion, strings.TrimSuffix(name, ".jsonl"), dir)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(header), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	infos, err := scanSessionDirWithProgress(context.Background(), dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0, len(infos))
+	for _, info := range infos {
+		got = append(got, filepath.Base(info.Path))
+	}
+	// Reference order: z, é, B, A, a (descending localeCompare).
+	want := []string{"z.jsonl", "é.jsonl", "B.jsonl", "A.jsonl", "a.jsonl"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("order = %q, want %q", got, want)
 	}
 }
