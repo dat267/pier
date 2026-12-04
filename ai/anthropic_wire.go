@@ -102,7 +102,7 @@ var ccToolLookup = func() map[string]string {
 // toClaudeCodeName converts a tool name to CC canonical casing when it
 // matches case-insensitively.
 func toClaudeCodeName(name string) string {
-	if canonical, ok := ccToolLookup[strings.ToLower(name)]; ok {
+	if canonical, ok := ccToolLookup[JSLower(name)]; ok {
 		return canonical
 	}
 	return name
@@ -110,9 +110,11 @@ func toClaudeCodeName(name string) string {
 
 func fromClaudeCodeName(name string, tools []Tool) string {
 	if len(tools) > 0 {
-		lower := strings.ToLower(name)
+		// JavaScript's toLowerCase: U+0130 becomes "i" + U+0307, so a tool named
+		// with it must not fold onto the plain-ASCII spelling (D750).
+		lower := JSLower(name)
 		for _, tool := range tools {
-			if strings.ToLower(tool.Name) == lower {
+			if JSLower(tool.Name) == lower {
 				return tool.Name
 			}
 		}

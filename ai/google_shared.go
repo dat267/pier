@@ -37,7 +37,7 @@ func ResolveGoogleThinkingLevel(model *Model, level ThinkingLevel) (ResolvedGoog
 	mapped, has := model.ThinkingLevelMap[level]
 	resolved := level
 	if has && mapped != nil {
-		resolved = strings.ToLower(*mapped)
+		resolved = JSLower(*mapped)
 	}
 	switch resolved {
 	case "minimal", "low", "medium", "high", "xhigh":
@@ -57,7 +57,9 @@ var (
 // UsesGoogleThinkingLevel reports whether the model uses Gemini's discrete
 // thinkingLevel control instead of the token-based thinkingBudget.
 func UsesGoogleThinkingLevel(model *Model) bool {
-	id := strings.ToLower(model.ID)
+	// JavaScript's toLowerCase, so a U+0130 in a model id does not fold onto the
+	// ASCII patterns below (D750).
+	id := JSLower(model.ID)
 	return googleThinkingLevelPattern.MatchString(id) ||
 		id == "gemini-flash-latest" ||
 		id == "gemini-flash-lite-latest" ||
@@ -147,7 +149,7 @@ func RequiresToolCallID(modelID string) bool {
 // major 0) and "gemini" (not matched) are different answers; a bare 0 cannot carry
 // both.
 func getGeminiMajorVersion(modelID string) (major int, matched bool) {
-	match := geminiMajorVersionPattern.FindStringSubmatch(strings.ToLower(modelID))
+	match := geminiMajorVersionPattern.FindStringSubmatch(JSLower(modelID))
 	if match == nil {
 		return 0, false
 	}

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D749)
+# Deliberate divergences from pi (D1–D750)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15222,3 +15222,41 @@ the fold must be the reference's, not an approximation that happens to work for
 today's literals.
 
 Test: `TestValidateToolArgumentsMatchesPiSchemaProbes`
+
+### D750
+
+**A case-insensitive name comparison folds with JavaScript's `toLowerCase` when the folded value selects behaviour.**
+
+Reference: pi v1.7.0 (`fb0fe823`). Two sites fold a caller- or model-supplied
+string with `toLowerCase()` and branch on the result:
+
+- `api/anthropic-messages.ts:138-146` — `toClaudeCodeName` and
+  `fromClaudeCodeName` match an emitted tool name against the registered tools.
+- `api/google-shared.ts:78,229` — `usesGoogleThinkingLevel` and
+  `getGeminiMajorVersion` match a model id against ASCII gemini patterns.
+
+Go's `strings.ToLower` folds U+0130 (LATIN CAPITAL I WITH DOT ABOVE) to a single
+`i`; JavaScript's `toLowerCase` produces `i` plus U+0307. Any string containing
+U+0130 therefore folds differently, and it is not exotic: it is the ordinary
+capital form of `i` in Turkish and Azerbaijani text.
+
+| input | reference | port before |
+| --- | --- | --- |
+| tool `"Wİdget"` registered, model emits `"widget"` | no match, name stays `"widget"` | matched `"Wİdget"` |
+| model id `"gemİni-3-pro"` | thinking**Budget** path | thinking**Level** path |
+
+Both change behaviour, not just spelling. The tool-name result becomes
+`ToolCall.Name`, which selects the tool, so a false match dispatches the model's
+call to the wrong tool. The Google one picks between the discrete `thinkingLevel`
+control and the token `thinkingBudget` in the outgoing request, so the two send a
+different request shape to the same endpoint.
+
+Five sites now use `ai.JSLower`: both Claude Code name helpers and all three
+Google id folds.
+
+The direction of the fix is deliberately *less* permissive for tool names: a
+model that emits `"widget"` can no longer reach a tool registered as `"Wİdget"`,
+because the reference cannot either.
+
+Tests: `TestClaudeCodeToolNamesFoldLikeJavaScript`,
+`TestUsesGoogleThinkingLevelFoldsLikeJavaScript`

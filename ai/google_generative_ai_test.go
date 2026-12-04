@@ -705,3 +705,28 @@ func TestGooglePartTextCoercesLikeJavaScript(t *testing.T) {
 		t.Fatal("a null text member must count as present")
 	}
 }
+
+// D750 continues: google-shared.ts:78 is `const id = model.id.toLowerCase()`.
+// Go's strings.ToLower folds U+0130 to a single "i", so a model ID spelled
+// "gemİni-3-pro" matched the gemini-3 ASCII pattern here and selected the
+// discrete thinkingLevel control; JavaScript folds it to "i" + U+0307, which the
+// pattern does not match, so the reference keeps the token thinkingBudget. The
+// two send a different request shape.
+func TestUsesGoogleThinkingLevelFoldsLikeJavaScript(t *testing.T) {
+	if UsesGoogleThinkingLevel(&Model{ID: "gem\u0130ni-3-pro"}) {
+		t.Fatal("a U+0130 model id must not fold onto the gemini-3 pattern")
+	}
+	if UsesGoogleThinkingLevel(&Model{ID: "GEM\u0130NI-3-PRO"}) {
+		t.Fatal("a U+0130 model id must not fold onto the gemini-3 pattern")
+	}
+	// A trailing U+0130 still matches: the pattern is unanchored, and JavaScript
+	// folds it to "i" + U+0307 after the already-matched "gemini-3-pro" prefix.
+	if !UsesGoogleThinkingLevel(&Model{ID: "gemini-3-pro\u0130"}) {
+		t.Fatal("a trailing U+0130 must still match the prefix")
+	}
+	// The plain spellings still take the level control.
+	if !UsesGoogleThinkingLevel(&Model{ID: "gemini-3-pro"}) ||
+		!UsesGoogleThinkingLevel(&Model{ID: "GEMINI-3-PRO"}) {
+		t.Fatal("the ASCII spellings must still use thinkingLevel")
+	}
+}

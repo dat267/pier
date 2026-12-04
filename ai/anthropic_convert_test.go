@@ -181,3 +181,32 @@ func TestNormalizeAnthropicToolCallIDKeepsShortIDs(t *testing.T) {
 		}
 	}
 }
+
+// D750: anthropic-messages.ts:138-146 folds tool names with JavaScript's
+// `toLowerCase`, which maps U+0130 (LATIN CAPITAL I WITH DOT ABOVE) to "i" plus
+// U+0307. Go's strings.ToLower folds it to a single "i", so "Wİdget" and
+// "widget" compare equal here and not upstream. The resolved name becomes
+// ToolCall.Name, which selects the tool, so a false match dispatches the model's
+// call to the wrong tool.
+func TestClaudeCodeToolNamesFoldLikeJavaScript(t *testing.T) {
+	tools := []Tool{{Name: "W\u0130dget"}, {Name: "other"}}
+	// A name that differs from the registered one by the U+0130 fold must NOT
+	// match: JavaScript leaves it unchanged.
+	if got := fromClaudeCodeName("widget", tools); got != "widget" {
+		t.Fatalf("fromClaudeCodeName(%q) = %q, want it unchanged", "widget", got)
+	}
+	// An exact match still resolves, and ASCII case differences still fold.
+	if got := fromClaudeCodeName("W\u0130dget", tools); got != "W\u0130dget" {
+		t.Fatalf("an exact name did not resolve: %q", got)
+	}
+	if got := fromClaudeCodeName("OTHER", tools); got != "other" {
+		t.Fatalf("ASCII case folding broke: %q", got)
+	}
+	// The fixed CC list is ASCII, so its lookup is unaffected either way.
+	if got := toClaudeCodeName("read"); got != "Read" {
+		t.Fatalf("toClaudeCodeName(read) = %q", got)
+	}
+	if got := toClaudeCodeName("READ"); got != "Read" {
+		t.Fatalf("toClaudeCodeName(READ) = %q", got)
+	}
+}
