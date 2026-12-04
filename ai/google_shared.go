@@ -115,7 +115,11 @@ func RetainThoughtSignature(existing string, incoming *string) string {
 	return existing
 }
 
-var base64SignaturePattern = regexp.MustCompile(`^[A-Za-z0-9+/]+={0,2}$`)
+// Thought signatures are protobuf `bytes`, and the proto3 JSON mapping accepts
+// both standard and URL-safe base64; some Gemini-compatible hosts return the
+// URL-safe alphabet, so `-` and `_` must be admitted (pi v1.8.0 5531da4d6). A
+// dropped signature makes Gemini 3+ reject the follow-up with 400 INVALID_ARGUMENT.
+var base64SignaturePattern = regexp.MustCompile(`^[A-Za-z0-9+/_-]+={0,2}$`)
 
 func isValidThoughtSignature(signature string) bool {
 	if signature == "" {

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D776)
+# Deliberate divergences from pi (D1–D777)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16235,3 +16235,41 @@ implementation with `POST /images` (`c80b089fb`), a request and response shape
 change rather than a fix. It is recorded in `TODO.md`.
 
 Test: `TestMarkdownAgainstUpstreamGolden`
+
+### D777
+
+**A URL-safe base64 thought signature survives replay.**
+
+A Google thought signature is a protobuf `bytes` field, and the proto3 JSON
+mapping accepts both standard and URL-safe base64. Some Gemini-compatible hosts
+return the URL-safe alphabet (`-` and `_`), but pier's pattern was standard-only:
+
+```go
+var base64SignaturePattern = regexp.MustCompile(`^[A-Za-z0-9+/]+={0,2}$`)
+```
+
+`resolveThoughtSignature` (`ai/google_shared.go:132`) drops anything the pattern
+rejects, so such a signature was silently discarded and the replayed
+`functionCall` part went out unsigned. Gemini 3+ then answered **every** follow-up
+to that tool call with `400 INVALID_ARGUMENT` (pi v1.8.0 `5531da4d6`,
+`google-shared.ts:199-201`, #12637).
+
+Measured before the fix, on the issue's own signature:
+
+| signature | reference | port (before) |
+| --- | --- | --- |
+| `AY89a18tFAnVDb0ig_7rIyoV` | kept | **dropped** |
+| `AY89a18tFAnVDb0ig/7rIyoV` | kept | kept |
+
+The pattern now admits `_` and `-`. The `length % 4` padding check and the
+same-provider/model check are unchanged, so an unpadded URL-safe signature is
+still dropped, exactly as upstream leaves it.
+
+Found while repairing `TestConvertGoogleMessagesCrossModelThinking`, which had
+been red since `acfff0fb` and asserts an impossible drop: it named the fixture's
+own model (`gemini-2.5-flash`) while asserting that cross-model thinking is
+dropped, but `isSameProviderAndModel` (`google-shared.ts:286`) is then true, so
+the thinking is kept. The test names `gemini-3-pro` again and the package is
+green.
+
+Test: `TestConvertGoogleMessagesKeepsAURLSafeThoughtSignature`

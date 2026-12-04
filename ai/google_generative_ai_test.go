@@ -192,6 +192,9 @@ func TestConvertGoogleMessagesCrossModelThinking(t *testing.T) {
 			Content: ContentList{
 				ThinkingContent{Thinking: "other model reasoning", ThinkingSignature: new("c2lnbmF0dXJl")},
 			},
+			// A DIFFERENT model id: isSameProviderAndModel is false, so the
+			// thinking cannot be replayed (google-shared.ts:286). Naming the
+			// fixture's own model here made the test assert an impossible drop.
 			API: APIGoogleGenerativeAI, Provider: "google", Model: "gemini-3-pro",
 			StopReason: StopStop, Timestamp: 1,
 		},
@@ -728,5 +731,56 @@ func TestUsesGoogleThinkingLevelFoldsLikeJavaScript(t *testing.T) {
 	if !UsesGoogleThinkingLevel(&Model{ID: "gemini-3-pro"}) ||
 		!UsesGoogleThinkingLevel(&Model{ID: "GEMINI-3-PRO"}) {
 		t.Fatal("the ASCII spellings must still use thinkingLevel")
+	}
+}
+
+// TestConvertGoogleMessagesKeepsAURLSafeThoughtSignature pins D777. A thought
+// signature is a protobuf `bytes` field, and the proto3 JSON mapping accepts both
+// standard and URL-safe base64, but pier's pattern was standard-only. A URL-safe
+// signature from a Gemini-compatible host was therefore dropped, so the replayed
+// functionCall went out unsigned and Gemini 3+ answered every follow-up with
+// `400 INVALID_ARGUMENT` (pi v1.8.0 5531da4d6, google-shared.ts:199).
+func TestConvertGoogleMessagesKeepsAURLSafeThoughtSignature(t *testing.T) {
+	const urlSafeSignature = "AY89a18tFAnVDb0ig_7rIyoV"
+	model := testGoogleModel()
+	for _, signature := range []string{
+		urlSafeSignature,
+		"AY89a18tFAnVDb0ig/7rIyoV", // the standard-base64 twin
+		"a-b_cd-_",                 // 8 chars with both URL-safe characters
+	} {
+		messages := []Message{
+			&UserMessage{Content: StringOrBlocks{Text: "run it"}, Timestamp: 1},
+			&AssistantMessage{
+				Content: ContentList{
+					ToolCall{ID: "call_1", Name: "bash", Arguments: json.RawMessage(`{"cmd":"ls"}`)},
+				},
+				API: APIGoogleGenerativeAI, Provider: "google", Model: "gemini-2.5-flash",
+				StopReason: StopToolUse, Timestamp: 2,
+			},
+		}
+		// The signature rides on the thinking part that precedes the call.
+		messages[1] = &AssistantMessage{
+			Content: ContentList{
+				ThinkingContent{Thinking: "plan", ThinkingSignature: new(signature)},
+				ToolCall{ID: "call_1", Name: "bash", Arguments: json.RawMessage(`{"cmd":"ls"}`)},
+			},
+			API: APIGoogleGenerativeAI, Provider: "google", Model: "gemini-2.5-flash",
+			StopReason: StopToolUse, Timestamp: 2,
+		}
+		contents, err := ConvertGoogleMessages(model, TranscriptContext{Messages: messages})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var kept []string
+		for _, content := range contents {
+			for _, part := range content.Parts {
+				if part.ThoughtSignature != nil {
+					kept = append(kept, *part.ThoughtSignature)
+				}
+			}
+		}
+		if len(kept) != 1 || kept[0] != signature {
+			t.Fatalf("signature %q replayed as %q; a dropped signature makes Gemini 3+ reject the follow-up", signature, kept)
+		}
 	}
 }
