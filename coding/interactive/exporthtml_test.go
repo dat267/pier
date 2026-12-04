@@ -822,15 +822,30 @@ func TestExportPrerendersMcpToolCards(t *testing.T) {
 }
 
 // Reference: pi v1.6.0 core/export-html/ansi-to-html.ts strips the C0 controls
-// a browser drops from a URL *before* trimming it:
-// `hyperlink[1].trim().replace(/[\x00-\x1f\x7f]/g, "")`. pier trimmed first and
-// stripped afterwards, so a URL with a leading control byte followed by spaces
-// (`"\x01  https://…"`) was left with its leading spaces, failed the scheme
-// check, and the exported link was lost even though the browser would have
-// opened it.
-func TestAnsiToHTMLStripsUrlControlsBeforeTrimming(t *testing.T) {
+// a browser drops from a URL, and the ORDER is trim-then-strip:
+// `hyperlink[1].trim().replace(/[\x00-\x1f\x7f]/g, "")` (D831). pier ran the
+// strip first and trimmed afterwards, which is not the same function:
+//
+//	"\x01  https://…"  trim first keeps the interior space ("\x01  https://…"
+//	                   trims to itself), then strip leaves " https://…", which
+//	                   fails the scheme check, so the reference emits NO link.
+//	                   pier stripped to "  https://…", trimmed, and emitted one.
+//	"\uFEFFhttps://…"  JavaScript's trim removes U+FEFF, so the reference sees a
+//	                   safe URL; pier's isSpaceRune does not, so it was dropped.
+//
+// Both directions are reproduced below, and the two still-valid shapes stay.
+func TestAnsiToHTMLTrimsURLBeforeStrippingControls(t *testing.T) {
 	cases := []struct{ name, input, want string }{
-		{"control then spaces", "l\x1b]8;;\x01  https://example.test\x1b\\x",
+		// Trim runs first, so the interior space survives the strip and rejects it.
+		{"control then spaces", "l\x1b]8;;\x01  https://example.test\x1b\\x", "lx"},
+		{"control then one space", "l\x1b]8;;\x01 https://example.test\x1b\\x", "lx"},
+		{"control then mailto", "l\x1b]8;;\x01 mailto:a@b.test\x1b\\x", "lx"},
+		// JS trim removes U+FEFF, so this one IS a link.
+		{"leading BOM", "l\x1b]8;;\uFEFFhttps://example.test\x1b\\x",
+			`l<a href="https://example.test">x</a>`},
+		// A leading control with nothing after it strips to the bare URL.
+		{"control only", "l\x1b]8;;\x01 https://example.test\x1b\\x", "lx"},
+		{"pure control prefix", "l\x1b]8;;\x01\x01https://example.test\x1b\\x",
 			`l<a href="https://example.test">x</a>`},
 		{"spaces only", "l\x1b]8;;  https://example.test\x1b\\x",
 			`l<a href="https://example.test">x</a>`},

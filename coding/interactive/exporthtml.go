@@ -275,11 +275,12 @@ func AnsiToHTML(text string) string {
 		case loc[4] >= 0:
 			// OSC: only an OSC 8 hyperlink survives, and only with a safe scheme.
 			if hyperlink := osc8SequenceRegex.FindStringSubmatch(text[loc[4]:loc[5]]); hyperlink != nil {
-				// Browsers strip C0 controls from URLs, so strip them before
-				// trimming; the other order leaves a control-then-spaces URL
-				// with leading spaces and fails the scheme check
-				// (ansi-to-html.ts).
-				url := strings.TrimSpace(stripControlBytes(hyperlink[1]))
+				// D831: the reference is `hyperlink[1].trim().replace(/[\x00-\x1f\x7f]/g, "")`,
+				// so TRIM runs first. Stripping first is not the same function:
+				// a control-then-spaces URL trims to itself, the strip then
+				// leaves an interior space, and the scheme check rejects it. The
+				// trim is JavaScript's (ai.JSTrim) so U+FEFF is removed too.
+				url := stripControlBytes(ai.JSTrim(hyperlink[1]))
 				closeSpan()
 				if inLink {
 					result.WriteString("</a>")

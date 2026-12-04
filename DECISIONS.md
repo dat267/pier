@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D830)
+# Deliberate divergences from pi (D1–D831)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17913,3 +17913,39 @@ A 3,000-case randomized differential against node's real `Buffer.from` is **0 di
 which a Go string cannot represent (D253), so they are not a difference.
 
 Test: `TestImageDimensionsDecodeLikeBufferFrom`
+
+### D831
+
+**An exported link's URL is trimmed before its controls are stripped.**
+
+Reference: pi v1.8.0 (`867444aa`),
+`packages/coding-agent/src/core/export-html/ansi-to-html.ts:256`:
+
+```js
+const url = hyperlink[1].trim().replace(/[\x00-\x1f\x7f]/g, "");
+```
+
+Trim runs **first**, so a control byte before spaces is not removed before the trim sees it.
+pier ran the strip first and trimmed afterwards, which is a different function in both
+directions:
+
+| OSC 8 URL | reference | pier before |
+| --- | --- | --- |
+| `\x01  https://x` | trim keeps it whole, strip leaves `" https://x"`, scheme fails → **no link** | strip → `"  https://x"`, trim → **live link** |
+| `\uFEFFhttps://x` | JS `trim` removes U+FEFF → **link** | `isSpaceRune` keeps it → **no link** |
+
+The first row is the unsafe direction: the export emitted an `<a href>` the reference leaves as
+plain text, on a URL the model produced. The second is the reverse and merely loses a link.
+
+The trim is now `ai.JSTrim` so U+FEFF is removed as JavaScript's `trim` removes it. The
+The existing test for this **encoded the bug**: it asserted that
+`"\x01  https://…"` yields a link, which the compiled reference does not. It is replaced by
+`TestAnsiToHTMLTrimsURLBeforeStrippingControls`, which covers both directions plus the shapes
+that were already right.
+
+Verified against the compiled module
+(`packages/coding-agent/dist/core/export-html/ansi-to-html.js`) with a 70-case corpus over
+control bytes, U+FEFF, U+0085, NBSP, ideographic space, U+2028, DEL, quote-breaking URLs and
+`javascript:`/`vbscript:`-lookalikes: **6 diffs before, 0 after**.
+
+Test: `TestAnsiToHTMLTrimsURLBeforeStrippingControls`
