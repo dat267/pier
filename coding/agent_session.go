@@ -463,7 +463,14 @@ func NewAgentSession(config *SessionConfig) (*AgentSession, error) {
 		return nil, errors.New("config required")
 	}
 	settings := config.Settings
-	if settings.Compaction.ReserveTokens == 0 {
+	// Fill only an entirely unset block (D805). This used to trigger on
+	// ReserveTokens == 0 alone and replace the whole struct, so a user file
+	// disabling compaction and pinning reserveTokens to 0 became enabled with
+	// 16384. Upstream resolves each setting independently and defaults only an
+	// absent value. An int64 cannot distinguish absent from 0, but the settings
+	// manager always resolves keepRecentTokens, so a real configuration never
+	// arrives with all three members zero: only an unset block does.
+	if settings.Compaction == (CompactionSettings{}) {
 		settings.Compaction = DefaultCompactionSettings
 	}
 

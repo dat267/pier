@@ -480,3 +480,35 @@ func TestPrepareRetryDelayOverflowMatchesJavaScriptTimeout(t *testing.T) {
 		t.Fatal("retry did not run after the overflowing delay")
 	}
 }
+
+// TestNewAgentSessionKeepsAZeroReserveToken covers the session constructor's
+// default fill: it treated ReserveTokens == 0 as "unset" and replaced the whole
+// struct, so a user file disabling compaction and pinning reserveTokens to 0
+// ({"compaction":{"enabled":false,"reserveTokens":0}}) silently became
+// enabled with 16384 (D805). Upstream reads enabled and reserveTokens
+// independently and substitutes a default only for an absent value.
+func TestNewAgentSessionKeepsAZeroReserveToken(t *testing.T) {
+	// The settings manager always resolves keepRecentTokens, so this is the shape
+	// a user file arrives in: disabled, reserveTokens 0, keepRecentTokens 20000.
+	session, err := NewAgentSession(&SessionConfig{Cwd: t.TempDir(), StreamFn: stubStreamFn,
+		Settings: SessionSettings{Compaction: CompactionSettings{Enabled: false, ReserveTokens: 0,
+			KeepRecentTokens: DefaultCompactionKeepRecentTokens}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := session.compactionSettings()
+	if got.Enabled {
+		t.Fatalf("compaction enabled = %v, want the caller's false", got.Enabled)
+	}
+	if got.ReserveTokens != 0 {
+		t.Fatalf("reserve tokens = %d, want the caller's 0", got.ReserveTokens)
+	}
+	// An entirely unset block still gets the full defaults.
+	plain, err := NewAgentSession(&SessionConfig{Cwd: t.TempDir(), StreamFn: stubStreamFn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if defaults, _ := plain.compactionSettings(); defaults != DefaultCompactionSettings {
+		t.Fatalf("unset block = %+v, want %+v", defaults, DefaultCompactionSettings)
+	}
+}

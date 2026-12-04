@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D804)
+# Deliberate divergences from pi (D1–D805)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17120,3 +17120,28 @@ unaffected: `TestCreateProviderMergesModelsOncePerPublish` still passes (8.65 s 
 for 100 `getModel()` calls over 300 + 5,000 models).
 
 Test: `TestCreateProviderGetterSeesTheCurrentBaseline`
+
+### D805
+
+**The constructor fills an entirely unset compaction block, not one with a zero `reserveTokens`.**
+
+`NewAgentSession` treated `Settings.Compaction.ReserveTokens == 0` as "unset" and
+replaced the whole block with `DefaultCompactionSettings`. A user file that disables
+compaction and pins the reserve to zero therefore ran with compaction **enabled** at
+16384:
+
+```json
+{"compaction": {"enabled": false, "reserveTokens": 0}}
+```
+
+`GetCompactionSettings` resolves that to `enabled=false, reserveTokens=0`, and pier's
+constructor silently turned it into `enabled=true, reserveTokens=16384`. Upstream reads
+the two settings independently and substitutes a default only for an absent value
+(`settings-manager.ts:899-909`, `getCompactionSetting`), so an explicit 0 stays 0.
+
+Go cannot distinguish an absent `int64` from an explicit 0, but it does not need to:
+`compactionSettingsOf` always resolves `keepRecentTokens` to 20000, so a real
+configuration never arrives with all three members zero. The constructor now defaults
+only `CompactionSettings{}` and leaves every other block alone.
+
+Test: `TestNewAgentSessionKeepsAZeroReserveToken`
