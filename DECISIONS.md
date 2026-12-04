@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D815)
+# Deliberate divergences from pi (D1–D817)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17455,3 +17455,61 @@ during the chunked replay of a large session is exactly the case `staleBelow` ex
 dereference at `transcript.go:194` with the production file stashed.
 
 Test: `TestLazyTranscriptPrerenderReadyAttachKeepsStaleBelowInRange`
+
+### D816
+
+**A llama.cpp login defers model selection unconditionally.**
+
+Upstream's `deferSelection` is a disjunction, not a conjunction
+(`packages/coding-agent/src/modes/interactive/interactive-mode.ts:6422-6429`, v1.8.0):
+
+```js
+const deferSelection =
+  isUnknownModel(previousModel) &&
+  (isLlamaCpp ||
+    (hasDefaultModelProvider(providerId) &&
+      !session.modelRuntime.getAvailableSnapshot()
+        .some((model) => model.provider === providerId && model.id === defaultModelPerProvider[providerId])));
+```
+
+Pier dropped the `isLlamaCpp ||` branch and required `HasDefaultModelProvider(providerID)`.
+`llama.cpp` has no `DefaultModelPerProvider` entry (`coding/modelresolver.go:20-60`), so the
+whole expression was false for it and the post-login guidance ran **before** the catalog
+refresh that fills the list it reports on:
+
+| provider | reference | pier before |
+| --- | --- | --- |
+| `llama.cpp`, unknown previous model | `… Refreshing model catalog…`, guidance from the callback | guidance immediately, no refresh status |
+| `anthropic`, unknown previous model | deferred | deferred (unchanged) |
+| a provider without a default | not deferred | not deferred (unchanged) |
+
+A llama.cpp catalog is loaded by the model manager rather than by a provider default, which
+is exactly why the reference special-cases it. A login therefore told the user "No llama.cpp
+models are loaded" while the refresh that would have listed them had not run yet.
+
+Probing `CompleteProviderAuthentication` for the three provider shapes showed the divergence
+directly: only `anthropic` produced the `Refreshing model catalog…` status.
+
+Test: `TestAuthLlamaCppDefersSelectionUntilTheCatalogRefresh`
+
+### D817
+
+**The llama.cpp post-login guidance keeps its own wording and error channel.**
+
+Reference: pi v1.8.0 `interactive-mode.ts:415-426`. Upstream's `llamaCppPostLoginGuidance`
+returns a **status** for a non-empty catalog and an **error** for an empty one, with
+adjacent wording: "No llama.cpp models are **available**. Use /llama to **download or load**
+a model" and "Use /model to select a llama.cpp model". Pier's
+`LlamaCppPostLoginGuidance` (`coding/interactive/interactivemode.go:210-215`) returns one
+string that the caller always shows as an error, and names only "loaded"/"load".
+
+Both differences follow from the same out-of-scope dependency: `/llama` ships in
+`packages/coding-agent/src/extensions/llama/` (an extension command, D41), and pier has no
+`/llama` handler at all — only these two strings mention it. Copying "download or load" would
+name a download step the port does not have, and moving the message to the status channel
+would need the extension's model list to describe. The words therefore stay as they are; the
+**deferral** they depend on is D816's fix. This row records the difference so a later pass
+does not re-open it as a parity bug.
+
+Test: `TestInteractiveModeHelpers` (pins the current guidance wording) and
+`TestAuthCompleteAuthentication` (covers the channel and the D816 deferral)

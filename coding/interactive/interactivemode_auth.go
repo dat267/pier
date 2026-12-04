@@ -755,8 +755,13 @@ func (w *AuthWiring) CompleteProviderAuthentication(ctx context.Context, provide
 	session := w.Session
 	runtime := session.ModelRuntime()
 
-	deferSelection := IsUnknownModel(previousModel) && HasDefaultModelProvider(providerID) &&
-		!hasDefaultModelInSnapshot(runtime.GetAvailableSnapshot(), providerID)
+	// The reference's disjunct: a llama.cpp catalog is loaded by the model
+	// manager, not by a provider default, so it always defers. Concatenating it
+	// with the default check made the guidance run before that refresh (D816).
+	deferSelection := IsUnknownModel(previousModel) &&
+		(providerID == "llama.cpp" ||
+			(HasDefaultModelProvider(providerID) &&
+				!hasDefaultModelInSnapshot(runtime.GetAvailableSnapshot(), providerID)))
 
 	finish := func() {
 		var selectedModel *ai.Model

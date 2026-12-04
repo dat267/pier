@@ -316,10 +316,16 @@ func TestAuthCompleteAuthentication(t *testing.T) {
 		t.Fatalf("statuses = %v", statuses.messages)
 	}
 
-	// A provider without a default reports the guidance error.
+	// llama.cpp defers unconditionally (no provider default), so its guidance
+	// arrives from the refresh callback rather than the call itself (D816).
 	session.model = &ai.Model{Provider: "unknown", ID: "unknown", API: "unknown"}
+	before = errorsShown.len()
 	wiring.CompleteProviderAuthentication(context.Background(), "llama.cpp", "llama.cpp", "api_key", session.model)
-	if errorsShown.len() == 0 || !strings.Contains(errorsShown.last(), "No llama.cpp models are loaded") {
+	waitForCondition(t, func() bool {
+		wiring.UI.(*tui.MainScreen).RenderNow(true)
+		return errorsShown.len() > before
+	})
+	if !strings.Contains(errorsShown.last(), "No llama.cpp models are loaded") {
 		t.Fatalf("errors = %v", errorsShown.messages)
 	}
 
@@ -404,5 +410,46 @@ func TestReportLoginErrorStaysQuietForACancelledLogin(t *testing.T) {
 	wiring.reportLoginError(errors.New("boom"), "Anthropic", "Logged in to", "Failed to login to")
 	if len(shown) != 1 || shown[0] != "Failed to login to Anthropic: boom" {
 		t.Fatalf("real failure showed %q", shown)
+	}
+}
+
+// TestAuthLlamaCppDefersSelectionUntilTheCatalogRefresh pins D816: upstream's
+// deferSelection is
+//
+//	isUnknownModel(previousModel) &&
+//	(isLlamaCpp || (hasDefaultModelProvider(providerId) && !snapshotHasDefault))
+//
+// (interactive-mode.ts:6422-6429, v1.8.0), so llama.cpp defers UNCONDITIONALLY
+// because its catalog is loaded by the model manager, not a provider default.
+// Pier's `HasDefaultModelProvider(providerID) && ...` is false for llama.cpp
+// (it has no DefaultModelPerProvider entry), so the guidance ran before the
+// refresh that could have filled the catalog.
+func TestAuthLlamaCppDefersSelectionUntilTheCatalogRefresh(t *testing.T) {
+	wiring, session := newAuthTestWiring(t)
+	var statuses, errorsShown []string
+	wiring.ShowStatus = func(message string) { statuses = append(statuses, message) }
+	wiring.ShowError = func(message string) { errorsShown = append(errorsShown, message) }
+	wiring.ShowWarning = func(string) {}
+	wiring.ScheduleTimer = func(int, func()) func() { return func() {} }
+	wiring.OnAuthenticated = func(*ai.Model, bool) {}
+	session.model = &ai.Model{Provider: "unknown", ID: "unknown", API: "unknown"}
+
+	wiring.CompleteProviderAuthentication(t.Context(), "llama.cpp", "llama.cpp", "api_key", session.model)
+
+	// The reference shows "Refreshing model catalog…" and only reports the
+	// guidance from inside the refresh callback.
+	deferred := false
+	for _, message := range statuses {
+		if strings.Contains(message, "Refreshing model catalog") {
+			deferred = true
+		}
+	}
+	if !deferred {
+		t.Fatalf("statuses = %v, want the deferred refresh status", statuses)
+	}
+	for _, message := range errorsShown {
+		if strings.Contains(message, "No llama.cpp models are loaded") {
+			t.Fatalf("errors = %v, want the guidance deferred until the refresh settles", errorsShown)
+		}
 	}
 }
