@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D697)
+# Deliberate divergences from pi (D1–D698)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13500,3 +13500,24 @@ expanded year (`10000-01-01T00:00:00.000Z`, valid to `new Date`, rejected by
 Go's parser) and a hand-edited stamp both reach it.
 
 Test: `TestTreeLabelTimestampAddsNoBlankWhenTheStampDoesNotFormat`
+
+### D698
+
+**A Bedrock image payload decodes the way `atob` decodes it.**
+
+Reference: pi v1.7.0 (`fb0fe823`),
+`packages/ai/src/api/bedrock-converse-stream.ts:1432-1461` `createImageBlock`
+takes the base64 string and decodes it with `base64ToBytes`, which is
+`atob(data)`. WHATWG forgiving-base64 skips ASCII whitespace anywhere in the
+input and tolerates **missing** padding, so `AQIDBAUGBwgJCgsMDQ` and
+`AQID BAUGBwgJCgsMDQ==` are both valid there and decode to the same 13 bytes.
+
+Pier decoded with `base64.StdEncoding`, which rejects both shapes, so an image
+that reaches this path with unpadded or space-separated base64 failed the whole
+conversion. Both shapes are reachable from outside the process: an MCP server's
+image content block (`mcp/protocol/content.go:143`) and an OpenRouter data URL
+(`ai/openrouter_images.go:211`) are copied into `ImageContent.Data` verbatim.
+The decoder is now `atobDecode`, the same helper D630 established for the JWT
+payload, so both callers share one reading of the format.
+
+Test: `TestBedrockImagePayloadDecodesLikeAtob`

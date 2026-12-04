@@ -67,51 +67,8 @@ func decodeJWT(token string) map[string]any {
 	if len(parts) != 3 {
 		return nil
 	}
-	payload := parts[1]
-	// upstream calls atob(payload), whose WHATWG forgiving-base64 skips ASCII
-	// whitespace anywhere in the input, accepts either alphabet and tolerates
-	// missing padding. It does NOT ignore data after the padding: forgiving-base64
-	// requires the padding to be the last non-whitespace characters, so "QQ==X" is
-	// an invalid character and atob throws there. Go's StdEncoding rejects the
-	// whitespace and the alternate alphabet instead, so the payload is
-	// normalized the way atob reads it, and anything after the padding rejects
-	// the token exactly as atob does (D630).
-	strip := func(text string) string {
-		var out []byte
-		for index := 0; index < len(text); index++ {
-			switch text[index] {
-			case ' ', '\t', '\n', '\f', '\r':
-				continue
-			}
-			out = append(out, text[index])
-		}
-		return string(out)
-	}
-	normalized := strings.NewReplacer("-", "+", "_", "/").Replace(strip(payload))
-	// Forgiving-base64 tolerates MISSING padding but not wrong padding: the
-	// padding, when present, must be the last characters, at most two of them,
-	// and exactly the count the data length needs. So the padding is dropped and
-	// re-derived from the data length, and any other shape rejects the token.
-	// A data length of 1 modulo 4 has no valid encoding at all, and atob throws
-	// there too.
-	padding := 0
-	for padding < len(normalized) && normalized[len(normalized)-1-padding] == '=' {
-		padding++
-	}
-	if padding > 2 {
-		return nil
-	}
-	normalized = normalized[:len(normalized)-padding]
-	if remainder := len(normalized) % 4; remainder != 0 {
-		if remainder == 1 || padding != 0 && padding != 4-remainder {
-			return nil
-		}
-		normalized += strings.Repeat("=", 4-remainder)
-	} else if padding != 0 {
-		return nil
-	}
-	decoded, err := base64.StdEncoding.DecodeString(normalized)
-	if err != nil {
+	decoded, ok := atobDecode(parts[1])
+	if !ok {
 		return nil
 	}
 	var parsed map[string]any
@@ -119,6 +76,55 @@ func decodeJWT(token string) map[string]any {
 		return nil
 	}
 	return parsed
+}
+
+// atobDecode decodes base64 the way the reference's atob (WHATWG forgiving-base64)
+// does, reporting false where atob throws.
+//
+// Forgiving-base64 skips ASCII whitespace anywhere in the input, accepts either
+// alphabet and tolerates MISSING padding. It does NOT ignore data after the
+// padding: the padding, when present, must be the last non-whitespace
+// characters, so "QQ==X" is an invalid character. Go's StdEncoding rejects the
+// whitespace and the alternate alphabet instead, so the input is normalized
+// here, and anything after the padding rejects exactly as atob does (D630).
+func atobDecode(value string) ([]byte, bool) {
+	var stripped strings.Builder
+	stripped.Grow(len(value))
+	for index := 0; index < len(value); index++ {
+		switch value[index] {
+		case ' ', '\t', '\n', '\f', '\r':
+			continue
+		}
+		stripped.WriteByte(value[index])
+	}
+	normalized := strings.NewReplacer("-", "+", "_", "/").Replace(stripped.String())
+	// Forgiving-base64 tolerates MISSING padding but not wrong padding: the
+	// padding, when present, must be the last characters, at most two of them,
+	// and exactly the count the data length needs. So the padding is dropped and
+	// re-derived from the data length, and any other shape rejects the input.
+	// A data length of 1 modulo 4 has no valid encoding at all, and atob throws
+	// there too.
+	padding := 0
+	for padding < len(normalized) && normalized[len(normalized)-1-padding] == '=' {
+		padding++
+	}
+	if padding > 2 {
+		return nil, false
+	}
+	normalized = normalized[:len(normalized)-padding]
+	if remainder := len(normalized) % 4; remainder != 0 {
+		if remainder == 1 || padding != 0 && padding != 4-remainder {
+			return nil, false
+		}
+		normalized += strings.Repeat("=", 4-remainder)
+	} else if padding != 0 {
+		return nil, false
+	}
+	decoded, err := base64.StdEncoding.DecodeString(normalized)
+	if err != nil {
+		return nil, false
+	}
+	return decoded, true
 }
 
 // GetOpenAICodexAccountID extracts the ChatGPT account id from an access token

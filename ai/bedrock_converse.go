@@ -316,9 +316,12 @@ func createBedrockImageBlock(mimeType, data string) (map[string]any, error) {
 	default:
 		return nil, fmt.Errorf("Unknown image type: %s", mimeType)
 	}
-	decoded, err := base64.StdEncoding.DecodeString(data)
-	if err != nil {
-		return nil, err
+	// upstream's base64ToBytes is atob(data), whose forgiving-base64 skips
+	// ASCII whitespace and tolerates missing padding, so a server-supplied
+	// image block that omits padding is valid there (D698).
+	decoded, ok := atobDecode(data)
+	if !ok {
+		return nil, fmt.Errorf("Invalid base64 image data for %s", mimeType)
 	}
 	return map[string]any{"source": map[string]any{"bytes": decoded}, "format": format}, nil
 }

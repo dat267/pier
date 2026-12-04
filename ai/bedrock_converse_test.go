@@ -3,6 +3,7 @@ package ai
 import (
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 	"testing"
 )
 
@@ -584,5 +585,40 @@ func TestBedrockFlatReasoningEffortForOtherFamilies(t *testing.T) {
 	got = BuildBedrockAdditionalModelRequestFields(model, &BedrockOptions{})
 	if got["reasoning_effort"] != "none" {
 		t.Fatalf("off = %v", got)
+	}
+}
+
+// Reference: pi v1.7.0 (fb0fe823),
+// packages/ai/src/api/bedrock-converse-stream.ts:1443-1460 createImageBlock
+// decodes the payload with base64ToBytes, which is atob(). D698: WHATWG
+// forgiving-base64 skips ASCII whitespace anywhere and tolerates MISSING
+// padding, so an MCP image block or a provider data URL that omits padding is
+// valid there. Go's StdEncoding rejects both, so those images failed to convert.
+// D698 records the decoder both this and the JWT payload now share.
+func TestBedrockImagePayloadDecodesLikeAtob(t *testing.T) {
+	want := []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}
+	for _, testCase := range []struct{ name, data string }{
+		{"standard", "AQIDBAUGBwgJCgsMDQ=="},
+		{"missing padding tolerated by atob", "AQIDBAUGBwgJCgsMDQ"},
+		{"embedded space skipped by atob", "AQID BAUGBwgJCgsMDQ=="},
+		{"embedded tab and newline", "AQID\tBAUG\nBwgJCgsMDQ=="},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			block, err := createBedrockImageBlock("image/png", testCase.data)
+			if err != nil {
+				t.Fatalf("createBedrockImageBlock(%q): %v", testCase.data, err)
+			}
+			source, ok := block["source"].(map[string]any)
+			if !ok {
+				t.Fatalf("no source: %#v", block)
+			}
+			decoded, ok := source["bytes"].([]byte)
+			if !ok {
+				t.Fatalf("source bytes are %T", source["bytes"])
+			}
+			if !slices.Equal(decoded, want) {
+				t.Fatalf("decoded %v, want %v", decoded, want)
+			}
+		})
 	}
 }
