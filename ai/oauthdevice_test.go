@@ -17,7 +17,10 @@ func TestValidateXaiVerificationURI(t *testing.T) {
 	if _, err := ValidateXaiVerificationURI("https://x.ai/device"); err != nil {
 		t.Fatalf("err = %v", err)
 	}
-	for _, raw := range []string{"http://x.ai/device", "not a url", "javascript:alert(1)", "https:", ""} {
+	// `new URL` throws on a port above 65535, so the reference's
+	// validateVerificationUri refuses it while net/url kept it (D705).
+	for _, raw := range []string{"http://x.ai/device", "not a url", "javascript:alert(1)", "https:", "",
+		"https://x.ai:99999/device"} {
 		if _, err := ValidateXaiVerificationURI(raw); err == nil ||
 			err.Error() != "Untrusted verification URI in xAI OAuth response" {
 			t.Errorf("ValidateXaiVerificationURI(%q) err = %v", raw, err)
@@ -32,6 +35,32 @@ func TestValidateXaiVerificationURINormalizesSpecialHTTPScheme(t *testing.T) {
 	}
 	if got != "https://example.com/device" {
 		t.Fatalf("URI = %q, want WHATWG-normalized URI", got)
+	}
+}
+
+// validateVerificationUri returns `new URL(raw).href`, so the stored URI is the
+// WHATWG serialization: host lowercased, the scheme's default port dropped, a
+// root path added, dot segments resolved and an IDN host punycoded (D705).
+func TestValidateXaiVerificationURIReturnsTheWHATWGSerialization(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"HTTPS://EXAMPLE.COM/DEVICE", "https://example.com/DEVICE"},
+		{"https://example.com", "https://example.com/"},
+		{"https://example.com:443/device", "https://example.com/device"},
+		{"https://example.com/a/../b", "https://example.com/b"},
+		{"https://example.com/a/./b", "https://example.com/a/b"},
+		{"https://\u00e9.example/d", "https://xn--9ca.example/d"},
+		{"  https://example.com/d  ", "https://example.com/d"},
+		{"https://example.com/d\n", "https://example.com/d"},
+		{"https://ex%41mple.com/d", "https://example.com/d"},
+	} {
+		got, err := ValidateXaiVerificationURI(tc.in)
+		if err != nil {
+			t.Errorf("%q: %v", tc.in, err)
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("%q = %q, want %q", tc.in, got, tc.want)
+		}
 	}
 }
 

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D704)
+# Deliberate divergences from pi (D1–D705)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13733,3 +13733,44 @@ each with four path/port/query tails: **0 mismatches** on accept/reject and on t
 resulting host.
 
 Test: `TestParseHTTPURLMatchesWHATWGDiagnostics`
+
+### D705
+
+**`ValidateXaiVerificationURI` returns the WHATWG serialization the reference stores.**
+
+Reference: pi v1.7.0 (`fb0fe823`),
+`packages/ai/src/auth/oauth/xai.ts:50-60` `validateVerificationUri` parses with
+`new URL(raw)`, throws when the protocol is not `https:`, and returns
+**`url.href`**. Pier parsed with `net/url`, checked the scheme and returned
+`parsed.String()`, which is neither the parser's preprocessing nor its
+serialization, so four classes differed:
+
+- **A port above 65535 was accepted.** `new URL` throws, so the reference reports
+  an untrusted URI; `net/url` keeps `:99999` and pier stored it.
+- **Padded whitespace was rejected.** `new URL` strips leading/trailing C0
+  controls and spaces and removes interior tab/CR/LF, so `"  https://x/d  "` and
+  `"https://x/d\n"` are valid; pier refused both as untrusted.
+- **A percent-escaped host was rejected.** `https://ex%41mple.com/d` is
+  `https://example.com/d` to the parser; `net/url` refuses the escape outright
+  (the same gap D704 closed for OAuth URLs).
+- **The stored string was not normalized.** The host kept its case
+  (`HTTPS://EXAMPLE.COM` stayed uppercase), the scheme's default port was kept
+  (`:443`), a bare origin had no trailing slash, dot segments survived, an IDN
+  host was percent-encoded rather than punycoded, an IPv6 literal was not
+  compressed, and an existing `%7e` was re-encoded to `~`.
+
+The URI is opened in the user's browser, so storing a different string than the
+reference is also what decides whether two spellings of one URI compare equal.
+
+`normalizeOAuthHTTPURL` now applies the parser's steps: `StripWhitespace`,
+`DecodeHostEscapes`, the port range check, IDNA label encoding on a non-ASCII
+host, and a new `whatwgurl.Serialize` (lowercased scheme and host, default port
+dropped, root path added, dot segments resolved, IPv6 compressed, and an existing
+raw path escape preserved). `DecodeHostEscapes`, `Serialize` and `compressIPv6`
+live in `internal/whatwgurl`, the package `ai`, `coding` and `mcp` already share.
+
+Note the reference's `trustedHttpUrl` (`trusted-url.ts`) is the OpenAI-Codex and
+Kimi helper and accepts `http:` as well; the xAI authority here is the stricter
+`https:`-only `validateVerificationUri`, which is what pier's function ports.
+
+Test: `TestValidateXaiVerificationURIReturnsTheWHATWGSerialization`

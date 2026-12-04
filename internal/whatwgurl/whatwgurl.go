@@ -5,8 +5,10 @@ package whatwgurl
 
 import (
 	"fmt"
+	"net/netip"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 )
 
 // StripWhitespace applies the parser's preprocessing, which URL.canParse and
@@ -116,4 +118,141 @@ func ResolvePath(path string) string {
 		out = append(out, segment)
 	}
 	return strings.Join(out, "/")
+}
+
+// Serialize renders a parsed URL as `new URL(value).href` would: the scheme and
+// host lowercased, the scheme's default port dropped, a root path when the path
+// is empty, and dot segments resolved. It does not normalize an IDN host or a
+// legacy IPv4 spelling; a caller that needs those applies them first.
+//
+// The caller is expected to have run StripWhitespace and rejected anything the
+// parser refuses (a port above 65535, a control byte in the host).
+func Serialize(value *url.URL) string {
+	if value == nil {
+		return ""
+	}
+	serialized := *value
+	serialized.Scheme = strings.ToLower(serialized.Scheme)
+	host := strings.ToLower(value.Hostname())
+	port := value.Port()
+	if normalized, ok := normalizePort(port); ok && normalized == defaultPort(serialized.Scheme) {
+		port = ""
+	}
+	if strings.Contains(host, ":") {
+		// An IPv6 literal is compressed per RFC 5952 and keeps its brackets.
+		host = "[" + compressIPv6(host) + "]"
+	}
+	if port != "" {
+		host += ":" + port
+	}
+	serialized.Host = host
+	if serialized.Path == "" && serialized.RawPath == "" {
+		serialized.Path = "/"
+	}
+	// The parser keeps an escape it did not have to encode (`%7e` stays `%7e`),
+	// so the raw spelling is preserved when it still decodes to the same path.
+	if serialized.RawPath != "" && ResolvePath(serialized.Path) != serialized.Path {
+		serialized.RawPath = ""
+	}
+	serialized.Path = ResolvePath(serialized.Path)
+	return serialized.String()
+}
+
+// compressIPv6 renders an IPv6 literal the way the parser serializes it, with a
+// mapped IPv4 address written as two hex groups. A value netip cannot parse is
+// returned unchanged.
+func compressIPv6(host string) string {
+	address, err := netip.ParseAddr(host)
+	if err != nil || !address.Is6() {
+		return host
+	}
+	if address.Is4In6() {
+		bytes := address.As16()
+		return fmt.Sprintf("::ffff:%x:%x",
+			uint16(bytes[12])<<8|uint16(bytes[13]),
+			uint16(bytes[14])<<8|uint16(bytes[15]))
+	}
+	return address.String()
+}
+
+// DecodeHostEscapes percent-decodes the authority of an absolute http(s) URL, as
+// the parser does before applying the forbidden host code points. It reports
+// false for a malformed escape, a decoded byte the parser forbids in a host, a
+// second escape, or a decoded host that is not valid UTF-8 — the same inputs that
+// make `new URL` throw.
+//
+// Go's url.Parse refuses any escape in the authority, so a legal host such as
+// `ex%41mple` could not be parsed without this step.
+func DecodeHostEscapes(value string) (string, bool) {
+	separator := strings.Index(value, "://")
+	if separator < 0 {
+		return value, true
+	}
+	start := separator + 3
+	end := len(value)
+	for index := start; index < len(value); index++ {
+		if value[index] == '/' || value[index] == '?' || value[index] == '#' {
+			end = index
+			break
+		}
+	}
+	authority := value[start:end]
+	if !strings.Contains(authority, "%") {
+		return value, true
+	}
+	var builder strings.Builder
+	builder.Grow(len(authority))
+	for index := 0; index < len(authority); index++ {
+		if authority[index] != '%' {
+			builder.WriteByte(authority[index])
+			continue
+		}
+		if index+2 >= len(authority) {
+			return "", false
+		}
+		high, low := unhex(authority[index+1]), unhex(authority[index+2])
+		if high < 0 || low < 0 {
+			return "", false
+		}
+		decoded := byte(high<<4 | low)
+		if !hostByteAllowed(decoded) {
+			return "", false
+		}
+		if decoded >= 'A' && decoded <= 'Z' {
+			decoded += 'a' - 'A'
+		}
+		builder.WriteByte(decoded)
+		index += 2
+	}
+	host := builder.String()
+	if !utf8.ValidString(host) {
+		return "", false
+	}
+	return value[:start] + host + value[end:], true
+}
+
+// hostByteAllowed reports whether a decoded byte may appear in a host. The
+// parser forbids the C0 controls, space, DEL, a second `%`, and the characters
+// that would change how the authority is delimited.
+func hostByteAllowed(value byte) bool {
+	if value <= 0x20 || value == 0x7f {
+		return false
+	}
+	switch value {
+	case '%', '/', '\\', '#', '?', '[', ']', '<', '>', '^', '|', '@', ':':
+		return false
+	}
+	return true
+}
+
+func unhex(value byte) int {
+	switch {
+	case value >= '0' && value <= '9':
+		return int(value - '0')
+	case value >= 'a' && value <= 'f':
+		return int(value-'a') + 10
+	case value >= 'A' && value <= 'F':
+		return int(value-'A') + 10
+	}
+	return -1
 }

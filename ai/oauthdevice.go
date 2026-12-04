@@ -5,13 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dat267/pier/internal/jsnum"
+
+	"github.com/dat267/pier/internal/whatwgurl"
 )
 
 const deviceCodeGrantType = "urn:ietf:params:oauth:grant-type:device_code"
@@ -135,6 +140,15 @@ func oauthPositiveNumber(body map[string]any, field string) (float64, error) {
 // normalizeOAuthHTTPURL reproduces the WHATWG URL constructor's special-scheme
 // host resolution for HTTP(S) URLs before returning a net/url representation.
 func normalizeOAuthHTTPURL(raw string) (*url.URL, string, bool) {
+	// `new URL` runs its preprocessing first: leading and trailing C0 controls
+	// and spaces are stripped and interior tab/CR/LF removed, so a padded value
+	// is still a URL (D705).
+	raw = whatwgurl.StripWhitespace(raw)
+	if decoded, ok := whatwgurl.DecodeHostEscapes(raw); ok {
+		raw = decoded
+	} else {
+		return nil, "", false
+	}
 	parsed, err := url.Parse(raw)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return nil, "", false
@@ -157,7 +171,55 @@ func normalizeOAuthHTTPURL(raw string) (*url.URL, string, bool) {
 	if parsed.Hostname() == "" {
 		return nil, "", false
 	}
-	return parsed, parsed.String(), true
+	// `new URL` refuses a port above 65535, so the reference's parse throws and
+	// the URI is untrusted (D705).
+	if port := parsed.Port(); port != "" {
+		number, portErr := strconv.Atoi(port)
+		if portErr != nil || number < 0 || number > 65535 {
+			return nil, "", false
+		}
+	}
+	// `new URL` punycodes a non-ASCII host, so `é.example` serializes as its
+	// A-label (D705).
+	if !isASCIIString(parsed.Hostname()) {
+		parsed.Host = idnaHostForSerialization(parsed)
+	}
+	normalized := whatwgurl.Serialize(parsed)
+	if normalized == "" {
+		return nil, "", false
+	}
+	parsed, err = url.Parse(normalized)
+	if err != nil {
+		return nil, "", false
+	}
+	return parsed, normalized, true
+}
+
+// isASCIIString reports whether every byte is plain ASCII.
+func isASCIIString(text string) bool {
+	for index := range len(text) {
+		if text[index] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+// idnaHostForSerialization returns the authority with each non-ASCII label
+// replaced by its `xn--` A-label, keeping the port.
+func idnaHostForSerialization(parsed *url.URL) string {
+	labels := strings.Split(parsed.Hostname(), ".")
+	for index, label := range labels {
+		if label == "" || isASCIIString(label) {
+			continue
+		}
+		labels[index] = "xn--" + PunycodeEncode(label)
+	}
+	host := strings.Join(labels, ".")
+	if port := parsed.Port(); port != "" {
+		host = net.JoinHostPort(host, port)
+	}
+	return host
 }
 
 // ValidateXaiVerificationURI only trusts https verification URIs, because the
