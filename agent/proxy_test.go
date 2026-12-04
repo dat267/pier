@@ -92,6 +92,54 @@ func proxyContext() ai.TranscriptContext {
 // pi v1.4.0 agent/src/proxy.ts uses JS array properties; a negative index
 // is invisible in serialized content. D252 rejects it as a protocol error
 // rather than indexing a Go slice and crashing the process.
+// TestProxyTrimsLikeJSTrim pins the payload trim to JavaScript's String.trim
+// (proxy.ts:184 `line.slice(6).trim()`). Go's strings.TrimSpace uses
+// unicode.IsSpace, which additionally strips U+0085 (NEL) and omits U+FEFF (BOM):
+// the reference fails a NEL-wrapped payload at JSON.parse but parses a
+// BOM-wrapped one, and pier did the opposite on both.
+func TestProxyTrimsLikeJSTrim(t *testing.T) {
+	cases := []struct {
+		name string
+		pad  string
+		want ai.StopReason
+	}{
+		// JS .trim() leaves U+0085 in place, so JSON.parse rejects the payload and
+		// the stream fails.
+		{"NEL", "\u0085", ai.StopError},
+		{"BOM", "\ufeff", ai.StopStop},
+		{"NBSP", "\u00a0", ai.StopStop},
+		{"ideographic space", "\u3000", ai.StopStop},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			body := "data: " + testCase.pad + `{"type":"start"}` + testCase.pad + "\n\n" +
+				"data: {\"type\":\"done\",\"reason\":\"stop\"}\n\n"
+			request := httptest.NewRequest(http.MethodPost, "/api/stream", nil)
+			_ = request
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, body)
+			}))
+			defer server.Close()
+			model := &ai.Model{ID: "m", Provider: "p", API: ai.APIOpenAIResponses}
+			stream := StreamProxy(model, proxyContext(), ProxyStreamOptions{ProxyURL: server.URL})
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			result, err := stream.Result(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.StopReason != testCase.want {
+				message := ""
+				if result.ErrorMessage != nil {
+					message = *result.ErrorMessage
+				}
+				t.Fatalf("stopReason = %q (%s), want %q", result.StopReason, message, testCase.want)
+			}
+		})
+	}
+}
+
 func TestProxyRejectsNegativeContentIndex(t *testing.T) {
 	for _, eventType := range []string{"text_start", "text_delta", "text_end", "thinking_start", "thinking_delta", "thinking_end", "toolcall_start", "toolcall_delta", "toolcall_end"} {
 		t.Run(eventType, func(t *testing.T) {

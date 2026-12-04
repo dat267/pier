@@ -224,7 +224,10 @@ func StreamProxy(model *ai.Model, context ai.TranscriptContext, options ProxyStr
 			if !strings.HasPrefix(line, "data: ") {
 				return nil
 			}
-			data := strings.TrimSpace(line[len("data: "):])
+			// String.prototype.trim, not strings.TrimSpace: JS keeps U+0085 (so
+			// JSON.parse rejects it) and strips U+FEFF (so a BOM-prefixed payload
+			// parses). unicode.IsSpace disagrees on both (D718).
+			data := ai.JSTrim(line[len("data: "):])
 			if data == "" {
 				return nil
 			}

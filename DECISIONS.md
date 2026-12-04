@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D717)
+# Deliberate divergences from pi (D1–D718)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14186,3 +14186,24 @@ writes the map back in that order through `ai.MarshalJSON`, falling back to
 decoded.
 
 Test: `TestSettingsCompactionModelOverridesKeepFileOrder`
+
+### D718
+
+**A proxy SSE payload is trimmed the way `String.prototype.trim` trims.**
+
+Reference: pi v1.7.0 (`fb0fe823`) `packages/agent/src/proxy.ts:184` reads
+`const data = line.slice(6).trim()`. JavaScript's `trim` removes the `\s` class plus
+`U+FEFF`, and nothing else.
+
+Pier used `strings.TrimSpace`, which trims `unicode.IsSpace`. The two disagree on
+exactly two code points in this class. `U+0085` (NEL) is **not** `\s`, so the reference
+keeps it and `JSON.parse` throws, failing the stream; `unicode.IsSpace` includes it, so
+pier stripped it and accepted an event the reference rejects. `U+FEFF` (BOM) **is** in
+the reference's trim set but not in `unicode.IsSpace`, so a BOM-wrapped payload parsed
+in the reference and failed in pier with `invalid character '\ufeff'`.
+
+Both are reachable from any proxy server: a NEL-wrapped `data:` line made pier accept a
+malformed event, and a BOM-wrapped one made pier drop a well-formed one, ending the
+stream with a spurious error. The payload now runs through `ai.JSTrim`.
+
+Test: `TestProxyTrimsLikeJSTrim`
