@@ -105,12 +105,11 @@ type loopSchedule struct {
 	scanNeeds      bool
 	scanAt         time.Time
 
-	paintTimer        *time.Timer
-	paintCh           <-chan time.Time
-	lastPaint         time.Time
-	paintAt           time.Time
-	outputPaused      bool
-	inputPaintPending bool
+	paintTimer   *time.Timer
+	paintCh      <-chan time.Time
+	lastPaint    time.Time
+	paintAt      time.Time
+	outputPaused bool
 }
 
 func newLoopSchedule(host loopHost, paint func()) *loopSchedule {
@@ -232,9 +231,10 @@ func (s *loopSchedule) paintNow() {
 		return
 	}
 	s.outputPaused = false
-	if s.inputPaintPending {
-		s.inputPaintPending = false
-	}
+	// No input-read bookkeeping belongs here: until 739a859d this paint released
+	// a pending markInputRead tag, and only the latch is gone. A paint is the
+	// first moment the keystroke's frame is built, so the deferred mark must not
+	// be re-added without its reader.
 	s.paint()
 	// A paint is the only thing that can change a component's animation state,
 	// so it invalidates the cached walk: the next iteration re-walks and
@@ -262,7 +262,6 @@ func (s *loopSchedule) paintIfRequested() {
 	default:
 		return
 	}
-	s.inputPaintPending = true
 	s.paintNow()
 }
 
