@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D751)
+# Deliberate divergences from pi (D1–D752)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15309,3 +15309,40 @@ always read under the lock — but this is a measured stall on a read that the
 reference serves from memory, so D751 fixes it as the reference does.
 
 Test: `TestFileModelsStoreKeepsItsSharedReadStateAfterAnotherPath`
+
+### D752
+
+**A slash-separated provider prefix is chosen by the longest raw provider id, not the longest trimmed one.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `core/model-resolver.ts:135-136`. Provider ids
+may contain `/` themselves, so `splitProviderPrefix` keeps the longest known id:
+
+```ts
+const prefix = provider.trim().toLowerCase();
+if (!prefix || (best && best.provider.length >= provider.length)) continue;
+```
+
+The guard compares `best.provider.length` with `provider.length` — the **raw**
+ids, before `trim()`. The port compared `len(prefix)` against `len(prefix)`, i.e.
+the trimmed lowercase forms. The two agree whenever no provider id has
+surrounding whitespace, but a padded id (`models.json` keys and virtual-model
+providers are stored verbatim; the reference only rejects an id that is blank
+*after* trimming) makes the padded entry longer than its neighbour while the two
+trimmed prefixes are equal. The port then kept whichever came later in catalog
+order, the reference kept the longer raw id.
+
+Observable in both directions. With providers `ab` (model `other`) and
+`  ab  ` (model `x`):
+
+| reference text | the reference | the port before D752 |
+| --- | --- | --- |
+| `ab/x` | resolved to `  ab  `/`x` | not-found |
+| `ab/other` | not-found | resolved to `ab`/`other` |
+
+So a padded provider's models were unreachable through `provider/model` while the
+neighbour's models were reachable through the padded provider's name — the
+opposite of what the catalog contains. Driven against the compiled
+`dist/core/model-resolver.js` over 17 references, the port now agrees on all of
+them.
+
+Test: `TestSplitProviderPrefixKeepsTheLongestRawProvider`

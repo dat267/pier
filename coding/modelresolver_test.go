@@ -682,3 +682,31 @@ func TestAmbiguousModelListsUseLocaleOrdering(t *testing.T) {
 		t.Fatalf("cli error = %q, want %q", cli.Error, wantCLI)
 	}
 }
+
+// D752: pi v1.7.0 core/model-resolver.ts:136 skips a provider once a longer
+// RAW id is already best (`best.provider.length >= provider.length`), not a
+// longer trimmed prefix. A provider id whose padding makes it longer than a
+// shorter neighbour therefore wins the slash split, and the neighbour's models
+// become unreachable through `provider/model`.
+func TestSplitProviderPrefixKeepsTheLongestRawProvider(t *testing.T) {
+	models := []*ai.Model{
+		{Provider: "ab", ID: "other"},
+		{Provider: "  ab  ", ID: "x"},
+	}
+	// The reference picks the padded provider, so its model resolves.
+	if provider, model, ok := splitProviderPrefix("ab/x", models); !ok || provider != "  ab  " || model != "x" {
+		t.Fatalf("padded provider split = %q, %q, %v", provider, model, ok)
+	}
+	got := ResolveModelReference(ModelReferenceRequest{Text: "ab/x", ThinkingSuffix: "none"}, models, func(string) bool { return true })
+	if got.Status != "resolved" || got.Model == nil || got.Model.ID != "x" {
+		t.Fatalf("ab/x = %+v", got)
+	}
+	// And the raw-longer provider still wins a tie against a shorter one.
+	tie := []*ai.Model{
+		{Provider: "p", ID: "a"},
+		{Provider: " p ", ID: "b"},
+	}
+	if provider, _, ok := splitProviderPrefix("p/b", tie); !ok || provider != " p " {
+		t.Fatalf("tie split = %q, %v", provider, ok)
+	}
+}

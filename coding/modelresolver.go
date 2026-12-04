@@ -158,10 +158,14 @@ func splitProviderPrefix(text string, models []*ai.Model) (string, string, bool)
 	// known ids longest first (pi v1.5.0 model-resolver.ts).
 	lowerText := ai.JSLower(text)
 	bestProvider, bestModel := "", ""
-	bestLength := -1
+	bestRaw := -1
 	for _, model := range models {
 		prefix := ai.JSLower(ai.JSTrim(model.Provider))
-		if prefix == "" || len(prefix) <= bestLength {
+		// The reference compares the RAW provider length (model-resolver.ts:136,
+		// `best.provider.length >= provider.length`), not the trimmed prefix.
+		// D752.
+		raw := ai.JSLength(model.Provider)
+		if prefix == "" || raw <= bestRaw {
 			continue
 		}
 		slashIndex := strings.Index(lowerText[min(len(prefix), len(lowerText)):], "/")
@@ -176,7 +180,7 @@ func splitProviderPrefix(text string, models []*ai.Model) (string, string, bool)
 		if modelText == "" {
 			continue
 		}
-		bestProvider, bestModel, bestLength = model.Provider, modelText, len(prefix)
+		bestProvider, bestModel, bestRaw = model.Provider, modelText, raw
 	}
 	if bestProvider == "" {
 		return "", "", false
