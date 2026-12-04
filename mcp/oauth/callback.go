@@ -216,8 +216,14 @@ func (s *OAuthCallbackServer) handle(w http.ResponseWriter, r *http.Request) {
 		s.reply(w, http.StatusBadRequest, OAuthCallbackPage{OK: false, Message: "Invalid or expired OAuth state"})
 		return
 	}
-	// JS URL.pathname retains escapes, unlike Go's decoded URL.Path.
+	// callback.ts:132 reads `new URL(rawUrl, this.redirectUrl).pathname`, so the
+	// path is the WHATWG serialization: escapes are retained but "." and ".."
+	// segments (including their %2e spellings) are resolved while parsing, so
+	// "/a/../callback" reaches "/callback" (D768).
 	path := parsed.EscapedPath()
+	if normalized := normalizeDotSegments(path); normalized != path {
+		path = normalized
+	}
 	if !slices.Contains(s.paths, path) {
 		s.reply(w, http.StatusNotFound, OAuthCallbackPage{OK: false, Message: "Not found"})
 		return

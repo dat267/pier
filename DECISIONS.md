@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D767)
+# Deliberate divergences from pi (D1–D768)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15911,3 +15911,45 @@ skipped the URI rather than resolving it.
 
 Tests: `TestSecureEndpointLoopbackIsCaseInsensitive`,
 `TestDeriveApplicationTypeFollowsSEP837`
+
+### D768
+
+**The callback route compares the WHATWG `pathname`, so a dot segment still reaches the handler.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `oauth/callback.ts:131-135`:
+
+```ts
+private handle(rawUrl: string, response: ServerResponse): void {
+	const url = new URL(rawUrl, this.redirectUrl);
+	if (!this.paths.includes(url.pathname)) {
+		this.reply(response, 404, { ok: false, message: "Not found" });
+```
+
+`URL.pathname` is the parsed path: escapes are retained, but `.` and `..`
+segments — including their `%2e` spellings — are resolved while parsing. The port
+compared Go's raw `EscapedPath()`, so only the exact spelling matched:
+
+| request path | reference | port (before) |
+| --- | --- | --- |
+| `/callback` | 200, callback delivered | 200 ✓ |
+| `/a/../callback` | 200, callback delivered | **404** |
+| `/./callback` | 200, callback delivered | **404** |
+| `/%2e/callback` | 200, callback delivered | **404** |
+| `/a/%2e%2e/callback` | 200, callback delivered | **404** |
+| `/%2E/callback` | 200, callback delivered | **404** |
+| `/call%62ack` | 404 | 404 ✓ |
+| `/callback/` | 404 | 404 ✓ |
+
+Driven end to end against the real `dist/oauth/callback.js`: `OAuthCallbackServer.listen`
+plus `waitForCallback` and a `fetch` for each spelling — 16 paths, all statuses and
+delivered codes agreeing after the fix.
+
+The escaped-letter row is the near-miss that keeps this from being "decode the
+path": `%62` is `b`, and the reference still answers 404 because `pathname` keeps
+the escape. Only dot segments resolve. The handler reuses `normalizeDotSegments`,
+the same routine `parseWHATWGURL` applies for D324/D543.
+
+The `WaitForCallback(state, path)` comparison is unaffected: it compares the same
+normalized value, so callers passing the documented path still match.
+
+Test: `TestCallbackPagePlainText`

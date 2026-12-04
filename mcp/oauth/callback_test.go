@@ -199,6 +199,43 @@ func TestCallbackPagePlainText(t *testing.T) {
 			status: http.StatusNotFound,
 			body:   "Not found",
 		},
+		// D768: callback.ts:132 reads `new URL(rawUrl, this.redirectUrl).pathname`,
+		// which resolves "." and ".." segments (including their %2e spellings)
+		// while parsing, so these all reach "/callback". The port compared
+		// Go's raw EscapedPath and answered 404.
+		{
+			name:     "dot segment path",
+			query:    "code=abc&state=" + state,
+			path:     "/a/../callback",
+			status:   http.StatusOK,
+			body:     "Authorization complete. You may close this window.",
+			register: true,
+		},
+		{
+			name:     "single dot segment path",
+			query:    "code=abc&state=" + state,
+			path:     "/./callback",
+			status:   http.StatusOK,
+			body:     "Authorization complete. You may close this window.",
+			register: true,
+		},
+		{
+			name:     "encoded dot segment path",
+			query:    "code=abc&state=" + state,
+			path:     "/%2e/callback",
+			status:   http.StatusOK,
+			body:     "Authorization complete. You may close this window.",
+			register: true,
+		},
+		// An escaped letter is NOT decoded: the reference's pathname keeps
+		// "%62", so this stays a mismatch.
+		{
+			name:   "escaped letter is not a slash-decoded segment",
+			query:  "code=abc&state=" + state,
+			path:   "/call%62ack",
+			status: http.StatusNotFound,
+			body:   "Not found",
+		},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
