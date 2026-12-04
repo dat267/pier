@@ -419,7 +419,13 @@ func ResolveCredentialForPrint(args *Args, runtime *ModelRuntime, kind AuthComma
 		// on another configured provider does not count as a match.
 		models := runtime.GetModels("")
 		for _, provider := range runtime.GetProviders() {
-			if _, ok := credentialTypes[provider.ID]; !ok {
+			// A stored credential is one way to own a model; an environment key or an
+			// apiKey in models.json is another. Filtering on ListCredentials alone
+			// skipped those providers, so `--model` failed with "Model not found"
+			// while `--provider` printed the key fine (pi v1.8.0 e1efbcd64,
+			// cli/credential-print.ts). credentialTypes still decides the credential
+			// *type* for the later OAuth/api-key split.
+			if _, ok := credentialTypes[provider.ID]; !ok && !runtime.HasConfiguredAuth(provider.ID) {
 				continue
 			}
 			resolved := ResolveModelReference(

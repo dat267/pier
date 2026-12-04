@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D789)
+# Deliberate divergences from pi (D1–D790)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16676,3 +16676,33 @@ reports capacity equal to its length, so that assertion passed without the fix.
 The threshold is a quarter of the aliased size, well above GC noise.
 
 Test: `TestLoadSkillDoesNotRetainTheSkillFile`
+
+### D790
+
+**`auth print-api-key --model` finds a provider whose key is not stored in auth.json.**
+
+With `--model` and no `--provider`, the command restricts candidate providers to
+those that could own the model. It filtered on `ListCredentials`, which reports
+only credentials **stored** in auth.json. A key from an environment variable such
+as `OPENAI_API_KEY`, or an `apiKey` in models.json, is not stored, so that provider
+was skipped and the command failed while the same command with `--provider`
+printed the key fine (pi v1.8.0 `e1efbcd64`, `cli/credential-print.ts`).
+
+Measured on pier, provider configured from the environment and nothing stored:
+
+| invocation | reference | pier (before) |
+| --- | --- | --- |
+| `--provider openai` | prints the key | prints the key |
+| `--model gpt-5.5` | prints the key | **`Model "gpt-5.5" not found`** |
+
+The candidate filter now also accepts a provider `HasConfiguredAuth` reports as
+configured. Two adjacent behaviours are unchanged and pinned:
+`print-bearer-token` still skips a provider with no OAuth credential, because the
+credential type still comes from `ListCredentials`; and a bare model id matching
+several configured providers still asks for `--provider`.
+
+`auth logout` keeps reading `ListCredentials` alone. It removes stored
+credentials, so a key from the environment or models.json is not its business —
+the same reason upstream left the other callers alone.
+
+Test: `TestResolveCredentialForPrintFindsAnEnvironmentKey`
