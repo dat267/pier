@@ -301,6 +301,11 @@ func TestValidateToolArgumentsMatchesPiSchemaProbes(t *testing.T) {
 		// is false for Infinity, but Go's math.Trunc(+Inf) == +Inf, so the port's
 		// first branch accepted an overflowing quotient as an integer multiple.
 		{`{"type":"object","properties":{"n":{"type":"number","multipleOf":1e-308}}}`, `{"n":1e308}`, "REJECT\n  - n: expected a multiple of 1e-308"},
+		// D749: tryUndefined (packages/schema/src/coerce.ts:486-497) compares
+		// `value.toLowerCase()` against "undefined"/"null". Go's strings.ToLower
+		// folds U+0130 onto "i", but JavaScript's toLowerCase expands it to "i"
+		// plus U+0307, so "undefİned" is not "undefined" upstream.
+		{`{"type":"object","properties":{"u":{"type":"undefined"}},"required":["u"]}`, `{"u":"undefİned"}`, "REJECT\n  - u: expected undefined, got string"},
 		{`{"type":"object","properties":{"s":{"type":"string","format":"email"}}}`, `{"s":"not-an-email"}`, "REJECT\n  - s: expected format email"},
 		{`{"type":"object","properties":{"s":{"type":"string","format":"uri"}}}`, `{"s":"https://x.y/z"}`, `ok {"s":"https://x.y/z"}`},
 		{`{"type":"object","properties":{"h":{"type":"string","format":"hostname"}}}`, `{"h":"under_score.example"}`, "REJECT\n  - h: expected format hostname"},

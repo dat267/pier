@@ -450,7 +450,7 @@ func tryPiBigInt(value *schemaValue) (*schemaValue, bool) {
 		if digits, ok := bigIntDigitsOfString(value.String); ok {
 			return &schemaValue{IsBigInt: true, BigInt: digits}, true
 		}
-		switch strings.ToLower(value.String) {
+		switch JSLower(value.String) {
 		case "false":
 			return &schemaValue{IsBigInt: true, BigInt: "0"}, true
 		case "true":
@@ -504,7 +504,7 @@ func tryPiUndefined(value *schemaValue) (*schemaValue, bool) {
 	case value.IsBigInt && value.BigInt == "0":
 		return &schemaValue{IsUndefined: true}, true
 	case value.IsString:
-		switch strings.ToLower(value.String) {
+		switch JSLower(value.String) {
 		case "undefined", "null":
 			return &schemaValue{IsUndefined: true}, true
 		}
@@ -545,7 +545,7 @@ func tryPiNumber(value *schemaValue) (*schemaValue, bool) {
 		} else if parsed, ok := ParseJSNumberString(text); ok {
 			return &schemaValue{IsNumber: true, Number: parsed}, true
 		}
-		if lower := strings.ToLower(value.String); lower == "true" {
+		if lower := JSLower(value.String); lower == "true" {
 			return &schemaValue{IsNumber: true, Number: 1}, true
 		} else if lower == "false" {
 			return &schemaValue{IsNumber: true, Number: 0}, true
@@ -579,7 +579,7 @@ func tryPiBoolean(value *schemaValue) (*schemaValue, bool) {
 			return &schemaValue{IsBool: true, Bool: true}, true
 		}
 	case value.IsString:
-		lower := strings.ToLower(value.String)
+		lower := JSLower(value.String)
 		if lower == "false" || value.String == "0" {
 			return &schemaValue{IsBool: true, Bool: false}, true
 		}
@@ -603,7 +603,7 @@ func tryPiNull(value *schemaValue) (*schemaValue, bool) {
 			return &schemaValue{Null: true}, true
 		}
 	case value.IsString:
-		lower := strings.ToLower(value.String)
+		lower := JSLower(value.String)
 		if lower == "undefined" || lower == "null" || value.String == "" || value.String == "0" {
 			return &schemaValue{Null: true}, true
 		}

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D748)
+# Deliberate divergences from pi (D1–D749)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15190,3 +15190,35 @@ Both directions are pinned by
 `TestFormatRegexVerdictsDivergeFromJavaScriptAsRecorded`, which fails if either
 side changes, and the constructs both engines agree on (`^a+$`, `a|b`, `(?:a)`,
 `\d+`, `a{2,}`, `(?<n>a)`) stay accepted.
+
+### D749
+
+**A coercion's case fold is JavaScript's `toLowerCase`, not Go's `strings.ToLower`.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/schema/src/coerce.ts:458,482,491,499`.
+Every string-to-primitive converter tests `value.toLowerCase()` against a pure
+ASCII target (`"true"`, `"false"`, `"undefined"`, `"null"`).
+
+Go's `strings.ToLower` and JavaScript's `toLowerCase` agree on ASCII but not on
+U+0130 (LATIN CAPITAL LETTER I WITH DOT ABOVE): Go folds it to a single `i`,
+while JavaScript produces `i` followed by U+0307 COMBINING DOT ABOVE. So
+`"undefİned"` lowercases to `"undefined"` in Go — a match — and to
+`"undefi̇ned"` in JavaScript, which is not.
+
+Five converters used `strings.ToLower`: `tryPiBigInt`, `tryPiUndefined`,
+`tryPiNumber`, `tryPiBoolean`, and the number path's boolean fallback. All now
+use `ai.JSLower`.
+
+| input | reference | port before |
+| --- | --- | --- |
+| `"undefİned"` for a `type: "undefined"` property | reject (expects undefined, got string) | **accept**, coerced to undefined |
+
+The consequence is on the tool-argument path: a value the reference rejects
+satisfied a required `undefined`-typed property, so the coercion silently
+accepted a string the model was not supposed to be able to send. The other four
+sites cannot diverge, because their targets contain no `i` that U+0130 could
+fold into — but they were changed for the same reason the whole class exists:
+the fold must be the reference's, not an approximation that happens to work for
+today's literals.
+
+Test: `TestValidateToolArgumentsMatchesPiSchemaProbes`
