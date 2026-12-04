@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D747)
+# Deliberate divergences from pi (D1–D748)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15140,3 +15140,53 @@ keeps the existing `math.Mod` fallback for the genuinely-separated case
 (a finite quotient is now handled by the decimal comparison).
 
 Tests: `TestValidateToolArgumentsMatchesPiSchemaProbes`
+
+### D748
+
+**`format: "regex"` is validated by RE2, so its verdict differs from the reference in both directions.**
+
+Reference: pi v1.7.0 (`fb0fe823`),
+`packages/schema/src/formats/typebox/regex.ts`:
+
+```ts
+export function IsRegex(value: string): boolean {
+	try { new RegExp(value, "u"); return true; } catch { return false; }
+}
+```
+
+The verdict is "does V8 accept this as an ECMAScript `/u` pattern". The port
+answers with Go's `regexp.Compile`, i.e. RE2. The two engines are not the same
+language, so `format: "regex"` disagrees wherever they do — measured on a 38-case
+corpus, **16 differences, in both directions**:
+
+| pattern | reference | port | why |
+| --- | --- | --- | --- |
+| `(?=a)b`, `(?!a)b`, `(?<=a)b`, `(?<!a)b` | valid | **rejected** | RE2 has no lookaround |
+| `(a)\1` | valid | **rejected** | RE2 has no backreferences |
+| `\u{1F600}`, `[^]`, `[]`, `\cA` | valid | **rejected** | escapes RE2 does not know |
+| `a{1000000000}` | valid | **rejected** | RE2 caps repetition |
+| `[[:alpha:]]` | **invalid** | accepted | POSIX class, not ECMAScript |
+| `a{,2}` | **invalid** | accepted | RE2 allows the omitted bound |
+| `]` | **invalid** | accepted | literal in RE2, unterminated class in JS |
+| `(?i)a`, `(?s)a` | **invalid** | accepted | inline flags, not ECMAScript |
+| `\p{Greek}` | **invalid** | accepted | JS needs `\p{Script=Greek}` |
+
+This is **not fixable here**. Closing either direction needs an actual
+ECMAScript regex engine, which means a new module dependency; AGENTS.md restricts
+static analysis and vendored parsers to the Go toolchain, and the pin's own
+`pi-schema` package has no Go equivalent. D303 made the same call for session
+search, where the difference only selects fewer sessions. This row records the
+same divergence on the tool-argument path, which is the more sensitive of the
+two.
+
+The practical asymmetry matters: the **rejected** direction makes a schema accept
+*fewer* argument values than upstream, so a tool call the reference allows fails
+validation with "expected format regex". The **accepted** direction is the
+permissive one, and a pattern a JS runtime would reject can pass. Neither is
+reachable from the built-in tools, whose schemas constrain no `format: "regex"`
+argument; the keyword exists for custom schemas.
+
+Both directions are pinned by
+`TestFormatRegexVerdictsDivergeFromJavaScriptAsRecorded`, which fails if either
+side changes, and the constructs both engines agree on (`^a+$`, `a|b`, `(?:a)`,
+`\d+`, `a{2,}`, `(?<n>a)`) stay accepted.

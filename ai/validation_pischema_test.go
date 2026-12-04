@@ -550,3 +550,54 @@ func zzLines(message string) string {
 	}
 	return strings.Join(out, "; ")
 }
+
+// D748: format "regex" is IsRegex (packages/schema/src/formats/typebox/regex.ts),
+// which is `try { new RegExp(value, "u"); return true } catch { false }`. The port
+// compiles with Go's RE2, so the verdict differs in BOTH directions, and the
+// divergence is unavoidable without a JavaScript regex engine (a dependency
+// AGENTS.md does not allow). This test pins the constructs that make it visible
+// so the difference stays deliberate and recorded rather than silently drifting.
+//
+// The consequence is one-sided for a tool author: a schema constraining a
+// pattern argument accepts fewer values than the reference. It never accepts a
+// pattern the reference rejects for the lookaround/backreference cases, which are
+// the ones real schemas use.
+func TestFormatRegexVerdictsDivergeFromJavaScriptAsRecorded(t *testing.T) {
+	// Accepted by JavaScript's /u regex but rejected by RE2.
+	rejectedByRE2 := []string{
+		`(?=a)b`,    // lookahead
+		`(?!a)b`,    // negative lookahead
+		`(?<=a)b`,   // lookbehind
+		`(?<!a)b`,   // negative lookbehind
+		`(a)\1`,     // backreference
+		`\u{1F600}`, // code-point escape
+		`[^]`,       // empty negated class
+		`[]`,        // empty class
+		`\cA`,       // control escape
+	}
+	for _, pattern := range rejectedByRE2 {
+		if piFormatValid("regex", pattern) {
+			t.Fatalf("%q: RE2 now accepts it, so D748 needs revisiting", pattern)
+		}
+	}
+	// Accepted by RE2 but REJECTED by JavaScript's /u regex: these are the
+	// dangerous direction, the port being more permissive than the reference.
+	acceptedByRE2 := []string{
+		`[[:alpha:]]`, // POSIX class, not ECMAScript
+		`a{,2}`,       // RE2 allows the omitted lower bound
+		`]`,           // a lone bracket is literal in RE2
+		`(?i)a`,       // inline flag, not ECMAScript
+		`\p{Greek}`,   // script name, needs \p{Script=Greek} in JS
+	}
+	for _, pattern := range acceptedByRE2 {
+		if !piFormatValid("regex", pattern) {
+			t.Fatalf("%q: RE2 stopped accepting it, so D748 needs revisiting", pattern)
+		}
+	}
+	// The constructs both engines agree on stay accepted.
+	for _, pattern := range []string{`^a+$`, `a|b`, `(?:a)`, `\d+`, `a{2,}`, `(?<n>a)`} {
+		if !piFormatValid("regex", pattern) {
+			t.Fatalf("%q should be valid in both engines", pattern)
+		}
+	}
+}
