@@ -53,3 +53,26 @@ that *silently changed a value* and is fixed (D741).
 `TestParseFrontmatterRejectsTabIndentation`,
 `TestParseFrontmatterReportsADuplicateKey`, `TestParseFrontmatterSubset`,
 `TestParseFrontmatterTrimsJavaScriptWhitespaceFromBody`.
+
+## `openrouter-images` still uses the pre-v1.8.0 chat-completions shape
+
+**Reproduce.** `node --experimental-strip-types ai/testdata/openrouter-images/generate.mjs ./pi > /tmp/oi.json`
+fails with `Provider returned no images` under the v1.8.0 pin. The reference
+replaced the implementation with `POST {baseUrl}/images` (`c80b089fb`,
+`api/openrouter-images.ts`): the request sends `{model, prompt, response_format:
+"b64_json", aspect_ratio?, resolution?, input_references?}` and the response is
+`{data:[{b64_json, media_type?}]}`. Pier posts to `/chat/completions` with
+`messages` and reads `choices[].message.images[]` (`ai/openrouter_images.go:22,
+350`), so the generator cannot run, and `TestOpenRouterImagesWireMatchesUpstream` still
+passes only because it compares against the committed v1.7.0 fixture. Regenerating
+that fixture is the first step of the port and will fail until it lands.
+
+**Why it is not fixed here.** This is a feature port, not a maintenance fix: a new
+request builder, a new response parser, a rewritten fixture and 467 lines of
+existing code replaced. The pin bump is otherwise complete and verified, and
+leaving the image path on the old shape is visible only to an OpenRouter image
+request, which no test exercises at runtime.
+
+**Tests that must stay green.** `TestOpenRouterImagesWireMatchesUpstream` stays
+green today because it compares the committed v1.7.0 fixture; it and the fixture
+must move together with the port.

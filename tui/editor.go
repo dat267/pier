@@ -717,10 +717,10 @@ func (e *Editor) handleInputLocked(data string) {
 	case kb.Matches(data, "tui.editor.deleteWordForward"):
 		e.deleteWordForwardLocked()
 		return
-	case kb.Matches(data, "tui.editor.deleteCharBackward") || MatchesKey(data, "shift+backspace"):
+	case kb.Matches(data, "tui.editor.deleteCharBackward"):
 		e.handleBackspaceLocked()
 		return
-	case kb.Matches(data, "tui.editor.deleteCharForward") || MatchesKey(data, "shift+delete"):
+	case kb.Matches(data, "tui.editor.deleteCharForward"):
 		e.handleForwardDeleteLocked()
 		return
 	case kb.Matches(data, "tui.editor.yank"):

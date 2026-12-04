@@ -511,7 +511,12 @@ func (r *Renderer) renderList(list *Block, depth int, width int, styleContext *i
 			}
 		}
 		marker := bullet + taskMarker
-		firstPrefix := indent + r.style.Bullet(marker)
+		// Reopen the enclosing style after the bullet: a theme closes the bullet
+		// with a foreground reset, so inside a blockquote the rest of the first line
+		// lost the quote colour (pi v1.8.0 be59c5cff, markdown.ts renderList).
+		// Outside a blockquote styleContext is nil, so the prefix is empty and the
+		// output is unchanged.
+		firstPrefix := indent + r.style.Bullet(marker) + stylePrefixOf(styleContext)
 		continuationPrefix := indent + repeatSpacesM(r.term.VisibleWidth(marker))
 		itemWidth := max(1, width-r.term.VisibleWidth(firstPrefix))
 		renderedAnyLine := false

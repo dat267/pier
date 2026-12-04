@@ -49,9 +49,10 @@ for (const operation of ["write-other", "delete-other", "update-metadata", "edit
   let requests = 0;
   globalThis.fetch = async () => {
    requests++;
-   return new Response(JSON.stringify({ id: "r", choices: [{ message: {
-    content: null, images: [{ image_url: { url: "data:image/png;base64,AA==" } }],
-   } }] }), { status: 200, headers: { "content-type": "application/json" } });
+   // v1.8.0 moved openrouter-images to POST /images, which answers
+   // { data: [{ b64_json }] } instead of a chat-completions envelope.
+   return new Response(JSON.stringify({ data: [{ b64_json: "data:image/png;base64,AA==" }] }),
+    { status: 200, headers: { "content-type": "application/json" } });
   };
   const result = await generateImages(stored.models[0], { input: [{ type: "text", text: "draw a dot" }] }, { apiKey: "mock-key", env: {}, maxRetries: 0 });
   if (result.stopReason !== "stop" || requests !== 1) throw Error(result.errorMessage ?? "generation did not send HTTP");

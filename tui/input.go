@@ -63,12 +63,12 @@ func NewInput(options InputOptions) *Input {
 // Value returns the current value.
 func (in *Input) Value() string { return in.value }
 
-// SetValue replaces the value, clamping the cursor.
+// SetValue replaces the value and puts the cursor after it, so typing and
+// Backspace continue a prefilled value instead of editing from wherever the cursor
+// happened to be (pi v1.8.0 35b9817da, input.ts Editor.setText).
 func (in *Input) SetValue(value string) {
 	in.value = value
-	if in.cursor > len(value) {
-		in.cursor = len(value)
-	}
+	in.cursor = len(value)
 }
 
 // SetFocused implements Focusable.

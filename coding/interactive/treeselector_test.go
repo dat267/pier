@@ -294,10 +294,12 @@ func TestTreeSelectorLabels(t *testing.T) {
 		t.Fatalf("label not applied: %+v", list.flatNodes[0].Node)
 	}
 
-	// Re-open, clear with forward deletes and submit: the label is removed.
+	// Re-open, clear with backward deletes and submit: the label is removed. The
+	// prefilled label puts the cursor after its text (pi v1.8.0 35b9817da), so
+	// forward delete would remove nothing.
 	component.HandleInput("L")
 	for range "keep" {
-		component.HandleInput("\x1b[3~")
+		component.HandleInput("\x7f")
 	}
 	component.HandleInput("\r")
 	if len(changes) != 2 || changes[1] != "a=nil" {

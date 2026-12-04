@@ -11,8 +11,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { tmpdir } from "node:os";
 
 const root = path.resolve(process.argv[2] ?? "./pi");
-if (!execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).startsWith("fb0fe823")) {
-  throw new Error("requires pinned pi v1.7.0 (fb0fe823)");
+if (!execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).startsWith("867444aa")) {
+  throw new Error("requires pinned pi v1.8.0 (867444aa)");
 }
 // Load the pin's sources: the installed workspace packages are published
 // bundles, and the installed pi-mcp lacks exports its own source has.

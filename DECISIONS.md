@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D775)
+# Deliberate divergences from pi (D1–D776)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16207,3 +16207,31 @@ and reverted them after driving the compiled method with a fake receiver showed 
 port already matched.
 
 Test: `TestFilterInputSequenceForwardsAReassembledSplit`
+
+### D776
+
+**The pin is v1.8.0, and three upstream rendering fixes are ported with it.**
+
+The bump from v1.7.0 (`fb0fe823`) to v1.8.0 (`867444aa`) moves 1368 commits. The
+pin lives on one line of `AGENTS.md` and `just reference` reads it there, so the
+version and commit are updated in `AGENTS.md`, `README.md`, `ARCHITECTURE.md`,
+and `ai/identity.go`'s `AIVersion`, which states it tracks the reference release.
+
+Three behaviour changes in that range were reproduced and fixed, each verified
+against the upstream commit that made it:
+
+| upstream | change | port |
+| --- | --- | --- |
+| `be59c5cff` | `renderList` appends `styleContext?.stylePrefix` after the bullet, because a theme closes the bullet with a foreground reset that lost the blockquote colour | `internal/markdown/render.go` `firstPrefix` |
+| `35b9817da` | `Input.setValue` puts the cursor **after** the value; clamping left a prefilled field editing from position 0, so `/model son` + `net` gave `netson` | `tui/input.go` `SetValue` |
+| `8dfd53c83` | `shift+backspace` and `shift+delete` moved from hard-coded `Editor` checks into the `deleteCharBackward`/`deleteCharForward` defaults | `tui/keybindings.go`, `tui/editor.go` |
+
+`35b9817da` also updated three of upstream's own tests that had asserted the old
+cursor position; the port's `TestTreeSelectorLabels` was one of them, and its
+clear step now deletes backward because the cursor sits at the end.
+
+`openrouter-images` is **not** ported yet: v1.8.0 replaced the chat-completions
+implementation with `POST /images` (`c80b089fb`), a request and response shape
+change rather than a fix. It is recorded in `TODO.md`.
+
+Test: `TestMarkdownAgainstUpstreamGolden`

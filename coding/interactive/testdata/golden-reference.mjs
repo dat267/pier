@@ -1,5 +1,5 @@
 // Shared read-only reference loader for the interactive golden generators.
-// pi v1.7.0 (fb0fe823); no installed workspace shims or reference edits.
+// pi v1.8.0 (867444aa); no installed workspace shims or reference edits.
 import { registerHooks } from "node:module";
 import { execFileSync } from "node:child_process";
 import { readFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -8,8 +8,8 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 export const here = dirname(fileURLToPath(import.meta.url));
 export const root = resolve(process.argv[2] ?? "./pi");
-if (!execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).startsWith("fb0fe823")) {
-	throw new Error("interactive goldens require read-only pi v1.7.0 (fb0fe823)");
+if (!execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).startsWith("867444aa")) {
+	throw new Error("interactive goldens require read-only pi v1.8.0 (867444aa)");
 }
 const home = mkdtempSync(resolve(tmpdir(), "pier-interactive-golden-"));
 process.env.HOME = home;
