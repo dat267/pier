@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D805)
+# Deliberate divergences from pi (D1–D806)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17145,3 +17145,32 @@ configuration never arrives with all three members zero. The constructor now def
 only `CompactionSettings{}` and leaves every other block alone.
 
 Test: `TestNewAgentSessionKeepsAZeroReserveToken`
+
+### D806
+
+**A malformed Mistral event reports the reference's message, not Go's unmarshal text.**
+
+`parseMistralEvent` decoded straight into `mistralCompletionEvent`, so a payload whose
+`choices` was not an array errored inside `encoding/json` and the user saw Go's own text:
+
+```
+json: cannot unmarshal number into Go struct field mistralCompletionEvent.choices of
+type []struct { FinishReason string "json:\"finish_reason\""; Delta struct { ... } }
+```
+
+That names an internal struct and its fields in a message shown in the transcript.
+Upstream checks the shape before reading any field
+(`api/mistral-conversations.ts:494-496`):
+
+```ts
+if (!isMistralRecord(parsed) || !Array.isArray(parsed.choices)) {
+    throw new Error("Invalid Mistral streaming event");
+}
+```
+
+A decode failure for the record shape now reports `Invalid Mistral streaming event` too.
+A non-record payload (`5`, `[]`, `"x"`, `null`, `true`) already produced that message on
+both sides — verified 5/5 against the compiled module. An empty array is still an array,
+so `choices: []` stays a valid event with no choice, not an error.
+
+Test: `TestMistralNonArrayChoicesReportsTheReferenceMessage`

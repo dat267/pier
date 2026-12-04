@@ -593,7 +593,15 @@ func parseMistralEvent(raw string) (*mistralCompletionEvent, bool, error) {
 		return nil, true, nil
 	}
 	var event mistralCompletionEvent
+	// Upstream checks isMistralRecord(parsed) && Array.isArray(parsed.choices)
+	// before reading any field (api/mistral-conversations.ts:494-496), so a
+	// non-array `choices` reports its own message. Decoding the typed struct
+	// first surfaced Go's unmarshal text, which named the internal struct in a
+	// user-facing error (D806).
 	if err := json.Unmarshal([]byte(data), &event); err != nil {
+		if strings.Contains(err.Error(), "cannot unmarshal") {
+			return nil, false, errors.New("Invalid Mistral streaming event")
+		}
 		return nil, false, err
 	}
 	event.Raw = json.RawMessage(data)

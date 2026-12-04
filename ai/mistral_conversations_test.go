@@ -635,3 +635,60 @@ func TestMistralEventDataLinesTrimJSWhitespace(t *testing.T) {
 		t.Fatalf("stopReason = %s text = %q", message.StopReason, text)
 	}
 }
+
+// TestMistralNonArrayChoicesReportsTheReferenceMessage covers the guard after
+// decode: upstream rejects a payload that is not a record or whose `choices` is
+// not an array with "Invalid Mistral streaming event"
+// (api/mistral-conversations.ts:494-496). Decoding into a typed slice instead
+// surfaced Go's own unmarshal text, which named the internal struct
+// (mistralCompletionEvent.choices of type []struct { ... }) in a user-facing
+// error (D806).
+func TestMistralNonArrayChoicesReportsTheReferenceMessage(t *testing.T) {
+	bodies := map[string]string{
+		"number":  `{"id":"c1","choices":0}`,
+		"object":  `{"id":"c1","choices":{}}`,
+		"string":  `{"id":"c1","choices":"x"}`,
+		"missing": `{"id":"c1"}`,
+	}
+	for label, body := range bodies {
+		t.Run(label, func(t *testing.T) {
+			payload := "data: " + body + "\n\ndata: " +
+				`{"id":"c1","choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				writer.Header().Set("Content-Type", "text/event-stream")
+				_, _ = writer.Write([]byte(payload))
+			}))
+			defer server.Close()
+			stream := StreamMistralConversations(mistralModel(server.URL), helloUserContext(),
+				&MistralOptions{APIKey: "key"})
+			message, err := stream.Result(ctxpkg.Background())
+			if err != nil {
+				t.Fatalf("err = %v", err)
+			}
+			if message.ErrorMessage == nil {
+				t.Fatalf("message = %+v, want the malformed-event error", message)
+			}
+			if got := strings.SplitN(*message.ErrorMessage, "\n", 2)[0]; got != "Invalid Mistral streaming event" {
+				t.Fatalf("error = %q, want the reference's message", got)
+			}
+		})
+	}
+	// An empty array is still an array: the event is valid and its absence of a
+	// choice means no content, not an error.
+	empty := "data: " + `{"id":"c1","choices":[]}` + "\n\ndata: " +
+		`{"id":"c1","choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "text/event-stream")
+		_, _ = writer.Write([]byte(empty))
+	}))
+	defer server.Close()
+	stream := StreamMistralConversations(mistralModel(server.URL), helloUserContext(),
+		&MistralOptions{APIKey: "key"})
+	message, err := stream.Result(ctxpkg.Background())
+	if err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if message.StopReason != StopStop {
+		t.Fatalf("message = %+v, want an accepted empty choice list", message)
+	}
+}
