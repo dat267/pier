@@ -235,22 +235,33 @@ func CreateAgentSession(ctx context.Context, options *CreateAgentSessionOptions)
 
 	// Thinking level: the pinned level, then a level carried by the model scope,
 	// then the session entry, then per-model, then the global default.
+	// `set` tracks that a level was resolved, which is the reference's
+	// `thinkingLevel !== undefined`: an empty stored level is a value there, so
+	// it must not be re-resolved by a later arm.
 	thinkingLevel := cmp.Or(options.ThinkingLevel, scopedThinkingLevel)
-	if thinkingLevel == "" && hasExistingSession {
-		if hasThinkingEntry && existingSession.ThinkingLevel != "" {
+	set := thinkingLevel != ""
+	if !set && hasExistingSession {
+		// The reference picks by `hasThinkingEntry` alone: a session that recorded
+		// a level takes it as stored, even an unrecognisable one, which
+		// ClampThinkingLevel then resolves. Only a session with no such entry
+		// falls back to the global default (sdk.ts:255-260). Checking the stored
+		// value too made an empty level look absent and substituted the default.
+		if hasThinkingEntry {
 			thinkingLevel = existingSession.ThinkingLevel
 		} else if global := settingsManager.GetDefaultThinkingLevel(); global != nil {
 			thinkingLevel = *global
 		} else {
 			thinkingLevel = DefaultThinkingLevel
 		}
+		set = true
 	}
-	if thinkingLevel == "" && model != nil {
+	if !set && model != nil {
 		if perModel := settingsManager.GetModelThinkingLevel(model.Provider, model.ID); perModel != nil {
 			thinkingLevel = *perModel
+			set = true
 		}
 	}
-	if thinkingLevel == "" {
+	if !set {
 		if global := settingsManager.GetDefaultThinkingLevel(); global != nil {
 			thinkingLevel = *global
 		} else {

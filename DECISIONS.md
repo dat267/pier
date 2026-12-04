@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D726)
+# Deliberate divergences from pi (D1–D727)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14425,3 +14425,39 @@ reference awaits the promise with no deadline, which a shutdown cannot afford.
 
 Tests: `TestOAuthAdapterSettledWaitsForAStoredRefresh`,
 `TestMcpServerConnectionCloseWaitsForATokenRefresh`
+
+### D727
+
+**A stored empty thinking level is kept and clamped, not replaced by the default.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/coding-agent/src/core/sdk.ts:254-260`:
+
+```ts
+let thinkingLevel = options.thinkingLevel;
+if (thinkingLevel === undefined && hasExistingSession) {
+    thinkingLevel = hasThinkingEntry
+        ? (existingSession.thinkingLevel as ThinkingLevel)
+        : (settingsManager.getDefaultThinkingLevel() ?? DEFAULT_THINKING_LEVEL);
+}
+```
+
+The arm is chosen by `hasThinkingEntry` **alone**, and the stored value is
+assigned as-is. A session whose `thinking_level_change` entry holds an empty
+string — a hand-edited or forked file, since `getSessionContextSettings`
+(`session-manager.ts:418`) copies `entry.thinkingLevel` verbatim — therefore
+reaches `clampThinkingLevel` as `""`, and both later arms skip it because `""`
+is not `undefined`. `clampThinkingLevel("")` finds no index in
+`EXTENDED_THINKING_LEVELS` and returns `availableLevels[0] ?? "off"`
+(`packages/ai/src/models.ts:1337`).
+
+Pier tested the stored value as well (`hasThinkingEntry && existingSession.
+ThinkingLevel != ""`), so an empty level looked absent and the global default
+was substituted: a session that had recorded `""` on a model supporting
+`off…high` came back at the global default (`low`) instead of the clamped first
+level (`off`). Go's `""` is the correct spelling of JS `undefined` for an
+*absent* level, but here the level is present and empty, which JS distinguishes
+and pier did not. The restore arm now chooses by `hasThinkingEntry` alone and a
+`set` flag carries "already resolved" so the later `=== undefined` arms do not
+re-resolve an empty but present value.
+
+Tests: `TestCreateAgentSessionKeepsAStoredEmptyThinkingLevel`

@@ -397,3 +397,59 @@ func projectForZZ(blocks []ai.Content) []string {
 	}
 	return out
 }
+
+// A session whose thinking_level_change stored "" (a hand-edited or forked
+// file). The reference assigns it and skips both later `=== undefined` arms, so
+// clampThinkingLevel("") decides; pier's `!= ""` guard falls to the global
+// default instead.
+// TestCreateAgentSessionKeepsAStoredEmptyThinkingLevel covers the restore arm's
+// selector: the reference picks by `hasThinkingEntry` alone and assigns
+// existingSession.thinkingLevel as stored, so an unrecognisable value (here "")
+// is not replaced by the global default — it reaches clampThinkingLevel, which
+// resolves it to the model's first supported level. Reading the stored value to
+// decide made an empty level look absent. D727.
+func TestCreateAgentSessionKeepsAStoredEmptyThinkingLevel(t *testing.T) {
+	tempAgentDir(t)
+	runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{
+		AuthPath:        filepath.Join(GetAgentDir(), "auth.json"),
+		ModelsPath:      filepath.Join(GetAgentDir(), "models.json"),
+		Credentials:     newMemoryCredentialStore(),
+		RefreshOnCreate: new(false),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.SetRuntimeAPIKey(ctxpkg.Background(), "anthropic", "sk-1"); err != nil {
+		t.Fatal(err)
+	}
+	settings := NewSettingsManagerFromFiles(t.TempDir(), t.TempDir(), SettingsManagerCreateOptions{})
+	settings.SetDefaultProvider("anthropic")
+	settings.SetDefaultModel("claude-sonnet-4-5")
+	settings.SetDefaultThinkingLevel("low")
+
+	manager := newTestSessionManager(t)
+	manager.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "hello"}})
+	m := runtime.GetModel("anthropic", "claude-sonnet-4-5")
+	if m == nil {
+		t.Skip("catalog model unavailable")
+	}
+	manager.AppendModelChange("anthropic", m.ID)
+	manager.AppendThinkingLevelChange("")
+
+	session, err := CreateAgentSession(ctxpkg.Background(), &CreateAgentSessionOptions{
+		Cwd: t.TempDir(), ModelRuntime: runtime, SettingsManager: settings, SessionManager: manager,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	levels := ai.GetSupportedThinkingLevels(m)
+	got := session.Session.ThinkingLevel()
+	if len(levels) == 0 {
+		t.Skipf("catalog model %s supports no thinking levels", m.ID)
+	}
+	// The global default (low) differs from the clamped first level (off), so
+	// substituting the default is visible as low.
+	if got != levels[0] {
+		t.Fatalf("thinking level = %q, want the clamped stored level %q (not the global default low)", got, levels[0])
+	}
+}
