@@ -3,7 +3,6 @@ package mcp
 import (
 	"bufio"
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -500,9 +499,7 @@ func (t *StreamableHttpTransport) Send(ctx context.Context, message Message) err
 		}
 	}
 	discardBody(response)
-	missing := "missing"
-	typeName := cmp.Or(contentType(response), missing)
-	return &McpHttpError{Status: response.StatusCode, Msg: "Unsupported MCP response content type: " + typeName}
+	return &McpHttpError{Status: response.StatusCode, Msg: "Unsupported MCP response content type: " + contentTypeName(response)}
 }
 
 // Close aborts in-flight work, deletes the session, and emits close.
@@ -732,6 +729,18 @@ func describeHttpFailure(status int, body string) string {
 func contentType(response *http.Response) string {
 	mediaType, _, _ := strings.Cut(response.Header.Get("content-type"), ";")
 	return strings.ToLower(ai.JSTrim(mediaType))
+}
+
+// contentTypeName renders the content type for an error message the way
+// `type ?? "missing"` does (streamable-http.ts:327, :536). The header's presence
+// matters: `??` falls back only for null/undefined, so a present-but-empty
+// content-type renders as the empty string. Go's Header.Get cannot tell an
+// absent header from an empty one, so the map is probed directly (D769).
+func contentTypeName(response *http.Response) string {
+	if _, present := response.Header["Content-Type"]; !present {
+		return "missing"
+	}
+	return contentType(response)
 }
 
 // needsAuthorization: 401, or 403 with an `insufficient_scope` bearer
@@ -972,7 +981,7 @@ func (t *StreamableHttpTransport) openSseStream(lastEventID *string) (io.ReadClo
 	t.captureSession(response)
 	if contentType(response) != "text/event-stream" || response.Body == nil {
 		discardBody(response)
-		typeName := cmp.Or(contentType(response), "missing")
+		typeName := contentTypeName(response)
 		return nil, &McpHttpError{Status: response.StatusCode, Msg: "Unsupported MCP GET response content type: " + typeName}
 	}
 	return response.Body, nil

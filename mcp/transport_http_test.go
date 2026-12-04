@@ -669,3 +669,52 @@ func TestMcpErrorBodyKeepsTheBytePrefix(t *testing.T) {
 		}
 	}
 }
+
+// TestUnsupportedContentTypeMessageDistinguishesAnEmptyHeader pins D769.
+// streamable-http.ts:193-195 reads the header with `?.split(";",1)[0]?.trim()`,
+// so an absent header gives `undefined` but a present-but-empty one gives `""`.
+// The message at `:327` (and `:536` for GET) uses `type ?? "missing"`, and `??`
+// only falls back on null/undefined: an empty header therefore renders
+// "Unsupported MCP response content type: " with nothing after the colon.
+// The port used cmp.Or, which treats "" as absent and appended "missing".
+func TestUnsupportedContentTypeMessageDistinguishesAnEmptyHeader(t *testing.T) {
+	cases := []struct {
+		name    string
+		header  string
+		set     bool
+		wantSub string
+	}{
+		{"absent header falls back", "", false, "Unsupported MCP response content type: missing"},
+		{"empty header does not fall back", "", true, "Unsupported MCP response content type: "},
+		{"whitespace header does not fall back", "   ", true, "Unsupported MCP response content type: "},
+		{"semicolon only does not fall back", ";", true, "Unsupported MCP response content type: "},
+		{"a real type is reported", "text/plain", true, "Unsupported MCP response content type: text/plain"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if testCase.set {
+					// A present but empty header: Go carries it as an empty slice,
+					// which is how the absent/empty distinction survives the wire.
+					w.Header()["Content-Type"] = []string{testCase.header}
+				}
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer server.Close()
+			transport := NewStreamableHttpTransport(StreamableHttpTransportOptions{URL: server.URL})
+			if err := transport.Start(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			request := &protocol.JsonRpcRequest{JSONRPC: "2.0", ID: protocol.NumberId(1), Method: "tools/list"}
+			err := transport.Send(context.Background(), request)
+			if err == nil {
+				t.Fatal("a response with no usable content type must be rejected")
+			}
+			// Exact equality, not Contains: "...: missing" also contains "...: ",
+			// which would let the empty-header case pass against the bug.
+			if err.Error() != testCase.wantSub {
+				t.Fatalf("error = %q, want %q", err.Error(), testCase.wantSub)
+			}
+		})
+	}
+}

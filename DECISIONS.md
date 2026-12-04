@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D768)
+# Deliberate divergences from pi (D1–D769)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15953,3 +15953,41 @@ The `WaitForCallback(state, path)` comparison is unaffected: it compares the sam
 normalized value, so callers passing the documented path still match.
 
 Test: `TestCallbackPagePlainText`
+
+### D769
+
+**A present-but-empty `content-type` renders as empty in the unsupported-type error, not as "missing".**
+
+Reference: pi v1.7.0 (`fb0fe823`), `transports/streamable-http.ts:193-195` and
+`:327` (the GET stream is `:536`):
+
+```ts
+function contentType(response: Response): string | undefined {
+	return response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+}
+...
+throw new McpHttpError(response.status, `Unsupported MCP response content type: ${type ?? "missing"}`);
+```
+
+`headers.get` returns `null` when the header is absent and the **string** when it
+is present, so an empty header yields `""` and `"" ?? "missing"` keeps the empty
+string. The message then ends at the colon. The port used `cmp.Or`, which treats
+`""` as absent:
+
+| content-type | reference | port (before) |
+| --- | --- | --- |
+| absent | `...content type: missing` | `...content type: missing` ✓ |
+| `""` | `...content type: ` | `...content type: missing` |
+| `"   "` | `...content type: ` | `...content type: missing` |
+| `";"` | `...content type: ` | `...content type: missing` |
+| `text/plain` | `...content type: text/plain` | ✓ |
+
+Go's `http.Header.Get` collapses absent and empty to `""`, so the distinction is
+only visible by probing the map: `textproto` stores an empty header as a present
+key with an empty slice. `contentTypeName` does that probe and both sites use it.
+
+This is the `||` vs `??` class (D701, D702, D754) reached through a map lookup
+instead of a pointer. It changes only the error text a user sees on a misbehaving
+server, which is why it needs a test rather than a measured stall.
+
+Test: `TestUnsupportedContentTypeMessageDistinguishesAnEmptyHeader`
