@@ -403,9 +403,9 @@ func TestDefaultModelPerProviderTracksCurrentModels(t *testing.T) {
 		"amazon-bedrock":                "us.anthropic.claude-opus-5-5",
 		"ant-ling":                      "Ling-3.1-flash",
 		"anthropic":                     "claude-opus-5-5",
-		"openai":                        "gpt-6.1-sol",
-		"azure":                         "gpt-6.1-sol",
-		"openai-codex":                  "gpt-6.1-sol",
+		"openai":                        "gpt-6.2-sol",
+		"azure":                         "gpt-6.2-sol",
+		"openai-codex":                  "gpt-6.2-sol",
 		"radius":                        "balanced",
 		"nvidia":                        "nvidia/nemotron-3.5-super-vl-120b-a12b",
 		"deepseek":                      "deepseek-v4-pro",
@@ -428,7 +428,7 @@ func TestDefaultModelPerProviderTracksCurrentModels(t *testing.T) {
 		"fireworks":                     "accounts/fireworks/models/kimi-k3",
 		"together":                      "moonshotai/Kimi-K3",
 		"baseten":                       "zai-org/GLM-5.3",
-		"opencode":                      "kimi-k2.7-code",
+		"opencode":                      "kimi-k3.1-pro",
 		"opencode-go":                   "kimi-k3.1-pro",
 		"kimi-coding":                   "kimi-for-coding",
 		"meta":                          "muse-spark-1.3",
@@ -708,5 +708,36 @@ func TestSplitProviderPrefixKeepsTheLongestRawProvider(t *testing.T) {
 	}
 	if provider, _, ok := splitProviderPrefix("p/b", tie); !ok || provider != " p " {
 		t.Fatalf("tie split = %q, %v", provider, ok)
+	}
+}
+
+// TestDefaultModelPerProviderMatchesTheReference pins D797. Four providers kept a
+// default the reference had already moved off: opencode still said kimi-k2.7-code
+// where the reference says kimi-k3.1-pro, and openai, azure and openai-codex still
+// said gpt-6.1-sol where it says gpt-6.2-sol. Both values of each pair are in
+// pier's catalog, so nothing failed: a new user of that provider simply started on
+// the older model, and only a stale default table said so (pi v1.8.0 a5b95c121,
+// core/model-resolver.ts).
+//
+// The table above is a hand-maintained mirror of DefaultModelPerProvider, so a
+// stale value there proves nothing; this test argues from the reference and from
+// the catalog the default has to resolve against.
+func TestDefaultModelPerProviderMatchesTheReference(t *testing.T) {
+	// The same commit moved the three OpenAI-shaped providers to gpt-6.2-sol.
+	want := map[string]string{
+		"opencode":     "kimi-k3.1-pro",
+		"openai":       "gpt-6.2-sol",
+		"azure":        "gpt-6.2-sol",
+		"openai-codex": "gpt-6.2-sol",
+	}
+	for provider, model := range want {
+		if got := DefaultModelPerProvider[provider]; got != model {
+			t.Fatalf("%s default = %q, want %q", provider, got, model)
+		}
+		// The default must exist in the generated catalog, or picking the provider
+		// would fail to resolve. Asking the catalog is the check, not a second literal.
+		if ai.GetBuiltinModel(provider, model) == nil {
+			t.Fatalf("%s default %q is not in the catalog", provider, model)
+		}
 	}
 }

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D796)
+# Deliberate divergences from pi (D1–D797)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16908,3 +16908,29 @@ null, so `yankPop` returns before touching the value. The test now expects the v
 to be untouched, and keeps its original point (the clamp does not panic).
 
 Test: `TestInputSetValueResetsEditHistory`
+
+### D797
+
+**The built-in model defaults track the reference's current catalog.**
+
+Four providers kept a default the reference had already moved off, because both are
+still in the catalog: nothing failed, a new user of that provider simply started on
+an older model (pi v1.8.0 `a5b95c121`, `core/model-resolver.ts`).
+
+| provider | reference | pier (before) |
+| --- | --- | --- |
+| `opencode` | `kimi-k3.1-pro` | **`kimi-k2.7-code`** |
+| `openai` | `gpt-6.2-sol` | **`gpt-6.1-sol`** |
+| `azure` | `gpt-6.2-sol` | **`gpt-6.1-sol`** |
+| `openai-codex` | `gpt-6.2-sol` | **`gpt-6.1-sol`** |
+
+Every other provider already matched: a comparison of all 42 defaults against the
+pinned source reports no divergence after this change.
+
+**The stale values were invisible to the existing test.**
+`TestDefaultModelPerProviderTracksCurrentModels` compares the table against a copy of
+itself, so a stale default and a stale expectation agree. The new test argues from
+the reference's value and asks the generated catalog whether the default resolves,
+which is a fact the table cannot supply.
+
+Test: `TestDefaultModelPerProviderMatchesTheReference`
