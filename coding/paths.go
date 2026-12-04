@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dat267/pier/ai"
+	"github.com/dat267/pier/internal/whatwgurl"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -180,7 +181,7 @@ func pathToFileURL(path string) string {
 	} else if !strings.HasPrefix(slashed, "/") {
 		slashed = "/" + slashed
 	}
-	return "file://" + (&url.URL{Path: slashed}).EscapedPath()
+	return whatwgurl.FileURL(slashed)
 }
 
 // PathToFileURL exposes pathToFileURL for callers outside this package that

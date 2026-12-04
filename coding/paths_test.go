@@ -339,3 +339,40 @@ func TestIsPathWithin(t *testing.T) {
 		t.Fatal("equal paths not recognized")
 	}
 }
+
+// pathToFileURL must reproduce Node's pathToFileURL, which runs the path through
+// the WHATWG URL parser: `~` is percent-encoded, dot segments resolve against
+// the root, and repeated slashes collapse. The port appended an escaped path to a
+// literal "file://", so a tool-path hyperlink and the MCP root URI disagreed
+// with the reference (D722).
+func TestPathToFileURLMatchesNodeUnix(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the Unix form")
+	}
+	cases := []struct{ path, want string }{
+		{"/a/b.png", "file:///a/b.png"},
+		{"/a b.png", "file:///a%20b.png"},
+		{"/a%b.png", "file:///a%25b.png"},
+		{"/a#b.png", "file:///a%23b.png"},
+		{"/a?b.png", "file:///a%3Fb.png"},
+		{"/\u00e9.png", "file:///%C3%A9.png"},
+		{"/a/b/", "file:///a/b/"},
+		{"/a/b/.", "file:///a/b"},
+		{"/", "file:///"},
+		// `~` is percent-encoded by node:url, never left literal.
+		{"/~", "file:///%7E"},
+		{"/~user/x.png", "file:///%7Euser/x.png"},
+		// Dot segments collapse against the filesystem root.
+		{"/a/b/../c.png", "file:///a/c.png"},
+		{"/a/./b", "file:///a/b"},
+		{"/a/../..", "file:///"},
+		// A repeated slash collapses.
+		{"/a//b", "file:///a/b"},
+		{"//x", "file:///x"},
+	}
+	for _, c := range cases {
+		if got := pathToFileURL(c.path); got != c.want {
+			t.Fatalf("pathToFileURL(%q) = %q, want %q", c.path, got, c.want)
+		}
+	}
+}

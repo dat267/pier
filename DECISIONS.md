@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D721)
+# Deliberate divergences from pi (D1–D722)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14285,3 +14285,29 @@ re-rooted under the `file://` authority, matching `node:url` for every probed
 input including the trailing-slash and trailing-dot cases.
 
 Test: `TestPathToFileURLMatchesNode`
+
+### D722
+
+**A `file://` URL is built by the shared `node:url` body, not by hand.**
+
+Reference: pi v1.7.0 (`fb0fe823`) uses Node's `pathToFileURL` at every site that
+renders a local path as a URL — `core/tools/render-utils.ts:18` (a tool-path
+hyperlink), `experimental/source-resolver.ts:54`, and `extensions/mcp/runtime.ts`
+(the MCP root URI). That function runs the path through the WHATWG URL parser.
+
+`coding/paths.go`'s `pathToFileURL` had its own body: on the drive and Unix arms it
+appended `url.URL{Path: p}.EscapedPath()` to a literal `"file://"`, so none of the
+parser's normalization happened. Both reachable callers were wrong for ordinary input:
+
+- `~` stayed literal, where Node writes `%7E` (Go's `EscapedPath` never escapes it).
+- Dot segments were never resolved, so a tool result at `/a/b/../c.png` linked to a
+  path that does not exist; Node links `file:///a/c.png`.
+- A repeated slash was kept, so `//x` gave `file:////x` instead of `file:///x`.
+
+`tui/terminalimage.go` had a second hand-written copy with the same defects, fixed in
+D721. Neither package may import the other, so the body now lives in
+`whatwgurl.FileURL` and both callers delegate to it; the Windows drive and UNC arms
+stay in `coding/paths.go` above it.
+
+Test: `TestPathToFileURLMatchesNodeUnix` (and D721's `TestPathToFileURLMatchesNode`
+keeps the `tui` caller pinned)

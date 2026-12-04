@@ -362,3 +362,31 @@ func parseIPv4Part(part string) (uint32, bool) {
 	}
 	return uint32(value), true
 }
+
+// FileURL renders an already-slashed absolute path as `node:url`'s
+// pathToFileURL would: percent-encoded with `~` escaped, then run through the
+// WHATWG path normalization so dot segments resolve against the root and
+// repeated slashes collapse. A trailing slash survives only when the input had
+// one (`/a/b/` keeps it, `/a/b/.` does not). Windows drive and UNC forms are the
+// caller's business; this is the non-Windows body shared by both callers.
+func FileURL(slashed string) string {
+	escaped := strings.ReplaceAll((&url.URL{Path: slashed}).EscapedPath(), "~", "%7E")
+	segments := make([]string, 0, 8)
+	for _, segment := range strings.Split(escaped, "/") {
+		if segment != "" {
+			segments = append(segments, segment)
+		}
+	}
+	joined := ResolvePath("/" + strings.Join(segments, "/"))
+	if !strings.HasPrefix(joined, "/") {
+		joined = "/" + joined
+	}
+	if strings.HasSuffix(slashed, "/") {
+		if !strings.HasSuffix(joined, "/") {
+			joined += "/"
+		}
+	} else if joined != "/" {
+		joined = strings.TrimSuffix(joined, "/")
+	}
+	return "file://" + joined
+}
