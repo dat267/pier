@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D785)
+# Deliberate divergences from pi (D1–D786)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16518,3 +16518,37 @@ Tests: `TestOpenedStoreSessionUsesTheCurrentProjectsDefaultDir`,
 `TestOpenedArbitraryDirStaysDerived`,
 `TestFormatResumeCommandResumesAnotherProjectsSessionByPath`,
 `TestFormatResumeCommandUsesTheIDInsideTheSessionDir`
+
+### D786
+
+**OpenRouter's `native_finish_reason` is read: it is recorded, and a lone `MALFORMED_RESPONSE` becomes a retry.**
+
+OpenRouter normalizes the upstream provider's finish reason into the OpenAI-style
+`finish_reason` and keeps the original in `native_finish_reason`. When it has no
+failure case for a reason it reports `finish_reason: "stop"`, so an upstream
+failure arrives as a clean stop and only the native member still names it. Gemini's
+transient `MALFORMED_RESPONSE` after streamed reasoning is the case that bites: the
+turn ended quietly with nothing but a thinking block. Pier read neither member
+(pi v1.8.0 `9b911b409`, `4bd98dd63`, `utils/openrouter-finish-reason.ts`).
+
+Measured on pier before the fix, one `reasoning` delta then
+`finish_reason: stop` with a native reason:
+
+| native reason | reference | pier (before) |
+| --- | --- | --- |
+| `MALFORMED_RESPONSE` | `error`, retried | **`stop`, silent** |
+| `MALFORMED_RESPONSE`, visible text present | `stop` | `stop` |
+| `SAFETY`, `OTHER`, `STOP`, `end_turn` | `stop` | `stop` |
+
+The native reason is now recorded as `RawStopReason` in the
+`stop.MALFORMED_RESPONSE` form used elsewhere, and an error message keeps its
+`finish_reason` prefix with the native reason appended — retry matching depends on
+that prefix.
+
+**Only `malformed_response` is flagged.** The alternative is an allowlist of clean
+stop reasons, which is OpenRouter's unpublished internal mapping: a missing entry
+there burns retries on a genuine refusal such as `SAFETY` or Gemini's `OTHER`, and
+it has to be maintained against a list nobody publishes. `4bd98dd63` removed that
+allowlist for exactly this reason, so the port never had it.
+
+Test: `TestStreamOpenAICompletionsOpenRouterNativeFinishReason`

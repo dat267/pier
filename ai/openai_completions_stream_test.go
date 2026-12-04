@@ -525,3 +525,83 @@ func TestStreamOpenAICompletionsKeepsAChunkWithAWrongTypedMember(t *testing.T) {
 		t.Fatalf("text = %q, want the delta from the chunk with the numeric model", text)
 	}
 }
+
+// TestStreamOpenAICompletionsOpenRouterNativeFinishReason pins D786. OpenRouter
+// reports Gemini's transient MALFORMED_RESPONSE as finish_reason "stop" once
+// reasoning has already streamed, keeping the real reason in
+// native_finish_reason. Pier ignored that member, so the turn ended quietly with
+// only a thinking block and nothing retried (pi v1.8.0 9b911b409 and 4bd98dd63,
+// utils/openrouter-finish-reason.ts).
+//
+// The retry is narrowed to malformed_response: other empty stops (SAFETY, OTHER,
+// insufficient_system_resource) are real refusals and must stay a plain stop, and
+// a plain stop is retried by nothing.
+func TestStreamOpenAICompletionsOpenRouterNativeFinishReason(t *testing.T) {
+	run := func(native string, reasoningOnly bool) *AssistantMessage {
+		t.Helper()
+		events := []string{
+			"data: {\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning\":\"think\"}}]}\n\n",
+			"data: {\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\",\"native_finish_reason\":\"" + native + "\"}]}\n\n",
+			"data: [DONE]\n\n",
+		}
+		if !reasoningOnly {
+			events[0] = "data: {\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"visible\"}}]}\n\n"
+		}
+		server := sseServer(t, events, nil)
+		defer server.Close()
+		model := testOpenAIModel()
+		model.BaseURL = server.URL + "/v1"
+		stream := StreamOpenAICompletions(model, NormalizeContext(Context{
+			Messages: []Message{&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1}},
+		}), &OpenAICompletionsOptions{APIKey: "k"})
+		for {
+			if _, ok := stream.Next(context.Background()); !ok {
+				break
+			}
+		}
+		message, err := stream.Result(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return message
+	}
+
+	// Reasoning only, no visible output: a retryable error, and the retry pattern
+	// recognises it.
+	for _, native := range []string{"MALFORMED_RESPONSE", "malformed_response"} {
+		message := run(native, true)
+		if message.StopReason != StopError {
+			t.Fatalf("%s: stop reason = %s, want error", native, message.StopReason)
+		}
+		if message.ErrorMessage == nil || *message.ErrorMessage != "OpenRouter returned an empty response (native_finish_reason: "+native+")" {
+			t.Fatalf("%s: error = %v", native, message.ErrorMessage)
+		}
+		if !IsRetryableAssistantError(message) {
+			t.Fatalf("%s: %q is not retryable", native, *message.ErrorMessage)
+		}
+		// The native reason is recorded for diagnostics.
+		if message.RawStopReason == nil || *message.RawStopReason != "stop."+native {
+			t.Fatalf("%s: raw stop reason = %v", native, message.RawStopReason)
+		}
+	}
+
+	// Other native reasons stay a quiet stop: they are real refusals, not failures.
+	for _, native := range []string{"SAFETY", "OTHER", "STOP", "end_turn"} {
+		message := run(native, true)
+		if message.StopReason != StopStop {
+			t.Fatalf("%s: stop reason = %s, want stop", native, message.StopReason)
+		}
+		if message.ErrorMessage != nil {
+			t.Fatalf("%s: error = %v, want none", native, message.ErrorMessage)
+		}
+		if message.RawStopReason == nil || *message.RawStopReason != "stop."+native {
+			t.Fatalf("%s: raw stop reason = %v", native, message.RawStopReason)
+		}
+	}
+
+	// Visible output means the turn was not empty, so nothing is flagged.
+	message := run("MALFORMED_RESPONSE", false)
+	if message.StopReason != StopStop {
+		t.Fatalf("visible output: stop reason = %s, want stop", message.StopReason)
+	}
+}

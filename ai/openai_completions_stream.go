@@ -128,6 +128,63 @@ func openAIStreamErrorMessage(raw json.RawMessage) string {
 	return message
 }
 
+// applyOpenRouterNativeFinishReason records a native finish reason that differs
+// from the mapped one: RawStopReason becomes "stop.MALFORMED_RESPONSE" (the
+// format openai-responses uses for "incomplete.max_output_tokens"), and an error
+// message gets the native reason appended rather than replaced, because retry
+// matching relies on the finish_reason prefix. The stop reason itself is
+// unchanged (pi v1.8.0 utils/openrouter-finish-reason.ts).
+func applyOpenRouterNativeFinishReason(message *AssistantMessage, finishReason string, nativeReason string) {
+	if nativeReason == finishReason {
+		return
+	}
+	raw := finishReason + "." + nativeReason
+	message.RawStopReason = &raw
+	if message.StopReason == StopError && message.ErrorMessage != nil {
+		appended := *message.ErrorMessage + " (native_finish_reason: " + nativeReason + ")"
+		message.ErrorMessage = &appended
+	}
+}
+
+// flagOpenRouterEmptyStop turns an OpenRouter `stop` with a native
+// MALFORMED_RESPONSE and no visible output into a retryable error.
+//
+// OpenRouter reports Gemini's transient MALFORMED_RESPONSE as finish_reason
+// "stop" once reasoning has streamed, which would otherwise end the turn
+// silently with only a thinking block. Only malformed_response is flagged: the
+// retry list of clean stops is OpenRouter's unpublished mapping, and a missing
+// clean reason would burn retries on a real refusal such as SAFETY, while
+// matching the one failure reason keeps the fix without that copy. Other empty
+// stops stay `stop` with RawStopReason recorded (pi v1.8.0 4bd98dd63).
+//
+// The message matches the retry pattern for OpenRouter's own "Provider returned
+// an empty response".
+func flagOpenRouterEmptyStop(message *AssistantMessage, nativeReason string) {
+	if message.StopReason != StopStop || !strings.EqualFold(nativeReason, "malformed_response") {
+		return
+	}
+	hasVisibleOutput := false
+	for _, block := range message.Content {
+		switch typed := block.(type) {
+		case ToolCall:
+			hasVisibleOutput = true
+		case TextContent:
+			if strings.TrimSpace(typed.Text) != "" {
+				hasVisibleOutput = true
+			}
+		}
+		if hasVisibleOutput {
+			break
+		}
+	}
+	if hasVisibleOutput {
+		return
+	}
+	errMsg := "OpenRouter returned an empty response (native_finish_reason: " + nativeReason + ")"
+	message.StopReason = StopError
+	message.ErrorMessage = &errMsg
+}
+
 // openaiChunk is the parsed ChatCompletionChunk subset pi consumes.
 type openaiChunk struct {
 	// ID is nil when the chunk has no id member.
@@ -136,8 +193,12 @@ type openaiChunk struct {
 	Usage   json.RawMessage `json:"usage,omitempty"`
 	Error   json.RawMessage `json:"error,omitempty"`
 	Choices []struct {
-		FinishReason string           `json:"finish_reason"`
-		Delta        openaiChunkDelta `json:"delta"`
+		FinishReason string `json:"finish_reason"`
+		// NativeFinishReason is OpenRouter's `native_finish_reason`: the upstream
+		// provider's own reason, which OpenRouter normalizes into FinishReason and
+		// will otherwise lose (pi v1.8.0 utils/openrouter-finish-reason.ts).
+		NativeFinishReason string           `json:"native_finish_reason"`
+		Delta              openaiChunkDelta `json:"delta"`
 		// Fallback usage on the choice (e.g. Moonshot).
 		Usage json.RawMessage `json:"usage,omitempty"`
 	} `json:"choices"`
@@ -396,6 +457,10 @@ func StreamOpenAICompletions(model *Model, context TranscriptContext, options *O
 		var textBuffer *strings.Builder
 		var thinkingBuffer *strings.Builder
 		hasFinishReason := false
+		// nativeFinishReason carries OpenRouter's last non-empty
+		// native_finish_reason across chunks; it usually arrives on the same chunk
+		// as finish_reason but need not (pi v1.8.0 openai-completions.ts:486).
+		var nativeFinishReason string
 		toolCallBlocksByIndex := map[int]*openaiStreamingToolCall{}
 		toolCallBlocksByID := map[string]*openaiStreamingToolCall{}
 		toolCallBlocksByContentIndex := map[int]*openaiStreamingToolCall{}
@@ -576,6 +641,9 @@ func StreamOpenAICompletions(model *Model, context TranscriptContext, options *O
 				output.Usage = ParseChunkUsage(choice.Usage, model)
 			}
 
+			if native := choice.NativeFinishReason; native != "" {
+				nativeFinishReason = native
+			}
 			if choice.FinishReason != "" && choice.FinishReason != "null" {
 				raw := choice.FinishReason
 				output.RawStopReason = &raw
@@ -586,6 +654,9 @@ func StreamOpenAICompletions(model *Model, context TranscriptContext, options *O
 				output.StopReason = mapped
 				if errMsg != "" {
 					output.ErrorMessage = &errMsg
+				}
+				if native := choice.NativeFinishReason; native != "" {
+					applyOpenRouterNativeFinishReason(output, raw, native)
 				}
 				hasFinishReason = true
 			}
@@ -721,6 +792,13 @@ func StreamOpenAICompletions(model *Model, context TranscriptContext, options *O
 			} else {
 				output.StopReason = StopStop
 			}
+		}
+		// OpenRouter's native reason can turn an empty `stop` into a retryable
+		// error; it runs after the finish-reason fallback so it sees the final
+		// StopReason, and before the error branch so the error is raised here
+		// (pi v1.8.0 openai-completions.ts:616-617).
+		if nativeFinishReason != "" {
+			flagOpenRouterEmptyStop(output, nativeFinishReason)
 		}
 		if output.StopReason == StopError {
 			msg := "Provider returned an error stop reason"
