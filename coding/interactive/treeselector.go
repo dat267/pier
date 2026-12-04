@@ -949,7 +949,14 @@ func (t *TreeList) Render(width int) []string {
 		}
 		labelTimestamp := ""
 		if t.showLabelTimestamps && flatNode.Node.HasLabel && flatNode.Node.LabelTimestamp != "" {
-			labelTimestamp = theme.Fg("muted", t.formatLabelTimestamp(flatNode.Node.LabelTimestamp)+" ")
+			// Only pad a stamp that actually rendered. The reference always
+			// interpolates its formatted stamp, so its own padded text is never
+			// empty, but a stamp this port cannot parse (an ISO expanded year, a
+			// hand-edited value) formats to "", and appending " " to that put a
+			// one-column blank between the label and the entry text (D697).
+			if formatted := t.formatLabelTimestamp(flatNode.Node.LabelTimestamp); formatted != "" {
+				labelTimestamp = theme.Fg("muted", formatted+" ")
+			}
 		}
 		content := t.getEntryDisplayText(flatNode, isSelected)
 		prefixPart := theme.Fg("dim", prefix) + foldMarker + pathMarker

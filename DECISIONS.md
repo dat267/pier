@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D696)
+# Deliberate divergences from pi (D1–D697)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13478,3 +13478,25 @@ sort as if undated. The renderer now emits the sign and six-digit form for a
 year outside the four-digit range, and keeps the plain layout inside it.
 
 Test: `TestCoercedTimestampUsesISOExpandedYears`
+
+### D697
+
+**A label stamp that does not format adds no blank column.**
+
+Reference: pi v1.7.0 (`fb0fe823`),
+`modes/interactive/components/tree-selector.ts:749-753` renders a labeled row's
+timestamp as `theme.fg("muted", \`${this.formatLabelTimestamp(stamp)} \`)`,
+gated on the label and its stamp being present. Its formatter always returns
+text: a stamp `new Date(...)` cannot read yields `aN/NaN/NaN NaN:NaN`, which
+still occupies columns.
+
+Pier parses the stamp with Go's RFC 3339 layouts and answers `""` when neither
+accepts it, so the port shows nothing instead of that placeholder — which is the
+better line. But the caller appended `" "` to the formatted value
+unconditionally, so an unformatted stamp still left a one-column muted blank
+between the label and the entry text, shifting every following character right.
+The pad is now applied only when a stamp actually formatted. An ISO 8601
+expanded year (`10000-01-01T00:00:00.000Z`, valid to `new Date`, rejected by
+Go's parser) and a hand-edited stamp both reach it.
+
+Test: `TestTreeLabelTimestampAddsNoBlankWhenTheStampDoesNotFormat`

@@ -743,3 +743,46 @@ func TestTreeLabelTimestampMatchesISOString(t *testing.T) {
 		t.Fatalf("timestamp = %q, want the toISOString form %q", stamp, want)
 	}
 }
+
+// Reference: pi v1.7.0 (fb0fe823),
+// modes/interactive/components/tree-selector.ts:749-753 renders the label's
+// timestamp only as `theme.fg("muted", `${this.formatLabelTimestamp(...)} `)`.
+// A stamp Go cannot parse yields "", and D697: appending " " to that still put a
+// one-column blank between the label and the entry text, shifting every
+// following character right. The reference never emits that column alone, and
+// D697 records the difference in what an unparseable stamp shows at all.
+func TestTreeLabelTimestampAddsNoBlankWhenTheStampDoesNotFormat(t *testing.T) {
+	tree := []*coding.SessionTreeNode{{
+		Entry: coding.SessionEntry{ID: "e1", Type: "message", Timestamp: "2026-01-01T00:00:00.000Z"},
+	}}
+	SetCustomThemesDir(t.TempDir())
+	SetRegisteredThemes(nil)
+	SetTrueColorSupport(true)
+	SetStyleColorsEnabled(true)
+	InitTheme("dark", false)
+	list := NewTreeList(tree, nil, 10, nil, FilterDefault)
+	list.showLabelTimestamps = true
+	list.SetNow(func() time.Time { return time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC) })
+	label := "my label"
+	// An ISO 8601 expanded year: valid to new Date(...), rejected by Go's parser,
+	// so formatLabelTimestamp answers "".
+	list.UpdateNodeLabel("e1", &label, "10000-01-01T00:00:00.000Z")
+
+	if got := list.formatLabelTimestamp("10000-01-01T00:00:00.000Z"); got != "" {
+		t.Fatalf("formatLabelTimestamp = %q, want an empty stamp for this test", got)
+	}
+	lines := list.Render(80)
+	if len(lines) == 0 {
+		t.Fatal("no rows rendered")
+	}
+	// The label block itself ends with its own space ("[my label] "). A stray
+	// timestamp column would put a second one right after it, so the plain text
+	// must not contain "[my label]  ".
+	plain := coding.StripAnsi(lines[0])
+	if strings.Contains(plain, "[my label]  ") {
+		t.Fatalf("row has a blank where the timestamp would go: %q", plain)
+	}
+	if !strings.Contains(plain, "[my label] ") {
+		t.Fatalf("row lost the label block: %q", plain)
+	}
+}
