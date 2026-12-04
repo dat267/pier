@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D781)
+# Deliberate divergences from pi (D1–D782)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16386,3 +16386,37 @@ and replayed to the provider.
 
 Tests: `TestParseOpenAIReasoningDetailNormalizesSignatureOnly`,
 `TestAppendOpenAIReasoningDetailPreservesKeyOrder`
+
+### D782
+
+**Every Gemini finish reason maps to an outcome, and a transient `MALFORMED_RESPONSE` is retried.**
+
+Two halves of one upstream fix (#12622, pi v1.8.0 `db5ee1b18`).
+
+**The switch was short five members.** `MapGoogleStopReason` listed the SDK's
+error reasons but omitted `MISSING_THOUGHT_SIGNATURE`, `MALFORMED_RESPONSE`,
+`ESCALATION`, `PUP_LIMITED_DISABLED` and `MODEL_ARMOR`, so the `default` arm
+returned `Unhandled stop reason: <reason>` as an **error**, aborting the stream
+where the reference records `RawStopReason` and continues with `error`:
+
+| reason | reference | port (before) |
+| --- | --- | --- |
+| `MALFORMED_RESPONSE` | `error`, raw reason kept | **`Unhandled stop reason`** |
+| `SAFETY` | `error` | `error` |
+
+These five predate v1.8.0 — they were already in the v1.7.0 enum, so this is a
+gap the port carried, not a regression of the bump.
+
+**Then the retry.** The adapters render the stop as
+`Provider stopped with: MALFORMED_RESPONSE`, which matched no retryable pattern,
+so a transient malformed response failed instead of being retried as OpenRouter's
+is. `retryableProviderErrorPattern` now carries
+`provider stopped with: malformed_response`.
+
+The pattern is deliberately narrow. `MALFORMED_FUNCTION_CALL` is the model
+misusing a tool, not a transient failure, and upstream keeps it non-retryable —
+so a bare `malformed` would start retrying a deterministic error. Both the
+retryable and the non-retryable reasons are pinned.
+
+Tests: `TestMapGoogleStopReasonAndToolChoice`,
+`TestRetryableGoogleMalformedResponse`

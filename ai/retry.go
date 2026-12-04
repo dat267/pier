@@ -584,6 +584,11 @@ var retryableProviderErrorPattern = buildProviderErrorPattern([]string{
 	`stream ended before a terminal response event`, `http2 request did not get a response`,
 	// OpenRouter/Mistral `finish_reason: "error"` and OpenRouter wrappers (retry.ts, v1.6.1).
 	`provider finish_reason: error`, `provider stopped with: error`,
+	// Gemini's transient MALFORMED_RESPONSE stop on the native google-generative-ai
+	// and google-vertex adapters (#12622, pi v1.8.0 db5ee1b18). Deliberately not a
+	// bare "malformed": MALFORMED_FUNCTION_CALL is the model misusing a tool and
+	// must stay non-retryable.
+	`provider stopped with: malformed_response`,
 	`returned an empty response`, `stopped before completing the response`,
 	// Gateway mid-stream failures relayed as SSE `event: error` frames (#12227).
 	`ended the response before it was complete`, `connection to the provider was reset`,

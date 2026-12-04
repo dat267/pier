@@ -678,7 +678,12 @@ func MapGoogleStopReason(reason string) (StopReason, error) {
 		return StopLength, nil
 	case "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "SAFETY", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT",
 		"IMAGE_RECITATION", "IMAGE_OTHER", "RECITATION", "FINISH_REASON_UNSPECIFIED", "OTHER", "LANGUAGE",
-		"MALFORMED_FUNCTION_CALL", "UNEXPECTED_TOOL_CALL", "TOO_MANY_TOOL_CALLS", "NO_IMAGE":
+		"MALFORMED_FUNCTION_CALL", "UNEXPECTED_TOOL_CALL", "TOO_MANY_TOOL_CALLS", "NO_IMAGE",
+		// The rest of the SDK's error enum. Missing these made pier report
+		// "Unhandled stop reason" and abort the stream, where the reference records
+		// the raw reason and continues with StopError (#12622, pi v1.8.0 db5ee1b18).
+		"MISSING_THOUGHT_SIGNATURE", "MALFORMED_RESPONSE", "ESCALATION",
+		"PUP_LIMITED_DISABLED", "MODEL_ARMOR":
 		return StopError, nil
 	default:
 		// Upstream's switch is exhaustive over the SDK enum and throws for

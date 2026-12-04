@@ -197,6 +197,26 @@ func TestRetryableStatusCodesMatchOnlyStandaloneNumbers(t *testing.T) {
 	}
 }
 
+// TestRetryableGoogleMalformedResponse pins D782. The native Google adapters map
+// FinishReason.MALFORMED_RESPONSE to `Provider stopped with: MALFORMED_RESPONSE`,
+// which matched no retryable pattern, so a transient malformed response was never
+// retried (#12622, pi v1.8.0 db5ee1b18). MALFORMED_FUNCTION_CALL stays
+// non-retryable: it is the model misusing a tool, not a transient failure.
+func TestRetryableGoogleMalformedResponse(t *testing.T) {
+	if !IsRetryableAssistantError(errorAssistant("Provider stopped with: MALFORMED_RESPONSE")) {
+		t.Fatal("a transient MALFORMED_RESPONSE stop should be retried")
+	}
+	for _, message := range []string{
+		"Provider stopped with: MALFORMED_FUNCTION_CALL",
+		"Provider stopped with: SAFETY",
+		"Provider stopped with: MISSING_THOUGHT_SIGNATURE",
+	} {
+		if IsRetryableAssistantError(errorAssistant(message)) {
+			t.Fatalf("%q must not be retryable", message)
+		}
+	}
+}
+
 // TestRetryableBedrockThrottling pins D780. Bedrock reports both token and request
 // throttles as `ThrottlingException`, rendered by FormatBedrockError with a
 // "Throttling error:" prefix. `too many requests` already matched the request

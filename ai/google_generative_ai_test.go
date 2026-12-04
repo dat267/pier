@@ -258,7 +258,18 @@ func TestMapGoogleStopReasonAndToolChoice(t *testing.T) {
 	if mapped("STOP") != StopStop || mapped("MAX_TOKENS") != StopLength {
 		t.Fatal("basic mapping")
 	}
-	for _, safety := range []string{"SAFETY", "RECITATION", "MALFORMED_FUNCTION_CALL", "NO_IMAGE"} {
+	// D782: the full SDK error enum. `MISSING_THOUGHT_SIGNATURE`, `MALFORMED_RESPONSE`,
+	// `ESCALATION`, `PUP_LIMITED_DISABLED` and `MODEL_ARMOR` were missing from the
+	// switch, so pier returned "Unhandled stop reason" and aborted the stream where
+	// the reference records the reason and reports StopError (#12622).
+	for _, safety := range []string{
+		"SAFETY", "RECITATION", "MALFORMED_FUNCTION_CALL", "NO_IMAGE",
+		"MISSING_THOUGHT_SIGNATURE", "MALFORMED_RESPONSE", "ESCALATION",
+		"PUP_LIMITED_DISABLED", "MODEL_ARMOR",
+		"BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT",
+		"IMAGE_RECITATION", "IMAGE_OTHER", "FINISH_REASON_UNSPECIFIED", "OTHER", "LANGUAGE",
+		"UNEXPECTED_TOOL_CALL", "TOO_MANY_TOOL_CALLS",
+	} {
 		if mapped(safety) != StopError {
 			t.Fatalf("%s should map to error", safety)
 		}
