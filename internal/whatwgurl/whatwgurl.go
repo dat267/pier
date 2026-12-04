@@ -78,13 +78,17 @@ func normalizePort(port string) (string, bool) {
 	return trimmed, true
 }
 
-// defaultPort is the port the parser drops from an origin for scheme.
+// defaultPort is the port the parser drops from an origin for scheme. Every
+// WHATWG *special* scheme has one (D766): http and ws are 80, https and wss are
+// 443, and ftp is 21. A non-special scheme (gopher, foo) keeps its port.
 func defaultPort(scheme string) string {
 	switch scheme {
-	case "http":
+	case "http", "ws":
 		return "80"
-	case "https":
+	case "https", "wss":
 		return "443"
+	case "ftp":
+		return "21"
 	}
 	return ""
 }

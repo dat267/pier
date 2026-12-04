@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D764)
+# Deliberate divergences from pi (D1–D766)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15795,3 +15795,73 @@ unfollowed, exactly as D324 records, and D324's row in
 `TestBuildAuthorizationServerDiscoveryUrlsNormalizesDotSegments` still pins it.
 
 Test: `TestBuildAuthorizationServerDiscoveryUrlsSerializesLikeWHATWG`
+
+### D765
+
+**The authorization-server fallback URL is the WHATWG serialization of the server's origin.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `oauth/discovery.ts:184`:
+
+```ts
+const authorizationServerUrl = resourceMetadata?.authorization_servers?.[0] ?? String(new URL("/", serverUrl));
+```
+
+`new URL("/", serverUrl)` is WHATWG parsing: the host is lowercased, the scheme's
+default port is dropped, the path becomes `/`, and the query and fragment are
+cleared. The result is not a display string — it is stored as
+`OAuthServerInfo.authorizationServerUrl` and passed to
+`discoverAuthorizationServerMetadata`, whose candidates are the actual discovery
+requests (D764).
+
+The port copied the parsed URL and set `Path = "/"`, which kept the input's host
+spelling and its explicit default port:
+
+| server URL | reference | port (before) |
+| --- | --- | --- |
+| `HTTPS://MCP.EXAMPLE/MCP` | `https://mcp.example/` | `https://MCP.EXAMPLE/` |
+| `https://mcp.example:443/mcp` | `https://mcp.example/` | `https://mcp.example:443/` |
+| `http://mcp.example:80/mcp` | `http://mcp.example/` | `http://mcp.example:80/` |
+
+The fallback now goes through `whatwgSerialize`. That helper and
+`whatwgurl.Serialize`/`Origin` each carried their own http-and-https-only port
+list, which is D766.
+
+Test: `TestDiscoverOAuthServerInfoSerializesTheOriginFallback`
+
+### D766
+
+**Every WHATWG *special* scheme drops its default port, not only http and https.**
+
+Reference: WHATWG URL, "special schemes"; observed through Node's `new URL`:
+
+```js
+new URL("wss://h:443/a").href   // "wss://h/a"
+new URL("ws://h:80/a").href     // "ws://h/a"
+new URL("ftp://h:21/a").href    // "ftp://h/a"
+new URL("gopher://h:21/a").href // "gopher://h:21/a"
+```
+
+The special schemes and their default ports are http 80, https 443, ws 80, wss
+443 and ftp 21. `gopher`, `foo` and any other non-special scheme keep the port as
+written, because their authority is opaque.
+
+Three copies of a two-entry list existed, and all three were wrong in the same
+way: `internal/whatwgurl/whatwgurl.go` `defaultPort` (used by `Origin` and
+`Serialize`), and `mcp/oauth/url.go` `whatwgSerialize`. So
+
+- `whatwgurl.Serialize("wss://h:443/a")` kept `:443`,
+- `Origin("ws://h:80/a")` kept `:80`, and
+- a `resource_metadata` of `Bearer resource_metadata="wss://h:443/m"` kept the
+  port where the reference serializes `wss://h/m`.
+
+All three now carry the full special-scheme table. A differential run of 21 URLs
+through the origin-fallback path (`parseWHATWGURL` + `whatwgSerialize`) against
+Node is **0 diffs after, 3 diffs before**. `mcp/oauth.whatwgSerialize` was not
+switched to `whatwgurl.Serialize`, because the two differ deliberately elsewhere:
+`whatwgSerialize` keeps an IPv6 host unbracketed (its callers compare components)
+and does not resolve dot segments (D763's scan owns that separately), so only the
+port table was aligned.
+
+Tests: `TestDefaultPortCoversEverySpecialScheme`,
+`TestOriginDropsASpecialSchemesDefaultPort`,
+`TestWwwAuthenticateDropsASpecialSchemesDefaultPort`

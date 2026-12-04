@@ -76,3 +76,52 @@ func TestResolvePathMatchesTheURLParser(t *testing.T) {
 		}
 	}
 }
+
+// TestDefaultPortCoversEverySpecialScheme pins D766. WHATWG's URL parser drops
+// the default port of every *special* scheme, not just http and https: ws is 80,
+// wss is 443 and ftp is 21. Node's `new URL("wss://h:443/a")` serializes as
+// `wss://h/a`, and ftp, ws and wss serialize their default port away while every
+// non-special scheme (`gopher`, `foo`) keeps what was written.
+func TestDefaultPortCoversEverySpecialScheme(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"http://h:80/a", "http://h/a"},
+		{"https://h:443/a", "https://h/a"},
+		{"ws://h:80/a", "ws://h/a"},
+		{"wss://h:443/a", "wss://h/a"},
+		{"ftp://h:21/a", "ftp://h/a"},
+		// A non-default port on a special scheme survives.
+		{"ws://h:443/a", "ws://h:443/a"},
+		{"wss://h:80/a", "wss://h:80/a"},
+		{"ftp://h:80/a", "ftp://h:80/a"},
+		// A non-special scheme keeps its port.
+		{"gopher://h:21/a", "gopher://h:21/a"},
+		{"foo://h:80/a", "foo://h:80/a"},
+	} {
+		u, err := url.Parse(tc.in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := Serialize(u); got != tc.want {
+			t.Errorf("Serialize(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+// TestOriginDropsASpecialSchemesDefaultPort pins D766 for Origin.
+func TestOriginDropsASpecialSchemesDefaultPort(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"ws://h:80/a", "ws://h"},
+		{"wss://H:443/a", "wss://h"},
+		{"ftp://h:21/a", "ftp://h"},
+		{"ws://h:443/a", "ws://h:443"},
+		{"gopher://h:21/a", "gopher://h:21"},
+	} {
+		u, err := url.Parse(tc.in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := Origin(u); got != tc.want {
+			t.Errorf("Origin(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package oauth
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -175,6 +176,70 @@ func TestBuildAuthorizationServerDiscoveryUrlsSerializesLikeWHATWG(t *testing.T)
 			if got[i] != testCase.want[i] {
 				t.Errorf("%q: urls[%d] = %q, want %q", testCase.issuer, i, got[i], testCase.want[i])
 			}
+		}
+	}
+}
+
+// TestDiscoverOAuthServerInfoSerializesTheOriginFallback pins D765.
+// discovery.ts:190 falls back to `String(new URL("/", serverUrl))`, which is the
+// WHATWG serialization: the host is lowercased, the scheme's default port is
+// dropped, and the path becomes "/". The port copied the parsed URL and set
+// Path = "/", keeping the input's host spelling and its explicit default port —
+// yet this string is both the authorization server URL stored in
+// OAuthServerInfo and the base the discovery request is built from.
+func TestDiscoverOAuthServerInfoSerializesTheOriginFallback(t *testing.T) {
+	cases := []struct {
+		serverURL string
+		want      string
+	}{
+		{"https://mcp.example/mcp", "https://mcp.example/"},
+		// `new URL` lowercases the host while parsing.
+		{"HTTPS://MCP.EXAMPLE/MCP", "https://mcp.example/"},
+		// The scheme's default port is dropped.
+		{"https://mcp.example:443/mcp", "https://mcp.example/"},
+		{"http://mcp.example:80/mcp", "http://mcp.example/"},
+		// A non-default port survives, and so does userinfo.
+		{"https://mcp.example:8443/mcp", "https://mcp.example:8443/"},
+		{"https://user:pw@mcp.example/mcp", "https://user:pw@mcp.example/"},
+		// Query and fragment are dropped.
+		{"https://mcp.example/mcp?q=1#f", "https://mcp.example/"},
+	}
+	for _, testCase := range cases {
+		fetch := func(_ context.Context, _ *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusNotFound, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
+		info, err := DiscoverOAuthServerInfo(context.Background(), testCase.serverURL, DiscoveryOptions{Fetch: fetch})
+		if err != nil {
+			t.Errorf("%q: err = %v", testCase.serverURL, err)
+			continue
+		}
+		if info.AuthorizationServerURL != testCase.want {
+			t.Errorf("%q: AuthorizationServerURL = %q, want %q", testCase.serverURL, info.AuthorizationServerURL, testCase.want)
+		}
+	}
+}
+
+// TestWwwAuthenticateDropsASpecialSchemesDefaultPort pins D766 at the
+// whatwgSerialize call site. `new URL(value).href` drops the default port of
+// every WHATWG special scheme, so a resource_metadata URL on ws:80 or ftp:21
+// serializes without its port.
+func TestWwwAuthenticateDropsASpecialSchemesDefaultPort(t *testing.T) {
+	for _, tc := range []struct{ header, want string }{
+		{`Bearer resource_metadata="wss://h:443/m"`, "wss://h/m"},
+		{`Bearer resource_metadata="ws://h:80/m"`, "ws://h/m"},
+		{`Bearer resource_metadata="ftp://h:21/m"`, "ftp://h/m"},
+		{`Bearer resource_metadata="https://h:443/m"`, "https://h/m"},
+		// A non-default port and a non-special scheme both survive.
+		{`Bearer resource_metadata="wss://h:80/m"`, "wss://h:80/m"},
+		{`Bearer resource_metadata="gopher://h:21/m"`, "gopher://h:21/m"},
+	} {
+		challenge := ParseWwwAuthenticate(tc.header)
+		if challenge.ResourceMetadataURL == nil {
+			t.Errorf("%q: ResourceMetadataURL is nil", tc.header)
+			continue
+		}
+		if got := *challenge.ResourceMetadataURL; got != tc.want {
+			t.Errorf("%q: ResourceMetadataURL = %q, want %q", tc.header, got, tc.want)
 		}
 	}
 }

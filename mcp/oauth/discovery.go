@@ -410,13 +410,19 @@ func DiscoverOAuthServerInfo(ctx context.Context, serverURL string, options Disc
 		if err != nil {
 			return nil, err
 		}
+		// discovery.ts:190 falls back to `String(new URL("/", serverUrl))`, the
+		// WHATWG serialization: the host lowercased, the default port dropped and
+		// the path "/". This string is both the stored authorization server URL
+		// and the base every candidate is built from, so it takes the full
+		// serialization rather than the input spelling (D765).
 		root := *parsed
 		root.Path = "/"
+		root.RawPath = ""
 		root.RawQuery = ""
 		root.ForceQuery = false
 		root.Fragment = ""
 		root.RawFragment = ""
-		authorizationServerURL = root.String()
+		authorizationServerURL = whatwgSerialize(&root)
 	}
 	metadata, err := DiscoverAuthorizationServerMetadata(ctx, authorizationServerURL, DiscoveryOptions{
 		Fetch:                fetch,

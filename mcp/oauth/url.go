@@ -56,9 +56,22 @@ func whatwgSerialize(value *url.URL) string {
 		return ""
 	}
 	serialized := *lowercaseHost(value)
-	if scheme := strings.ToLower(serialized.Scheme); (scheme == "http" && serialized.Port() == "80") ||
-		(scheme == "https" && serialized.Port() == "443") {
-		serialized.Host = serialized.Hostname()
+	// Every WHATWG *special* scheme drops its default port, not just http and
+	// https (D766): ws is 80, wss is 443 and ftp is 21. A non-special scheme
+	// keeps the port it was given.
+	switch scheme := strings.ToLower(serialized.Scheme); scheme {
+	case "http", "ws":
+		if serialized.Port() == "80" {
+			serialized.Host = serialized.Hostname()
+		}
+	case "https", "wss":
+		if serialized.Port() == "443" {
+			serialized.Host = serialized.Hostname()
+		}
+	case "ftp":
+		if serialized.Port() == "21" {
+			serialized.Host = serialized.Hostname()
+		}
 	}
 	if serialized.Path == "" && serialized.RawPath == "" {
 		serialized.Path = "/"
