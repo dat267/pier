@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D742)
+# Deliberate divergences from pi (D1–D743)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14947,3 +14947,42 @@ exhaustive rather than sampled:
 Tests: `TestAnsiToHTMLRejectsANonASCIISafeScheme`,
 `TestNormalizeWindowsShellPathRejectsANonASCIIDriveLetter`,
 `TestProviderErrorPatternsFoldASCIIOnly`
+
+### D743
+
+**A reference `\s` means JavaScript's whitespace set, not Go's.**
+
+JavaScript's `\s` is the full Unicode space set (TAB, LF, VT, FF, CR, space,
+NBSP, U+1680, U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF).
+Go's `\s` in RE2 is ASCII only: `[\t\n\f\r ]`. Four patterns were copied from the
+reference verbatim and kept Go's meaning.
+
+| reference | pattern | observable |
+| --- | --- | --- |
+| `utils/changelog.ts:15` | `INLINE_MARKDOWN_LINK_RE` | `[doc](\u00a0foo.go)` was rewritten into a GitHub URL carrying `%C2%A0`; the reference leaves the line untouched |
+| `utils/changelog.ts:136` | `/##\s+\[?(\d+)\.(\d+)\.(\d+)\]?/` | `## \u00a01.2.3` produced **no entry at all**; the reference parses it |
+| `modes/interactive/interactive-mode.ts:986` | `/##\s+\[?(\d+\.\d+\.\d+)\]?/` | the collapsed "Updated to v…" notice fell back to the running version instead of the release in the changelog |
+| `core/export-html/index.ts:52` | `/^rgb\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/` | `rgb\u00a0(1, 2, 3)` was not recognized as a colour and went unadjusted |
+| `packages/ai/src/utils/retry.ts:4` | `new RegExp(patterns.join("|"), "i")` | `{"code"\u00a0:\u00a01308}` and `"type"\u00a0:\u00a0"api_error"` matched neither the non-retryable nor the retryable pattern |
+
+Every pattern now interpolates `ai.JSWhitespaceClass`, the helper the tree
+already uses for `String.split(/\s+/)` and the pattern translations.
+`buildProviderErrorPattern` gained a `\s` case beside its existing `.`
+translation, since it escapes other backslash pairs verbatim.
+
+The `## \u00a0…` row is worth stressing: the caller's `strings.HasPrefix(line,
+"## ")` test does **not** mask it, because that prefix consumes only the ASCII
+space and leaves the NBSP for the pattern. I checked that rather than assuming
+it, and the probe showed `entries=0` against the reference's 1.
+
+Verified exhaustive rather than sampled: every rune U+0000–U+3FFF in three
+positions of the changelog version and inline-link shapes (**98,304 cases, 0
+divergences**), in five positions of the rgb shape (**61,440 cases, 0
+divergences**), and in the retry sources' `\s` positions, each compared against
+the real pattern in node.
+
+Tests: `TestNormalizeChangelogLinksRejectsAUnicodeSpacedTarget`,
+`TestParseChangelogAcceptsUnicodeSpaceAfterTheHeaderMarker`,
+`TestChangelogLatestVersionAcceptsUnicodeSpace`,
+`TestAdjustBrightnessAcceptsUnicodeSpacesInAnRGBColor`,
+`TestProviderErrorPatternsUseJavaScriptWhitespace`

@@ -447,3 +447,20 @@ func TestProviderErrorPatternsFoldASCIIOnly(t *testing.T) {
 		t.Fatal("OVERLOADED should still be retryable")
 	}
 }
+
+// D743 continues: utils/retry.ts:4 builds its patterns with
+// `new RegExp(..., "i")`, and the Zhipu 1308 and Anthropic api_error sources use
+// `\s`. JavaScript's `\s` includes the Unicode spaces; Go's is ASCII only, so a
+// relayed body with a NO-BREAK SPACE around the colon matched neither pattern.
+func TestProviderErrorPatternsUseJavaScriptWhitespace(t *testing.T) {
+	if !nonRetryableProviderLimitErrorPattern.MatchString("{\"code\"\u00a0:\u00a01308}") {
+		t.Fatal("a NO-BREAK SPACE around the Zhipu 1308 code should still match")
+	}
+	if !retryableProviderErrorPattern.MatchString("\"type\"\u00a0:\u00a0\"api_error\"") {
+		t.Fatal("a NO-BREAK SPACE around api_error should still be retryable")
+	}
+	// An ASCII-only class member must not have been widened: `[^0-9]` stays.
+	if !nonRetryableProviderLimitErrorPattern.MatchString(`{"code":1308}`) {
+		t.Fatal("the plain form should still match")
+	}
+}

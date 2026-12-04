@@ -432,6 +432,12 @@ func buildProviderErrorPattern(patterns []string) *regexp.Regexp {
 			char := pattern[position]
 			switch {
 			case char == '\\' && position+1 < len(pattern):
+				if pattern[position+1] == 's' {
+					// JavaScript's `\s`, not RE2's ASCII-only one (D743).
+					builder.WriteString(`[` + JSWhitespaceClass + `]`)
+					position++
+					continue
+				}
 				builder.WriteByte(char)
 				position++
 				builder.WriteByte(pattern[position])

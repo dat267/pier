@@ -356,3 +356,44 @@ func TestGetNewChangelogEntriesTrimsLikeJavaScript(t *testing.T) {
 		}
 	}
 }
+
+// D743: utils/changelog.ts:15 INLINE_MARKDOWN_LINK_RE is
+// /(!?\[[^\]\n]+\]\()([^\s)]+)((?:\s+[^)]*)?\))/g and JavaScript's `\s` includes
+// NO-BREAK SPACE, U+FEFF and the other Unicode spaces. Go's `\s` is ASCII only,
+// so the target group `[^\s)]+` accepted a leading NBSP and the link was
+// rewritten into a GitHub URL carrying a percent-encoded space where the
+// reference leaves the line untouched.
+func TestNormalizeChangelogLinksRejectsAUnicodeSpacedTarget(t *testing.T) {
+	for _, markdown := range []string{
+		"[doc](\u00a0foo.go)",
+		"[doc](\u00a0src/x.go)",
+		"[doc](\u2003foo.go)",
+		"[doc](\ufefffoo.go)",
+	} {
+		if got := NormalizeChangelogLinks(markdown, "v1.2.3"); got != markdown {
+			t.Fatalf("%q was rewritten to %q", markdown, got)
+		}
+	}
+	// An ASCII target still normalizes.
+	if got := NormalizeChangelogLinks("[doc](foo.go)", "v1.2.3"); got == "[doc](foo.go)" {
+		t.Fatalf("an ASCII target was not rewritten: %q", got)
+	}
+}
+
+// D743 continues: utils/changelog.ts:136 is
+// line.match(/##\s+\[?(\d+)\.(\d+)\.(\d+)\]?/) behind a `line.startsWith("## ")`
+// test. That prefix admits a line whose next character is a Unicode space, and
+// the reference's `\s` then parses the version. Go's ASCII-only `\s` dropped the
+// whole entry.
+func TestParseChangelogAcceptsUnicodeSpaceAfterTheHeaderMarker(t *testing.T) {
+	for _, header := range []string{"## \u00a01.2.3", "## \ufeff1.2.3", "## \u20031.2.3"} {
+		path := filepath.Join(t.TempDir(), "CHANGELOG.md")
+		if err := os.WriteFile(path, []byte(header+"\n\nbody\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		entries := ParseChangelog(path)
+		if len(entries) != 1 {
+			t.Fatalf("%q: got %d entries, want 1", header, len(entries))
+		}
+	}
+}

@@ -33,9 +33,15 @@ var (
 	// /^[a-z][a-z0-9+.-]*:/i, with the ASCII-only folding JavaScript uses: Go's
 	// `(?i)` would also fold U+017F (LONG S) onto `s`, treating "httpſ://…" as a
 	// URL where the reference resolves it as a repository path (D742).
-	urlSchemeRe          = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*:`)
-	inlineMarkdownLinkRe = regexp.MustCompile(`(!?\[[^\]\n]+\]\()([^\s)]+)((?:\s+[^)]*)?\))`)
-	changelogVersionRe   = regexp.MustCompile(`##\s+\[?(\d+)\.(\d+)\.(\d+)\]?`)
+	urlSchemeRe = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*:`)
+	// /(!?\[[^\]\n]+\]\()([^\s)]+)((?:\s+[^)]*)?\))/g, with JavaScript's `\s` rather
+	// than Go's ASCII-only one: the target group must reject a leading NO-BREAK
+	// SPACE, U+FEFF and the other Unicode spaces (D743).
+	inlineMarkdownLinkRe = regexp.MustCompile(`(!?\[[^\]\n]+\]\()([^` + ai.JSWhitespaceClass + `)]+)((?:[` + ai.JSWhitespaceClass + `]+[^)]*)?\))`)
+	// /##\s+\[?(\d+)\.(\d+)\.(\d+)\]?/ (changelog.ts:136), again with JavaScript's
+	// `\s`: the caller's `"## "` prefix test admits a line whose next character is
+	// a Unicode space, and the reference then parses the version (D743).
+	changelogVersionRe = regexp.MustCompile(`##[` + ai.JSWhitespaceClass + `]+\[?(\d+)\.(\d+)\.(\d+)\]?`)
 )
 
 // NormalizeTag prefixes a version with `v` unless it already has one (port of

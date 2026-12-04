@@ -927,7 +927,11 @@ func (a *App) Init(ctx context.Context) {
 	a.showStartupNoticesIfNeeded()
 }
 
-var changelogLatestVersionPattern = regexp.MustCompile(`##\s+\[?(\d+)\.(\d+)\.(\d+)\]?`)
+// /##\s+\[?(\d+\.\d+\.\d+)\]?/ (interactive-mode.ts:986), applied to the whole
+// changelog blob rather than a single line, so JavaScript's `\s` matters: a
+// NO-BREAK SPACE after "##" still yields the version, while Go's ASCII-only
+// `\s` fell back to the running version in the collapsed notice (D743).
+var changelogLatestVersionPattern = regexp.MustCompile(`##[` + ai.JSWhitespaceClass + `]+\[?(\d+)\.(\d+)\.(\d+)\]?`)
 
 // showStartupNoticesIfNeeded shows the new-changelog notice once at startup
 // (upstream showStartupNoticesIfNeeded).

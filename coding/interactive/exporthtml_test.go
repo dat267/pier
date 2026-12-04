@@ -917,3 +917,43 @@ func TestAnsiToHTMLRejectsANonASCIISafeScheme(t *testing.T) {
 		}
 	}
 }
+
+// D743: export-html/index.ts:52 is
+// color.match(/^rgb\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/), and
+// JavaScript's `\s` includes NO-BREAK SPACE and the other Unicode spaces. Go's
+// `\s` is ASCII only, so `rgb\u00a0(1, 2, 3)` parsed in the reference and fell
+// through unadjusted here.
+func TestAdjustBrightnessAcceptsUnicodeSpacesInAnRGBColor(t *testing.T) {
+	for _, color := range []string{
+		"rgb\u00a0(1, 2, 3)",
+		"rgb(1,\u00a02,\u00a03\u00a0)",
+		"rgb(\u20031, 2, 3)",
+	} {
+		if got := adjustBrightness(color, 2); got == color {
+			t.Fatalf("%q was not adjusted", color)
+		}
+	}
+	// ASCII spacing still works, and a non-color still passes through.
+	if got := adjustBrightness("rgb(1, 2, 3)", 2); got != "rgb(2, 4, 6)" {
+		t.Fatalf("got %q", got)
+	}
+	if got := adjustBrightness("not-a-color", 2); got != "not-a-color" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// D743 continues: modes/interactive/interactive-mode.ts:986 matches
+// /##\s+\[?(\d+\.\d+\.\d+)\]?/ against the whole changelog blob, and JavaScript's
+// `\s` includes the Unicode spaces. Go's ASCII-only `\s` fell back to the
+// running version, so the collapsed notice named the wrong release.
+func TestChangelogLatestVersionAcceptsUnicodeSpace(t *testing.T) {
+	for _, blob := range []string{"## \u00a01.2.3\n\nbody", "## \ufeff1.2.3", "## \u20031.2.3"} {
+		match := changelogLatestVersionPattern.FindStringSubmatch(blob)
+		if match == nil {
+			t.Fatalf("%q: no version found", blob)
+		}
+		if got := match[1] + "." + match[2] + "." + match[3]; got != "1.2.3" {
+			t.Fatalf("%q: got %q", blob, got)
+		}
+	}
+}

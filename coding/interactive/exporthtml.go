@@ -345,7 +345,10 @@ func AnsiLinesToHTML(lines []string) string {
 // export stylesheet uses.
 var (
 	exportHexColorRegex = regexp.MustCompile(`^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$`)
-	exportRGBColorRegex = regexp.MustCompile(`^rgb\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$`)
+	// /^rgb\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/ (export-html/index.ts:52) uses
+	// JavaScript's `\s`, which includes NO-BREAK SPACE and the other Unicode
+	// spaces; Go's `\s` is ASCII only (D743).
+	exportRGBColorRegex = regexp.MustCompile(`^rgb[` + ai.JSWhitespaceClass + `]*\([` + ai.JSWhitespaceClass + `]*(\d+)[` + ai.JSWhitespaceClass + `]*,[` + ai.JSWhitespaceClass + `]*(\d+)[` + ai.JSWhitespaceClass + `]*,[` + ai.JSWhitespaceClass + `]*(\d+)[` + ai.JSWhitespaceClass + `]*\)$`)
 )
 
 func parseExportColor(color string) (r, g, b int, ok bool) {
