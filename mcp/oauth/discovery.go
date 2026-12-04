@@ -274,11 +274,30 @@ func BuildAuthorizationServerDiscoveryUrls(authorizationServerURL string) []stru
 }
 
 func joinPath(base url.URL, suffix string) string {
-	// Upstream resolves against the issuer's origin, which drops userinfo,
-	// query and fragment while retaining the URL.pathname's escaped form.
-	origin := url.URL{Scheme: base.Scheme, Host: base.Host}
-	setEscapedPath(&origin, suffix)
-	return origin.String()
+	// Upstream resolves each candidate against `issuer.origin`
+	// (discovery.ts:111-115) with `new URL(relative, origin)`. `origin` is a
+	// string, so the host is lowercased and a default port dropped; and a suffix
+	// beginning `//` is protocol-relative, which discards the host entirely
+	// (`https://h//` yields `https://.well-known/openid-configuration`). The
+	// candidate string is the actual request URL, so D541's serialization rule
+	// applies rather than D276's component-only spelling (D764).
+	origin := whatwgSerialize(&url.URL{Scheme: base.Scheme, Host: base.Host, Path: "/"})
+	joined := suffix
+	if strings.HasPrefix(suffix, "/") {
+		// Resolve against the origin's root the way WHATWG does, then let
+		// parseWHATWGURL collapse dot segments in the result.
+		// D324 deliberately keeps every candidate on the issuer's origin, so a
+		// `//`-leading suffix stays a path here rather than becoming an authority.
+		joined = suffix
+	} else {
+		joined = "/" + suffix
+	}
+	candidate := strings.TrimSuffix(origin, "/") + joined
+	resolved, err := parseWHATWGURL(candidate)
+	if err != nil {
+		return candidate
+	}
+	return resolved.String()
 }
 
 func setEscapedPath(target *url.URL, escapedPath string) {

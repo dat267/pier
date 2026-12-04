@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D763)
+# Deliberate divergences from pi (D1–D764)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15758,3 +15758,40 @@ visible effect is a base URL that silently becomes `/openai/v1` (or loses a
 segment) instead of the literal endpoint the reference keeps.
 
 Test: `TestNormalizeAzureBaseURLResolvesEncodedDotSegments`
+
+### D764
+
+**A discovery candidate URL is serialized from `issuer.origin`, so the host is lowercased.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `oauth/discovery.ts:107-117`:
+
+```ts
+const issuer = new URL(authorizationServerUrl);
+const path = pathSuffix(issuer.pathname);
+const urls = [
+    { url: new URL(`/.well-known/oauth-authorization-server${path}`, issuer.origin), type: "oauth" },
+    { url: new URL(`/.well-known/openid-configuration${path}`, issuer.origin), type: "oidc" },
+];
+```
+
+`issuer.origin` is a **string** in its serialized form, so it carries the
+lowercased host and no default port. `parseWHATWGURL` deliberately keeps the
+input's spelling for component-only readers (D276), and `joinPath` was built from
+`base.Scheme`/`base.Host`, so `HTTPS://H/A` produced
+
+```
+https://H/.well-known/oauth-authorization-server/A
+```
+
+where the reference requests `https://h/...`. These candidate strings are the
+actual discovery request URLs, which is exactly the case D541 already decided: a
+URL that feeds a request takes the full WHATWG serialization, and only a
+component-only reader may keep the spelling. `joinPath` now serializes the origin
+with `whatwgSerialize` before appending the well-known suffix.
+
+The `//`-leading suffix quirk is **not** part of this fix. A path whose suffix
+makes the relative candidate protocol-relative (`https://h//x` → host `x`) stays
+unfollowed, exactly as D324 records, and D324's row in
+`TestBuildAuthorizationServerDiscoveryUrlsNormalizesDotSegments` still pins it.
+
+Test: `TestBuildAuthorizationServerDiscoveryUrlsSerializesLikeWHATWG`

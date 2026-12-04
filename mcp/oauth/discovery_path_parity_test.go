@@ -137,3 +137,44 @@ func TestDiscoverAuthorizationServerMetadataNormalizesDotSegments(t *testing.T) 
 		t.Fatalf("requested %v, want only the normalized candidate", requested)
 	}
 }
+
+// TestBuildAuthorizationServerDiscoveryUrlsSerializesLikeWHATWG pins D764.
+// discovery.ts:107-117 builds each candidate with
+// `new URL(relative, issuer.origin)`. `issuer.origin` is a string, so the host is
+// lowercased and a default port dropped, even though `parseWHATWGURL` keeps the
+// input spelling (allowed only for component-only readers, D276). These candidate
+// strings are the actual discovery request URLs, so D541's rule applies: a URL
+// that feeds a request takes the full WHATWG serialization. The `//`-suffix
+// protocol-relative quirk stays unfollowed per D324.
+func TestBuildAuthorizationServerDiscoveryUrlsSerializesLikeWHATWG(t *testing.T) {
+	cases := []struct {
+		issuer string
+		want   []string
+	}{
+		{
+			// issuer.origin is `https://h`: the host is lowercased in every candidate.
+			"HTTPS://H/A",
+			[]string{
+				"https://h/.well-known/oauth-authorization-server/A",
+				"https://h/.well-known/openid-configuration/A",
+				"https://h/A/.well-known/openid-configuration",
+			},
+		},
+	}
+	for _, testCase := range cases {
+		urls := BuildAuthorizationServerDiscoveryUrls(testCase.issuer)
+		got := make([]string, 0, len(urls))
+		for _, candidate := range urls {
+			got = append(got, candidate.URL)
+		}
+		if len(got) != len(testCase.want) {
+			t.Errorf("%q: urls = %v, want %v", testCase.issuer, got, testCase.want)
+			continue
+		}
+		for i := range testCase.want {
+			if got[i] != testCase.want[i] {
+				t.Errorf("%q: urls[%d] = %q, want %q", testCase.issuer, i, got[i], testCase.want[i])
+			}
+		}
+	}
+}
