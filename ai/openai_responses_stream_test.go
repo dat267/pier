@@ -386,6 +386,15 @@ func TestResponsesRecordsReasoningRemovals(t *testing.T) {
 		!strings.Contains(string(diagnostic.Details), `"reason":"prefix_mismatch"`) {
 		t.Fatalf("details = %s", diagnostic.Details)
 	}
+	// D770: appendReasoningRemovals builds each entry with the literal
+	// `({ type, id, action, reason }) => ({ type, id, action, reason })`
+	// (openai-responses-shared.ts:893), so the member order is fixed. A Go map
+	// marshals alphabetically and loses it, and Details is a json.RawMessage that
+	// reaches the persisted session verbatim.
+	if got, want := string(diagnostic.Details),
+		`{"transformations":[{"type":"reasoning","id":"rs_1","action":"removed","reason":"prefix_mismatch"}]}`; got != want {
+		t.Fatalf("details = %s, want %s", got, want)
+	}
 	if strings.Contains(string(diagnostic.Details), "rs_2") || strings.Contains(string(diagnostic.Details), "rs_3") ||
 		strings.Contains(string(diagnostic.Details), "msg_1") {
 		t.Fatalf("details kept a filtered entry: %s", diagnostic.Details)

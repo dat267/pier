@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D769)
+# Deliberate divergences from pi (D1–D770)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15991,3 +15991,36 @@ instead of a pointer. It changes only the error text a user sees on a misbehavin
 server, which is why it needs a test rather than a measured stall.
 
 Test: `TestUnsupportedContentTypeMessageDistinguishesAnEmptyHeader`
+
+### D770
+
+**A reasoning-removal diagnostic keeps the reference's member order, not an alphabetical one.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `api/openai-responses-shared.ts:883-900`:
+
+```ts
+details: {
+    transformations: removals.map(({ type, id, action, reason }) => ({ type, id, action, reason })),
+},
+```
+
+The object literal fixes the member order, so the persisted diagnostic reads
+`{"type":…,"id":…,"action":…,"reason":…}`. The port built a `map[string]any` and
+marshaled it, and `encoding/json` sorts map keys, so every removal was written as
+`{"action":…,"id":…,"reason":…,"type":…}`:
+
+| field order | reference | port (before) |
+| --- | --- | --- |
+| one removal | `type, id, action, reason` | `action, id, reason, type` |
+
+This is not a cosmetic detail: the diagnostic's `Details` is a `json.RawMessage`,
+so the bytes reach the session file verbatim, and AGENTS.md makes persisted JSON
+byte-parity a project rule. The entry is now built as text with the four members in
+order and each value encoded through `ai.MarshalJSON`, which reproduces
+`JSON.stringify` exactly — verified byte-for-byte against node for quotes,
+newlines, non-ASCII text and a literal U+2028.
+
+`coding.marshalOrderedObject` solves the same problem but lives in `coding`, which
+`ai` cannot import.
+
+Test: `TestResponsesRecordsReasoningRemovals`

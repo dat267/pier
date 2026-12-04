@@ -318,23 +318,39 @@ type responsesInputTransformation struct {
 // on every request, which would grow the session quadratically
 // (openai-responses-shared.ts appendReasoningRemovals, v1.6.0).
 func recordReasoningRemovals(output *AssistantMessage, transformations []responsesInputTransformation) {
-	var removals []map[string]any
+	// The reference builds each entry with the literal
+	// `({ type, id, action, reason }) => ({ type, id, action, reason })`
+	// (openai-responses-shared.ts:893), so the member order is fixed. A Go map
+	// marshals alphabetically and would lose it, and Details is a
+	// json.RawMessage that reaches the persisted session verbatim (D770).
+	var removals []string
 	for _, transformation := range transformations {
 		if transformation.Type != "reasoning" || transformation.Action != "removed" ||
 			transformation.Reason == "turn_boundary" {
 			continue
 		}
-		entry := map[string]any{"type": transformation.Type, "id": transformation.ID,
-			"action": transformation.Action, "reason": transformation.Reason}
-		removals = append(removals, entry)
+		fields := [4]string{transformation.Type, transformation.ID, transformation.Action, transformation.Reason}
+		names := [4]string{"type", "id", "action", "reason"}
+		var entry strings.Builder
+		entry.WriteByte('{')
+		for i, value := range fields {
+			encoded, err := MarshalJSON(value)
+			if err != nil {
+				return
+			}
+			if i > 0 {
+				entry.WriteByte(',')
+			}
+			entry.WriteString(`"` + names[i] + `":`)
+			entry.Write(encoded)
+		}
+		entry.WriteByte('}')
+		removals = append(removals, entry.String())
 	}
 	if len(removals) == 0 {
 		return
 	}
-	details, err := MarshalJSON(map[string]any{"transformations": removals})
-	if err != nil {
-		return
-	}
+	details := json.RawMessage(`{"transformations":[` + strings.Join(removals, ",") + `]}`)
 	AppendAssistantMessageDiagnostic(output, CreateAssistantMessageDiagnostic("openai_input_transformations", nil, details))
 }
 
