@@ -955,7 +955,9 @@ func isMultipleOf(value, divisor float64) bool {
 		return false
 	}
 	q := value / divisor
-	if q == math.Trunc(q) {
+	// Number.isInteger is false for NaN and Infinity, but math.Trunc(+Inf) ==
+	// +Inf, so the finiteness test has to come first (D747).
+	if isFiniteJSONNumber(q) && q == math.Trunc(q) {
 		return true
 	}
 	if !isFiniteJSONNumber(q) {

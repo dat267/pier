@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D746)
+# Deliberate divergences from pi (D1–D747)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15097,3 +15097,46 @@ by extracting every key from all seven property blocks and diffing both
 directions: **47 reference keys, 47 Go fields, 0 missing, 0 extra** on both.
 
 Tests: `TestModelConfigKeepsEveryCompatField`
+
+### D747
+
+**A non-finite quotient is not an integer multiple.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/schema/src/checks.ts:320-322`:
+
+```ts
+const q = v / d;
+if (Number.isInteger(q)) return true;
+if (!Number.isFinite(q)) return v % d === 0;
+```
+
+`Number.isInteger` is **false** for `Infinity` and `NaN`. The port tested the
+opposite way round:
+
+```go
+q := value / divisor
+if q == math.Trunc(q) { return true }          // math.Trunc(+Inf) == +Inf
+if !isFiniteJSONNumber(q) { return math.Mod(value, divisor) == 0 }
+```
+
+`math.Trunc(+Inf)` is `+Inf`, so an **overflowing** quotient satisfied the first
+branch and every such value was reported as an exact multiple. A `multipleOf`
+constraint whose divisor is far below the value's magnitude lets `v / d`
+overflow to `+Inf`:
+
+| value | divisor | reference | port before |
+| --- | --- | --- | --- |
+| `1e308` | `1e-308` | reject | accept |
+| `1e308` | `0.01` | reject | accept |
+| `3` | `1e-308` | reject | accept |
+| `1` | `1e-320` | reject | accept |
+
+The consequence is a **validation hole**, not a cosmetic one: a tool argument
+that violates a `multipleOf` constraint was accepted, and the model's call then
+reached the tool with an out-of-contract value.
+
+The fix orders the two tests as the reference does — finiteness first — and
+keeps the existing `math.Mod` fallback for the genuinely-separated case
+(a finite quotient is now handled by the decimal comparison).
+
+Tests: `TestValidateToolArgumentsMatchesPiSchemaProbes`

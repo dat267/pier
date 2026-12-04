@@ -296,6 +296,11 @@ func TestValidateToolArgumentsMatchesPiSchemaProbes(t *testing.T) {
 		{`{"type":"object","properties":{"s":{"type":"string","maxLength":1}}}`, `{"s":"😀"}`, `ok {"s":"😀"}`},
 		{`{"type":"object","properties":{"n":{"type":"number","multipleOf":0.01}}}`, `{"n":0.07}`, `ok {"n":0.07}`},
 		{`{"type":"object","properties":{"n":{"type":"number","multipleOf":0.01}}}`, `{"n":1.1}`, `ok {"n":1.1}`},
+		// D747: isMultiple (packages/schema/src/checks.ts:320-322) tests
+		// Number.isInteger(q) BEFORE the finiteness fallback. Number.isInteger
+		// is false for Infinity, but Go's math.Trunc(+Inf) == +Inf, so the port's
+		// first branch accepted an overflowing quotient as an integer multiple.
+		{`{"type":"object","properties":{"n":{"type":"number","multipleOf":1e-308}}}`, `{"n":1e308}`, "REJECT\n  - n: expected a multiple of 1e-308"},
 		{`{"type":"object","properties":{"s":{"type":"string","format":"email"}}}`, `{"s":"not-an-email"}`, "REJECT\n  - s: expected format email"},
 		{`{"type":"object","properties":{"s":{"type":"string","format":"uri"}}}`, `{"s":"https://x.y/z"}`, `ok {"s":"https://x.y/z"}`},
 		{`{"type":"object","properties":{"h":{"type":"string","format":"hostname"}}}`, `{"h":"under_score.example"}`, "REJECT\n  - h: expected format hostname"},
