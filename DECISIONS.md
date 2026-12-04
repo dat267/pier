@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D723)
+# Deliberate divergences from pi (D1–D724)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14341,3 +14341,28 @@ becomes the `- <path>: <message>` line of the validation error handed to the
 model, so the wrong branch told the model to fix the wrong field.
 
 Test: `TestPiUnionTieBreakCountsUTF16Units`
+
+### D724
+
+**A git HEAD file and `symbolic-ref` output are trimmed the way JS `trim` trims.**
+
+Reference: pi v1.7.0 (`fb0fe823`) `core/footer-data-provider.ts` reads
+`readFileSync(headPath, "utf8").trim()` (`:242`) and, for the detached-HEAD
+fallback, `result.stdout.trim()` (`:57`, `:76`). `String.prototype.trim` removes
+the `\s` class plus `U+FEFF` and nothing else; `strings.TrimSpace` removes
+`unicode.IsSpace`, which disagrees on exactly `U+0085` (NEL, **not** JS
+whitespace) and `U+FEFF` (BOM, JS whitespace).
+
+Both files trimmed with Go's set, and the choice decides the footer's branch:
+
+- A HEAD whose content starts with `U+0085` failed the reference's
+  `trimmed.startsWith("ref: refs/heads/")`, so the reference reports `detached`.
+  The port stripped the NEL, matched the prefix and reported the branch.
+- A HEAD ending in `U+FEFF` kept the BOM inside the port's branch name, where the
+  reference strips it.
+- A trailing `U+0085` is not whitespace, so it stays part of the branch name in
+  both; the port removed it.
+
+`resolveGitBranch` and `ResolveGitBranch` now use `ai.JSTrim`.
+
+Tests: `TestFooterDataProviderTrimsHEALLikeStringTrim`, `TestResolveGitBranchUsesStringTrim`

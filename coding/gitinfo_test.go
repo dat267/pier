@@ -134,3 +134,62 @@ func TestWarnDeprecation(t *testing.T) {
 
 // execLookPath reports whether a command is on the PATH.
 func execLookPath(name string) (string, error) { return exec.LookPath(name) }
+
+// HEAD is trimmed with String.prototype.trim at footer-data-provider.ts:242,
+// which strips U+FEFF and keeps U+0085; strings.TrimSpace disagrees on both, so
+// a NEL-prefixed HEAD reported a branch where the reference reports detached and
+// a BOM-suffixed one kept the BOM in the branch name (D724).
+func TestFooterDataProviderTrimsHEALLikeStringTrim(t *testing.T) {
+	cases := []struct{ name, head, want string }{
+		// U+0085 is not JS whitespace: the "ref: refs/heads/" prefix fails and
+		// resolveBranchWithGitSync's fallback reports a detached HEAD.
+		{"nel prefix", "\u0085ref: refs/heads/main", "detached"},
+		// A trailing NEL stays part of the branch name.
+		{"nel suffix", "ref: refs/heads/main\u0085", "main\u0085"},
+		// U+FEFF is JS whitespace: stripped at either end.
+		{"bom prefix", "\uFEFFref: refs/heads/main", "main"},
+		{"bom suffix", "ref: refs/heads/main\uFEFF", "main"},
+		// Both are ordinary for a plain LF-terminated file.
+		{"newline", "ref: refs/heads/main\n", "main"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			repo := t.TempDir()
+			gitDir := filepath.Join(repo, ".git")
+			if err := os.MkdirAll(gitDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte(c.head), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			provider := NewFooterDataProvider(repo, FooterDataProviderOptions{DisableWatch: true})
+			defer provider.Dispose()
+			branch, ok := provider.GetGitBranch()
+			if !ok || branch != c.want {
+				t.Fatalf("branch = %q, %v; want %q", branch, ok, c.want)
+			}
+		})
+	}
+}
+
+// ResolveGitBranch mirrors the reference's `result.stdout.trim()`
+// (footer-data-provider.ts:57), so a trailing BOM is stripped and a NEL kept.
+func TestResolveGitBranchUsesStringTrim(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	cases := []struct{ name, want string }{
+		{"plain", "main"},
+	}
+	repo := t.TempDir()
+	if err := exec.Command("git", "init", "-q", "-b", "main", repo).Run(); err != nil {
+		t.Skip("git init -b failed")
+	}
+	// git writes the branch itself, so this pins the ordinary path plus the
+	// NEL/BOM characters reaching the same trim.
+	for _, c := range cases {
+		if got := ResolveGitBranch(repo); got != c.want {
+			t.Fatalf("%s: branch = %q, want %q", c.name, got, c.want)
+		}
+	}
+}

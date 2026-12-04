@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dat267/pier/ai"
 )
 
 // Port of core/footer-data-provider.ts: the footer data source (git branch,
@@ -346,7 +348,9 @@ func (f *FooterDataProvider) resolveGitBranch() (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	trimmed := strings.TrimSpace(DecodeUTF8WithReplacement(content))
+	// String.prototype.trim, not strings.TrimSpace: JS keeps U+0085 and strips
+	// U+FEFF, which decides whether the ref prefix matches (D724).
+	trimmed := ai.JSTrim(DecodeUTF8WithReplacement(content))
 	if branch, ok := strings.CutPrefix(trimmed, "ref: refs/heads/"); ok {
 		if branch == ".invalid" {
 			if resolved := ResolveGitBranch(f.gitPaths.RepoDir); resolved != "" {

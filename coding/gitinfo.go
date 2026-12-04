@@ -2,8 +2,9 @@ package coding
 
 import (
 	"os/exec"
-	"strings"
 	"sync"
+
+	"github.com/dat267/pier/ai"
 )
 
 // Port of the remaining portable pieces of core/footer-data-provider.ts (the
@@ -20,7 +21,9 @@ func ResolveGitBranch(repoDir string) string {
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(DecodeUTF8WithReplacement(output))
+	// String.prototype.trim, not strings.TrimSpace: this is the branch name that
+	// reaches the footer, so a NEL-wrapped stdout must stay verbatim (D724).
+	return ai.JSTrim(DecodeUTF8WithReplacement(output))
 }
 
 // Deprecation warns once per message (port of utils/deprecation.ts without the
