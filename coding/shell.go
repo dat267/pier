@@ -161,8 +161,15 @@ func firstOutputLine(output []byte) string {
 // shellLookupCommand builds the PATH lookup command (where on Windows) and keeps
 // its console window hidden, like the reference's `windowsHide: true` spawnSync
 // (utils/shell.ts). GetShellConfig runs it once per shell command.
+//
+// The budget is enforced on the clock, not only by the context: `which` is a
+// shell script on many systems, so it can exit at once and leave a descendant
+// holding stdout, and `Output` then waits for that pipe to close instead of for
+// the timeout (D733). WaitDelay bounds an exited child's unclosed pipes, and
+// utils/shell.ts:66 aborts at the same 5 s whatever the child does.
 func shellLookupCommand(ctx context.Context, tool, executable string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, tool, executable)
+	cmd.WaitDelay = shellLookupTimeout
 	hideHelperWindow(cmd)
 	return cmd
 }

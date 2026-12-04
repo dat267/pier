@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D732)
+# Deliberate divergences from pi (D1–D733)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14641,3 +14641,38 @@ passes a row or column percentage today, so no shipped screen changed; the API
 promised upstream's placement and now delivers it.
 
 Tests: `TestOverlayPercentPositionMatchesTheReferenceOrder`
+
+### D733
+
+**The PATH lookup gives up after its timeout on the clock, not only when the
+context fires.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/coding-agent/src/utils/shell.ts:66`.
+`findExecutableOnPath` runs `spawnSync("which", [executable], { encoding:
+"utf-8", timeout: 5000 })` and ignores everything on failure, so the answer
+arrives within five seconds whatever the child does.
+
+The port used `exec.CommandContext(ctx, ...).Output()` with the same 5 s
+deadline. That deadline kills the **direct** child, but `Output` returns only
+once the stdout pipe reaches EOF, and `which` is a shell script on many systems:
+it can exit at once and leave a descendant holding the write end. The lookup then
+outlives its budget by however long that descendant lives. Measured with a
+`which` stub on `PATH` that exits immediately and leaves `( exec sleep 3 ) &`
+behind, against a 250 ms budget:
+
+- before the fix: **3.002429632 s**;
+- Node's `spawnSync` with the same stub and the same 250 ms timeout:
+  `ETIMEDOUT` at **252 ms**;
+- after the fix: **0.25 s**.
+
+This is D731's defect in a sibling file. `findExecutableOnPath` is called from
+`GetShellConfig`, which every shell-command spawn runs, so the stall delayed
+command execution itself rather than one startup probe.
+
+`shellLookupCommand` sets `cmd.WaitDelay` to the same budget. `WaitDelay` bounds
+an exited child's unclosed pipes and its timer starts when `Wait` observes that
+the child has exited, so it covers this shape without the goroutine-and-select
+that D731 needed for a child which does not exit. The behaviour is unchanged:
+the reference also returns no path on a timeout, because `result.status` is not 0.
+
+Tests: `TestFindExecutableOnPathGivesUpWhenAGrandchildHoldsStdout`
