@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D820)
+# Deliberate divergences from pi (D1–D821)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17610,3 +17610,34 @@ The remaining spelling differences are D706's: `https://0x7f.1` stays `0x7f.1` w
 reference stores `127.0.0.1`, and both reach the same server.
 
 Test: `TestNormalizeGitHubDomain`
+
+### D821
+
+**The CDATA HTML-block opener folds case like the rest of the HTML block type.**
+
+Reference: marked 18.0.11 (the pinned renderer pi v1.8.0 packages with), its block-level
+`html` rule. The whole alternation is built with one `getRegex(..., "i")`, so every branch
+is case-insensitive: `<script|pre|style|textarea`, `<\?`, `<![A-Z]` and
+`<!\[CDATA\[` alike. Measured: `marked.lexer("<![cdata[x]]>\nb\n")` is
+`["html","paragraph"]`, and so is the `CDATA`, `Cdata` and `CDATa` spelling.
+
+Pier split that rule across two functions. `htmlBlockCloser` (which finds the `]]>` terminator)
+used the case-folding helper, but `isHTMLBlockStart` — the gate that decides whether the line
+is an HTML block at all — compared `"<![CDATA["` with `strings.HasPrefix`, so a lowercase or
+mixed-case opener was not recognized and the whole construct fell through to a paragraph:
+
+| input | reference | pier before |
+| --- | --- | --- |
+| `<![CDATA[x]]>` | html + paragraph | html + paragraph |
+| `<![cdata[x]]>` | html + paragraph | **one paragraph** |
+| `<![Cdata[x]]>` | html + paragraph | **one paragraph** |
+
+The sibling branches were already correct (`<SCRIPT>` and `<div>` go through
+`strings.ToLower`), so only this one constructor was strict. The fix uses the file's own
+`hasPrefixFold`, which is the ASCII-only fold the gate needs and what `htmlBlockCloser`
+already used for the same token.
+
+`TestHTMLBlockCDATAOpenerIsCaseInsensitive` covers all four spellings; the lowercase
+assertion fails with `internal/markdown/block_rest.go` stashed.
+
+Test: `TestHTMLBlockCDATAOpenerIsCaseInsensitive`

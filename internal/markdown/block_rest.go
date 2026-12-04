@@ -714,7 +714,10 @@ func isHTMLBlockStart(line string) bool {
 	}
 	rest := line[i:]
 	switch {
-	case strings.HasPrefix(rest, "<!--"), strings.HasPrefix(rest, "<?"), strings.HasPrefix(rest, "<![CDATA["):
+	case strings.HasPrefix(rest, "<!--"), strings.HasPrefix(rest, "<?"), hasPrefixFold(rest, "<![CDATA["):
+		// D821: the reference lexes the whole HTML block type with one regex
+		// carrying the `i` flag, so the CDATA opener folds like the
+		// <script>/<pre> alternative beside it.
 		return true
 	case rest[1] == '!':
 		return len(rest) > 2 && isASCIILetter(rest[2])

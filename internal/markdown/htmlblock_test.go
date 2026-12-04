@@ -220,3 +220,19 @@ func TestTypeSevenHTMLDoesNotInterruptParagraph(t *testing.T) {
 		}
 	}
 }
+
+// marked 18.0.11 lexes the whole HTML block type with a single regex carrying
+// the `i` flag (`block.html = ... <!\[CDATA\[ ... ), "i"`), so the CDATA opener
+// is case-insensitive like the <script>/<pre> alternative beside it. pier's
+// htmlBlockCloser matched it with hasPrefixFold but isHTMLBlockStart, which
+// decides whether the line is HTML at all, compared "<![CDATA[" exactly, so a
+// lowercase opener fell through to a paragraph (D821).
+func TestHTMLBlockCDATAOpenerIsCaseInsensitive(t *testing.T) {
+	for _, opener := range []string{"<![CDATA[", "<![cdata[", "<![Cdata[", "<![CDATa["} {
+		src := opener + "x]]>\n" + "after\n"
+		blocks := Lex(src)
+		if got := referenceShape(blocks); got != `html | p:"after"` {
+			t.Fatalf("%q:\n got %s\nwant html | p:\"after\"", opener, got)
+		}
+	}
+}
