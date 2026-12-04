@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D813)
+# Deliberate divergences from pi (D1–D814)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17386,3 +17386,36 @@ frame, while `GetCurrentSystemPrompt` scans the whole transcript and allocates a
 map, so re-deriving on every read would cost more than refreshing on every write.
 
 Test: `TestAgentStateSystemPromptFollowsTheTranscript`
+
+### D814
+
+**OpenRouter's `native_finish_reason` is compared the way `String.prototype.toLowerCase` compares it.**
+
+Reference: pi v1.8.0 `packages/ai/src/utils/openrouter-finish-reason.ts:53` flags an empty
+OpenRouter stop with
+
+```js
+if (message.stopReason !== "stop" || nativeReason.toLowerCase() !== "malformed_response") return;
+```
+
+Pier used `strings.EqualFold(nativeReason, "malformed_response")`. Go's case folding and
+JavaScript's `toLowerCase` disagree on exactly one code point, in opposite directions, and
+this comparison only uses one of them:
+
+| reason | `EqualFold` | JS `toLowerCase` | reference | pier before |
+| --- | --- | --- | --- | --- |
+| `malformed_response` | match | match | flags | flags |
+| `MALFORMED_RESPONSE` | match | match | flags | flags |
+| `malformed_re\u017Fponse` (long s) | **match** | no match | keeps `stop` | **flags** |
+
+`"malformed_re\u017Fponse"` therefore became `StopError` with `OpenRouter returned an empty
+response (native_finish_reason: …)`, and `ai/retry.go:595` matches that text with
+`returned an empty response`, so the turn was **retried** where the reference keeps the
+`stop`. Every other code point agrees: sweeping all of U+0020–U+FFFF at each of the
+eighteen positions found exactly these two substitutions (`\u017F` for the two `s`
+characters) and nothing else.
+
+`JSLower` is the helper D810 uses for the same rule. `MALFORMED_FUNCTION_CALL` still stays
+non-retryable, which the sweep confirms is unchanged.
+
+Test: `TestFlagOpenRouterEmptyStopLowercasesLikeJS`

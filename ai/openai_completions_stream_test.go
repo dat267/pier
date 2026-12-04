@@ -605,3 +605,39 @@ func TestStreamOpenAICompletionsOpenRouterNativeFinishReason(t *testing.T) {
 		t.Fatalf("visible output: stop reason = %s, want stop", message.StopReason)
 	}
 }
+
+// TestFlagOpenRouterEmptyStopLowercasesLikeJS pins D814: the reference compares
+// with `nativeReason.toLowerCase() !== "malformed_response"`
+// (utils/openrouter-finish-reason.ts:53, v1.8.0), not with a case-insensitive
+// equality. Go's strings.EqualFold folds U+017F (LATIN SMALL LETTER LONG S) onto
+// "s", while JavaScript's toLowerCase leaves it alone, so pier flagged
+// "malformed_re\u017Fponse" as OpenRouter's transient failure and retried a stop
+// the reference keeps.
+func TestFlagOpenRouterEmptyStopLowercasesLikeJS(t *testing.T) {
+	message := func() *AssistantMessage {
+		return &AssistantMessage{StopReason: StopStop, Content: ContentList{}}
+	}
+	cases := []struct {
+		reason string
+		want   StopReason
+	}{
+		{"malformed_response", StopError},
+		{"MALFORMED_RESPONSE", StopError},
+		{"Malformed_Response", StopError},
+		{"malformed_re\u017Fponse", StopStop},
+		{"malformed_re\u0130ponse", StopStop},
+		{"MALFORMED_FUNCTION_CALL", StopStop},
+	}
+	for _, test := range cases {
+		t.Run(test.reason, func(t *testing.T) {
+			msg := message()
+			flagOpenRouterEmptyStop(msg, test.reason)
+			if msg.StopReason != test.want {
+				t.Fatalf("stopReason = %v, want %v", msg.StopReason, test.want)
+			}
+			if test.want == StopError && (msg.ErrorMessage == nil || !strings.Contains(*msg.ErrorMessage, test.reason)) {
+				t.Fatalf("errorMessage = %v, want it to name %q", msg.ErrorMessage, test.reason)
+			}
+		})
+	}
+}

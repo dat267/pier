@@ -160,7 +160,10 @@ func applyOpenRouterNativeFinishReason(message *AssistantMessage, finishReason s
 // The message matches the retry pattern for OpenRouter's own "Provider returned
 // an empty response".
 func flagOpenRouterEmptyStop(message *AssistantMessage, nativeReason string) {
-	if message.StopReason != StopStop || !strings.EqualFold(nativeReason, "malformed_response") {
+	// JavaScript `nativeReason.toLowerCase() !== "malformed_response"`, so compare
+	// through JSLower: strings.EqualFold folds U+017F onto "s" and would flag a
+	// stop the reference keeps (D814).
+	if message.StopReason != StopStop || JSLower(nativeReason) != "malformed_response" {
 		return
 	}
 	hasVisibleOutput := false
