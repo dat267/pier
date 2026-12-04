@@ -514,3 +514,31 @@ func TestModelConfigKeepsEveryCompatField(t *testing.T) {
 		t.Fatalf("an unknown imageInput literal was accepted: %q", message)
 	}
 }
+
+// TestLoadModelConfigStripsTheFileOnce counts the strip passes: the pin strips
+// once and reads providers from the parsed object (core/model-config.ts:185),
+// while this port keeps the file's provider order by scanning the text. Doing
+// that scan on a fresh strip each time ran both regexes three times over the
+// whole file — 320 ms per load of a 470 KB models.json against the reference's
+// 22 ms, and 3.51 ms against 2.31 ms on a realistic 6 KB file (D808).
+func TestLoadModelConfigStripsTheFileOnce(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "models.json")
+	content := `{"providers":{"b":{"api":"openai-completions","models":[{"id":"m"}]},` +
+		`"a":{"api":"openai-completions","models":[{"id":"n"}]}}}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := stripJSONCommentsCalls.Load()
+	config := LoadModelConfig(path)
+	strips := stripJSONCommentsCalls.Load() - before
+	if err := config.GetError(); err != "" {
+		t.Fatalf("error = %s", err)
+	}
+	// File order is still preserved, which is what the extra scans exist for.
+	if ids := config.GetProviderIDs(); strings.Join(ids, ",") != "b,a" {
+		t.Fatalf("ids = %v, want the file order", ids)
+	}
+	if strips != 1 {
+		t.Fatalf("LoadModelConfig stripped the file %d times, want 1 (D808)", strips)
+	}
+}

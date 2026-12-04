@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/internal/jsnum"
@@ -35,7 +36,12 @@ var (
 
 // StripJSONComments removes `//` line comments and trailing commas from JSON,
 // leaving string literals untouched (port of stripJsonComments).
+// stripJSONCommentsCalls counts the strip passes a load makes, so a test can
+// pin one pass instead of timing the regexes (D808).
+var stripJSONCommentsCalls atomic.Int64
+
 func StripJSONComments(input string) string {
+	stripJSONCommentsCalls.Add(1)
 	withoutComments := jsonStringOrCommentPattern.ReplaceAllStringFunc(input, func(match string) string {
 		if strings.HasPrefix(match, `"`) {
 			return match
@@ -309,8 +315,15 @@ func LoadModelConfig(modelsJSONPath string) *ModelConfig {
 		}
 	}
 
+	// Strip once and reuse it (D808). The pin strips once and reads providers from
+	// the parsed object (core/model-config.ts:185); this port keeps the file's
+	// provider order by scanning the text, and doing that scan on a fresh strip
+	// each time ran the two regexes three times over the whole file: 320 ms per
+	// load of a 470 KB models.json against the reference's 22 ms.
+	stripped := StripJSONComments(StripBom(string(raw)))
+
 	var parsed any
-	if err := json.Unmarshal([]byte(StripJSONComments(StripBom(string(raw)))), &parsed); err != nil {
+	if err := json.Unmarshal([]byte(stripped), &parsed); err != nil {
 		return &ModelConfig{
 			providers: map[string]ModelsJSONProvider{},
 			err:       fmt.Sprintf("Failed to parse models.json: %v\n\nFile: %s", err, path),
@@ -337,7 +350,7 @@ func LoadModelConfig(modelsJSONPath string) *ModelConfig {
 	// JSON.parse hands back an ordinary object, so integer-like keys lead in
 	// ascending order whatever their file position, and `[...map.keys()]` keeps
 	// that order (D716).
-	for _, name := range jsnum.ObjectKeyOrder(topLevelJSONOrder(StripJSONComments(StripBom(string(raw))), "providers")) {
+	for _, name := range jsnum.ObjectKeyOrder(topLevelJSONOrder(stripped, "providers")) {
 		if _, ok := providersObject[name]; ok {
 			order = append(order, name)
 		}
@@ -352,7 +365,7 @@ func LoadModelConfig(modelsJSONPath string) *ModelConfig {
 	}
 
 	providers := make(map[string]ModelsJSONProvider, len(providersObject))
-	providersRaw := modelConfigProperty([]byte(StripJSONComments(StripBom(string(raw)))), "providers")
+	providersRaw := modelConfigProperty([]byte(stripped), "providers")
 	for providerID, rawProvider := range modelConfigRawObjectValues(providersRaw) {
 		var provider ModelsJSONProvider
 		if err := json.Unmarshal(rawProvider, &provider); err != nil {

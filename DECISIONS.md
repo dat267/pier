@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D807)
+# Deliberate divergences from pi (D1–D808)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17192,3 +17192,45 @@ warning already follows (D241), and that site kept its own test while this one d
 The fix is the one already applied beside it: `fmt.Fprintln(os.Stderr, …)`.
 
 Test: `TestResumeSessionCrossProjectWarningGoesToStderr`
+
+### D808
+
+**`LoadModelConfig` strips the file's comments once, not once per scan.**
+
+The pin strips `models.json` once and reads providers from the parsed object
+(`core/model-config.ts:183-207`:
+
+```ts
+parsed = JSON.parse(stripJsonComments(stripBom(content)));
+...
+for (const [providerId, provider] of Object.entries(parsed.providers)) { ... }
+```
+
+) — one pass, so `providers` keeps `JSON.parse`'s own key order. This port keeps the
+file's provider order by scanning the **text** (`topLevelJSONOrder`) and re-reads the
+provider objects from the raw text (`modelConfigProperty`) as well, and each of those
+three consumers re-ran `StripJSONComments(StripBom(...))` on the whole file. Both
+regexes scan every byte, so a load stripped the file three times.
+
+Measured on the same 470 KB file (20 providers × 200 models), five loads:
+
+| | per load |
+| --- | --- |
+| reference (`ModelConfig.load`) | **22 ms** |
+| pier, three strips | **320 ms** |
+| pier, one strip | **150 ms** |
+
+The realistic case moves too, which is why this is not a pathological-only win: a 6 KB
+hand-written `models.json` (5 providers × 20 models) went **3.51 ms → 2.31 ms** per load.
+
+`LoadModelConfig` now strips once into `stripped` and passes that to all three
+consumers. Order, validation and error text are unchanged: `topLevelJSONOrder` and
+`modelConfigProperty` only read the text, and the parse still sees the same bytes.
+
+The remaining 150 ms is the two regex scans themselves over 470 KB; they are the pin's
+own patterns over `jsWhitespaceClass`, kept as they are.
+
+`stripJSONCommentsCalls` counts the passes so the test asserts the invariant instead of
+timing it.
+
+Test: `TestLoadModelConfigStripsTheFileOnce`
