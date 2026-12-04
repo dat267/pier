@@ -98,6 +98,49 @@ func TestMatchGlobAgainstMinimatch(t *testing.T) {
 		{"**/x", "/x", true},
 		{"**/", "a/b", false},
 		{"a/*/**", "a/b", false},
+		// POSIX bracket expressions: minimatch 11.0.3 expands [[:alpha:]] and
+		// friends through the posix character-class table, so a user-supplied
+		// model-scope pattern such as "[[:alpha:]]*" matches a letter. Pier
+		// treated the inner brackets as class members (D714).
+		{"[[:alpha:]]", "a", true},
+		{"[[:alpha:]]", "5", false},
+		{"[[:digit:]]", "5", true},
+		{"[[:digit:]]", "a", false},
+		{"[[:alnum:]]", "5", true},
+		{"[[:space:]]", " ", true},
+		{"[[:punct:]]", "!", true},
+		{"[[:xdigit:]]", "f", true},
+		{"[[:upper:]]", "A", true},
+		{"[[:lower:]]", "a", true},
+		{"[[:blank:]]", "\t", true},
+		{"[[:cntrl:]]", "\t", true},
+		{"[[:print:]]", "a", true},
+		{"[[:graph:]]", "a", true},
+		{"[[:alpha:][:digit:]]", "5", true},
+		{"[![:digit:]]", "a", true},
+		{"[![:digit:]]", "5", false},
+		{"[[:alpha:]-z]", "z", true},
+		// The classes are Unicode property sets, not ASCII ranges, and nocase
+		// leaves upper/lower matching any cased letter while an uncased script
+		// (Han) still fails. Read off @isaacs/nonrecursive-glob-match
+		// parse-class.js and confirmed against minimatch 11.0.3.
+		{"[[:alpha:]]", "é", true},
+		{"[[:alpha:]]", "日", true},
+		{"[[:alnum:]]", "日", true},
+		{"[[:upper:]]", "a", true},
+		{"[[:lower:]]", "A", true},
+		{"[[:upper:]]", "日", false},
+		{"[[:lower:]]", "日", false},
+		{"[[:punct:]]", "_", true},
+		{"[[:punct:]]", "~", true},
+		{"[[:space:]]", "\u00a0", true},
+		{"[[:blank:]]", "\u00a0", true},
+		{"[[:print:]]", "é", true},
+		{"[[:graph:]]", "é", true},
+		{"[[:ascii:]]", "a", true},
+		{"[[:ascii:]]", "é", false},
+		{"[[:word:]]", "_", true},
+		{"[[:bogus:]]", "a", false},
 	}
 	for _, testCase := range cases {
 		if got := MatchGlob(testCase.pattern, testCase.value, true); got != testCase.want {

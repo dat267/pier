@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/dat267/pier/ai"
 )
@@ -690,6 +691,18 @@ func matchClass(pattern []rune, char rune) (int, bool) {
 	first := true
 	for index < len(pattern) && (pattern[index] != ']' || first) {
 		first = false
+		// A POSIX bracket expression inside the class, `[[:alpha:]]`: minimatch
+		// expands it through its posix table, so the whole thing stands for the
+		// class rather than for the literal members `[`, `:`, the letters and
+		// `]`. Consume it as one item (D714).
+		if end, isClass := posixClassAt(pattern, index); isClass {
+			if posixClassMatches(pattern[index:end], char) {
+				matched = true
+			}
+			valid = true
+			index = end
+			continue
+		}
 		low := pattern[index]
 		if low == '\\' && index+1 < len(pattern) {
 			index++
@@ -720,4 +733,88 @@ func matchClass(pattern []rune, char rune) (int, bool) {
 	}
 	consumed := index + 1
 	return consumed, valid && matched != negated
+}
+
+// posixClassAt reports whether a POSIX bracket expression starts at index
+// (`[:name:]`) and where it ends, exclusive. The class name must be one the
+// minimatch posix table knows; anything else is left to the ordinary member
+// scan, which keeps `[[:bogus:]]` behaving as a literal set.
+func posixClassAt(pattern []rune, index int) (int, bool) {
+	if index+3 >= len(pattern) || pattern[index] != '[' || pattern[index+1] != ':' {
+		return 0, false
+	}
+	end := index + 2
+	for end < len(pattern) && pattern[end] != ':' {
+		if !isASCIILetterRune(pattern[end]) {
+			return 0, false
+		}
+		end++
+	}
+	if end+1 >= len(pattern) || pattern[end] != ':' || pattern[end+1] != ']' {
+		return 0, false
+	}
+	if !isPosixClassName(string(pattern[index+2 : end])) {
+		return 0, false
+	}
+	return end + 2, true
+}
+
+func isASCIILetterRune(char rune) bool {
+	return (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z')
+}
+
+// isPosixClassName lists the posix names minimatch's parser recognises. It is
+// a superset of the ones posixClassMatches answers, because a recognised name
+// still has to be consumed as one class member even when the port has no rule
+// for it yet.
+func isPosixClassName(name string) bool {
+	switch name {
+	case "alnum", "alpha", "ascii", "blank", "cntrl", "digit", "graph",
+		"lower", "print", "punct", "space", "upper", "word", "xdigit":
+		return true
+	}
+	return false
+}
+
+// posixClassMatches tests one resolved class name against char, following
+// @isaacs/nonrecursive-glob-match parse-class.js: the classes are Unicode
+// property sets, not ASCII ranges. Case folding already happened in the
+// caller, so upper/lower answer like alpha there, as minimatch's nocase does.
+func posixClassMatches(expr []rune, char rune) bool {
+	switch string(expr[2 : len(expr)-2]) {
+	case "alpha":
+		return unicode.IsLetter(char)
+	case "upper", "lower":
+		// minimatch compiles nocase into a case-insensitive match, so a cased
+		// letter satisfies either class while an uncased one (Han, a digit) does
+		// not: [[:upper:]] matches a and é but not 日.
+		return unicode.IsUpper(char) || unicode.IsLower(char) || unicode.IsTitle(char)
+	case "alnum":
+		return unicode.IsLetter(char) || unicode.IsDigit(char)
+	case "word":
+		// \p{L}\p{Nl}\p{Nd}\p{Pc}: alnum plus connector punctuation, so `_`
+		// belongs to a word.
+		return unicode.IsLetter(char) || unicode.IsDigit(char) || unicode.Is(unicode.Pc, char)
+	case "digit":
+		return unicode.IsDigit(char)
+	case "xdigit":
+		return (char >= '0' && char <= '9') || (char >= 'a' && char <= 'f') || (char >= 'A' && char <= 'F')
+	case "space":
+		return unicode.IsSpace(char) || char == '\v' || char == '\f'
+	case "blank":
+		return unicode.Is(unicode.Zs, char) || char == '\t'
+	case "cntrl":
+		return unicode.IsControl(char)
+	case "punct":
+		return unicode.IsPunct(char) || unicode.IsSymbol(char)
+	case "print":
+		return !unicode.IsControl(char) && !unicode.Is(unicode.Cf, char) &&
+			!unicode.Is(unicode.Co, char) && !unicode.Is(unicode.Cs, char)
+	case "graph":
+		return !unicode.IsSpace(char) && !unicode.IsControl(char) &&
+			!unicode.Is(unicode.Cf, char) && !unicode.Is(unicode.Co, char) && !unicode.Is(unicode.Cs, char)
+	case "ascii":
+		return char >= 0 && char <= 0x7f
+	}
+	return false
 }

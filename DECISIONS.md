@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D713)
+# Deliberate divergences from pi (D1–D714)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14088,3 +14088,29 @@ golden carries the lowercase form, so the fixture now comes from the reference
 unedited.
 
 Test: `TestSettingsSelectorHelpers`
+
+### D714
+
+**A POSIX bracket expression inside a glob class matches its Unicode class.**
+
+Reference: pi v1.7.0 (`fb0fe823`) reaches `minimatch`, whose parser
+(`@isaacs/nonrecursive-glob-match` `dist/commonjs/parse-class.js:7-22`) expands
+`[[:alpha:]]` and thirteen sibling names through a table of Unicode property
+sets: `alpha` is `\p{L}\p{Nl}`, `digit` is `\p{Nd}`, `punct` is `\p{P}\p{S}`,
+`blank` is `\p{Zs}\t`, `word` is `\p{L}\p{Nl}\p{Nd}\p{Pc}`, and `print`/`graph`
+are the *negations* of `\p{C}` and `\p{Z}\p{C}`. `Graph`'s table entry is
+inverted, which is why it is not simply "print minus space".
+
+Pier's `matchClass` scanned the inner brackets as ordinary members, so
+`[[:alpha:]]` stood for the literal set `[`, `:`, `a`, `l`, `p`, `h`, `]` and
+matched none of the letters it names. A model-scope pattern is user input
+(`modelresolver.go:549` passes any argument containing `*?[` to `MatchGlob`), so
+`--model '[[:alpha:]]*'` silently matched nothing instead of matching letters.
+
+The class is now consumed as one member and answered from the same property
+sets. Two details follow from `nocase`, which minimatch compiles into a
+case-insensitive match rather than into lowercased text: `upper` and `lower`
+both accept any cased letter (`\p{Lu}|\p{Ll}|\p{Lt}`), so `[[:upper:]]` matches
+`a` and `é` but not `日`, an uncased script. `ascii` covers `\x00-\x7f`.
+
+Test: `TestMatchGlobAgainstMinimatch`
