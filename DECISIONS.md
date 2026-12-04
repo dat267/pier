@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D750)
+# Deliberate divergences from pi (D1–D751)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15260,3 +15260,52 @@ because the reference cannot either.
 
 Tests: `TestClaudeCodeToolNamesFoldLikeJavaScript`,
 `TestUsesGoogleThinkingLevelFoldsLikeJavaScript`
+
+### D751
+
+**The models-store read cache is never evicted by a store opened on another path.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `core/models-store.ts:47-56`. A single
+process-global slot caches the most recently used path's read state:
+
+```ts
+this.readState =
+	sharedModelsFileReadState?.path === this.path ? sharedModelsFileReadState.readState : { data: {} };
+if (!sharedModelsFileReadState) sharedModelsFileReadState = { path: this.path, readState: this.readState };
+```
+
+The comment above it — "Optimize the common path without retaining an unbounded
+set of custom paths" — explains the single slot. The `if` fills it **only while it
+is empty**, so opening a store on a different path leaves the cached entry alone
+and re-opening the first path still gets the cached state.
+
+The port overwrote the slot whenever the path differed:
+
+```go
+if sharedModelsFilePath == "" || sharedModelsFilePath != normalized {
+	sharedModelsFilePath = normalized
+	sharedModelsFileData = store.readState
+}
+```
+
+Once any store had been opened on a second path, re-opening the first returned a
+fresh `modelsFileReadState` with no `revision`. `readLatest`'s fast path —
+"same file revision as last read, so serve the snapshot" — could then never
+match, and **every** subsequent `Read` took the storage lock and re-parsed the
+whole file.
+
+Measured on the same fixture (`{"p":{"models":[{"id":"m1"},{"id":"m2"}]}}`), with
+a store opened on another path between reads:
+
+| | before | after |
+| --- | --- | --- |
+| `Read` after another path opened | **138 µs/op** | **5.6 µs/op** |
+| `Read` on a warm cache (control) | 5.4 µs/op | 5.4 µs/op |
+
+So the eviction cost **25×** on every catalog read, and the port paid it whenever
+the process had touched a second `models-store.json`. Correctness never broke —
+`Read` and `Write` both fall back to the locked storage path and the file is
+always read under the lock — but this is a measured stall on a read that the
+reference serves from memory, so D751 fixes it as the reference does.
+
+Test: `TestFileModelsStoreKeepsItsSharedReadStateAfterAnotherPath`

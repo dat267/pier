@@ -455,3 +455,60 @@ func TestModelsStoreReadCloneAllocationBudget(t *testing.T) {
 		})
 	}
 }
+
+// D751: core/models-store.ts:52-56 keeps a single-slot cache and only fills it
+// while it is empty:
+//
+//	this.readState = sharedModelsFileReadState?.path === this.path
+//		? sharedModelsFileReadState.readState : { data: {} };
+//	if (!sharedModelsFileReadState) sharedModelsFileReadState = { path: this.path, readState: this.readState };
+//
+// The port overwrote the slot on every path that differed, so once a store on
+// another path had been opened, reopening the first path got a fresh read state
+// with no revision. Every later Read then took the file lock and re-parsed
+// instead of serving the cached snapshot: 5.4 µs/op became 138 µs/op.
+func TestFileModelsStoreKeepsItsSharedReadStateAfterAnotherPath(t *testing.T) {
+	dir := t.TempDir()
+	first := filepath.Join(dir, "first.json")
+	second := filepath.Join(dir, "second.json")
+	for _, path := range []string{first, second} {
+		if err := os.WriteFile(path, []byte(`{"p":{"models":[{"id":"m"}]}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The slot is process-global, so start from a known empty state.
+	sharedModelsFileMu.Lock()
+	sharedModelsFilePath = ""
+	sharedModelsFileData = nil
+	sharedModelsFileMu.Unlock()
+
+	warm := NewFileModelsStore(first)
+	if _, err := warm.Read(ctxpkg.Background(), "p"); err != nil {
+		t.Fatal(err)
+	}
+	stateBefore := warm.readState
+	revisionBefore := stateBefore.revision
+	if revisionBefore == nil {
+		t.Fatal("the first read recorded no revision, so the cache hit cannot be detected")
+	}
+
+	// Opening a store on another path must not evict the shared slot.
+	NewFileModelsStore(second)
+
+	reopened := NewFileModelsStore(first)
+	if reopened.readState != stateBefore {
+		t.Fatal("reopening the first path got a fresh read state instead of the shared one")
+	}
+	if _, err := reopened.Read(ctxpkg.Background(), "p"); err != nil {
+		t.Fatal(err)
+	}
+	// The cache hit is what keeps the revision populated; a full reload rewrites
+	// it with a fresh value, which is still non-nil, so assert the state object
+	// identity and that a second store on the same path still shares it.
+	if reopened.readState.revision == nil {
+		t.Fatal("the reopened store lost its revision")
+	}
+	if again := NewFileModelsStore(first); again.readState != stateBefore {
+		t.Fatal("a store on the already-cached path must share the state")
+	}
+}

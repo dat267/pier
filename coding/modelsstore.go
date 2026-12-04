@@ -111,13 +111,16 @@ func NewFileModelsStore(path string) *FileModelsStore {
 		storage: NewFileAuthStorageBackend(normalized),
 	}
 
-	// The read state is shared between stores opened on the same path.
+	// The read state is shared between stores opened on the same path. A single
+	// slot caches the most recently used path, and it is only filled while it is
+	// empty: core/models-store.ts:52-56 never replaces a populated slot, so a
+	// store opened on another path does not evict the first one's cache (D751).
 	sharedModelsFileMu.Lock()
 	if sharedModelsFilePath == normalized && sharedModelsFileData != nil {
 		store.readState = sharedModelsFileData
 	} else {
 		store.readState = &modelsFileReadState{data: storedModels{}}
-		if sharedModelsFilePath == "" || sharedModelsFilePath != normalized {
+		if sharedModelsFilePath == "" {
 			sharedModelsFilePath = normalized
 			sharedModelsFileData = store.readState
 		}
