@@ -70,18 +70,24 @@ type ModelsJSONCostTier struct {
 }
 
 // ModelsJSONCost is a model's pricing, optionally tiered.
+//
+// ImageOutput sits here rather than in ModelsJSONCostRates because the reference
+// puts it on ModelCostSchema only: a tier's schema spreads
+// ModelCostRatesProperties alone, so `cost.tiers[].imageOutput` is not a field.
 type ModelsJSONCost struct {
 	ModelsJSONCostRates
-	Tiers []ModelsJSONCostTier `json:"tiers,omitempty"`
+	ImageOutput *float64             `json:"imageOutput,omitempty"`
+	Tiers       []ModelsJSONCostTier `json:"tiers,omitempty"`
 }
 
 // ModelsJSONCostOverride is a partial cost override.
 type ModelsJSONCostOverride struct {
-	Input      *float64             `json:"input,omitempty"`
-	Output     *float64             `json:"output,omitempty"`
-	CacheRead  *float64             `json:"cacheRead,omitempty"`
-	CacheWrite *float64             `json:"cacheWrite,omitempty"`
-	Tiers      []ModelsJSONCostTier `json:"tiers,omitempty"`
+	Input       *float64             `json:"input,omitempty"`
+	Output      *float64             `json:"output,omitempty"`
+	CacheRead   *float64             `json:"cacheRead,omitempty"`
+	CacheWrite  *float64             `json:"cacheWrite,omitempty"`
+	ImageOutput *float64             `json:"imageOutput,omitempty"`
+	Tiers       []ModelsJSONCostTier `json:"tiers,omitempty"`
 }
 
 // ModelsJSONChatTemplateVariable is a `{$var, omitWhenOff}` chat template kwarg.

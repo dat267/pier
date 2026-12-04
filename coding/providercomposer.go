@@ -197,6 +197,10 @@ func applyModelOverride(model *ai.Model, override ModelsJSONModelOverride) (*ai.
 		if override.Cost.CacheWrite != nil {
 			cost.CacheWrite = *override.Cost.CacheWrite
 		}
+		// provider-composer.ts:196 merges imageOutput with the other rates.
+		if override.Cost.ImageOutput != nil {
+			cost.ImageOutput = override.Cost.ImageOutput
+		}
 		if override.Cost.Tiers != nil {
 			cost.Tiers = costTiersFromJSON(override.Cost.Tiers)
 		}
@@ -304,7 +308,8 @@ func modelFromJSON(providerID string, definition ModelsJSONModel, providerConfig
 	if definition.Cost != nil {
 		cost = ai.ModelCost{
 			Input: definition.Cost.Input, Output: definition.Cost.Output,
-			CacheRead: definition.Cost.CacheRead, CacheWrite: definition.Cost.CacheWrite}
+			CacheRead: definition.Cost.CacheRead, CacheWrite: definition.Cost.CacheWrite,
+			ImageOutput: definition.Cost.ImageOutput}
 		cost.Tiers = costTiersFromJSON(definition.Cost.Tiers)
 	}
 	contextWindow := int64(128000)

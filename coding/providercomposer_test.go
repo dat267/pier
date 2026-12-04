@@ -727,3 +727,80 @@ func TestFindMatchingProvidersLowersLikeJavaScript(t *testing.T) {
 		}
 	}
 }
+
+// D745: provider-composer.ts:190-198 builds the overridden cost as
+// `{ input: override.cost.input ?? model.cost.input, ..., imageOutput:
+// override.cost.imageOutput ?? model.cost.imageOutput, tiers: ... }`.
+// ModelsJSONCostOverride had no imageOutput field, so a models.json
+// `cost.imageOutput` override was silently dropped and an image model kept its
+// base rate — the field is real (ai/models.go ImageOutput, priced per image
+// token in usage-totals.ts:43-44).
+func TestApplyModelOverrideKeepsImageOutputCost(t *testing.T) {
+	base := &ai.Model{
+		ID:   "img",
+		API:  ai.APIAnthropicMessages,
+		Cost: ai.ModelCost{Input: 1, Output: 2, ImageOutput: new(float64(40))},
+	}
+	updated, err := applyModelOverride(base, ModelsJSONModelOverride{
+		Cost: &ModelsJSONCostOverride{Output: new(float64(3)), ImageOutput: new(float64(55))},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A stated rate replaces the base one; an unstated sibling keeps it.
+	if updated.Cost.ImageOutput == nil || *updated.Cost.ImageOutput != 55 {
+		t.Fatalf("imageOutput = %v, want 55", updated.Cost.ImageOutput)
+	}
+	if updated.Cost.Output != 3 || updated.Cost.Input != 1 {
+		t.Fatalf("cost = %+v, want output 3 and input 1", updated.Cost)
+	}
+	// Omitting the override keeps the base image rate.
+	kept, err := applyModelOverride(base, ModelsJSONModelOverride{
+		Cost: &ModelsJSONCostOverride{Input: new(float64(9))},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept.Cost.ImageOutput == nil || *kept.Cost.ImageOutput != 40 {
+		t.Fatalf("imageOutput = %v, want the base 40", kept.Cost.ImageOutput)
+	}
+	// The base model must not be mutated.
+	if base.Cost.ImageOutput == nil || *base.Cost.ImageOutput != 40 {
+		t.Fatal("the base model was mutated")
+	}
+}
+
+// D745 continues: ModelsJSONCostRates backs a model *definition* in models.json,
+// and provider-composer.ts:244 passes `definition.cost` straight through as the
+// model's cost. Without imageOutput in the rates struct, an image model declared
+// in models.json with `cost.imageOutput` also lost the rate.
+func TestModelFromJSONKeepsImageOutputCost(t *testing.T) {
+	provider := ModelsJSONProvider{BaseURL: "https://p.example.com"}
+	definition := ModelsJSONModel{
+		ID:    "img",
+		API:   "anthropic-messages",
+		Cost:  &ModelsJSONCost{ModelsJSONCostRates: ModelsJSONCostRates{Input: 1, Output: 2}, ImageOutput: new(float64(40))},
+		Input: []string{"text"},
+	}
+	model, err := modelFromJSON("p", definition, provider, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if model.Cost.ImageOutput == nil || *model.Cost.ImageOutput != 40 {
+		t.Fatalf("imageOutput = %v, want 40", model.Cost.ImageOutput)
+	}
+	// An absent rate stays nil rather than becoming a zero price.
+	noImage := ModelsJSONModel{
+		ID:    "txt",
+		API:   "anthropic-messages",
+		Cost:  &ModelsJSONCost{ModelsJSONCostRates: ModelsJSONCostRates{Input: 1, Output: 2}},
+		Input: []string{"text"},
+	}
+	plain, err := modelFromJSON("p", noImage, provider, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.Cost.ImageOutput != nil {
+		t.Fatalf("imageOutput = %v, want nil", plain.Cost.ImageOutput)
+	}
+}

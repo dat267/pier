@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D744)
+# Deliberate divergences from pi (D1–D745)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15025,3 +15025,39 @@ exit, plus `recordFullAvailabilityError`, which mirrors the reference catch by
 recording only for the newest pass and only when the context is live.
 
 Tests: `TestModelRuntimeFailedCredentialListKeepsSnapshot`
+
+### D745
+
+**An image model's `imageOutput` rate survives `models.json`.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `core/provider-composer.ts`.
+`mergeCompat`'s sibling for cost (`:190-199`) copies six rates:
+`input`, `output`, `cacheRead`, `cacheWrite`, **`imageOutput`** and `tiers`, each
+as `override.cost.X ?? model.cost.X`. The definition path (`:244`) passes
+`definition.cost` straight through. `imageOutput` is a real, priced field
+(`packages/ai/src/providers/model-schema.ts:69`, summed into usage by
+`core/usage-totals.ts:43-44`): image output tokens bill at that rate and the rest
+of output at `output`.
+
+Both pier structs omitted it, so the rate was **silently dropped** in two
+directions:
+
+| path | input | port before |
+| --- | --- | --- |
+| override (`applyModelOverride`) | `cost: {"output": 3, "imageOutput": 55}` over a base of 40 | kept 40 |
+| definition (`modelFromJSON`) | `cost: {"input": 1, "output": 2, "imageOutput": 40}` | `ImageOutput` nil |
+
+`ModelsJSONCostOverride` and `ModelsJSONCost` now carry `ImageOutput *float64`,
+and `applyModelOverride` merges it beside the other four rates. It is on
+`ModelsJSONCost`, **not** on the embedded `ModelsJSONCostRates`, because the
+reference puts it on `ModelCostSchema` alone: `ModelCostTierSchema` spreads
+`ModelCostRatesProperties` without it (`model-schema.ts:61-66`), so
+`cost.tiers[].imageOutput` is not a field. Placing it on the shared rates struct
+was my first attempt and would have accepted a tier key the reference rejects. A pointer keeps "unset" distinct from "free": the reference uses `??`, so
+an absent override must inherit the base rate rather than become a zero price,
+and an absent definition must stay `nil` so `ai.ModelCost`'s documented
+"nil prices image output at `output`" rule still applies. The base model is not
+mutated (it is copied, and the merge writes only the copy).
+
+Tests: `TestApplyModelOverrideKeepsImageOutputCost`,
+`TestModelFromJSONKeepsImageOutputCost`
