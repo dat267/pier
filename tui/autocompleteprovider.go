@@ -251,7 +251,12 @@ func walkDirectoryWithFd(ctx context.Context, baseDir string, fdPath string, que
 		args = append(args, "--full-path")
 	}
 	if query != "" {
-		args = append(args, buildFdPathQuery(query))
+		// Terminate options before the pattern: escapeAutocompleteRegex does not
+		// escape "-", so a leading-hyphen query such as `@--no-ignore` would run as
+		// an fd option and bypass .gitignore, and `@-test` would exit 2 with no
+		// suggestions (#12719, pi v1.8.0 4c13cc004). `--` is what the find tool
+		// already does (coding/tools_search.go).
+		args = append(args, "--", buildFdPathQuery(query))
 	}
 
 	command := exec.CommandContext(ctx, fdPath, args...)
@@ -269,7 +274,9 @@ func walkDirectoryWithFd(ctx context.Context, baseDir string, fdPath string, que
 		if line == "" {
 			continue
 		}
-		displayLine := toDisplayPath(line)
+		// fd prefixes a path that starts with "-" with "./" so it is not read as an
+		// option; drop it again for the suggestion.
+		displayLine := strings.TrimPrefix(toDisplayPath(line), "./")
 		hasTrailingSeparator := strings.HasSuffix(displayLine, "/")
 		normalizedPath := displayLine
 		if hasTrailingSeparator {

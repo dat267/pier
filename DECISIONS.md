@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D782)
+# Deliberate divergences from pi (D1–D783)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16420,3 +16420,33 @@ retryable and the non-retryable reasons are pinned.
 
 Tests: `TestMapGoogleStopReasonAndToolChoice`,
 `TestRetryableGoogleMalformedResponse`
+
+### D783
+
+**An `@` path query reaches `fd` after a `--` separator, and its `./` prefix is dropped.**
+
+`walkDirectoryWithFd` appended the pattern last with no option terminator, and
+`escapeAutocompleteRegex` does not escape `-`. So a leading-hyphen query was read
+by `fd` as an **option**:
+
+| query | reference | port (before) |
+| --- | --- | --- |
+| `@-test` | suggests `user-test.ts` | fd exits 2, **no suggestions** |
+| `@src/-config` | suggests `src/-config.ts` | **no suggestions** |
+| `@--no-ignore` | matches the file literally | runs as an fd flag, **bypasses `.gitignore`** |
+
+The last row is the one that matters: a user typing `@--no-ignore` asked for a
+filename and got the tool's ignore rules disabled for that query instead. `--`
+now precedes the pattern when the query is non-empty (#12719, pi v1.8.0
+`4c13cc004`).
+
+The same commit strips the `./` that `fd` prefixes onto a leading-hyphen path
+(`fd` does that so such a path is not read as an option, the same problem one
+layer down). Without the strip the suggestion would read `@./-top.ts`.
+
+The separator is added only for a non-empty query, matching upstream: an empty `@`
+sends no pattern, so there is nothing to terminate. That is pinned too, and the
+port's `find` tool already did this at three sites
+(`coding/tools_search.go:260,277,549`) — the autocomplete path was the one missed.
+
+Test: `TestAutocompleteFDTerminatesAFdQueryWithDoubleDash`

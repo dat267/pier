@@ -538,3 +538,64 @@ func TestFileCompletionAppendsAfterTrailingSlash(t *testing.T) {
 		}
 	}
 }
+
+// TestAutocompleteFDTerminatesAFdQueryWithDoubleDash pins D783. `walkDirectoryWithFd`
+// passed the pattern straight to `fd`, and escapeAutocompleteRegex does not escape
+// `-`, so a leading-hyphen `@` query was parsed as an option: `@-test` and
+// `@src/-config` made fd exit 2 (no suggestions), while a valid flag such as
+// `@--no-ignore` ran as an fd option and bypassed `.gitignore`
+// (#12719, pi v1.8.0 4c13cc004).
+func TestAutocompleteFDTerminatesAFdQueryWithDoubleDash(t *testing.T) {
+	// A stub fd that records its argv and prints one path, so the assertion does
+	// not need the real binary.
+	dir := t.TempDir()
+	argFile := filepath.Join(dir, "argv")
+	stub := filepath.Join(dir, "fd")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + argFile + "\nprintf './-top.ts\\n'\n"
+	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
+		t.Fatalf("write stub: %v", err)
+	}
+
+	for _, tc := range []string{"-test", "src/-config", "--no-ignore"} {
+		_ = os.Remove(argFile)
+		results := walkDirectoryWithFd(context.Background(), dir, stub, tc, 10, 2, true)
+		raw, err := os.ReadFile(argFile)
+		if err != nil {
+			t.Fatalf("%s: stub fd did not run: %v", tc, err)
+		}
+		argv := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+		separator := -1
+		for i, arg := range argv {
+			if arg == "--" {
+				separator = i
+				break
+			}
+		}
+		if separator == -1 {
+			t.Fatalf("%s: argv %v has no -- separator; fd reads the pattern as an option", tc, argv)
+		}
+		if separator != len(argv)-2 {
+			t.Fatalf("%s: argv %v; want -- immediately before the pattern", tc, argv)
+		}
+		// The pattern is fd's escaped form, so compare it to what the builder produced.
+		if want := buildFdPathQuery(tc); argv[len(argv)-1] != want {
+			t.Fatalf("%s: pattern = %q; want %q", tc, argv[len(argv)-1], want)
+		}
+		// fd prefixes a leading-hyphen path with "./" so it is not read as an
+		// option; the suggestion drops it again.
+		if len(results) != 1 || results[0].path != "-top.ts" {
+			t.Fatalf("%s: results = %v; want the ./ prefix stripped", tc, results)
+		}
+	}
+
+	// An empty query sends no pattern, so no separator is needed.
+	_ = os.Remove(argFile)
+	_ = walkDirectoryWithFd(context.Background(), dir, stub, "", 10, 2, false)
+	raw, err := os.ReadFile(argFile)
+	if err != nil {
+		t.Fatalf("stub fd did not run for the empty query: %v", err)
+	}
+	if strings.Contains(string(raw), "--\n") || strings.HasSuffix(strings.TrimRight(string(raw), "\n"), "--") {
+		t.Fatalf("empty query argv %q must not carry a separator", raw)
+	}
+}
