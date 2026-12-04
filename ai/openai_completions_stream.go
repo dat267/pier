@@ -629,11 +629,14 @@ func StreamOpenAICompletions(model *Model, context TranscriptContext, options *O
 			}
 
 			for _, detail := range delta.ReasoningDetails {
-				if !isOpenAIReasoningDetail(detail) {
+				// A signature-only delta is normalized to `text: ""` instead of being
+				// dropped, so Claude's final signature chunk survives (D781).
+				parsed := parseOpenAIReasoningDetail(detail)
+				if parsed == nil {
 					continue
 				}
 				ensureThinkingBlock("")
-				streamedReasoningDetails = appendOpenAIReasoningDetail(streamedReasoningDetails, detail)
+				streamedReasoningDetails = appendOpenAIReasoningDetail(streamedReasoningDetails, parsed)
 			}
 
 			if delta.Content != nil && len(*delta.Content) > 0 {
@@ -783,6 +786,14 @@ func appendOpenAIReasoningDetail(details []json.RawMessage, detail json.RawMessa
 	}
 	lastObj, newObj := lastValue.Object, newValue.Object
 	lastType, newType := schemaString(lastObj, "type"), schemaString(newObj, "type")
+	// Deltas merge only for the same entry. OpenRouter streams several signed
+	// entries and tells them apart by `index`; without this check consecutive text
+	// or summary deltas of different entries collapsed into one (pi v1.8.0
+	// a9ee7a358, openai-completions-reasoning.ts). An absent index on either side
+	// counts as the same entry, as upstream's `=== undefined` test does.
+	if !sameReasoningDetailEntry(lastObj, newObj) {
+		return append(details, detail)
+	}
 	switch {
 	case newType == "reasoning.text" && lastType == "reasoning.text":
 		lastObj.set("text", &schemaValue{IsString: true, String: schemaString(lastObj, "text") + schemaString(newObj, "text")})
@@ -797,6 +808,20 @@ func appendOpenAIReasoningDetail(details []json.RawMessage, detail json.RawMessa
 		return details
 	}
 	return append(details, detail)
+}
+
+// sameReasoningDetailEntry reports whether two streamed deltas belong to one
+// reasoning entry: both indices are present and differ => different entries.
+func sameReasoningDetailEntry(lastObj, newObj *schemaObject) bool {
+	lastIndex, lastOk := lastObj.get("index")
+	newIndex, newOk := newObj.get("index")
+	if !lastOk || !newOk || lastIndex.IsString || newIndex.IsString {
+		return true
+	}
+	if lastIndex.Null || newIndex.Null {
+		return true
+	}
+	return lastIndex.Number == newIndex.Number
 }
 
 // schemaString reads a string member, "" when it is missing or not a string.

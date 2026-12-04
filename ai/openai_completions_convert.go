@@ -974,6 +974,45 @@ func parseLegacyEncryptedReasoningDetailJSON(signature string) json.RawMessage {
 	return nil
 }
 
+// parseOpenAIReasoningDetail validates a streamed reasoning_details delta and
+// normalizes a signature-only `reasoning.text` delta to `text: ""`. OpenRouter and
+// Bifrost send Claude's final signature chunk with no `text` member; the strict
+// validator rejects it, which dropped the signature (pi v1.8.0 a9ee7a358,
+// openai-completions-reasoning.ts). Returns nil when the delta is not usable.
+func parseOpenAIReasoningDetail(raw json.RawMessage) json.RawMessage {
+	if isOpenAIReasoningDetail(raw) {
+		return raw
+	}
+	fields, err := decodeOrderedJSON(raw)
+	if err != nil || fields.Object == nil {
+		return nil
+	}
+	object := fields.Object
+	// Narrow: only reasoning.text, only a present non-empty string signature, and
+	// only when text is absent or null. The rest of the shape must already be valid,
+	// which the common-field check below leaves to isOpenAIReasoningDetail's twin.
+	if schemaString(object, "type") != "reasoning.text" {
+		return nil
+	}
+	textRaw, hasText := object.get("text")
+	if hasText && !textRaw.Null {
+		return nil
+	}
+	// `typeof signature === "string" && signature.length > 0`.
+	sigRaw, ok := object.get("signature")
+	if !ok || !sigRaw.IsString || sigRaw.String == "" {
+		return nil
+	}
+	// The common fields must pass the same checks a valid delta gets, so validate
+	// the normalized shape with the strict validator rather than duplicating them.
+	object.set("text", &schemaValue{IsString: true, String: ""})
+	normalized := encodeSchemaValue(fields)
+	if !isOpenAIReasoningDetail(normalized) {
+		return nil
+	}
+	return normalized
+}
+
 // isOpenAIReasoningDetail validates one reasoning detail object.
 func isOpenAIReasoningDetail(raw json.RawMessage) bool {
 	var candidate map[string]json.RawMessage

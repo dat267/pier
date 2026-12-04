@@ -342,6 +342,21 @@ func TestAppendOpenAIReasoningDetailPreservesKeyOrder(t *testing.T) {
 			want: `{"type":"reasoning.text","text":"ab"}`,
 		},
 		{
+			// D781: upstream only merges deltas of the same entry. Two text deltas
+			// carrying different explicit indices are separate entries, so they stay
+			// discrete instead of collapsing into one.
+			name: "different explicit indices stay discrete",
+			last: `{"type":"reasoning.text","text":"aa","index":0}`,
+			next: `{"type":"reasoning.text","text":"bb","index":1}`,
+			want: `{"type":"reasoning.text","text":"aa","index":0},{"type":"reasoning.text","text":"bb","index":1}`,
+		},
+		{
+			name: "different summary indices stay discrete",
+			last: `{"type":"reasoning.summary","summary":"aa","index":0}`,
+			next: `{"type":"reasoning.summary","summary":"bb","index":1}`,
+			want: `{"type":"reasoning.summary","summary":"aa","index":0},{"type":"reasoning.summary","summary":"bb","index":1}`,
+		},
+		{
 			name: "different types append unchanged",
 			last: `{"type":"reasoning.text","text":"a"}`,
 			next: `{"type":"reasoning.summary","summary":"b"}`,
@@ -556,4 +571,44 @@ func jsonKeysInOrder(t *testing.T, data []byte) []string {
 		}
 	}
 	return keys
+}
+
+// TestParseOpenAIReasoningDetailNormalizesSignatureOnly pins D781. OpenRouter and
+// Bifrost send Claude's final signature chunk as a `reasoning.text` delta with no
+// `text` member at all. Split into its own validating entry point by upstream
+// (pi v1.8.0 a9ee7a358, parseOpenAIReasoningDetail), which returns the delta with
+// `text: ""` so the signature survives validation instead of being dropped.
+func TestParseOpenAIReasoningDetailNormalizesSignatureOnly(t *testing.T) {
+	// The normalized form keeps every original member in place and appends text,
+	// like a JS object spread followed by `text: ""`.
+	normalized := parseOpenAIReasoningDetail(json.RawMessage(`{"type":"reasoning.text","signature":"c2ln","index":0}`))
+	if normalized == nil {
+		t.Fatal("a signature-only reasoning.text delta was dropped; its signature is lost")
+	}
+	encoded, err := MarshalJSON(normalized)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"type":"reasoning.text","signature":"c2ln","index":0,"text":""}`; string(encoded) != want {
+		t.Fatalf("normalized = %s, want %s", encoded, want)
+	}
+
+	// A well-formed delta passes through unchanged.
+	valid := json.RawMessage(`{"type":"reasoning.text","text":"hi","signature":"c2ln"}`)
+	if got := parseOpenAIReasoningDetail(valid); got == nil || string(got) != string(valid) {
+		t.Fatalf("valid delta = %s, want it unchanged", got)
+	}
+
+	// The normalization is narrow: no signature, or a non-text type, stays invalid.
+	for _, raw := range []string{
+		`{"type":"reasoning.text","index":0}`,
+		`{"type":"reasoning.text","signature":"","index":0}`,
+		`{"type":"reasoning.text","text":null,"signature":"","index":0}`,
+		`{"type":"reasoning.summary","signature":"c2ln","index":0}`,
+		`{"type":"reasoning.text","signature":7,"index":0}`,
+	} {
+		if parseOpenAIReasoningDetail(json.RawMessage(raw)) != nil {
+			t.Errorf("%s must not normalize", raw)
+		}
+	}
 }

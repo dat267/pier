@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D780)
+# Deliberate divergences from pi (D1–D781)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16351,3 +16351,38 @@ overflow* for the prefix; this one enables *retrying*. Both decisions are asked 
 the same text and the answers differ, which is why the two lists stay separate.
 
 Test: `TestRetryableBedrockThrottling`
+
+### D781
+
+**A signature-only `reasoning.text` delta is kept, and reasoning entries merge only within one `index`.**
+
+OpenRouter and Bifrost send Claude's final signature chunk as a `reasoning.text`
+delta that carries **no `text` member at all**. The strict validator requires one,
+so the delta was dropped and the signature lost. Upstream split validation into
+`parseOpenAIReasoningDetail`, which returns the delta with `text: ""` so the
+signature survives (pi v1.8.0 `a9ee7a358`, `openai-completions-reasoning.ts`).
+
+Measured on pier before the fix:
+
+| input | reference | pier |
+| --- | --- | --- |
+| `{"type":"reasoning.text","signature":"c2ln","index":0}` | kept, `text:""` | **dropped** |
+
+The same commit fixed a second defect in the merge: consecutive `reasoning.text`
+(and `reasoning.summary`) deltas merged regardless of their `index`, so several
+signed entries collapsed into one. An absent index on either side still counts as
+the same entry, exactly as upstream's `=== undefined` test does.
+
+| deltas | reference | pier (before) |
+| --- | --- | --- |
+| `{"text":"aa","index":0}` + `{"text":"bb","index":1}` | 2 entries | **1 entry `aabb`** |
+
+The normalization is deliberately narrow, matching upstream's condition: only
+`reasoning.text`, only a present non-empty string signature, and only when `text`
+is absent or `null`. The normalized object keeps every original member in place
+and appends `text` — `{"type":…,"signature":…,"index":0,"text":""}` — which the
+test pins byte for byte, because that payload is stored as the thinking signature
+and replayed to the provider.
+
+Tests: `TestParseOpenAIReasoningDetailNormalizesSignatureOnly`,
+`TestAppendOpenAIReasoningDetailPreservesKeyOrder`
