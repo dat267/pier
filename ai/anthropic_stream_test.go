@@ -535,3 +535,44 @@ func TestAnthropicInputTransformationDetailsKeepsAnEmptyString(t *testing.T) {
 		})
 	}
 }
+
+// TestAnthropicAPIErrorMessageMatchesTheSDK pins D811. The pinned
+// @anthropic-ai/sdk builds APIError's message in makeMessage
+// (core/error.mjs:10-32): `error?.message` when truthy, else
+// `JSON.stringify(error)` when the parsed body is truthy, else
+// "<status> status code (no body)". Two consequences the port missed: a falsy
+// parsed body (0, false, "", null) reports "no body" rather than its text, and a
+// truthy body is re-serialized, so whitespace in the raw bytes is gone.
+func TestAnthropicAPIErrorMessageMatchesTheSDK(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"empty", ``, `400 status code (no body)`},
+		{"whitespace only", "  \n\t ", `400 status code (no body)`},
+		// Falsy JSON values are "no body" to the SDK.
+		{"zero", `0`, `400 status code (no body)`},
+		{"false", `false`, `400 status code (no body)`},
+		{"null", `null`, `400 status code (no body)`},
+		{"empty string literal", `""`, `400 status code (no body)`},
+		// Truthy ones are re-serialized.
+		{"object", `{"error":{"type":"x","message":"m"}}`, `400 {"error":{"type":"x","message":"m"}}`},
+		{"object with raw whitespace", `{ "error": {"type":"x", "message":"m"} }`, `400 {"error":{"type":"x","message":"m"}}`},
+		{"array", `[]`, `400 []`},
+		{"empty object", `{}`, `400 {}`},
+		{"number one", `1`, `400 1`},
+		{"string one", `"0"`, `400 "0"`},
+		{"true", `true`, `400 true`},
+		// A body that is not JSON keeps the port's trimmed text; the SDK would
+		// only reach this through a parse failure, which reports the raw text.
+		{"not json", `gateway down`, `400 gateway down`},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			if got := anthropicAPIErrorMessage(400, []byte(testCase.body)); got != testCase.want {
+				t.Fatalf("anthropicAPIErrorMessage(%q) = %q, want %q", testCase.body, got, testCase.want)
+			}
+		})
+	}
+}

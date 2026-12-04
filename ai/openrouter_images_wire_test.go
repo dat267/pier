@@ -198,6 +198,16 @@ func TestOpenAIAPIErrorMatchesTheSDKMessage(t *testing.T) {
 		{"falsy number message", 500, `{"error":{"message":0}}`, `500 {"message":0}`},
 		{"empty object", 500, `{"error":{}}`, `500 {}`},
 		{"no body", 400, ``, `400 status code (no body)`},
+		// A body with no `error` member keeps the raw text: the pinned
+		// openai-responses path renders "403 nope" for a plain-text body, which
+		// ai/testdata/provider-hooks/golden.json regenerates from the pin byte for
+		// byte. The SDK's own falsy-`error` fallback therefore does not apply here,
+		// and pass 418's attempt to adopt it broke that golden.
+		{"no error member", 400, `{"a":1}`, `400 {"a":1}`},
+		{"array body", 400, `[]`, `400 []`},
+		{"empty object body", 400, `{}`, `400 {}`},
+		{"null error member", 400, `{"error":null}`, `400 null`},
+		{"zero error member", 400, `{"error":0}`, `400 0`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			message, _ := openAIAPIError(tc.status, []byte(tc.raw))

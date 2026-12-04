@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D810)
+# Deliberate divergences from pi (D1–D811)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17283,3 +17283,38 @@ a NEL-wrapped one silently dropped the feature the user configured. The split no
 through `ai.JSTrim`, the same helper D718 uses for a proxy SSE payload.
 
 Test: `TestGetBetaFeaturesTrimsLikeJSTrim`
+
+### D811
+
+**An Anthropic HTTP error re-serializes its body and treats a falsy one as no body.**
+
+`anthropicAPIErrorMessage` reproduced only half of the pinned SDK's `APIError.makeMessage`
+(`@anthropic-ai/sdk/core/error.mjs:10-32`):
+
+```js
+const msg = error?.message ? (typeof error.message === 'string' ? error.message : JSON.stringify(error.message))
+          : error ? JSON.stringify(error) : message;
+if (status && msg) return `${status} ${msg}`;
+if (status) return `${status} status code (no body)`;
+```
+
+Pier appended the trimmed **raw** body, so two things differed:
+
+| body | SDK | pier before |
+| --- | --- | --- |
+| `{ "error": {"type":"x", "message":"m"} }` | `400 {"error":{"type":"x","message":"m"}}` | `400 { "error": {"type":"x", "message":"m"} }` |
+| `0`, `false`, `""`, `null` | `400 status code (no body)` | `400 0` / `400 false` / `400 ""` / `400 null` |
+
+A truthy body is re-serialized, so the raw whitespace is gone; a falsy one makes `msg`
+undefined and the message falls back to `"<status> status code (no body)"`. Verified
+**16/16 identical** against the real SDK, including `1e10`, `1.5`, a `null` member and
+`é`. A non-JSON body still keeps its trimmed text on both sides.
+
+The falsy-body half is separate from the openai-SDK helper: `openAIAPIError`
+(`ai/openrouter_images.go`) keeps the raw text for a body with no `error` member,
+because the pin renders `403 nope` for a plain-text body
+(`ai/testdata/provider-hooks/golden.json`, which regenerates byte for byte). Copying the
+openai SDK's own `errorResponse?.["error"]` fallback there broke that golden, so the two
+helpers legitimately differ.
+
+Test: `TestAnthropicAPIErrorMessageMatchesTheSDK`

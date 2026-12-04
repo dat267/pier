@@ -314,11 +314,41 @@ func splitAnthropicBetaParams(body []byte) ([]byte, []string, error) {
 // message: "<status> <body>", or "<status> status code (no body)". The SDK
 // already folds the body into the message, so no separate status text is added.
 func anthropicAPIErrorMessage(status int, body []byte) string {
+	// APIError.makeMessage (core/error.mjs:10-32) uses `error?.message` when
+	// truthy, else `JSON.stringify(error)` when the parsed body is truthy, else
+	// "<status> status code (no body)". A falsy JSON value (0, false, "", null)
+	// is therefore "no body", not its own text, and a truthy one is
+	// re-serialized, so whitespace in the raw bytes is gone (D811).
 	text := JSTrim(string(body))
 	if text == "" {
 		return fmt.Sprintf("%d status code (no body)", status)
 	}
+	var parsed any
+	if err := json.Unmarshal([]byte(text), &parsed); err == nil {
+		if !jsTruthyJSONValue(parsed) {
+			return fmt.Sprintf("%d status code (no body)", status)
+		}
+		if canonical, err := canonicalJavaScriptJSON([]byte(text)); err == nil {
+			return fmt.Sprintf("%d %s", status, canonical)
+		}
+	}
 	return fmt.Sprintf("%d %s", status, text)
+}
+
+// jsTruthyJSONValue reports JavaScript truthiness for a decoded JSON value: nil,
+// false, 0 and "" are falsy, while an empty array or object is truthy.
+func jsTruthyJSONValue(value any) bool {
+	switch typed := value.(type) {
+	case nil:
+		return false
+	case bool:
+		return typed
+	case float64:
+		return typed != 0
+	case string:
+		return typed != ""
+	}
+	return true
 }
 
 // BuildAnthropicRequest builds the HTTP request for the messages API,
