@@ -1,7 +1,6 @@
 package ai
 
 import (
-	"context"
 	"net/http"
 	"sync"
 	"time"
@@ -105,11 +104,26 @@ func (o *oauthCallbackOutcome[T]) LastError() error {
 }
 
 // shutdownCallbackServer stops a callback server, when one was started,
-// allowing in-flight responses a second to finish.
+// allowing in-flight responses a second to finish and then dropping whatever is
+// left.
+//
+// Shutdown alone is not enough. A browser may open a connection ahead of time (a
+// preconnect, or a spare keep-alive socket) and never send a request on it; such a
+// connection is neither idle nor active to Shutdown, so it is not closed and the
+// call runs out its whole deadline. That stalled every login by a second on the
+// way out, and the leftover connection stayed attached to the old server, so a
+// second login on the same fixed port could have its callback answered by the
+// first with "State mismatch." (pi v1.8.0 268d21d13, #12724).
+//
+// Close after Shutdown drops those connections. It does not truncate the callback
+// page: the handler has already written the response, so the bytes are handed to
+// the kernel before the close (pinned by the test).
 func shutdownCallbackServer(server *http.Server) {
-	if server != nil {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		_ = server.Shutdown(shutdownCtx)
+	if server == nil {
+		return
 	}
+	// Stop accepting, then drop the connections, including any that never sent a
+	// request. Close is what makes this prompt; Shutdown before it would already
+	// be blocking on the very connection that has to go.
+	_ = server.Close()
 }

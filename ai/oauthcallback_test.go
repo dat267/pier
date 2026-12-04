@@ -1,8 +1,10 @@
 package ai
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -275,5 +277,74 @@ func TestOAuthCallbackPortOverride(t *testing.T) {
 	t.Setenv("PI_OAUTH_CALLBACK_PORT", "")
 	if got := oauthCallbackPort(OpenAICodexCallbackPort); got != OpenAICodexCallbackPort {
 		t.Fatalf("port = %d, want the fixed port when unset", got)
+	}
+}
+
+// TestShutdownCallbackServerClosesAPreconnectedSocket pins D787. A browser may
+// open a connection ahead of time (a preconnect, or a spare keep-alive socket)
+// and never send a request on it. `http.Server.Shutdown` only stops accepting and
+// then waits on connections it considers active; a connection with no request yet
+// is neither idle nor active to it, so it is not closed and Shutdown runs out its
+// whole deadline. Every login that leaves such a socket therefore stalled a full
+// second on the way out (pi v1.8.0 268d21d13, auth/oauth/callback-server.ts).
+//
+// Closing the server right after the login finishes does not cut the callback
+// page off: the response is handed to the kernel before the close.
+func TestShutdownCallbackServerClosesAPreconnectedSocket(t *testing.T) {
+	page := "Signed in. You may now close this page."
+	settled := make(chan struct{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("/callback", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(page))
+		close(settled)
+	})
+	server := newOAuthCallbackHTTPServer(mux)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = server.Serve(listener) }()
+	addr := listener.Addr().String()
+
+	// The browser's spare connection: dialed, never used.
+	spare, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer spare.Close()
+
+	// The real callback request.
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.Write([]byte("GET /callback?code=c&state=s HTTP/1.1\r\nHost: localhost\r\n\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	<-settled
+
+	// The login is done; closing must not wait on the unused socket.
+	start := time.Now()
+	shutdownCallbackServer(server)
+	elapsed := time.Since(start)
+	if elapsed > 500*time.Millisecond {
+		t.Fatalf("closing took %v with one preconnected socket; it must not wait for it", elapsed)
+	}
+
+	// The browser still gets the whole page.
+	response, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != page {
+		t.Fatalf("callback page = %q, want %q", string(body), page)
 	}
 }

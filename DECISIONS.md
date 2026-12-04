@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D786)
+# Deliberate divergences from pi (D1–D787)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16552,3 +16552,44 @@ it has to be maintained against a list nobody publishes. `4bd98dd63` removed tha
 allowlist for exactly this reason, so the port never had it.
 
 Test: `TestStreamOpenAICompletionsOpenRouterNativeFinishReason`
+
+### D787
+
+**A loopback OAuth callback server is closed outright, because a preconnected socket makes `Shutdown` run out its whole deadline.**
+
+A browser may open a connection ahead of time (a preconnect, or a spare keep-alive
+socket) and never send a request on it. `http.Server.Shutdown` stops accepting and
+then waits on the connections it tracks; a connection that has sent nothing is
+neither idle nor active to it, so it is not closed and `Shutdown` blocks until its
+context deadline. Every login that left such a socket stalled a full second on the
+way out, and the leftover connection stayed attached to the old server, so a second
+`/login` on the same fixed port could have its callback answered by the first with
+`State mismatch.` (pi v1.8.0 `268d21d13`, #12724).
+
+Measured on pier before the fix, one silent preconnect and one real callback:
+
+| teardown | time | connection left open |
+| --- | --- | --- |
+| `Shutdown(1s)` | **1.000 s** | until the deadline expires |
+| `Close()` | 0.00 s | no |
+
+Upstream calls `server.close()` and then `server.closeAllConnections()`. In Go the
+order has to be the reverse of a naive port: `Shutdown` before `Close` would block
+on the very connection that has to go, so `Close` alone is what terminates both
+the listener and every connection. A test that only calls `Close` first passed
+immediately while the same test against `Shutdown` took 1.000 s, so the ordering is
+pinned rather than assumed.
+
+**Rejected**: a per-socket registry with `Connection: close`, the shape of the
+superseded #12725. It tracks connections the server can see and needs a write to
+each of them; `Close` reaches the same end in one call.
+
+**Checked**: closing does not truncate the callback page. The handler writes the
+response before it settles the wait, so the bytes are handed to the kernel first.
+A slow reader that sleeps 300 ms after the handler settled still received the whole
+page (2197 bytes).
+
+`RadiusCallbackServer` and `OpenRouterCallbackServer` had their own copies of the
+`Shutdown` call; all four servers now route through `shutdownCallbackServer`.
+
+Test: `TestShutdownCallbackServerClosesAPreconnectedSocket`

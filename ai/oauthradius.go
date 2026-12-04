@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/dat267/pier/internal/jsnum"
 )
@@ -366,11 +365,7 @@ func (s *RadiusCallbackServer) Close() {
 	if s.stopAbort != nil {
 		s.stopAbortMu.Do(func() { _ = s.stopAbort() })
 	}
-	if s.server != nil {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		_ = s.server.Shutdown(shutdownCtx)
-	}
+	shutdownCallbackServer(s.server)
 }
 
 // LoginRadiusWithBrowser runs the browser sign-in (upstream loginWithBrowser).

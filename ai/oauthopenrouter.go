@@ -360,11 +360,7 @@ func (s *OpenRouterCallbackServer) stopListening() {
 	if s.timeout != nil {
 		s.timeout.Stop()
 	}
-	if s.server != nil {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		_ = s.server.Shutdown(shutdownCtx)
-	}
+	shutdownCallbackServer(s.server)
 }
 
 // Close releases the server and timers without settling a wait.
