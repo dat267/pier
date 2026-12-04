@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D817)
+# Deliberate divergences from pi (D1–D818)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17513,3 +17513,42 @@ does not re-open it as a parity bug.
 
 Test: `TestInteractiveModeHelpers` (pins the current guidance wording) and
 `TestAuthCompleteAuthentication` (covers the channel and the D816 deferral)
+
+### D818
+
+**The width cache counts an eviction only when the delete actually removed the entry.**
+
+`widthCacheStore` memoizes non-ASCII widths in a `sync.Map` bounded by an approximate
+counter (`tui/width.go:735-753`). When the counter passes the cap it evicts a batch:
+
+```go
+evicted := 0
+widthCache.Range(func(key, _ any) bool {
+	widthCache.Delete(key)
+	evicted++
+	return evicted < widthCacheEvictBatch
+})
+widthCacheEntries.Add(int64(-evicted))
+```
+
+`sync.Map.Delete` "does nothing" when the key is already gone, and under concurrent
+insertion two goroutines reach the eviction branch together on the same map. Counting the
+**attempt** rather than the removal subtracts more than was added, so the counter goes
+negative; once it is negative, `Add(1) <= widthCacheCap` is true forever and the cache stops
+evicting. Measured on 16 goroutines × 400 distinct keys with the cap at 64:
+
+| | entries | counter |
+| --- | --- | --- |
+| single-threaded | 80 | 80 |
+| 16 goroutines, before | 1220 | **-25** |
+| 16 goroutines, after | ≤ cap+batch | non-negative |
+
+`CompareAndDelete(key, value)` reports whether it removed the entry, so only a matched
+delete counts. A serial run was exact before and after, which is why
+`TestWidthCacheEvictsInBatches` never saw it: it fills the cache from one goroutine.
+
+This is a bound-monotonicity bug, not a leak with a visible frame cost: the map still
+memoizes correct widths, so the numbers it returns are right, but the stated cap is the only
+thing keeping a long session from growing the map without limit.
+
+Test: `TestWidthCacheCapHoldsUnderConcurrentEviction`

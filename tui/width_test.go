@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -454,5 +455,43 @@ func TestInCBTablesMatchUnicode17(t *testing.T) {
 	}
 	if got := len(segmentGraphemes("\u0915\u094D\u0B95")); got != 2 {
 		t.Errorf("Devanagari KA + virama + Tamil KA = %d clusters, want 2", got)
+	}
+}
+
+// TestWidthCacheCapHoldsUnderConcurrentEviction pins D818: widthCacheStore
+// counts evictions as Range visits, not as successful deletes. sync.Map.Delete
+// removes nothing for a key another goroutine already evicted, so the batched
+// counter subtraction over-counts and drives widthCacheEntries NEGATIVE — after
+// which `Add(1) <= cap` is always true and the cache never evicts again.
+func TestWidthCacheCapHoldsUnderConcurrentEviction(t *testing.T) {
+	previousCap := widthCacheCap
+	widthCacheCap = 128
+	resetWidthCacheForTest()
+	t.Cleanup(func() {
+		widthCacheCap = previousCap
+		resetWidthCacheForTest()
+	})
+	widthCacheProbeNonce++
+
+	var wait sync.WaitGroup
+	for worker := range 16 {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			for index := range 400 {
+				VisibleWidth(fmt.Sprintf("race-probe-%d-%d-%d日", widthCacheProbeNonce, worker, index))
+			}
+		}()
+	}
+	wait.Wait()
+
+	// The counter must never go negative, or the cap stops working entirely.
+	if counter := widthCacheEntries.Load(); counter < 0 {
+		t.Fatalf("widthCacheEntries = %d, want it non-negative", counter)
+	}
+	// The map must stay within the cap plus one batch: production bounds the
+	// cache so a long session cannot grow it without limit.
+	if entries := widthCacheEntryCount(); entries > widthCacheCap+widthCacheEvictBatch {
+		t.Fatalf("cache holds %d entries, want at most cap+batch (%d)", entries, widthCacheCap+widthCacheEvictBatch)
 	}
 }

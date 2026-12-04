@@ -740,9 +740,14 @@ func widthCacheStore(text string, width int) {
 		return
 	}
 	evicted := 0
-	widthCache.Range(func(key, _ any) bool {
-		widthCache.Delete(key)
-		evicted++
+	widthCache.Range(func(key, value any) bool {
+		// CompareAndDelete, not Delete: sync.Map.Delete removes nothing for a
+		// key another goroutine already took, and counting the attempt drove the
+		// counter negative — after which the cap check never tripped again
+		// (D818). Only a delete that matched this value is counted.
+		if widthCache.CompareAndDelete(key, value) {
+			evicted++
+		}
 		return evicted < widthCacheEvictBatch
 	})
 	widthCacheEntries.Add(int64(-evicted))
