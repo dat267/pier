@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D831)
+# Deliberate divergences from pi (D1–D832)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17949,3 +17949,29 @@ control bytes, U+FEFF, U+0085, NBSP, ideographic space, U+2028, DEL, quote-break
 `javascript:`/`vbscript:`-lookalikes: **6 diffs before, 0 after**.
 
 Test: `TestAnsiToHTMLTrimsURLBeforeStrippingControls`
+
+### D832
+
+**A CJK grapheme is its own wrap token**
+
+`utils.ts splitIntoTokensWithAnsi` flushes a CJK grapheme as its own token
+(`if (!ascii && !segmentIsSpace && cjkBreakRegex.test(segment))`), so CJK prose
+packs per character while an ASCII word stays whole, while
+`internal/markdown/layout.go` kept the whole space-separated run as one word.
+A table cell holding `う 漢字` at width 5 renders `う 漢` / `字` upstream and
+`う` / `漢字` here, and the cell grows rows the reference does not.
+
+`cjkBreakRegex` tests `Script_Extensions` for Han, Hiragana, Katakana, Hangul and
+Bopomofo, which includes CJK punctuation such as U+3001, so `isCJKBreakRune`
+covers `isCJKScriptRune` and `isCJKPunctuationScriptRune`. Both the styled and
+the escape-free path now pack that way, and `wrapPlain` was rewritten to do it.
+
+Verified against the compiled `packages/tui/dist/utils.js` `wrapTextWithAnsi`
+over 6,000 randomized cases (mixed ASCII, CJK, Hangul, Bopomofo, emoji,
+punctuation) at widths 1-20: **569 diffs before, 0 after**. Rendering 360
+generated tables at widths 8-140 through the compiled `dist/components/markdown.js`:
+**67 diffs before, 0 after** except 13 tables where the reference itself emits
+ragged borders (a 1-wide CJK column makes it print a line with no right border
+and a bare `│`); pier keeps those well formed on purpose.
+
+Test: `TestWrapStyledBreaksCJKRunsPerGrapheme`

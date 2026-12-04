@@ -116,6 +116,21 @@ func tokenizeStyled(line string) []styledToken {
 			i += size
 			continue
 		}
+		if isCJKBreakRune(r) {
+			// D832: utils.ts splitIntoTokensWithAnsi flushes each CJK grapheme as
+			// its OWN token (`if (!ascii && !segmentIsSpace && cjkBreakRegex.test(segment))`),
+			// so CJK packs per character while an ASCII word stays whole:
+			// "う 漢字" at width 5 is ["う 漢", "字"], and "イ、cあ" at width 4 is
+			// ["イ、", "cあ"]. Keeping the run inside the word broke both.
+			flush()
+			prefix := active
+			cur.WriteRune(r)
+			wordPrefix = prefix
+			inWord = true
+			flush()
+			i += size
+			continue
+		}
 		if !inWord {
 			inWord = true
 			wordPrefix = active
@@ -171,49 +186,94 @@ func wrapStyledLine(line string, width int) []string {
 }
 
 // wrapPlain wraps an escape-free line, returning substrings of the input so the
-// common case allocates only the result slice.
+// common case allocates only the result slice. It packs tokens the way
+// utils.ts wrapSingleLine does: a CJK grapheme is its own token, a run of spaces
+// is one whitespace token, and everything else groups into words (D832).
 func wrapPlain(line string, width int) []string {
+	// wrapSingleLine returns the line untouched when it already fits, so a
+	// trailing space survives on a line that does not wrap.
+	if visibleWidth(line) <= width {
+		return []string{line}
+	}
 	var out []string
+	// flush emits line[lineStart:end] with trailing spaces dropped.
+	flush := func(start, end int) {
+		for end > start && line[end-1] == ' ' {
+			end--
+		}
+		out = append(out, line[start:end])
+	}
 	lineStart := 0
 	col := 0
-	lastSpace := -1
-	colAtSpace := 0
-	i := 0
-	for i < len(line) {
+	flushCurrent := func(end int) {
+		flush(lineStart, end)
+		lineStart = end
+		col = 0
+	}
+	for i := 0; i < len(line); {
 		r, size := utf8.DecodeRuneInString(line[i:])
-		w := runeWidth(r)
-		if r == ' ' {
-			if col+1 > width && lineStart < i {
-				out = append(out, line[lineStart:i])
-				lineStart = i + size
-				col = 0
-				lastSpace = -1
-				i += size
-				continue
+		// One token: a space run, a single CJK grapheme, or a run of other runes.
+		tokenEnd := i + size
+		space := r == ' '
+		if space {
+			for tokenEnd < len(line) && line[tokenEnd] == ' ' {
+				tokenEnd++
 			}
-			lastSpace = i
-			colAtSpace = col
-			col++
-			i += size
+		} else if !isCJKBreakRune(r) {
+			for tokenEnd < len(line) {
+				next, nextSize := utf8.DecodeRuneInString(line[tokenEnd:])
+				if next == ' ' || isCJKBreakRune(next) {
+					break
+				}
+				tokenEnd += nextSize
+			}
+		}
+		tokenWidth := visibleWidth(line[i:tokenEnd])
+		if tokenWidth > width && !space {
+			// wrapSingleLine flushes the current line before breakLongWord, so an
+			// over-wide token always starts on a fresh line.
+			if col > 0 {
+				flushCurrent(i)
+			}
+			for j := i; j < tokenEnd; {
+				rr, ss := utf8.DecodeRuneInString(line[j:])
+				rw := runeWidth(rr)
+				// breakLongWord pushes the line it is about to leave even when
+				// that line is still empty, so a grapheme wider than the column
+				// is preceded by a blank line in the reference's output too.
+				if col+rw > width {
+					flushCurrent(j)
+				}
+				col += rw
+				j += ss
+			}
+			i = tokenEnd
 			continue
 		}
-		if col+w > width {
-			if lastSpace >= lineStart {
-				out = append(out, line[lineStart:lastSpace])
-				lineStart = lastSpace + 1
-				col -= colAtSpace + 1
-				lastSpace = -1
-			} else if lineStart < i {
-				out = append(out, line[lineStart:i])
-				lineStart = i
-				col = 0
+		if col+tokenWidth > width && col > 0 {
+			flushCurrent(i)
+			if space {
+				// A wrap drops the whitespace that caused it.
+				lineStart = tokenEnd
+				i = tokenEnd
+				continue
 			}
 		}
-		col += w
-		i += size
+		col += tokenWidth
+		i = tokenEnd
 	}
-	out = append(out, line[lineStart:])
+	// wrapSingleLine never pushes an empty final line.
+	if lineStart < len(line) || len(out) == 0 {
+		flush(lineStart, len(line))
+	}
 	return out
+}
+
+// isCJKBreakRune mirrors utils.ts cjkBreakRegex, which tests a grapheme against
+// Script_Extensions for Han, Hiragana, Katakana, Hangul and Bopomofo. That set
+// includes CJK punctuation such as U+3001, whose script extension is Bopomofo.
+func isCJKBreakRune(r rune) bool {
+	return isCJKScriptRune(r) || isCJKPunctuationScriptRune(r)
 }
 
 // extractANSI returns the ANSI escape sequence at the start of s and its length.

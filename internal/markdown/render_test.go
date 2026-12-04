@@ -111,3 +111,44 @@ func TestLongestWordWidthSplitsOnJavaScriptWhitespace(t *testing.T) {
 		}
 	}
 }
+
+// utils.ts splitIntoTokensWithAnsi flushes a CJK grapheme as its OWN token
+// (`if (!ascii && !segmentIsSpace && cjkBreakRegex.test(segment))`), so CJK packs
+// per character while an ASCII word stays whole. pier kept the whole
+// space-separated run as one word, so a table cell stayed on one line where the
+// reference breaks inside the run. D832. Values measured from the pinned
+// wrapTextWithAnsi.
+func TestWrapStyledBreaksCJKRunsPerGrapheme(t *testing.T) {
+	for _, testCase := range []struct {
+		src   string
+		width int
+		want  []string
+	}{
+		{"う 漢字", 4, []string{"う", "漢字"}},
+		{"う 漢字", 5, []string{"う 漢", "字"}},
+		{"う 漢字", 6, []string{"う 漢", "字"}},
+		{"う 漢字", 7, []string{"う 漢字"}},
+		{"a漢字b", 4, []string{"a漢", "字b"}},
+		{"漢字漢字", 6, []string{"漢字漢", "字"}},
+		{"イ、cあㄅ、bうd", 4, []string{"イ、", "cあ", "ㄅ、", "bうd"}},
+		{"漢 a 字", 4, []string{"漢 a", "字"}},
+	} {
+		if got := wrapStyled(testCase.src, testCase.width); !slices.Equal(got, testCase.want) {
+			t.Errorf("wrapStyled(%q, %d) = %q, want %q", testCase.src, testCase.width, got, testCase.want)
+		}
+	}
+	// ASCII is unaffected: an ASCII word wider than the width still breaks per
+	// character, and a space-separated run still breaks at the space.
+	if got, want := wrapStyled("abcd efgh", 4), []string{"abcd", "efgh"}; !slices.Equal(got, want) {
+		t.Fatalf("wrapStyled(%q, 4) = %q, want %q", "abcd efgh", got, want)
+	}
+	if got, want := wrapStyled("abcdefghij", 4), []string{"abcd", "efgh", "ij"}; !slices.Equal(got, want) {
+		t.Fatalf("wrapStyled(%q, 4) = %q, want %q", "abcdefghij", got, want)
+	}
+	// Styled runs keep the SGR balanced on every line.
+	for _, line := range wrapStyled("\x1b[1mう 漢字\x1b[0m", 5) {
+		if !strings.HasSuffix(line, "\x1b[0m") {
+			t.Fatalf("unbalanced style in %q", line)
+		}
+	}
+}
