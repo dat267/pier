@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D722)
+# Deliberate divergences from pi (D1–D723)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14311,3 +14311,33 @@ stay in `coding/paths.go` above it.
 
 Test: `TestPathToFileURLMatchesNodeUnix` (and D721's `TestPathToFileURLMatchesNode`
 keeps the `tui` caller pinned)
+
+### D723
+
+**A oneOf/anyOf tie is broken by the first error path's UTF-16 length.**
+
+Reference: pi v1.7.0 (`fb0fe823`) `packages/schema/src/explain.ts:309` picks the
+branch to blame with
+
+```ts
+declared === best.declared && errors[0].path.length > best.errors[0].path.length
+```
+
+`String.prototype.length` is a UTF-16 code-unit count. The port compared
+`len(errs[0].path)`, Go **byte** length, so a path holding an astral key counted
+twice as deep as the reference counts it. Two branches that declare the same
+number of keys therefore resolved the tie differently whenever one blamed an
+astral key and the other a BMP key of equal byte length.
+
+Reproduced against the pinned `compile(schema).errors(value)`: for the branches
+`properties: {"😀": …}` and `properties: {"aaaa": …}` with both keys present,
+upstream blames `/aaaa` (2 units vs 4) while the port blamed `😀` (4 bytes vs
+4, so `best` was never replaced). With `{"😀😀": …}` and `properties: {"ab": …}`
+the directions invert: upstream blames `/😀😀` (4 units vs 2) where the port
+blamed `ab` (8 bytes vs 2).
+
+The tie-break now compares `ai.JSLength`. The choice is user-visible: this path
+becomes the `- <path>: <message>` line of the validation error handed to the
+model, so the wrong branch told the model to fix the wrong field.
+
+Test: `TestPiUnionTieBreakCountsUTF16Units`

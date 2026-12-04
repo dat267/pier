@@ -307,7 +307,9 @@ func (s *piSchema) walkUnion(branches []*piSchema, value *schemaValue, path stri
 		if value.Object != nil {
 			declared = branch.declaredKeys(value)
 		}
-		if best == nil || declared > bestDeclared || (declared == bestDeclared && len(errs[0].path) > len(best[0].path)) {
+		// explain.ts:309 compares errors[0].path.length, a UTF-16 unit count;
+		// Go's len counts bytes, so an astral key would rank twice as deep (D723).
+		if best == nil || declared > bestDeclared || (declared == bestDeclared && JSLength(errs[0].path) > JSLength(best[0].path)) {
 			best = errs
 			bestDeclared = declared
 		}

@@ -458,3 +458,45 @@ func TestPiFormatValidURIReferenceUsesTheRFC3986Grammar(t *testing.T) {
 		}
 	}
 }
+
+// explain.ts:309 breaks a oneOf tie with `errors[0].path.length`, a UTF-16 unit
+// count. The port compared Go byte lengths, so a branch blaming an astral key
+// (2 units, 4 bytes) tied with one blaming a 4-byte BMP key and the first branch
+// kept the blame. Paths read off the pinned `compile(schema).errors(value)` (D723).
+func TestPiUnionTieBreakCountsUTF16Units(t *testing.T) {
+	cases := []struct {
+		name   string
+		schema string
+		args   string
+		path   string
+	}{
+		{
+			// UTF-16: 😀 is 2 units, aaaa is 4, so aaaa is deeper. Bytes: both 4, a tie.
+			name:   "astral loses to a longer ascii key",
+			schema: `{"oneOf":[{"type":"object","properties":{"\ud83d\ude00":{"type":"string"}}},{"type":"object","properties":{"aaaa":{"type":"string"}}}]}`,
+			args:   `{"\ud83d\ude00":{"p":1,"q":2},"aaaa":{"p":1,"q":2}}`,
+			path:   "aaaa",
+		},
+		{
+			// UTF-16: 😀😀 is 4 units, ab is 2, so the astral key is deeper. Bytes: 8 vs 2.
+			name:   "two astral code points beat a shorter ascii key",
+			schema: `{"oneOf":[{"type":"object","properties":{"\ud83d\ude00\ud83d\ude00":{"type":"string"}}},{"type":"object","properties":{"ab":{"type":"string"}}}]}`,
+			args:   `{"\ud83d\ude00\ud83d\ude00":{"p":1,"q":2},"ab":{"p":1,"q":2}}`,
+			path:   "\U0001F600\U0001F600",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := ValidateToolArguments(
+				Tool{Name: "probe", Parameters: json.RawMessage(c.schema)},
+				ToolCall{Name: "probe", Arguments: json.RawMessage(c.args)},
+			)
+			if err == nil {
+				t.Fatal("err = nil, want a validation failure")
+			}
+			if !strings.Contains(err.Error(), "  - "+c.path+": ") {
+				t.Fatalf("error = %q, want the blame on %q", err.Error(), c.path)
+			}
+		})
+	}
+}
