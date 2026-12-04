@@ -102,12 +102,19 @@ func TestHandleReloadCommand(t *testing.T) {
 		t.Fatalf("statuses = %v", statuses)
 	}
 
-	// A models.json error is reported separately from the failure path.
+	// A models.json error is reported separately from the failure path, and as a
+	// warning: the reference calls showWarning, so a bad models.json paints a
+	// yellow notice rather than a red error (D802).
 	savedTrust = false
 	modelsJSONError = "bad models.json"
 	wiring.HandleReloadCommand()
-	if !strings.Contains(errorsShown[len(errorsShown)-1], "models.json error: bad models.json") {
-		t.Fatalf("errors = %v", errorsShown)
+	if !strings.Contains(warnings[len(warnings)-1], "models.json error: bad models.json") {
+		t.Fatalf("warnings = %v", warnings)
+	}
+	for _, shown := range errorsShown {
+		if strings.Contains(shown, "models.json") {
+			t.Fatalf("a models.json error is not a failure: %v", errorsShown)
+		}
 	}
 	if len(statuses) != 3 {
 		t.Fatalf("reload continued after models.json error: %v", statuses)

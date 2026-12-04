@@ -437,7 +437,9 @@ func (w *CommandWiring) HandleReloadCommand() {
 			w.ApplyReloadedSettings()
 		}
 		if modelsJSONError != "" {
-			w.showError("models.json error: " + modelsJSONError)
+			// The reference calls showWarning: a bad models.json degrades the
+			// catalog but does not fail the reload (D802).
+			w.showWarning("models.json error: " + modelsJSONError)
 		}
 		for _, message := range connectionErrors {
 			w.showWarning(message)

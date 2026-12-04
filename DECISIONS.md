@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D801)
+# Deliberate divergences from pi (D1–D802)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17067,3 +17067,26 @@ cycles, a self-parent, and a plain chain (`/r -> /s -> /t` still renders at dept
 0/1/2).
 
 Test: `TestBuildSessionTreeTerminatesOnAChainIntoACycle`
+
+### D802
+
+**A bad `models.json` reloads as a warning, not an error.**
+
+Upstream's `handleReloadCommand` reports a `models.json` parse error with
+`this.showWarning(\`models.json error: ${modelsJsonError}\`)`
+(`interactive-mode.ts:6836-6839`, pi v1.8.0). A broken `models.json` degrades one
+input to the reload — it does not fail it — so the message is a yellow notice.
+
+The port routed the same message to `showError`, which renders
+`ActiveTheme().Fg("error", "Error: "+text)` instead of
+`ActiveTheme().Fg("warning", "Warning: "+text)`
+(`interactivemode_run.go:190-211`). The user saw a red failure banner for something
+that had loaded, and while `TestHandleReloadCommand` had a case for this path, it
+asserted the buggy channel and so could not catch it — the second time a pre-existing
+test encoded the behaviour it was meant to pin (cf. D759, D796).
+
+The reload path now calls `showWarning`. `TestHandleReloadCommand` asserts the message
+lands in the warning channel and that no `models.json` message reaches the error
+channel; it fails with the production file stashed and passes with it.
+
+Test: `TestHandleReloadCommand`
