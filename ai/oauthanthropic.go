@@ -74,10 +74,8 @@ func ParseAuthorizationInput(input string) OAuthAuthorizationInput {
 				parsed = normalized
 			}
 		}
-		return OAuthAuthorizationInput{
-			Code:  parsed.Query().Get("code"),
-			State: parsed.Query().Get("state"),
-		}
+		code, stateValue := urlSearchParamsGet(parsed.RawQuery, "code"), urlSearchParamsGet(parsed.RawQuery, "state")
+		return OAuthAuthorizationInput{Code: code, State: stateValue}
 	}
 	// JS `value.split("#", 2)` stops after the second part, so "a#b#c" is state
 	// "b" and the rest is dropped; strings.Cut would return "b#c".
@@ -92,11 +90,73 @@ func ParseAuthorizationInput(input string) OAuthAuthorizationInput {
 	// (it keeps the "?" in the key), so a bare "?code=abc" needs it removed.
 	if strings.Contains(value, "code=") {
 		query := strings.TrimPrefix(value, "?")
-		if values, err := url.ParseQuery(query); err == nil {
-			return OAuthAuthorizationInput{Code: values.Get("code"), State: values.Get("state")}
+		return OAuthAuthorizationInput{
+			Code:  urlSearchParamsGet(query, "code"),
+			State: urlSearchParamsGet(query, "state"),
 		}
 	}
 	return OAuthAuthorizationInput{Code: value}
+}
+
+// urlSearchParamsGet reads one name from an application/x-www-form-urlencoded
+// query the way `new URLSearchParams(query).get(name)` does (D708).
+//
+// JS decodes `+` as a space and `%XX` as a byte, and passes a malformed escape
+// through **literally** instead of dropping the pair — a pasted `code=%zz`
+// keeps its code, where url.ParseQuery reports an error and yields nothing.
+// The first occurrence wins, as `get` does.
+func urlSearchParamsGet(query, name string) string {
+	for _, pair := range strings.Split(query, "&") {
+		if pair == "" {
+			continue
+		}
+		key, value, hasValue := strings.Cut(pair, "=")
+		if urlSearchParamsDecode(key) != name || !hasValue {
+			continue
+		}
+		return urlSearchParamsDecode(value)
+	}
+	return ""
+}
+
+// urlSearchParamsDecode replaces `+` with a space and decodes each `%XX` whose
+// two following bytes are hex, leaving every other `%` sequence as written.
+func urlSearchParamsDecode(text string) string {
+	if !strings.ContainsAny(text, "+%") {
+		return text
+	}
+	var builder strings.Builder
+	builder.Grow(len(text))
+	for index := 0; index < len(text); index++ {
+		switch {
+		case text[index] == '+':
+			builder.WriteByte(' ')
+		case text[index] == '%' && index+2 < len(text):
+			high, low := jsHexValue(text[index+1]), jsHexValue(text[index+2])
+			if high < 0 || low < 0 {
+				builder.WriteByte(text[index])
+				continue
+			}
+			builder.WriteByte(byte(high<<4 | low))
+			index += 2
+		default:
+			builder.WriteByte(text[index])
+		}
+	}
+	return builder.String()
+}
+
+// jsHexValue reports the value of a hex digit, or -1.
+func jsHexValue(value byte) int {
+	switch {
+	case value >= '0' && value <= '9':
+		return int(value - '0')
+	case value >= 'a' && value <= 'f':
+		return int(value-'a') + 10
+	case value >= 'A' && value <= 'F':
+		return int(value-'A') + 10
+	}
+	return -1
 }
 
 // FormatOAuthErrorDetails renders an error with its code/errno/cause/stack

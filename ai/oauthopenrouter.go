@@ -78,17 +78,15 @@ func ParseOpenRouterAuthorizationInput(input string) (string, bool) {
 				parsed = normalized
 			}
 		}
-		if code := parsed.Query().Get("code"); code != "" {
+		if code := urlSearchParamsGet(parsed.RawQuery, "code"); code != "" {
 			return code, true
 		}
 		return "", false
 	}
 	if strings.Contains(value, "code=") {
 		query := strings.TrimPrefix(value, "?")
-		if values, err := url.ParseQuery(query); err == nil {
-			if code := values.Get("code"); code != "" {
-				return code, true
-			}
+		if code := urlSearchParamsGet(query, "code"); code != "" {
+			return code, true
 		}
 		return "", false
 	}

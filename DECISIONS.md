@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D707)
+# Deliberate divergences from pi (D1–D708)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13852,3 +13852,42 @@ list did not already admit. Probed with the near-misses that must stay refused �
 `1.2.3.4.5`, and a non-http scheme — and all were still refused.
 
 Test: `TestIsLoopbackRedirectURIHostCase`
+
+### D708
+
+**A pasted authorization code with a malformed percent escape is kept.**
+
+Reference: pi v1.7.0 (`fb0fe823`),
+`packages/ai/src/auth/oauth/anthropic.ts:29-56` `parseAuthorizationInput` reads the
+code with `url.searchParams.get("code")` — a real `URLSearchParams`, whose decoder
+replaces `+` with a space, decodes each `%XX`, and **passes a malformed escape
+through literally** rather than dropping the pair:
+
+```js
+new URL("https://x/cb?code=%zz").searchParams.get("code")  // "%zz"
+new URLSearchParams("code=a%2").get("code")                // "a%2"
+```
+
+Go's `url.ParseQuery` returns an error for a malformed escape, and
+`(*url.URL).Query()` **drops the whole pair**, so pier returned an empty code:
+
+| pasted | reference | pier (before) |
+| --- | --- | --- |
+| `https://x/cb?code=%zz` | `%zz` | `""` (sign-in failed) |
+| `https://x/cb?code=a%zzb&state=s` | `a%zzb` | `""` |
+| `https://x/cb?code=a%2` | `a%2` | `""` |
+| `code=%zz` | `%zz` | `""` |
+
+A user pasting the redirect URL whose code happens to contain a stray `%` got a
+silent failure with no explanation, because the code was read as empty.
+
+`urlSearchParamsGet` now reads a query with `URLSearchParams`' own rules — `+` as
+space, `%XX` decoded when both bytes are hex, anything else left as written, the
+first occurrence winning — and both `ParseAuthorizationInput` (Anthropic) and the
+OpenRouter `parseAuthorizationInput` use it for their URL branch and their
+`code=` branch.
+
+A `%` followed by two hex digits is decoded even when the result is not valid
+UTF-8, which is what `URLSearchParams` does: it works on bytes, not code points.
+
+Test: `TestParseAuthorizationInput`

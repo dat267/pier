@@ -167,6 +167,13 @@ func TestParseAuthorizationInput(t *testing.T) {
 		// URLSearchParams tolerates a leading "?", which url.ParseQuery does not.
 		{"?code=abc", "abc", ""},
 		{"?code=abc&state=v", "abc", "v"},
+		// URLSearchParams passes a malformed percent escape through literally
+		// instead of dropping the pair, so a pasted code containing one was
+		// silently lost and the sign-in failed with no explanation (D708).
+		{"https://x/cb?code=%zz", "%zz", ""},
+		{"https://x/cb?code=a%zzb&state=s", "a%zzb", "s"},
+		{"https://x/cb?code=a%2", "a%2", ""},
+		{"code=%zz", "%zz", ""},
 	}
 	for _, testCase := range cases {
 		parsed := ParseAuthorizationInput(testCase.input)
