@@ -556,6 +556,10 @@ var retryableProviderErrorPattern = buildProviderErrorPattern([]string{
 	// Other gateway upstream failures relayed as `response.failed` error codes
 	// (upstream v1.4.0 698a2d23b, #10920).
 	`upstream.?request.?failed`, `upstream_stream_read_error`, `stream was interrupted`, `http/?2 stream failed`,
+	// The same gateway's SSE wording: `upstream_error: upstream SSE stream failed`
+	// ended the turn because it matched neither of the two entries above
+	// (pi v1.8.0 e67240c1f, utils/retry.ts, #12605).
+	`upstream.?sse.?stream.?failed`,
 	`network.?error`, `connection.?error`, `connection.?refused`, `connection.?lost`,
 	`other side closed`, `fetch failed`,
 	// A gateway mid-stream drop relayed as an Anthropic-style `api_error` event,

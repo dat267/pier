@@ -262,6 +262,12 @@ func TestRetryableProviderErrorsMatchRelayedGatewayWording(t *testing.T) {
 		"upstream_stream_read_error: read tcp 10.0.0.1:443: connection reset by peer",
 		"stream was interrupted",
 		"Upstream HTTP/2 stream failed",
+		// e67240c1f: the same gateway's SSE wording. It matched neither the
+		// request-failed nor the HTTP/2 entry, so an automatic retry ended the
+		// turn instead (D794).
+		"upstream_error: upstream SSE stream failed",
+		"Upstream SSE stream failed",
+		"upstream sse stream failed",
 		// 0fbdbd3f8
 		"request to https://oauth2.googleapis.com/token failed, reason:",
 		"request to https://oauth2.googleapis.com/token failed, reason: connect ECONNREFUSED 127.0.0.1:9",

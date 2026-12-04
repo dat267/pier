@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D793)
+# Deliberate divergences from pi (D1–D794)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16810,3 +16810,31 @@ exactly those inputs. Every other row is untouched, and `parseKey` is unchanged.
 Tests: `TestDecodePrintableKeyRejectsControlCodepoints`,
 `TestInputAcceptsModifyOtherKeysPrintable`,
 `TestTreeSelectorSearchDecodesPrintableKeys`
+
+### D794
+
+**An `upstream SSE stream failed` gateway error is retried.**
+
+One OpenAI-compatible gateway relays upstream failures with three wordings. The
+retry list matched `upstream request failed` and `HTTP/2 stream failed`, and had
+nothing for the SSE wording, so with automatic retry on an
+`upstream_error: upstream SSE stream failed` ended the turn instead of being
+retried (pi v1.8.0 `e67240c1f`, `utils/retry.ts`, #12605).
+
+Measured against the pinned module:
+
+| message | reference | pier (before) |
+| --- | --- | --- |
+| `upstream_error: upstream SSE stream failed` | retried | **turn ended** |
+| `Upstream SSE stream failed` | retried | **turn ended** |
+| `upstream sse stream failed` | retried | **turn ended** |
+| `upstream_error: Upstream request failed` | retried | retried |
+
+The pattern is `upstream.?sse.?stream.?failed`, the reference's own expression, not
+a narrower literal, so the case and separator variants match exactly as theirs do.
+Checked on the boundary inputs: `upstream-sse-stream-failed` and a sentence
+containing the wording retry, a double space between words does not, and a
+quota or billing prefix still wins over it — all three matching the pinned
+module's results exactly.
+
+Tests: `TestRetryableProviderErrorsMatchRelayedGatewayWording`
