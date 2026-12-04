@@ -390,3 +390,35 @@ func TestAuthLoginAndLogoutParseTheirOwnFlags(t *testing.T) {
 		}
 	}
 }
+
+// --provider and --model are trimmed with String.prototype.trim
+// (auth-command.ts:123-124), which strips U+FEFF and keeps U+0085;
+// strings.TrimSpace disagrees on both, so a BOM-only --provider counted as a
+// provider here and a NEL-only one was dropped (D720).
+func TestValidateAuthCommandArgsTrimsLikeStringTrim(t *testing.T) {
+	cases := []struct {
+		name, provider        string
+		wantProvider, wantErr bool
+	}{
+		{"bom only", "\uFEFF", false, true},
+		{"nel only", "\u0085", true, false},
+		{"nel prefixed", "\u0085openai", true, false},
+		{"bom prefixed", "\uFEFFopenai", true, false},
+	}
+	for _, c := range cases {
+		args := &Args{Provider: &c.provider}
+		provider, _, err := validateAuthCommandArgs(args, AuthCommandCheck)
+		if c.wantErr {
+			if err == nil {
+				t.Fatalf("%s: err = nil, want a provider-required error", c.name)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("%s: err = %v, want the provider kept", c.name, err)
+		}
+		if provider == "" {
+			t.Fatalf("%s: provider trimmed away, want it kept", c.name)
+		}
+	}
+}

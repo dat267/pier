@@ -234,3 +234,34 @@ func TestSelectInTerminalRequiresTheWholeLineToBeADigits(t *testing.T) {
 		t.Fatalf("output = %q", terminal.output())
 	}
 }
+
+// The prompt answer is trimmed with String.prototype.trim (auth-login.ts:216),
+// which keeps U+0085 and strips U+FEFF; strings.TrimSpace disagrees on both, so a
+// NEL-prefixed answer selected option one instead of re-prompting, and a
+// BOM-prefixed one re-prompted instead of selecting (D720).
+func TestSelectInTerminalTrimsTheAnswerLikeStringTrim(t *testing.T) {
+	options := []ai.AuthSelectOption{{ID: "first", Label: "First"}, {ID: "second", Label: "Second"}}
+
+	// U+0085 is not JS whitespace, so /^\d+$/u rejects it and the command re-prompts.
+	terminal := &scriptedLoginTerminal{answers: []string{"\u00851", "2"}}
+	choice, err := selectInTerminal(context.Background(), "Pick:", options, terminal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if choice != "second" {
+		t.Fatalf("NEL-prefixed answer chose %q, want a re-prompt then the second option", choice)
+	}
+	if !strings.Contains(terminal.output(), "Enter a number from 1 to 2.") {
+		t.Fatalf("NEL-prefixed answer did not re-prompt: %q", terminal.output())
+	}
+
+	// U+FEFF is JS whitespace, so a BOM-prefixed digit selects immediately.
+	terminal = &scriptedLoginTerminal{answers: []string{"\uFEFF1"}}
+	choice, err = selectInTerminal(context.Background(), "Pick:", options, terminal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if choice != "first" {
+		t.Fatalf("BOM-prefixed answer chose %q, want the first option", choice)
+	}
+}

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D719)
+# Deliberate divergences from pi (D1–D720)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14232,3 +14232,30 @@ path is available.
 
 Tests: `TestAWSCredentialsFileRedirectKeepsTheConfigFile`,
 `TestAWSConfigFileRedirectKeepsTheCredentialsFile`
+
+### D720
+
+**An interactive auth prompt is trimmed the way `String.prototype.trim` trims.**
+
+Reference: pi v1.7.0 (`fb0fe823`) `cli/auth-login.ts:216` reads
+`(await terminal.question(...)).trim()` and then tests `/^\d+$/u` against the
+result, and `cli/auth-command.ts:123-124` reads `args.provider?.trim() || undefined`
+for both `--provider` and `--model`.
+
+`String.prototype.trim` removes the `\s` class plus `U+FEFF` and nothing else;
+`strings.TrimSpace` removes `unicode.IsSpace`, which agrees on everything except
+`U+0085` (NEL, **not** JS whitespace) and `U+FEFF` (BOM, JS whitespace). Three
+sites used Go's set, so both characters changed behaviour:
+
+- **The sign-in method prompt** (`selectInTerminal`): an answer of `"\u00851"`
+  trimmed to `"1"` and selected the browser sign-in, where the reference keeps the
+  NEL, fails `/^\d+$/u` and re-prompts. Answering with a NEL-wrapped digit picked
+  the wrong sign-in method; a BOM-prefixed digit re-prompted instead of selecting.
+- **`--provider`/`--model`**: a BOM-only `--provider` counted as a provider and an
+  api-key lookup ran against it, where the reference trims it to `""` and reports
+  the required-argument error; a NEL-only one was dropped where the reference keeps it.
+
+Both now use `ai.JSTrim`, the documented `\s`-class helper.
+
+Tests: `TestSelectInTerminalTrimsTheAnswerLikeStringTrim`,
+`TestValidateAuthCommandArgsTrimsLikeStringTrim`

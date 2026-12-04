@@ -230,8 +230,10 @@ func parseAuthCommandNamed(appName string, args []string) (*AuthCommand, error) 
 // validateAuthCommandArgs extracts --provider/--model and rejects everything
 // else (upstream validateAuthCommandArgs).
 func validateAuthCommandArgs(args *Args, kind AuthCommandKind) (string, string, error) {
-	provider := strings.TrimSpace(derefString(args.Provider))
-	model := strings.TrimSpace(derefString(args.Model))
+	// String.prototype.trim, not strings.TrimSpace: JS strips U+FEFF and keeps
+	// U+0085, and this decides which credential is looked up (D720).
+	provider := ai.JSTrim(derefString(args.Provider))
+	model := ai.JSTrim(derefString(args.Model))
 	if len(args.UnknownFlags) > 0 {
 		option := args.firstUnknownFlag()
 		return "", "", &AuthCommandError{Message: fmt.Sprintf("Unknown option --%s for \"%s\".", option, authCommandName(kind))}

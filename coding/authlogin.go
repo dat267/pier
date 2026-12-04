@@ -245,7 +245,9 @@ func selectInTerminal(ctx context.Context, message string, options []ai.AuthSele
 		if err != nil {
 			return "", err
 		}
-		answer = strings.TrimSpace(answer)
+		// String.prototype.trim, not strings.TrimSpace: JS keeps U+0085 and
+		// strips U+FEFF, and /^\d+$/u decides the answer after it (D720).
+		answer = ai.JSTrim(answer)
 		// Upstream tests the whole line with /^\d+$/u before indexing, so
 		// "1 2" or "1abc" re-prompts instead of selecting the first option.
 		index, ok := parseWholeDigits(answer)
