@@ -435,6 +435,12 @@ func (o *OutputAccumulator) ensureTempFileLocked() error {
 	path := filepath.Join(os.TempDir(), fmt.Sprintf("%s-%s.log", o.tempFilePrefix, hex.EncodeToString(id)))
 	file, err := createActiveTempOutput(path)
 	if err != nil {
+		// Latch the create failure like a write failure (D773). Two callers
+		// discard this error (`_ = ensureTempFileLocked()` in Finish and in
+		// Snapshot), so returning it alone left spillErr nil and the snapshot
+		// reporting truncation with no FullOutputError: the model would be told
+		// nothing went wrong while no full-output file exists (D809).
+		o.spillErr = err
 		return err
 	}
 	// Write the buffered backlog before publishing the path: a spill that

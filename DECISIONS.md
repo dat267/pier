@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D808)
+# Deliberate divergences from pi (D1–D809)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17234,3 +17234,29 @@ own patterns over `jsWhitespaceClass`, kept as they are.
 timing it.
 
 Test: `TestLoadModelConfigStripsTheFileOnce`
+
+### D809
+
+**A spill file that cannot be *created* latches an error, from every caller.**
+
+D773 latched the spill *write* failure and the create failure reached from `finish()`. Two
+other callers of `ensureTempFileLocked` discard the error:
+
+```go
+if err := o.ensureTempFileLocked(); err != nil { return err }   // Append
+_ = o.ensureTempFileLocked()                                    // Finish
+_ = o.ensureTempFileLocked()                                    // Snapshot(persistIfTruncated)
+```
+
+`createActiveTempOutput` failing (missing or unwritable `TMPDIR`) therefore returned the
+error to a caller that dropped it, and `spillErr` stayed nil. The snapshot then reported
+`Truncation.Truncated = true` with **no** `FullOutputPath` and **no** `FullOutputError`, so
+`formatOutput` told the model nothing was wrong while no full-output file existed. The
+reference reports it (`core/tools/bash.ts:378-382`, `Could not save the full output:
+${file.error}`).
+
+`ensureTempFileLocked` now sets `spillErr` before returning a create failure, so
+`Snapshot` renders the reason however the attempt was reached. The write-failure half
+already latched through `abandonSpillLocked`; this closes the other half.
+
+Test: `TestOutputAccumulatorLatchesAFailedSpillCreate`

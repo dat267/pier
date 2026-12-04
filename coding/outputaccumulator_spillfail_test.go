@@ -184,3 +184,26 @@ func TestBashExecutorReportsAFailedSpillCreate(t *testing.T) {
 			"the model is told the output was saved when no file exists")
 	}
 }
+
+// TestOutputAccumulatorLatchesAFailedSpillCreate pins the create-failure half for
+// every caller of ensureTempFileLocked. D773 latched the *write* failure and the
+// create failure reached from finish(); a create failure reached from Append or
+// from Snapshot(persistIfTruncated) returned the error to a caller that discards
+// it (`_ = o.ensureTempFileLocked()`), so spillErr stayed nil, FullOutputPath
+// stayed empty and FullOutputError stayed empty: the model is told nothing went
+// wrong while no full-output file exists (core/tools/bash.ts:378-382, D809).
+func TestOutputAccumulatorLatchesAFailedSpillCreate(t *testing.T) {
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+
+	// Append crosses the byte limit, so it is the first caller to attempt the
+	// spill; the reader goroutine discards its error.
+	accumulator := NewOutputAccumulator(0, 16, "zz")
+	_ = accumulator.Append([]byte("0123456789abcdef0123456789abcdef"))
+	snapshot := accumulator.Snapshot(true)
+	if snapshot.FullOutputPath != "" {
+		t.Errorf("the snapshot advertises %q after a failed create", snapshot.FullOutputPath)
+	}
+	if snapshot.FullOutputError == "" {
+		t.Error("FullOutputError is empty after Append failed to create the spill")
+	}
+}
