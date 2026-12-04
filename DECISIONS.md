@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D738)
+# Deliberate divergences from pi (D1–D739)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14797,3 +14797,36 @@ Both `orderKeybindingsConfig` and `marshalOrderedKeybindings` now sort with
 `coding.CompareUTF16`, newly exported from the helper D473 introduced.
 
 Tests: `TestMarshalKeybindingsSortsExtrasByUTF16Order`
+
+### D739
+
+**A LaTeX bare argument keeps an astral character whole.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/tui/src/latex.ts:1275`:
+`const value = this.source[this.position] ?? ""`. Indexing a JavaScript string
+yields **one UTF-16 code unit**, so `parseRequiredArgumentValue` consumes half of
+a surrogate pair:
+
+| source | reference output | port output |
+| --- | --- | --- |
+| `\frac😀b` | `(\ud83d)/\ude00b` | `(😀)/b` |
+| `\sqrt😀]` | `√(\ud83d)\ude00]` | `√(😀)]` |
+| `\frac𝟙a` | `(\ud835)/\udfd9a` | `𝟙/a` |
+
+All three renderings were taken from the compiled pin
+(`pi/packages/tui/dist/latex.js`).
+
+A Go string cannot hold an unpaired surrogate, so the split cannot be reproduced:
+`string(rune(0xD83D))` encodes as U+FFFD, which would turn the reference's mangled
+pair into `(�)/b` — strictly worse than the character it started from. The port
+therefore reads the whole rune and renders the argument intact, which is D253 and
+D499's rule applied to the LaTeX parser: never emit text a Go string cannot
+represent, and never substitute a replacement character where the input was valid.
+
+This reaches the screen: `\frac`, `\sqrt`, `\binom` and every other
+`parseRequiredArgument` caller accept a bare single-character argument, so a
+document with `$\frac😀b$` renders differently. The difference is that the
+reference's output is corrupt and the port's is not; the pin and the parser agree
+on every BMP input, which the 2,164-case differential above confirms.
+
+Tests: `TestLatexKeepsAnAstralArgumentWhole`
