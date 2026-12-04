@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D702)
+# Deliberate divergences from pi (D1–D703)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13662,3 +13662,40 @@ authority and invalid escapes that WHATWG normalizes. Every one of those is
 stricter, so none can send a token to a host the reference would refuse.
 
 Test: `TestParseAuthorizationServerMetadataTrustsOnlyHTTPURLs`
+
+### D703
+
+**`canonicalMcpServerURL` normalizes the host the way `String(new URL(...))` does.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/mcp/src/oauth/provider.ts:66` sets
+`this.serverUrl = String(new URL(options.serverUrl))` and `own()` keeps stored
+state only when `state.serverUrl === this.serverUrl`, so that key decides which
+server a set of OAuth credentials belongs to. WHATWG parsing normalizes the
+**host**, and the port's canonicalizer did not:
+
+- an IPv4 address in any legacy spelling collapses to dotted quad, so
+  `2130706433`, `0x7f.0.0.1` and `0177.0.0.1` are all `127.0.0.1`;
+- a non-ASCII host is IDNA-encoded, so `é.example` is `xn--9ca.example`;
+- an IPv6 literal is compressed per RFC 5952, so `[0:0:0:0:0:0:0:1]` is `[::1]`
+  and a mapped address uses hex groups (`[::ffff:7f00:1]`).
+
+Pier lowercased the host and did nothing else, so each spelling of one server kept
+its own client registration and tokens and the user signed in again — the same
+split-brain D543 fixed for path dot segments, on the host half. Probed end to end:
+after `p1.SaveClientInformation` for `http://127.0.0.1:8080/mcp`,
+`p2.ClientInformation` for `http://2130706433:8080/mcp` returned nothing while
+sharing one state store.
+
+`normalizeURLHost` now performs all three. A 4,000-case randomized differential
+against real `new URL` over 4 schemes x 25 host spellings x 6 ports x 9 paths x 4
+tails found **0 mismatches** outside the percent-encoded-host class below.
+
+One host gap remains and is **not** covered: `parseHTTPURL` rejects any host with a
+percent escape (`https://ex%41mple/`), because Go's `url.Parse` refuses `%41` where
+WHATWG decodes it to `example`. Such a URL never reaches the canonicalizer, so it
+keeps the input unchanged instead of `https://example/`. Closing it means
+percent-decoding the authority *before* parsing, which changes `parseHTTPURL` for
+its other callers (`secureEndpoint`, `deriveApplicationType`) — a separate change
+from this host normalizer, so it is recorded here rather than folded in.
+
+Test: `TestCanonicalMcpServerURLMatchesNewURL`

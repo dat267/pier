@@ -198,6 +198,22 @@ func TestCanonicalMcpServerURLMatchesNewURL(t *testing.T) {
 		{"https://example.test/%7euser", "https://example.test/%7euser"},
 		// `new URL` removes dot segments while it parses the path.
 		{"https://example.test/a/../b", "https://example.test/b"},
+		// `new URL` also normalizes the HOST: an IPv4 address in any of its
+		// legacy spellings collapses to dotted-quad, a percent-encoded host is
+		// decoded, and a non-ASCII host is IDNA-encoded to its A-label. All
+		// three define "the same server" for the credential store, so a
+		// spelling pier cannot normalize keeps separate tokens for one server
+		// (D703; D543 for the path half).
+		{"http://127.0.0.1:8080/mcp", "http://127.0.0.1:8080/mcp"},
+		{"http://2130706433:8080/mcp", "http://127.0.0.1:8080/mcp"},
+		{"http://0x7f.0.0.1:8080/mcp", "http://127.0.0.1:8080/mcp"},
+		{"http://0177.0.0.1:8080/mcp", "http://127.0.0.1:8080/mcp"},
+		{"https://\u00e9.example.test/", "https://xn--9ca.example.test/"},
+		// An IPv6 literal is compressed to RFC 5952 form, so `[0:0:0:0:0:0:0:1]`
+		// and `[::1]` are one server; a mapped address uses hex groups.
+		{"http://[0:0:0:0:0:0:0:1]/", "http://[::1]/"},
+		{"http://[::ffff:127.0.0.1]:443/", "http://[::ffff:7f00:1]:443/"},
+		{"http://[1:2:3:4:5:6:7:8]/", "http://[1:2:3:4:5:6:7:8]/"},
 		{"https://example.test/a/./b", "https://example.test/a/b"},
 		{"https://example.test/a/b/../..", "https://example.test/"},
 	} {

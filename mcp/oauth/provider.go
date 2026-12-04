@@ -190,7 +190,7 @@ func canonicalMcpServerURL(raw string) string {
 	if err != nil {
 		return raw
 	}
-	hostname := strings.ToLower(parsed.Hostname())
+	hostname := normalizeURLHost(parsed.Hostname())
 	port := parsed.Port()
 	if (parsed.Scheme == "http" && port == "80") || (parsed.Scheme == "https" && port == "443") {
 		port = ""

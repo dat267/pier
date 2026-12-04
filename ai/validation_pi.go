@@ -1195,6 +1195,10 @@ func punycodeDigit(digit int) byte {
 	return byte(digit - 26 + '0')
 }
 
+// PunycodeEncode exposes punycodeEncode for callers outside this package that
+// need an A-label, such as the OAuth server-URL canonicalizer.
+func PunycodeEncode(input string) string { return punycodeEncode(input) }
+
 // punycodeEncode ports Encode (idna/format/puny.ts:128): the payload after the
 // "xn--" prefix. The reference uses it only for its length, so overflow, which
 // RFC 3492 reports, cannot arise for a label short enough to reach it.
