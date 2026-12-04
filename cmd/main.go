@@ -1123,8 +1123,11 @@ func resumeSession(args *coding.Args, cwd string, settings *coding.SettingsManag
 				return nil, errors.New("RPC mode cannot prompt to fork a session from another project; use --fork or a session file path")
 			}
 			// Upstream prompts to fork the session into the current directory
-			// (promptConfirm + forkSessionOrExit); declining aborts.
-			fmt.Println(coding.FormatCLIWarning("Session found in different project: " + resolved.cwd))
+			// (promptConfirm + forkSessionOrExit); declining aborts. Its
+			// console.log lands on stderr because takeOverStdout already ran
+			// (main.ts:712 precedes createSessionManager), and a JSONL consumer
+			// parses every stdout line (D241, D807).
+			fmt.Fprintln(os.Stderr, coding.FormatCLIWarning("Session found in different project: "+resolved.cwd))
 			if !promptConfirm("Fork this session into current directory?") {
 				return nil, errSessionAborted
 			}

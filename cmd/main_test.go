@@ -681,3 +681,41 @@ func TestStartupSessionBackgroundsToolCalls(t *testing.T) {
 		t.Fatal("print mode must not background tool calls: no later turn wakes")
 	}
 }
+
+// A session found in another project warns before prompting to fork. Upstream
+// writes that line with console.log after takeOverStdout has run
+// (main.ts:712 runs before createSessionManager at :406+), so it lands on
+// stderr like the session-id warning; a JSONL consumer parses every stdout line
+// (D241). A declined prompt writes the bareErrorLine only, so the warning is
+// the whole assertion (D807).
+func TestResumeSessionCrossProjectWarningGoesToStderr(t *testing.T) {
+	isolatedAgentDir(t)
+	otherProject := t.TempDir()
+	source := makeSessionFile(t, otherProject)
+	original := promptConfirm
+	promptConfirm = func(string) bool { return false }
+	t.Cleanup(func() { promptConfirm = original })
+
+	for _, mode := range []coding.CLIMode{coding.CLIModeText, coding.CLIModeJSON, coding.CLIModeRPC} {
+		t.Run(string(mode), func(t *testing.T) {
+			args := &coding.Args{Session: new(source.GetSessionID()), Mode: mode}
+			stdout, stderr := captureStdio(t, func() {
+				_, _ = resumeSession(args, t.TempDir(), nil)
+			})
+			if mode == coding.CLIModeRPC {
+				// RPC refuses the cross-project prompt instead of warning, so
+				// only the stdout-cleanliness half applies.
+				if strings.Contains(stdout, "different project") {
+					t.Fatalf("rpc: warning on stdout: %q", stdout)
+				}
+				return
+			}
+			if strings.Contains(stdout, "Session found in different project") {
+				t.Fatalf("%s: warning on stdout: %q", mode, stdout)
+			}
+			if !strings.Contains(stderr, "Session found in different project") {
+				t.Fatalf("%s: warning not on stderr: stdout=%q stderr=%q", mode, stdout, stderr)
+			}
+		})
+	}
+}

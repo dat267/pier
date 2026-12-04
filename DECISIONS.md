@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D806)
+# Deliberate divergences from pi (D1–D807)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17174,3 +17174,21 @@ both sides — verified 5/5 against the compiled module. An empty array is still
 so `choices: []` stays a valid event with no choice, not an error.
 
 Test: `TestMistralNonArrayChoicesReportsTheReferenceMessage`
+
+### D807
+
+**The cross-project session warning goes to stderr, like the session-id warning.**
+
+`resumeSession` prints `Session found in different project: …` before prompting to fork.
+It used `fmt.Println`, so the line went to stdout. In `--mode json` a consumer parses
+every stdout line, so the warning corrupted the protocol stream.
+
+Upstream writes it with `console.log` (`main.ts:442`), which looks like stdout but is
+not: `takeOverStdout()` runs at `main.ts:712`, before `createSessionManager` (`:406`),
+and `core/output-guard.ts:45-69` rebinds `process.stdout.write` to `rawStderrWrite`. The
+line therefore lands on stderr. This is the same rule the neighbouring session-id
+warning already follows (D241), and that site kept its own test while this one did not.
+
+The fix is the one already applied beside it: `fmt.Fprintln(os.Stderr, …)`.
+
+Test: `TestResumeSessionCrossProjectWarningGoesToStderr`
