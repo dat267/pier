@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D818)
+# Deliberate divergences from pi (D1–D819)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17552,3 +17552,28 @@ memoizes correct widths, so the numbers it returns are right, but the stated cap
 thing keeping a long session from growing the map without limit.
 
 Test: `TestWidthCacheCapHoldsUnderConcurrentEviction`
+
+### D819
+
+**The `set_goal` tool trims `status` like JavaScript, not with Go's space set.**
+
+The goal tools are port-local (D234), so `set_goal`'s arguments are model-authored text and
+its trim must match what a JavaScript caller would do. `objective` already used `ai.JSTrim`;
+`status` used `strings.TrimSpace` on the adjacent line of the same `switch`, and the two
+helpers disagree on exactly two code points, in opposite directions:
+
+| input | `strings.TrimSpace` | `ai.JSTrim` (JS `\s`) | `set_goal` before |
+| --- | --- | --- | --- |
+| `"\uFEFFcomplete"` | unchanged | trimmed | **rejected** as an unknown status |
+| `"\u0085complete"` | trimmed | unchanged | **accepted** as `complete` |
+
+Both are wrong in opposite ways. U+FEFF (zero-width no-break space) is in JavaScript's `\s`
+and not in Go's `unicode.IsSpace`, so a status pasted from a JS caller kept its BOM and fell
+through to `Unknown status "…"`; U+0085 (NEL) is in Go's set and not JavaScript's, so the
+tool silently accepted a status the model never spelled. The fix is `ai.JSTrim`, which makes
+the field agree with its sibling and with the goal feature's other parsers
+(`internal/goal/command.go:36`, `internal/goal/machine.go:364`).
+
+`TestGoalSetStatusTrimsLikeJavaScript` pins both directions plus the plain and unknown cases.
+
+Test: `TestGoalSetStatusTrimsLikeJavaScript`

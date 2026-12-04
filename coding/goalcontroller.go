@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -714,7 +713,9 @@ func (c *GoalController) setGoalTool() agent.AgentTool {
 				return goalErrorResult(err.Error())
 			}
 			objective := ai.JSTrim(input.Objective)
-			status := strings.TrimSpace(input.Status)
+			// D818: a model-authored status trims like String.prototype.trim,
+			// not Go's space set (they differ on U+FEFF and U+0085).
+			status := ai.JSTrim(input.Status)
 			switch {
 			case objective != "" && status != "":
 				return goalErrorResult("Provide either objective to set the goal or status to end it, not both.")

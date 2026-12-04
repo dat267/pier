@@ -366,3 +366,41 @@ func TestGoalReservationIsRefusedAfterTheGoalIsReplaced(t *testing.T) {
 		t.Fatalf("a stale reservation started a run: %d -> %d", runs, sink.runs)
 	}
 }
+
+// The set_goal tool's `status` is model-authored text, so its trim must match
+// JavaScript's `String.prototype.trim`, exactly as the sibling `objective` field
+// in the same switch does (ai.JSTrim). D818: Go's strings.TrimSpace and JS `\s`
+// differ on exactly two code points, in opposite directions. U+FEFF is JS
+// whitespace and Go's is not, so a FEFF-prefixed status was rejected; U+0085 is
+// Go whitespace and JS's is not, so a NEL-prefixed status was accepted.
+func TestGoalSetStatusTrimsLikeJavaScript(t *testing.T) {
+	cases := []struct {
+		name   string
+		status string
+		ok     bool
+	}{
+		{"plain", "complete", true},
+		{"surrounding spaces", " complete ", true},
+		{"leading FEFF (JS whitespace)", "\uFEFFcomplete", true},
+		{"leading NEL (not JS whitespace)", "\u0085complete", false},
+		{"unknown status", "finished", false},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			controller, _ := newGoalControllerTest(t)
+			goalToolText(t, controller, "set_goal", `{"objective":"ship it"}`)
+			params, err := ai.MarshalJSON(map[string]any{"status": test.status})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := findGoalTool(t, controller, "set_goal").
+				Execute(context.Background(), "id", params, func(agent.AgentToolResult) {})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := !result.IsError; got != test.ok {
+				t.Fatalf("status %q accepted=%v want %v", test.status, got, test.ok)
+			}
+		})
+	}
+}
