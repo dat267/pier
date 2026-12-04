@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D790)
+# Deliberate divergences from pi (D1–D791)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16706,3 +16706,32 @@ credentials, so a key from the environment or models.json is not its business �
 the same reason upstream left the other callers alone.
 
 Test: `TestResolveCredentialForPrintFindsAnEnvironmentKey`
+
+### D791
+
+**Navigating `/tree` to a user message summarizes that prompt, and returns its text even at the leaf.**
+
+Navigating to a user (or `custom_message`) entry moves the new leaf to that
+entry's **parent** and puts its text back in the editor. Two things went wrong when
+the entry was not summarized as part of the branch (pi v1.8.0 `12a7ca7ee`,
+`agent-session.ts` `resolveTreeNavigationTarget`):
+
+| | reference | pier (before) |
+| --- | --- | --- |
+| entries summarized when selecting a prompt | old leaf up to the common ancestor with the **new leaf** | old leaf up to the **selected** entry |
+| what the summarizer received for `hello` / `hi` / `migrate the parser…` / `Done.`, selecting the third | the branch it leaves, prompt included | **`[Assistant]: Done.` only** |
+| editor text when the selected prompt is already the leaf | the prompt's text | **empty** |
+
+The selected prompt left the context and was never summarized, so going back to
+it discarded it with no trace in the summary. The second row is a separate
+consequence of the same shape: the no-op guard returned early for
+`targetID == oldLeafID`, but a user message at the leaf still moves the leaf to its
+parent, so it is not a no-op and its text belongs in the editor.
+
+`CollectEntriesForBranchSummary` now takes the **new leaf** and treats an empty
+value as the root with an empty path. That last part matters in Go:
+`GetBranch("")` returns the *current* branch, so passing the empty root id
+directly would have compared the branch against itself; the collection is a
+no-op for the root only because the path is empty, not because the id is empty.
+
+Test: `TestNavigateTreeSummarizesTheSelectedPrompt`

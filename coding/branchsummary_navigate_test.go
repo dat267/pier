@@ -479,3 +479,119 @@ func TestFreshSessionPersistsItsInitialToolDeclaration(t *testing.T) {
 		t.Fatalf("resumed active = %v; want read,bash", names)
 	}
 }
+
+// TestNavigateTreeSummarizesTheSelectedPrompt pins D791. Navigating /tree to a
+// user message with "Summarize" moves the new leaf to that message's parent, but
+// the entries to summarize were collected up to the selected message. The prompt
+// therefore left the context without being summarized: with hello / hi / migrate
+// the parser / Done., going back to the second prompt sent the summarizer only
+// `[Assistant]: Done.` (pi v1.8.0 12a7ca7ee, resolveTreeNavigationTarget).
+//
+// Collection is now anchored on the new leaf, so a selected prompt is summarized
+// with the rest of the branch. Selecting an assistant message is unchanged.
+func TestNavigateTreeSummarizesTheSelectedPrompt(t *testing.T) {
+	manager := newTestSessionManager(t)
+	manager.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "hello"}})
+	manager.AppendMessage(&ai.AssistantMessage{
+		API: ai.APIAnthropicMessages, Provider: "anthropic", Model: "m",
+		Content: ai.ContentList{ai.TextContent{Text: "hi"}}, StopReason: ai.StopStop,
+	})
+	secondPrompt := manager.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "migrate the parser body"}})
+	manager.AppendMessage(&ai.AssistantMessage{
+		API: ai.APIAnthropicMessages, Provider: "anthropic", Model: "m",
+		Content: ai.ContentList{ai.TextContent{Text: "Done."}}, StopReason: ai.StopStop,
+	})
+	firstPrompt := manager.GetEntries()[0].ID
+
+	session, err := NewAgentSession(&SessionConfig{
+		Cwd: t.TempDir(), Sessions: manager,
+		Model:    &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 100000, MaxTokens: 8192},
+		StreamFn: stubStreamFn,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session.control = &AgentSessionControl{}
+	var captured ai.TranscriptContext
+	session.CompactionStreamFn = func(model *ai.Model, context ai.TranscriptContext, options *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+		captured = context
+		stream := ai.NewAssistantMessageEventStream()
+		go func() {
+			message := &ai.AssistantMessage{
+				API: ai.APIAnthropicMessages, Provider: "anthropic", Model: model.ID,
+				Content:    ai.ContentList{ai.TextContent{Text: "branch summary body"}},
+				StopReason: ai.StopStop,
+			}
+			stream.Push(ai.AssistantMessageEvent{Type: ai.EventDone, Reason: ai.StopStop, Message: message})
+		}()
+		return stream
+	}
+
+	if _, err := session.NavigateTree(ctxpkg.Background(), secondPrompt, NavigateTreeOptions{Summarize: true}); err != nil {
+		t.Fatal(err)
+	}
+	prompted := capturedText(captured)
+	if !strings.Contains(prompted, "migrate the parser body") {
+		t.Fatalf("summarizer saw %q; the selected prompt must be summarized, not silently dropped", prompted)
+	}
+
+	// The first prompt has no parent to move to; it is summarized too.
+	captured = ai.TranscriptContext{}
+	second, err := NewAgentSession(&SessionConfig{
+		Cwd: t.TempDir(), Sessions: manager,
+		Model:    &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 100000, MaxTokens: 8192},
+		StreamFn: stubStreamFn,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second.control = &AgentSessionControl{}
+	second.CompactionStreamFn = session.CompactionStreamFn
+	if _, err := second.NavigateTree(ctxpkg.Background(), firstPrompt, NavigateTreeOptions{Summarize: true}); err != nil {
+		t.Fatal(err)
+	}
+	if prompted := capturedText(captured); !strings.Contains(prompted, "hello") {
+		t.Fatalf("summarizer saw %q; the first prompt must be summarized too", prompted)
+	}
+
+	// A user message that is already the leaf still hands its text back: the
+	// leaf moves to its parent, so this is not a no-op.
+	manager2 := newTestSessionManager(t)
+	onlyPrompt := manager2.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "only prompt"}})
+	third, err := NewAgentSession(&SessionConfig{
+		Cwd: t.TempDir(), Sessions: manager2,
+		Model:    &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 100000, MaxTokens: 8192},
+		StreamFn: stubStreamFn,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	third.control = &AgentSessionControl{}
+	result, err := third.NavigateTree(ctxpkg.Background(), onlyPrompt, NavigateTreeOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.EditorText != "only prompt" {
+		t.Fatalf("editor text = %q; a user message at the leaf must return its text", result.EditorText)
+	}
+}
+
+// capturedText flattens a captured transcript into one string for assertions.
+func capturedText(context ai.TranscriptContext) string {
+	var builder strings.Builder
+	for _, message := range context.Messages {
+		if user, ok := message.(*ai.UserMessage); ok {
+			builder.WriteString(contentTextJoinedNoSep(user.Content))
+			builder.WriteString("\n")
+		}
+		if assistant, ok := message.(*ai.AssistantMessage); ok {
+			for _, block := range assistant.Content {
+				if text, ok := block.(ai.TextContent); ok {
+					builder.WriteString(text.Text)
+					builder.WriteString("\n")
+				}
+			}
+		}
+	}
+	return builder.String()
+}

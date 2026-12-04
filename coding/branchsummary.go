@@ -44,10 +44,47 @@ type CollectEntriesResult struct {
 	HasAncestor      bool
 }
 
+// treeNavigationTarget resolves where the leaf moves when the tree is navigated
+// to an entry, and the text a selected message puts back in the editor. A user or
+// custom message moves the leaf to its parent (empty for the root) and returns its
+// text; any other entry becomes the leaf (pi v1.8.0 12a7ca7ee).
+func treeNavigationTarget(entry *SessionEntry) (newLeafID string, editorText string) {
+	newLeafID = entry.ID
+	switch entry.Type {
+	case "message":
+		message, err := ai.UnmarshalMessage(entry.Message)
+		if err != nil {
+			return newLeafID, ""
+		}
+		user, ok := message.(*ai.UserMessage)
+		if !ok {
+			return newLeafID, ""
+		}
+		editorText = contentTextJoinedNoSep(user.Content)
+	case "custom_message":
+		var content ai.StringOrBlocks
+		if err := json.Unmarshal(entry.Content, &content); err == nil {
+			editorText = contentTextJoinedNoSep(content)
+		}
+	default:
+		return newLeafID, ""
+	}
+	if entry.ParentID != nil {
+		return *entry.ParentID, editorText
+	}
+	return "", editorText
+}
+
 // CollectEntriesForBranchSummary walks from oldLeafID back to the common
-// ancestor with targetID, collecting the entries to summarize. Compaction
+// ancestor with newLeafID, collecting the entries to summarize. Compaction
 // boundaries are included: their summaries become context.
-func CollectEntriesForBranchSummary(session *SessionManager, oldLeafID, targetID string) CollectEntriesResult {
+//
+// newLeafID is where the leaf moves, which is not the selected entry: navigating
+// to a user or custom message moves it to that message's parent, so the selected
+// prompt leaves the context and must be summarized too (pi v1.8.0 12a7ca7ee).
+// An empty newLeafID means the root, whose path is empty; that is not the same as
+// GetBranch(""), which returns the *current* branch.
+func CollectEntriesForBranchSummary(session *SessionManager, oldLeafID, newLeafID string) CollectEntriesResult {
 	if oldLeafID == "" {
 		return CollectEntriesResult{}
 	}
@@ -55,7 +92,10 @@ func CollectEntriesForBranchSummary(session *SessionManager, oldLeafID, targetID
 	for _, entry := range session.GetBranch(oldLeafID) {
 		oldPath[entry.ID] = true
 	}
-	targetPath := session.GetBranch(targetID)
+	var targetPath []SessionEntry
+	if newLeafID != "" {
+		targetPath = session.GetBranch(newLeafID)
+	}
 
 	// targetPath is root-first: iterate backwards for the deepest common node.
 	commonAncestorID := ""
@@ -446,15 +486,22 @@ func (s *AgentSession) NavigateTree(ctx context.Context, targetID string, option
 	if leaf := s.Sessions.GetLeafID(); leaf != nil {
 		oldLeafID = *leaf
 	}
-	if targetID == oldLeafID {
-		return &NavigateTreeResult{}, nil
-	}
 	if options.Summarize && !s.HasModel() {
 		return nil, errors.New("No model available for summarization")
 	}
 	targetEntry := s.Sessions.GetEntry(targetID)
 	if targetEntry == nil {
 		return nil, fmt.Errorf("Entry %s not found", targetID)
+	}
+	// The entry the leaf moves to: the selected entry, except that a user or
+	// custom message moves the leaf to its parent and hands its text back to the
+	// editor (pi v1.8.0 12a7ca7ee resolveTreeNavigationTarget).
+	newLeafID, editorText := treeNavigationTarget(targetEntry)
+	// A no-op only when the selected entry is the leaf *and* stays the leaf. A
+	// user message at the leaf moves the leaf to its parent, so it must still
+	// return its text for the editor.
+	if targetID == oldLeafID && newLeafID == targetID {
+		return &NavigateTreeResult{}, nil
 	}
 
 	// Set up the branch-summary abort controller (upstream sets it for the whole
@@ -471,7 +518,12 @@ func (s *AgentSession) NavigateTree(ctx context.Context, targetID string, option
 		s.resolveIdleWaitIfIdle()
 	}()
 
-	collection := CollectEntriesForBranchSummary(s.Sessions, oldLeafID, targetID)
+	// Collect up to the common ancestor with the *new* leaf. A selected user or
+	// custom message moves the leaf to its parent, so it leaves the context too
+	// and must be summarized with the rest of the branch; collecting to the
+	// selected message dropped it, so the prompt vanished unsummarized
+	// (pi v1.8.0 12a7ca7ee).
+	collection := CollectEntriesForBranchSummary(s.Sessions, oldLeafID, newLeafID)
 
 	var summaryText string
 	var summaryDetails json.RawMessage
@@ -527,34 +579,6 @@ func (s *AgentSession) NavigateTree(ctx context.Context, targetID string, option
 		})
 		if err == nil {
 			summaryDetails = details
-		}
-	}
-
-	// The new leaf depends on the target kind.
-	newLeafID := targetID
-	editorText := ""
-	switch targetEntry.Type {
-	case "message":
-		message, err := ai.UnmarshalMessage(targetEntry.Message)
-		if err == nil {
-			if user, ok := message.(*ai.UserMessage); ok {
-				if targetEntry.ParentID != nil {
-					newLeafID = *targetEntry.ParentID
-				} else {
-					newLeafID = ""
-				}
-				editorText = contentTextJoinedNoSep(user.Content)
-			}
-		}
-	case "custom_message":
-		if targetEntry.ParentID != nil {
-			newLeafID = *targetEntry.ParentID
-		} else {
-			newLeafID = ""
-		}
-		var content ai.StringOrBlocks
-		if err := json.Unmarshal(targetEntry.Content, &content); err == nil {
-			editorText = contentTextJoinedNoSep(content)
 		}
 	}
 
