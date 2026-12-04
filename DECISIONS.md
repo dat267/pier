@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D814)
+# Deliberate divergences from pi (D1–D815)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17419,3 +17419,39 @@ characters) and nothing else.
 non-retryable, which the sweep confirms is unchanged.
 
 Test: `TestFlagOpenRouterEmptyStopLowercasesLikeJS`
+
+### D815
+
+**A deferred-transcript attach clamps `staleBelow` to the shrunken queue.**
+
+`TranscriptRenderer.staleBelow` counts the oldest deferred components that missed a chat
+invalidate (a theme change reaches only attached children), and
+`refreshDeferredTail` invalidates them by slicing
+`r.deferredComponents[from:stale]` with `from = len(r.deferredComponents) - count`
+(`coding/interactive/transcript.go:182-194`). The queue leaves from the tail, so the
+invariant is `staleBelow <= len(deferredComponents)`.
+
+Two of the three attach paths re-establish it, because they refresh the tail first:
+
+| path | refreshes first | shrinks the queue |
+| --- | --- | --- |
+| synchronous fallback (nil `PrerenderQueue`) | yes | `attachDeferredTail` |
+| `pre.busy` branch | yes (`refreshDeferredTail(count)`) | later |
+| **`pre.ready` branch** | **no** | `attachDeferredTail(count)` |
+
+So a warm that finished under the old theme, attached after an invalidate, left
+`staleBelow` at the **old** length. The next beat's `refreshDeferredTail` then sliced past
+the end: with 200 deferred components, one invalidate and a 64-component pre-warmed chunk,
+`len` became 136 while `staleBelow` stayed 200, and
+`deferredComponents[72:200]` dereferenced nil (`transcript.go:194`).
+
+`attachDeferredTail` now clamps `staleBelow` down to the new length before it requests the
+next render. That is the same rule `refreshDeferredTail` states when it lowers the counter
+before invalidating, applied at the other place the queue shrinks.
+
+The one-line reproduction is the `pre.ready` branch, and it is a real one: a theme change
+during the chunked replay of a large session is exactly the case `staleBelow` exists for.
+`TestLazyTranscriptPrerenderReadyAttachKeepsStaleBelowInRange` fails with a nil
+dereference at `transcript.go:194` with the production file stashed.
+
+Test: `TestLazyTranscriptPrerenderReadyAttachKeepsStaleBelowInRange`

@@ -337,3 +337,53 @@ func TestLazyTranscriptSweepsReachDeferredComponents(t *testing.T) {
 		})
 	}
 }
+
+// TestLazyTranscriptPrerenderReadyAttachKeepsStaleBelowInRange pins D815: a warm
+// that finished before a theme change is attached from the pre-warmed branch
+// WITHOUT refreshing the tail (transcript.go:readiness branch), so
+// attachDeferredTail shrinks deferredComponents while staleBelow still counts
+// from before the change. The next refreshDeferredTail then slices
+// deferredComponents[len-count:staleBelow] past the end.
+func TestLazyTranscriptPrerenderReadyAttachKeepsStaleBelowInRange(t *testing.T) {
+	SetCustomThemesDir(t.TempDir())
+	SetRegisteredThemes(nil)
+	SetTrueColorSupport(true)
+	SetStyleColorsEnabled(true)
+	InitTheme("dark", false)
+
+	chat := &tui.Container{}
+	transcript := NewTranscriptRenderer(chat, nil, nil, nil, nil)
+	// The pre-warmed branch only exists with the worker wired; the synchronous
+	// fallback refreshes the tail before attaching and cannot hit this.
+	queue := offloop.New()
+	defer queue.Stop()
+	transcript.PrerenderQueue = queue
+	transcript.deferredComponents = make([]tui.Component, 200)
+	for i := range transcript.deferredComponents {
+		transcript.deferredComponents[i] = &tui.Text{}
+	}
+	// The chat is invalidated while a 200-component queue waits: every one of
+	// them missed the theme change.
+	transcript.invalidateDeferred()
+	if transcript.staleBelow != 200 {
+		t.Fatalf("staleBelow = %d, want the whole queue", transcript.staleBelow)
+	}
+
+	// A chunk warmed before the invalidate is attached from the pre-warmed
+	// branch, which does not refresh the tail.
+	transcript.pre.mu.Lock()
+	transcript.pre.ready = true
+	transcript.pre.width = 80
+	transcript.pre.count = 64
+	transcript.pre.mu.Unlock()
+	transcript.MaterializeDeferred(80)
+	if len(transcript.deferredComponents) != 136 {
+		t.Fatalf("deferred queue = %d, want 136", len(transcript.deferredComponents))
+	}
+
+	// The next beat refreshes the tail at the shrunken length.
+	transcript.refreshDeferredTail(64)
+	if transcript.staleBelow > len(transcript.deferredComponents) {
+		t.Fatalf("staleBelow = %d past the %d-component queue", transcript.staleBelow, len(transcript.deferredComponents))
+	}
+}

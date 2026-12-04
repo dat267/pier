@@ -667,6 +667,14 @@ func (r *TranscriptRenderer) attachDeferredTail(count int) {
 		r.deferredComponents = r.deferredComponents[:last]
 		r.Chat.InsertChildAt(0, component)
 	}
+	// The queue shrank, so a staleBelow counted before this attach can point
+	// past its end. refreshDeferredTail slices [len-count:staleBelow], which
+	// panicked on the pre-warmed branch: it attaches without a refresh, so a
+	// theme change landing between the warm and the attach left staleBelow at
+	// the old length.
+	if r.staleBelow > len(r.deferredComponents) {
+		r.staleBelow = len(r.deferredComponents)
+	}
 	r.requestRender()
 }
 
