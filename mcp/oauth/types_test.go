@@ -49,7 +49,21 @@ func TestParseAuthorizationServerMetadataTrustsOnlyHTTPURLs(t *testing.T) {
 			"token_endpoint":           "https://auth.example/token",
 		}
 	}
-	for _, endpoint := range []string{"file:///etc/passwd", "ftp://auth.example/authorize", "urn:example:authorize"} {
+	// An http(s) URL that WHATWG `new URL` refuses is not a trusted endpoint: a
+	// URL with no host, a port outside 0-65535, or a forbidden host code point
+	// throws there and takes the same `Invalid <name>` path
+	// (types.ts:130-135, `URL.canParse`). Accepting them let a server-supplied
+	// token_endpoint name nowhere at all (D702).
+	for _, endpoint := range []string{
+		"file:///etc/passwd", "ftp://auth.example/authorize", "urn:example:authorize",
+		"http://", "https://", "http://auth.example:99999/authorize", "http://:8080/authorize",
+		// WHATWG's forbidden host code points: a C0/C1 control byte in the host
+		// makes `new URL` throw, so the reference rejects it here too.
+		"http://auth\u0080.example/authorize", "http://auth\u009f.example/authorize",
+		// U+00A0 is also a WHATWG forbidden host code point (and NOT a Tab or
+		// Newline, so the parser does not strip it).
+		"http://auth\u00a0.example/authorize",
+	} {
 		if _, err := ParseAuthorizationServerMetadata(metadata(endpoint)); err == nil ||
 			err.Error() != "Invalid authorization endpoint" {
 			t.Fatalf("%q err = %v", endpoint, err)

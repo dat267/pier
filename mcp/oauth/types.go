@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	neturl "net/url"
+	"strconv"
 	"strings"
 
 	"github.com/dat267/pier/ai"
@@ -194,9 +196,57 @@ func safeUrl(input map[string]any, key, name string) (string, error) {
 	}
 	switch strings.ToLower(parsed.Scheme) {
 	case "http", "https":
+		// `new URL` also refuses an http(s) URL with no host or with a port
+		// outside 0-65535, and `URL.canParse` reports that as unparsable, so the
+		// reference rejects it on the same `Invalid <name>` path. Go's
+		// url.Parse accepts both, which would let a server name an endpoint
+		// that no request can reach (D702).
+		if parsed.Hostname() == "" || !validURLPort(parsed.Port()) ||
+			hasForbiddenHostByte(parsed) {
+			return "", fmt.Errorf("Invalid %s", name)
+		}
 		return text, nil
 	}
 	return "", fmt.Errorf("Invalid %s", name)
+}
+
+// hasForbiddenHostByte reports whether the authority's host carries a WHATWG
+// forbidden host code point: the C0/C1 controls, a space, U+00A0, or one of the
+// delimiters the parser treats as syntax. `new URL` refuses such a host while
+// parsing, so the reference rejects it on the same `Invalid <name>` path; Go's
+// url.Parse keeps the bytes and a request would be built against a name no
+// other client accepts (D702).
+func hasForbiddenHostByte(parsed *neturl.URL) bool {
+	// An IPv6 literal is bracketed; its brackets and colons are syntax, and a
+	// trailing :port is syntax too, so neither is inspected.
+	host := parsed.Host
+	if strings.HasPrefix(host, "[") {
+		return false
+	}
+	if index := strings.LastIndex(host, ":"); index >= 0 {
+		host = host[:index]
+	}
+	for _, r := range host {
+		if r <= 0x20 || (r >= 0x7f && r <= 0x9f) || r == 0x00a0 {
+			return true
+		}
+		switch r {
+		case '#', '/', '<', '>', '?', '@', '[', '\\', ']', '^', '|':
+			return true
+		}
+	}
+	return false
+}
+
+// validURLPort reports whether port, as spelled in the URL, is one WHATWG
+// accepts. An empty port (absent, or the scheme's default elided) is valid; a
+// numeric port must fit 0-65535, which is what `new URL` enforces.
+func validURLPort(port string) bool {
+	if port == "" {
+		return true
+	}
+	number, err := strconv.Atoi(port)
+	return err == nil && number >= 0 && number <= 65535
 }
 
 func optionalUrl(input map[string]any, key, name string) (*string, error) {

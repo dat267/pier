@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D701)
+# Deliberate divergences from pi (D1–D702)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13614,3 +13614,51 @@ reference uses `??` there: probed `{"prompt_tokens_details":{"cached_tokens":0},
 "prompt_cache_hit_tokens":30}`, which is `cacheRead: 0` in both.
 
 Test: `TestOpenAICompletionsReadsTopLevelReasoningTokens`
+
+### D702
+
+**An http(s) URL with no host, or a port outside 0-65535, is not a trusted
+metadata endpoint.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/mcp/src/oauth/types.ts:130-135`:
+
+```js
+function safeUrl(value: unknown, name: string): string {
+	const text = requiredString(value, name);
+	if (!URL.canParse(text) || !isHttpUrl(new URL(text))) throw new Error(`Invalid ${name}`);
+	return text;
+}
+```
+
+`URL.canParse` is `new URL` in a try/catch, and WHATWG URL parsing **refuses**
+`http://` (no host) and `http://host:99999/` (port above 65535), so both throw
+and reach the same `Invalid <name>` path as a `file:` or `ftp:` URL. Pier's
+`safeUrl` parsed with Go's `url.Parse`, which accepts both: `http://` yields an
+empty host and `:99999` is just an opaque string, so the scheme allowlist was the
+only test and both passed.
+
+The fields this gates are the ones a token is sent to — `token_endpoint`,
+`authorization_endpoint`, `issuer`, plus the resource metadata's `resource` and
+`authorization_servers` — so a server could advertise an endpoint no request can
+reach and the failure surfaced later as a network error instead of a validation
+error. The check now requires a non-empty hostname and a port that fits 0-65535,
+matching what WHATWG parsing accepts.
+
+The port is read from the URL's spelling, so an absent port (or the scheme's
+elided default) stays valid, and `0` stays valid as WHATWG allows it.
+
+The same reference call also refuses a host that carries a WHATWG **forbidden
+host code point** — the C0 and C1 controls, a space, U+00A0, and the delimiters
+`# / < > ? @ [ \ ] ^ |` — because `new URL` treats them as syntax or rejects them
+outright. Go's `url.Parse` keeps those bytes, so `http://auth\u0080.example/` and
+`http://auth\u00a0.example/` were accepted and a request was built against a name
+no other client resolves. The host now rejects those bytes too. An IPv6 literal is
+exempt: its brackets and colons are syntax, and `Hostname()` strips them anyway.
+
+Only the accept direction is closed. Pier still *rejects* some URLs the reference
+accepts (`http:example.com`, `http:////example.com`, `http://host\@evil.com`, a
+`%41` in the host, `%zz` in a path), because `url.Parse` refuses a backslash
+authority and invalid escapes that WHATWG normalizes. Every one of those is
+stricter, so none can send a token to a host the reference would refuse.
+
+Test: `TestParseAuthorizationServerMetadataTrustsOnlyHTTPURLs`
