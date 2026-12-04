@@ -50,7 +50,10 @@ func detectTerminalCapabilities(env func(string) string, platform string, tmuxFo
 		// are unreliable through it.
 		return detectedTerminalCapabilities{images: "", trueColor: hasTrueColorHint, hyperlinks: tmuxForwardsHyperlinks()}
 	case strings.HasPrefix(term, "screen"):
-		return detectedTerminalCapabilities{images: "", trueColor: hasTrueColorHint, hyperlinks: false}
+		// screen drops 24-bit color unless its own `truecolor` option is on, which
+		// an inherited COLORTERM cannot tell; only a TERM ending in "-direct" means
+		// screen itself runs with it (pi v1.8.0 d87e3273f).
+		return detectedTerminalCapabilities{images: "", trueColor: strings.HasSuffix(term, "-direct"), hyperlinks: false}
 	case termProgram == "herdr":
 		// Herdr forwards OSC 8 and supports kitty graphics; it is checked
 		// before KITTY_WINDOW_ID, which can leak into its panes (#10573).

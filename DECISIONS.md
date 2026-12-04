@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D791)
+# Deliberate divergences from pi (D1–D792)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16735,3 +16735,34 @@ directly would have compared the branch against itself; the collection is a
 no-op for the root only because the path is empty, not because the id is empty.
 
 Test: `TestNavigateTreeSummarizesTheSelectedPrompt`
+
+### D792
+
+**Under `screen`, 24-bit colour needs `TERM` to end in `-direct`; under `tmux` the inherited hint still counts.**
+
+`screen` drops 24-bit colour unless its own `truecolor` option is on, and an
+inherited `COLORTERM` cannot tell whether it is: the variable is set by the outer
+terminal and survives into the `screen` session either way. `tmux` does forward
+24-bit when its client does, so the same hint is meaningful there. Pier had one
+branch for both, so the two terminals answered the same way when they must not
+(pi v1.8.0 `d87e3273f`, `terminal-image.ts`).
+
+Measured against the compiled reference and pier, same environment:
+
+| `TERM` | `COLORTERM` | reference | pier (before) |
+| --- | --- | --- | --- |
+| `screen-256color` | `truecolor` | 256 | **24-bit** |
+| `screen` | `24bit` | 256 | **24-bit** |
+| `screen-direct` | unset | 24-bit | 24-bit |
+| `screen-direct-256color` | `truecolor` | **256** | 24-bit |
+| `tmux-256color` | `truecolor` | 24-bit | 24-bit |
+
+So the old branch was wrong in both directions: it enabled 24-bit on `screen` from
+a hint that says nothing about it, and it ignored the `-direct` suffix that does.
+The rule is now the reference's: `screen` reports true colour only when `TERM` ends
+in `-direct`; `tmux` keeps the shared hint.
+
+`coding/terminalcaps.go` carries the same switch for the renderer because `tui`
+cannot import `coding`, and the two must agree, so both were fixed together.
+
+Tests: `TestTerminalDetectsTrueColor`, `TestDetectTerminalCapabilities`

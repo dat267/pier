@@ -118,6 +118,13 @@ func TestDetectTerminalCapabilities(t *testing.T) {
 		{name: "orca without the image protocol", env: map[string]string{"TERM_PROGRAM": "Orca"}},
 		{name: "windows terminal", env: map[string]string{"WT_SESSION": "x"}, wantTrue: true, wantLinks: true},
 		{name: "tmux keeps no images", env: map[string]string{"TMUX": "/tmp/t,1,0", "TERM_PROGRAM": "ghostty"}, tmux: true, wantLinks: true},
+		// screen drops 24-bit color unless its own `truecolor` option is on, which
+		// an inherited COLORTERM cannot tell: only a TERM ending in "-direct" means
+		// screen itself runs with it. tmux keeps the hint. The two were one branch
+		// (pi v1.8.0 d87e3273f, terminal-image.ts).
+		{name: "screen with an inherited COLORTERM", env: map[string]string{"TERM": "screen-256color", "COLORTERM": "truecolor"}},
+		{name: "screen-direct", env: map[string]string{"TERM": "screen-direct"}, wantTrue: true},
+		{name: "tmux with an inherited COLORTERM", env: map[string]string{"TERM": "tmux-256color", "COLORTERM": "truecolor"}, wantTrue: true},
 		{
 			name:       "PI_IMAGE_PROTOCOL and PI_TRUE_COLOR override",
 			env:        map[string]string{"PI_IMAGE_PROTOCOL": "kitty", "PI_TRUE_COLOR": "1", "PI_HYPERLINKS": "1"},

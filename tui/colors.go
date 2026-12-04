@@ -414,8 +414,14 @@ func terminalDetectsTrueColor(env func(string) string, windowsConsole bool) bool
 	colorTerm := ai.JSLower(env("COLORTERM"))
 	hint := colorTerm == "truecolor" || colorTerm == "24bit" || strings.HasSuffix(term, "-direct")
 
-	if env("TMUX") != "" || strings.HasPrefix(term, "tmux") || strings.HasPrefix(term, "screen") {
+	if env("TMUX") != "" || strings.HasPrefix(term, "tmux") {
 		return hint
+	}
+	// screen drops 24-bit color unless its own `truecolor` option is on, which an
+	// inherited COLORTERM cannot tell; only a TERM ending in "-direct" means screen
+	// itself runs with it (pi v1.8.0 d87e3273f).
+	if strings.HasPrefix(term, "screen") {
+		return strings.HasSuffix(term, "-direct")
 	}
 	if termProgram == "herdr" {
 		return hint

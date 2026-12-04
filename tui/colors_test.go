@@ -163,6 +163,18 @@ func TestTerminalDetectsTrueColor(t *testing.T) {
 		{"Herdr without a hint", map[string]string{"TERM_PROGRAM": "Herdr"}, false},
 		{"TERM 256color", map[string]string{"TERM": "xterm-256color"}, false},
 		{"nothing", map[string]string{}, false},
+		// screen drops 24-bit color unless its own `truecolor` option is on, which
+		// an inherited COLORTERM cannot tell: only a TERM ending in "-direct" means
+		// screen itself was started with it. tmux keeps the hint, because tmux
+		// forwards 24-bit when its client does. The two were one branch, so screen
+		// reported 24-bit from an inherited COLORTERM and 256 colors from
+		// "screen-direct-256color" (pi v1.8.0 d87e3273f, terminal-image.ts).
+		{"screen with an inherited COLORTERM", map[string]string{"TERM": "screen-256color", "COLORTERM": "truecolor"}, false},
+		{"screen with 24bit", map[string]string{"TERM": "screen", "COLORTERM": "24bit"}, false},
+		{"screen-direct", map[string]string{"TERM": "screen-direct"}, true},
+		{"screen-direct with a suffix", map[string]string{"TERM": "screen-direct-256color"}, false},
+		{"tmux with an inherited COLORTERM", map[string]string{"TERM": "tmux-256color", "COLORTERM": "truecolor"}, true},
+		{"tmux by TMUX variable", map[string]string{"TERM": "xterm-256color", "TMUX": "/tmp/tmux-1/default", "COLORTERM": "truecolor"}, true},
 	}
 	for _, tc := range cases {
 		got := terminalDetectsTrueColor(func(key string) string { return tc.env[key] }, false)
