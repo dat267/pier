@@ -194,10 +194,12 @@ func (in *Input) HandleInput(data string) {
 		return
 	}
 
-	// Kitty CSI-u printable character (flag 1 sends CSI-u for all keys,
-	// including plain printable characters). Decode before the control-char
-	// check since the sequence contains ESC.
-	if printable, ok := DecodeKittyPrintable(data); ok {
+	// Kitty CSI-u or xterm modifyOtherKeys printable character (flag 1 sends CSI-u
+	// for all keys, including plain printable characters). Decode before the
+	// control-char check since the sequence contains ESC. The shared decoder also
+	// covers modifyOtherKeys, which this handler used to drop, so a shifted letter
+	// typed in an Input-backed dialog never appeared (pi v1.8.0 84eddd7bb).
+	if printable, ok := DecodePrintableKey(data); ok {
 		in.insertCharacter(printable)
 		return
 	}

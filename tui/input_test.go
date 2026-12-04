@@ -465,3 +465,30 @@ func TestInputYankPopClampsLikeJSSlice(t *testing.T) {
 		t.Fatalf("value=%q cursor=%d, want %q at %d", in.value, in.cursor, "LONGVALUE", len("LONGVALUE"))
 	}
 }
+
+// TestInputAcceptsModifyOtherKeysPrintable pins D793. `Input.handleInput` decoded
+// only Kitty CSI-u, so a shifted xterm `modifyOtherKeys` sequence such as
+// `\x1b[27;2;65~` (Shift+A) fell through to the control-character filter and was
+// dropped: capital letters and shifted symbols typed in any Input-backed dialog or
+// search box never appeared. Editor already used the shared decoder; the handlers
+// now agree (pi v1.8.0 84eddd7bb, input.ts).
+func TestInputAcceptsModifyOtherKeysPrintable(t *testing.T) {
+	input := NewInput(InputOptions{})
+	input.SetValue("")
+	input.HandleInput("\x1b[27;2;65~") // modifyOtherKeys Shift+A
+	if got := input.Value(); got != "A" {
+		t.Fatalf("value = %q; a shifted modifyOtherKeys sequence must insert", got)
+	}
+	// Kitty CSI-u still works, and DEL is still rejected now that the shared
+	// decoder owns that decision.
+	input.SetValue("")
+	input.HandleInput("\x1b[97:65;2u")
+	if got := input.Value(); got != "A" {
+		t.Fatalf("kitty value = %q", got)
+	}
+	input.SetValue("")
+	input.HandleInput("\x1b[27;2;127~") // Shift+Backspace
+	if got := input.Value(); got != "" {
+		t.Fatalf("value = %q; a DEL sequence must not insert", got)
+	}
+}

@@ -409,3 +409,39 @@ func TestMatchesKittyFunctionKeys(t *testing.T) {
 	}
 	SetKittyProtocolActive(false)
 }
+
+// TestDecodePrintableKeyRejectsControlCodepoints pins D793. Kitty CSI-u and
+// xterm modifyOtherKeys can encode control keys as printable codepoints, and the
+// decoders only rejected codepoints below 32. `Shift+Backspace` arrives as
+// `\x1b[27;2;127~` or `\x1b[127;2u`, so DEL (0x7f) was inserted as text in every
+// Input-backed dialog and search box, and a C1 codepoint (0x80-0x9f) likewise.
+// The filter now matches Input's and TreeList's hasControlChars:
+// codepoint < 32, DEL, or C1 (pi v1.8.0 84eddd7bb, keys.ts isControlCodepoint).
+func TestDecodePrintableKeyRejectsControlCodepoints(t *testing.T) {
+	for _, data := range []string{
+		"\x1b[27;2;127~", // modifyOtherKeys Shift+Backspace
+		"\x1b[127;2u",    // Kitty CSI-u Shift+Backspace
+		"\x1b[27;2;128~", // C1 0x80 via modifyOtherKeys
+		"\x1b[27;2;159~", // C1 0x9f, the last C1 codepoint
+		"\x1b[133;2u",    // C1 0x85 via CSI-u
+	} {
+		if got, ok := DecodePrintableKey(data); ok {
+			t.Fatalf("DecodePrintableKey(%q) = %q, want rejected", data, got)
+		}
+		if got, ok := DecodeKittyPrintable(data); ok && strings.HasSuffix(data, "u") {
+			t.Fatalf("DecodeKittyPrintable(%q) = %q, want rejected", data, got)
+		}
+	}
+	// The neighbours stay printable: 0x20 is a space, 0xa0 is NBSP, 0x7e is "~".
+	for _, entry := range []struct {
+		data string
+		want string
+	}{
+		{"\x1b[27;2;32~", " "},
+		{"\x1b[160;2u", "\u00a0"},
+	} {
+		if got, ok := DecodePrintableKey(entry.data); !ok || got != entry.want {
+			t.Fatalf("DecodePrintableKey(%q) = %q,%v want %q", entry.data, got, ok, entry.want)
+		}
+	}
+}

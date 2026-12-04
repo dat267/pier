@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D792)
+# Deliberate divergences from pi (D1–D793)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16766,3 +16766,47 @@ in `-direct`; `tmux` keeps the shared hint.
 cannot import `coding`, and the two must agree, so both were fixed together.
 
 Tests: `TestTerminalDetectsTrueColor`, `TestDetectTerminalCapabilities`
+
+### D793
+
+**Printable-key decoding rejects DEL and C1, and every handler uses the one decoder.**
+
+Kitty CSI-u and xterm `modifyOtherKeys` can encode a control key as a codepoint.
+`Shift+Backspace` arrives as `\x1b[27;2;127~` or `\x1b[127;2u`, so the decoders
+turned it into a literal DEL byte and **inserted it as text**; a C1 codepoint
+(0x80–0x9f) did the same. Both decoders only rejected codepoints below 32, while
+`Input` and `TreeList` already filtered `< 32`, DEL and C1 after decoding, so the
+two halves disagreed (pi v1.8.0 `84eddd7bb`, `keys.ts`).
+
+Measured against the pinned module:
+
+| input | reference | pier (before) |
+| --- | --- | --- |
+| `\x1b[27;2;127~` (Shift+Backspace) | rejected | **`\x7f` inserted** |
+| `\x1b[133;2u` (C1 0x85) | rejected | **`\u0085` inserted** |
+| `\x1b[27;2;65~` (Shift+A) | `"A"` | dropped by `Input`, raw bytes by `TreeList` |
+| `\x1b[97:65;2u` | `"A"` | `"A"` |
+
+Three defects of one family:
+
+1. `isControlCodepoint` now covers C0, DEL and C1, so both decoders reject what the
+   handlers already filtered.
+2. `Input.handleInput` used `DecodeKittyPrintable` only, so `modifyOtherKeys` input
+   was dropped: a shifted letter typed into `/login`, `/resume`, `/model`,
+   `/settings` or a search box never appeared. `Editor` already used the shared
+   decoder.
+3. `TreeList.handleInput` decoded neither, so the escape bytes were appended to the
+   search query and matched nothing.
+
+All three now go through `DecodePrintableKey`, then apply the control-character
+filter to the decoded text.
+
+**Golden fixture note**: `tui/testdata/keys_golden.txt` recorded the pre-fix
+reference output — two `decode` rows expecting `"\x7f"` for `\x1b[27;1;127~`. There
+is no generator for this fixture, so those two rows were corrected by hand against
+the pinned module's own `decodePrintableKey`, which now returns `undefined` for
+exactly those inputs. Every other row is untouched, and `parseKey` is unchanged.
+
+Tests: `TestDecodePrintableKeyRejectsControlCodepoints`,
+`TestInputAcceptsModifyOtherKeysPrintable`,
+`TestTreeSelectorSearchDecodesPrintableKeys`

@@ -1395,6 +1395,16 @@ func (t *TreeList) HandleInput(keyData string) {
 	case kb.Matches(keyData, "app.tree.toggleLabelTimestamp"):
 		t.showLabelTimestamps = !t.showLabelTimestamps
 	default:
+		// Kitty CSI-u and xterm modifyOtherKeys sequences encode a printable
+		// character behind an escape prefix, so appending the bytes matched
+		// nothing. Decode first, then apply the control-character filter to the
+		// decoded text (pi v1.8.0 84eddd7bb, tree-selector.ts).
+		if printable, ok := tui.DecodePrintableKey(keyData); ok {
+			t.searchQuery += printable
+			t.foldedNodes = map[string]bool{}
+			t.ApplyFilter()
+			return
+		}
 		hasControlChars := false
 		for _, ch := range keyData {
 			code := int(ch)

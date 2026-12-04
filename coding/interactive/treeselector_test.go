@@ -788,3 +788,31 @@ func TestTreeLabelTimestampAddsNoBlankWhenTheStampDoesNotFormat(t *testing.T) {
 		t.Fatalf("row lost the label block: %q", plain)
 	}
 }
+
+// TestTreeSelectorSearchDecodesPrintableKeys pins D793. TreeList decoded neither
+// Kitty CSI-u nor xterm modifyOtherKeys sequences, so a shifted letter typed into
+// the tree search arrived as the raw escape sequence and matched nothing: the
+// handler appended the bytes, not the character. It now decodes with the same
+// shared decoder as Editor and Input, and continues to reject control characters
+// including DEL and C1 (pi v1.8.0 84eddd7bb, tree-selector.ts).
+func TestTreeSelectorSearchDecodesPrintableKeys(t *testing.T) {
+	list := &TreeList{foldedNodes: map[string]bool{}}
+
+	list.HandleInput("\x1b[27;2;65~") // modifyOtherKeys Shift+A
+	if got := list.GetSearchQuery(); got != "A" {
+		t.Fatalf("query = %q; a modifyOtherKeys sequence must decode to its character", got)
+	}
+	list.searchQuery = ""
+	list.HandleInput("\x1b[97:65;2u") // Kitty CSI-u Shift+A
+	if got := list.GetSearchQuery(); got != "A" {
+		t.Fatalf("kitty query = %q", got)
+	}
+	// Control characters never reach the query.
+	for _, data := range []string{"\x1b[27;2;127~", "\x1b[133;2u", "\x7f", "\u0085"} {
+		list.searchQuery = ""
+		list.HandleInput(data)
+		if got := list.GetSearchQuery(); got != "" {
+			t.Fatalf("query = %q after %q; a control character must not be appended", got, data)
+		}
+	}
+}

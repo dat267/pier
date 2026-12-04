@@ -1358,7 +1358,10 @@ func DecodeKittyPrintable(data string) (string, bool) {
 		effectiveCodepoint = shiftedKey
 	}
 	effectiveCodepoint = normalizeKittyFunctionalCodepoint(effectiveCodepoint)
-	if effectiveCodepoint < 32 {
+	// Drop control characters (C0, DEL, C1), matching Input's and TreeList's
+	// hasControlChars filter instead of only checking below 32: `Shift+Backspace`
+	// arrives as `\x1b[127;2u`, so DEL was inserted as text (pi v1.8.0 84eddd7bb).
+	if isControlCodepoint(effectiveCodepoint) {
 		return "", false
 	}
 	// Drop unmapped Kitty functional keys (F13-F35, media keys, ...).
@@ -1380,7 +1383,7 @@ func decodeModifyOtherKeysPrintable(data string) (string, bool) {
 	if modifier&^modShift != 0 {
 		return "", false
 	}
-	if parsed.codepoint < 32 || !isValidCodepoint(parsed.codepoint) {
+	if isControlCodepoint(parsed.codepoint) || !isValidCodepoint(parsed.codepoint) {
 		return "", false
 	}
 	return string(rune(parsed.codepoint)), true
@@ -1393,6 +1396,12 @@ func DecodePrintableKey(data string) (string, bool) {
 		return printable, true
 	}
 	return decodeModifyOtherKeysPrintable(data)
+}
+
+// isControlCodepoint reports whether a codepoint is a control character: C0
+// (< 32), DEL (0x7f) or C1 (0x80-0x9f) (pi v1.8.0 keys.ts isControlCodepoint).
+func isControlCodepoint(codepoint int) bool {
+	return codepoint < 32 || codepoint == 0x7f || (codepoint >= 0x80 && codepoint <= 0x9f)
 }
 
 func isValidCodepoint(codepoint int) bool {
