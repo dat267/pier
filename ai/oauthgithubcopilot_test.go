@@ -53,6 +53,20 @@ func TestNormalizeGitHubDomain(t *testing.T) {
 		// (D706).
 		{"https://github.com:99999/", "", false},
 		{"github.com:99999", "", false},
+		// D820: WHATWG's parser treats "\" as "/" for a special scheme, so
+		// new URL("https://github.com\\").hostname is "github.com" and
+		// "https://github.com\\@evil.com" is the host github.com with a path.
+		// Go's url.Parse refuses the character outright and pier reported the
+		// domain as invalid, which turned a pasted shell-escaped or
+		// Windows-separator URL into "Invalid GitHub Enterprise URL/domain".
+		{"https://github.com\\", "github.com", true},
+		// "https:\\github.com" has no "://", so the reference prefixes it and
+		// parses https://https:\github.com, whose hostname is "https". Parity
+		// means reproducing that rather than inventing a rejection.
+		{"https:\\github.com", "https", true},
+		{"https://\\github.com", "github.com", true},
+		{"https://evil.com\\@github.com", "evil.com", true},
+		{"https://github.com\\@evil.com", "github.com", true},
 	}
 	for _, testCase := range cases {
 		got, ok := NormalizeGitHubDomain(testCase.input)

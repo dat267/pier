@@ -57,6 +57,12 @@ func NormalizeGitHubDomain(input string) (string, bool) {
 	if !strings.Contains(trimmed, "://") {
 		candidate = "https://" + trimmed
 	}
+	// D820: WHATWG's parser treats a backslash as "/" while reading the
+	// authority of a special scheme, so "https://github.com\\" names
+	// github.com and "https://github.com\\@evil.com" is github.com with a path.
+	// Go's url.Parse refuses the character, which reported a perfectly usable
+	// enterprise URL as invalid.
+	candidate = strings.ReplaceAll(candidate, string('\\'), "/")
 	// The reference does `new URL(...).hostname` for ANY parseable URL, not only
 	// http(s): "ftp://github.com" still names github.com. It fails only when the
 	// URL does not parse or has no host at all ("file:///etc"). WHATWG also

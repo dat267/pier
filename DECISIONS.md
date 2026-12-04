@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D819)
+# Deliberate divergences from pi (D1–D820)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17577,3 +17577,36 @@ the field agree with its sibling and with the goal feature's other parsers
 `TestGoalSetStatusTrimsLikeJavaScript` pins both directions plus the plain and unknown cases.
 
 Test: `TestGoalSetStatusTrimsLikeJavaScript`
+
+### D820
+
+**A GitHub Enterprise domain treats a backslash as a path separator, like `new URL`.**
+
+Reference: pi v1.8.0 (`867444aa`), `packages/ai/src/auth/oauth/github-copilot.ts:42-50`
+`normalizeDomain` builds `new URL(trimmed.includes("://") ? trimmed : "https://" + trimmed)`
+and returns `url.hostname`. For a "special" scheme (http, https, ws, wss, ftp, file) WHATWG
+preprocessing turns every `\` into `/` while scanning the authority, so
+
+| input | `new URL(...).hostname` | pier before |
+| --- | --- | --- |
+| `https://github.com\` | `github.com` | invalid |
+| `https://\github.com` | `github.com` | invalid |
+| `github.com\` | `github.com` | invalid |
+| `https://evil.com\@github.com` | `evil.com` | invalid |
+| `https://github.com\@evil.com` | `github.com` | invalid |
+| `https:\\github.com` | `https` (no `://`, so the prefix makes the host `https`) | invalid |
+
+Go's `url.Parse` refuses `\` inside a host ("invalid character \" in host name") and
+`LoginGitHubCopilot` turns that into `Invalid GitHub Enterprise URL/domain`, so a URL pasted
+with a shell escape or a Windows separator was rejected as unusable rather than accepted.
+The fix rewrites `\` to `/` before parsing, which is what WHATWG does for the schemes these
+domains use. The scheme-only recovery branch already did this rewrite for its own fallback.
+
+`copilotEnterpriseDomain` reaches the same function from a stored credential, so a saved
+domain is repaired on read as well. `TestNormalizeGitHubDomain` gained the six cases; five of
+its assertions fail with `ai/oauthgithubcopilot.go` stashed.
+
+The remaining spelling differences are D706's: `https://0x7f.1` stays `0x7f.1` where the
+reference stores `127.0.0.1`, and both reach the same server.
+
+Test: `TestNormalizeGitHubDomain`
