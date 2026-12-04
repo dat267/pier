@@ -46,13 +46,17 @@ func TestIsWaylandSessionAndWSL(t *testing.T) {
 	if IsWaylandSession(func(string) string { return "" }) {
 		t.Fatal("false wayland")
 	}
-	if !IsWSL(func(key string) string {
-		if key == "WSL_DISTRO_NAME" {
-			return "Ubuntu"
+	// Each WSL variable alone identifies the environment (D784): upstream's single
+	// `utils/wsl.ts` check admits all three, and `WSL_INTEROP` alone was missed.
+	for _, variable := range []string{"WSL_DISTRO_NAME", "WSL_INTEROP", "WSLENV"} {
+		if !IsWSL(func(key string) string {
+			if key == variable {
+				return "set"
+			}
+			return ""
+		}, nil) {
+			t.Fatalf("env WSL not detected via %s", variable)
 		}
-		return ""
-	}, nil) {
-		t.Fatal("env WSL not detected")
 	}
 	if !IsWSL(func(string) string { return "" }, func(string) ([]byte, error) {
 		return []byte("Linux version 5.15.0-microsoft-standard"), nil

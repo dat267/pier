@@ -94,8 +94,12 @@ func IsWaylandSession(getenv func(string) string) bool {
 }
 
 // IsWSL reports whether the process runs under Windows Subsystem for Linux.
+// It is the single WSL check: the reference routes keybindings, the footer, the
+// launcher capabilities and both clipboard paths through `utils/wsl.ts`, and all
+// three variables must count — `WSL_INTEROP` alone is set in some launches
+// (pi v1.8.0 e4ed3d610).
 func IsWSL(getenv func(string) string, readFile func(string) ([]byte, error)) bool {
-	if getenv("WSL_DISTRO_NAME") != "" || getenv("WSLENV") != "" {
+	if getenv("WSL_DISTRO_NAME") != "" || getenv("WSL_INTEROP") != "" || getenv("WSLENV") != "" {
 		return true
 	}
 	if readFile == nil {

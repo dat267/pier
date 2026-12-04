@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D783)
+# Deliberate divergences from pi (D1–D784)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16450,3 +16450,35 @@ port's `find` tool already did this at three sites
 (`coding/tools_search.go:260,277,549`) — the autocomplete path was the one missed.
 
 Test: `TestAutocompleteFDTerminatesAFdQueryWithDoubleDash`
+
+### D784
+
+**WSL is one predicate, and it falls back to the kernel release.**
+
+The WSL variables are only set in shells started through `wsl.exe`. A terminal
+running as a systemd user service inside WSL (seen with Rex) starts shells without
+them, so a check that consults only the environment reports plain Linux. Upstream
+had five such checks with two different variable sets; pier had two, both narrower
+than the unified predicate (pi v1.8.0 `e4ed3d610`, `utils/wsl.ts`).
+
+Measured on pier before the fix:
+
+| environment | reference | pier |
+| --- | --- | --- |
+| `WSL_INTEROP` alone | WSL | **not WSL** |
+| WSL kernel, no variables | WSL (`/proc/version`) | **not WSL** (keybindings) |
+
+The first matters because `coding/interactive`'s `UseWindowsKeybindings` tested
+`WSL_DISTRO_NAME || WSL_INTEROP` while `coding.IsWSL` tested
+`WSL_DISTRO_NAME || WSLENV` — each missed what the other caught, and neither had
+the kernel fallback. Under a systemd WSL terminal pi kept the plain Linux
+keybindings: image paste stayed on `ctrl+v` alone, which the Windows-side terminal
+handles as its own paste, so pasting an image did nothing.
+
+`coding.IsWSL` now tests all three variables and keeps its `/proc/version`
+fallback, and `UseWindowsKeybindings` routes through it
+(`useWindowsKeybindings(goos, env, readFile)`) instead of testing variables by
+hand. The reader is injected so a test can supply a WSL kernel string without
+touching the host.
+
+Tests: `TestUseWindowsKeybindingsDetectsSystemdWSL`, `TestIsWaylandSessionAndWSL`

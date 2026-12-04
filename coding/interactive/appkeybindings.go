@@ -22,13 +22,22 @@ import (
 // UseWindowsKeybindings reports whether the Windows keybinding variants apply
 // (Windows or WSL).
 func UseWindowsKeybindings(goos string, env func(string) string) bool {
+	return useWindowsKeybindings(goos, env, nil)
+}
+
+// useWindowsKeybindings is UseWindowsKeybindings with an injectable /proc reader.
+// It shares coding.IsWSL with the clipboard path instead of testing the WSL
+// variables by hand: those are only set in shells started through `wsl.exe`, so a
+// terminal running as a systemd user service inside WSL has none of them and
+// silently kept the plain Linux defaults (pi v1.8.0 e4ed3d610, utils/wsl.ts).
+func useWindowsKeybindings(goos string, env func(string) string, readFile func(string) ([]byte, error)) bool {
 	if goos == "windows" {
 		return true
 	}
-	if goos == "linux" {
-		return env("WSL_DISTRO_NAME") != "" || env("WSL_INTEROP") != ""
+	if goos != "linux" {
+		return false
 	}
-	return false
+	return coding.IsWSL(env, readFile)
 }
 
 // AppKeybindingNames are the app-level keybinding identifiers.

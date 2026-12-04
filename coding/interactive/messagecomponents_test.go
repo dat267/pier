@@ -3,6 +3,7 @@ package interactive
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"os"
 	"strconv"
 	"strings"
@@ -374,5 +375,55 @@ func TestTrimmedNonEmptyMatchesJSTrim(t *testing.T) {
 		if !trimmedNonEmpty(string(r)) {
 			t.Errorf("U+%04X should count as visible", r)
 		}
+	}
+}
+
+// TestUseWindowsKeybindingsDetectsSystemdWSL pins D784. Five checks upstream
+// tested the WSL variables by hand, and those variables are only set in shells
+// started through `wsl.exe`. A terminal running as a systemd user service inside
+// WSL (Rex) starts shells without them, so pi kept the plain Linux defaults:
+// image paste stayed on ctrl+v alone, which the Windows-side terminal handles as
+// its own paste, so pasting an image did nothing (pi v1.8.0 e4ed3d610).
+//
+// The fix routes keybindings through the one WSL predicate, whose /proc/version
+// fallback covers that launch, and which also admits WSL_INTEROP.
+func TestUseWindowsKeybindingsDetectsSystemdWSL(t *testing.T) {
+	noFile := func(string) ([]byte, error) { return nil, errors.New("no /proc") }
+	wslKernel := func(string) ([]byte, error) {
+		return []byte("Linux version 5.15.90.1-microsoft-standard-WSL2 (gcc ...)"), nil
+	}
+	empty := func(string) string { return "" }
+
+	// No WSL variables at all, but a WSL kernel: the systemd-service launch.
+	if !useWindowsKeybindings("linux", empty, wslKernel) {
+		t.Fatal("a WSL kernel without the WSL variables must use the Windows keybindings")
+	}
+	// A plain Linux kernel with no variables keeps the Linux defaults.
+	if useWindowsKeybindings("linux", empty, noFile) {
+		t.Fatal("plain linux must not use the Windows keybindings")
+	}
+	if useWindowsKeybindings("linux", empty, func(string) ([]byte, error) {
+		return []byte("Linux version 6.1.0-generic (gcc ...)"), nil
+	}) {
+		t.Fatal("a non-WSL kernel string must not be detected")
+	}
+	// Each variable alone is enough, WSL_INTEROP included.
+	for _, variable := range []string{"WSL_DISTRO_NAME", "WSL_INTEROP", "WSLENV"} {
+		env := func(key string) string {
+			if key == variable {
+				return "set"
+			}
+			return ""
+		}
+		if !useWindowsKeybindings("linux", env, noFile) {
+			t.Fatalf("%s alone must enable the Windows keybindings", variable)
+		}
+	}
+	// Windows and darwin are unaffected by the env.
+	if !useWindowsKeybindings("windows", empty, noFile) {
+		t.Fatal("windows must use the Windows keybindings")
+	}
+	if useWindowsKeybindings("darwin", empty, wslKernel) {
+		t.Fatal("darwin must not use the Windows keybindings")
 	}
 }
