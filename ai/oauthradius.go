@@ -443,7 +443,7 @@ type RadiusDeviceAuthorization struct {
 	UserCode        string
 	VerificationURI string
 	ExpiresIn       int
-	IntervalSeconds *int
+	IntervalSeconds *float64
 }
 
 // RequestRadiusDeviceAuthorization starts the device authorization.
@@ -476,8 +476,7 @@ func RequestRadiusDeviceAuthorization(ctx context.Context, gateway string) (*Rad
 		VerificationURI: verificationURI, ExpiresIn: jsnum.ToInt(expiresIn),
 	}
 	if interval, ok := payload["interval"].(float64); ok {
-		seconds := jsnum.ToInt(interval)
-		device.IntervalSeconds = &seconds
+		device.IntervalSeconds = &interval
 	}
 	return device, nil
 }

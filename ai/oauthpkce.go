@@ -51,8 +51,10 @@ type OAuthDeviceCodePollResult[T any] struct {
 	Status string // "pending" | "slow_down" | "failed" | "complete"
 	// Message is set on "failed".
 	Message string
-	// IntervalSeconds is set on "slow_down" when the server provided one.
-	IntervalSeconds *int
+	// IntervalSeconds is set on "slow_down" when the server provided one. It is a
+	// float64 because the reference reads a JavaScript `number` and multiplies by
+	// 1000 before flooring, so `interval: 2.7` polls every 2700 ms (D759).
+	IntervalSeconds *float64
 	// Value is set on "complete".
 	Value T
 }
@@ -60,15 +62,24 @@ type OAuthDeviceCodePollResult[T any] struct {
 // deviceCodeIntervalDuration converts server-provided seconds without
 // overflowing, preserving the setTimeout-compatible sleep range.
 func deviceCodeIntervalDuration(intervalSeconds int) time.Duration {
-	if intervalSeconds < 1 {
+	return deviceCodeIntervalDurationFromSeconds(float64(intervalSeconds))
+}
+
+// deviceCodeIntervalDurationFromSeconds is the reference's shape: a JavaScript
+// `number` of seconds multiplied by 1000 and floored, clamped up to the 1 s
+// minimum (device-code.ts:52-53, :85-86). The multiply happens BEFORE the floor,
+// so a fractional interval keeps its fraction (D759).
+func deviceCodeIntervalDurationFromSeconds(intervalSeconds float64) time.Duration {
+	if math.IsNaN(intervalSeconds) || intervalSeconds < 1 {
 		return deviceCodeMinimumIntervalMS * time.Millisecond
 	}
-	if int64(intervalSeconds) > jsnum.MaxTimeoutMS/1000 {
+	if intervalSeconds > float64(jsnum.MaxTimeoutMS)/1000 {
 		// Preserve an above-range delay until the setTimeout-compatible sleep
-		// clamps it; multiplying an arbitrary server integer can overflow.
+		// clamps it; multiplying an arbitrary server number can overflow.
 		return time.Duration(jsnum.MaxTimeoutMS+1) * time.Millisecond
 	}
-	return max(time.Duration(intervalSeconds)*time.Second, deviceCodeMinimumIntervalMS*time.Millisecond)
+	milliseconds := int64(math.Floor(intervalSeconds * 1000))
+	return max(time.Duration(milliseconds)*time.Millisecond, deviceCodeMinimumIntervalMS*time.Millisecond)
 }
 
 // deviceCodeSleep is the poll loop's sleep. RFC 8628's interval is in whole
@@ -90,7 +101,7 @@ var oauthRetrySleep = AbortableSleep
 
 // OAuthDeviceCodePollOptions configure PollOAuthDeviceCodeFlow.
 type OAuthDeviceCodePollOptions[T any] struct {
-	IntervalSeconds     *int
+	IntervalSeconds     *float64
 	ExpiresInSeconds    *int
 	WaitBeforeFirstPoll bool
 	Poll                func() (OAuthDeviceCodePollResult[T], error)
@@ -129,11 +140,11 @@ func PollOAuthDeviceCodeFlow[T any](options OAuthDeviceCodePollOptions[T]) (T, e
 	if hasExpiration {
 		expiresInSeconds = int64(*options.ExpiresInSeconds)
 	}
-	intervalSeconds := deviceCodeDefaultIntervalSeconds
+	intervalSeconds := float64(deviceCodeDefaultIntervalSeconds)
 	if options.IntervalSeconds != nil {
 		intervalSeconds = *options.IntervalSeconds
 	}
-	interval := deviceCodeIntervalDuration(intervalSeconds)
+	interval := deviceCodeIntervalDurationFromSeconds(intervalSeconds)
 
 	slowDownResponses := 0
 	remaining := func() (time.Duration, bool) {
@@ -181,7 +192,7 @@ func PollOAuthDeviceCodeFlow[T any](options OAuthDeviceCodePollOptions[T]) (T, e
 		case "slow_down":
 			slowDownResponses++
 			if result.IntervalSeconds != nil && *result.IntervalSeconds > 0 {
-				interval = deviceCodeIntervalDuration(*result.IntervalSeconds)
+				interval = deviceCodeIntervalDurationFromSeconds(*result.IntervalSeconds)
 			} else {
 				interval += deviceCodeSlowDownIntervalIncrement
 			}

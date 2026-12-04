@@ -229,7 +229,7 @@ func RefreshOpenAICodexAccessToken(ctx context.Context, refreshToken string) (*O
 type OpenAICodexDeviceAuthInfo struct {
 	DeviceAuthID    string
 	UserCode        string
-	IntervalSeconds int
+	IntervalSeconds float64
 }
 
 // StartOpenAICodexDeviceAuth starts the Codex device authorization.
@@ -290,7 +290,7 @@ func StartOpenAICodexDeviceAuth(ctx context.Context) (*OpenAICodexDeviceAuthInfo
 		return nil, fmt.Errorf("Invalid OpenAI Codex device code response: %s", encoded)
 	}
 	return &OpenAICodexDeviceAuthInfo{
-		DeviceAuthID: deviceAuthID, UserCode: userCode, IntervalSeconds: jsnum.ToInt(intervalSeconds),
+		DeviceAuthID: deviceAuthID, UserCode: userCode, IntervalSeconds: intervalSeconds,
 	}, nil
 }
 

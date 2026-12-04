@@ -216,7 +216,7 @@ func TestXaiDeviceCodeFlow(t *testing.T) {
 			t.Fatalf("err = %v", err)
 		}
 		_, err = PollXaiForTokens(context.Background(), &XaiDeviceCode{
-			DeviceCode: "d", VerificationURI: "https://x.ai/d", ExpiresInSeconds: 60, IntervalSeconds: new(1),
+			DeviceCode: "d", VerificationURI: "https://x.ai/d", ExpiresInSeconds: 60, IntervalSeconds: new(float64(1)),
 		})
 		if err == nil || err.Error() != "xAI device authorization was denied" {
 			t.Fatalf("err = %v", err)
@@ -521,4 +521,28 @@ func withXaiURLs(t *testing.T, base string, run func()) {
 		xaiTokenURLValue = originalToken
 	}()
 	run()
+}
+
+// D759: device-code.ts:52-53 and :85 compute the poll interval in MILLISECONDS
+// from a JavaScript `number`: Math.floor(seconds * 1000), floored at 1000 ms.
+// The port converted an `int`, so a fractional server interval lost its
+// fraction before the multiply — `interval: 2.7` polled every 2000 ms where the
+// reference polls every 2700 ms, a 26% faster loop that invites a `slow_down`.
+func TestDeviceCodeIntervalKeepsAFractionalInterval(t *testing.T) {
+	for _, tc := range []struct {
+		seconds float64
+		wantMS  int64
+	}{
+		{2.7, 2700},
+		{1.5, 1500},
+		{1.999, 1999},
+		{0.5, 1000}, // floored at the 1 s minimum
+		{0.0001, 1000},
+		{5, 5000},
+	} {
+		got := deviceCodeIntervalDurationFromSeconds(tc.seconds)
+		if got.Milliseconds() != tc.wantMS {
+			t.Errorf("interval %v s = %d ms, want %d", tc.seconds, got.Milliseconds(), tc.wantMS)
+		}
+	}
 }

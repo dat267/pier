@@ -551,7 +551,7 @@ func TestOpenAICodexCallbackPortInUse(t *testing.T) {
 func TestOpenAICodexDeviceIntervalUsesNumber(t *testing.T) {
 	for _, tc := range []struct {
 		raw      string
-		want     int
+		want     float64
 		rejected bool
 	}{
 		{`"5"`, 5, false},
@@ -559,7 +559,10 @@ func TestOpenAICodexDeviceIntervalUsesNumber(t *testing.T) {
 		{`"0x10"`, 16, false},
 		{`"1e1"`, 10, false},
 		{`5`, 5, false},
-		{`1.9`, 1, false},
+		// D759: the reference keeps the raw JavaScript number, so 1.9 seconds stays
+		// fractional and the poll loop floors 1.9*1000 = 1900 ms; the port truncated
+		// it to 1 before the multiply.
+		{`1.9`, 1.9, false},
 		{`"1_0"`, 0, true}, // Number("1_0") is NaN
 		{`"abc"`, 0, true},
 		{`-1`, 0, true},
@@ -573,7 +576,7 @@ func TestOpenAICodexDeviceIntervalUsesNumber(t *testing.T) {
 			device, err := StartOpenAICodexDeviceAuth(context.Background())
 			if tc.rejected {
 				if err == nil {
-					t.Fatalf("interval %s accepted as %d, want rejected", tc.raw, device.IntervalSeconds)
+					t.Fatalf("interval %s accepted as %v, want rejected", tc.raw, device.IntervalSeconds)
 				}
 				return
 			}
@@ -581,7 +584,7 @@ func TestOpenAICodexDeviceIntervalUsesNumber(t *testing.T) {
 				t.Fatalf("interval %s: %v", tc.raw, err)
 			}
 			if device.IntervalSeconds != tc.want {
-				t.Fatalf("interval %s = %d, want %d", tc.raw, device.IntervalSeconds, tc.want)
+				t.Fatalf("interval %s = %v, want %v", tc.raw, device.IntervalSeconds, tc.want)
 			}
 		})
 	}

@@ -96,7 +96,7 @@ func TestAbortableSleepAndDeviceFlow(t *testing.T) {
 		ExpiresInSeconds: &one,
 		Ctx:              context.Background(),
 		Poll: func() (OAuthDeviceCodePollResult[string], error) {
-			interval := 1
+			interval := float64(1)
 			return OAuthDeviceCodePollResult[string]{Status: "slow_down", IntervalSeconds: &interval}, nil
 		},
 	}); err == nil || err.Error() != DeviceCodeSlowDownMessage {

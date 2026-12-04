@@ -43,7 +43,7 @@ type metaDeviceAuthorization struct {
 	DeviceCode       string
 	UserCode         string
 	VerificationURI  string
-	IntervalSeconds  *int
+	IntervalSeconds  *float64
 	ExpiresInSeconds *int
 }
 
@@ -159,8 +159,7 @@ func metaStartDeviceAuthorization(ctx context.Context) (*metaDeviceAuthorization
 	}
 	device := &metaDeviceAuthorization{DeviceCode: deviceCode, UserCode: userCode, VerificationURI: verificationURI}
 	if interval, ok := body["interval"].(float64); ok && interval > 0 {
-		seconds := jsnum.ToInt(interval)
-		device.IntervalSeconds = &seconds
+		device.IntervalSeconds = &interval
 	}
 	if expires, ok := body["expires_in"].(float64); ok && expires > 0 {
 		seconds := jsnum.ToInt(expires)
@@ -195,8 +194,7 @@ func metaPollForIdentityToken(ctx context.Context, device *metaDeviceAuthorizati
 			case "slow_down":
 				result := OAuthDeviceCodePollResult[string]{Status: "slow_down"}
 				if interval, ok := body["interval"].(float64); ok && interval > 0 {
-					seconds := jsnum.ToInt(interval)
-					result.IntervalSeconds = &seconds
+					result.IntervalSeconds = &interval
 				}
 				return result, nil
 			case "access_denied":

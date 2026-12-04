@@ -428,7 +428,7 @@ type GitHubDeviceCodeResponse struct {
 	DeviceCode      string
 	UserCode        string
 	VerificationURI string
-	IntervalSeconds *int
+	IntervalSeconds *float64
 	ExpiresIn       int
 }
 
@@ -483,8 +483,7 @@ func StartGitHubDeviceFlow(ctx context.Context, domain string) (*GitHubDeviceCod
 		if !ok {
 			return nil, errors.New("Invalid device code response fields")
 		}
-		seconds := jsnum.ToInt(interval)
-		device.IntervalSeconds = &seconds
+		device.IntervalSeconds = &interval
 	}
 	return device, nil
 }
@@ -534,8 +533,7 @@ func PollForGitHubAccessToken(ctx context.Context, domain string, device *GitHub
 				case "slow_down":
 					result := OAuthDeviceCodePollResult[string]{Status: "slow_down"}
 					if interval, ok := payload["interval"].(float64); ok {
-						seconds := jsnum.ToInt(interval)
-						result.IntervalSeconds = &seconds
+						result.IntervalSeconds = &interval
 					}
 					return result, nil
 				default:

@@ -350,7 +350,7 @@ type AuthEvent struct {
 	// Device code events.
 	UserCode        string
 	VerificationURI string
-	IntervalSeconds int
+	IntervalSeconds float64
 	ExpiresSeconds  int
 }
 

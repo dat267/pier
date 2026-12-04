@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D758)
+# Deliberate divergences from pi (D1–D759)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15539,3 +15539,46 @@ the two agree for reserved and unreserved characters alike; `a=x+y` still
 reaches `a=x%2By` and `b=2&a=1` still becomes `a=1&b=2`.
 
 Test: `TestCanonicalizeAWSQuerySortsEncodedNamesAndValues`
+
+### D759
+
+**A device-code interval keeps its fraction, because the reference multiplies a JavaScript number before flooring.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `auth/oauth/device-code.ts:51-53` and `:81-86`:
+
+```ts
+let intervalMs = Math.max(MINIMUM_INTERVAL_MS,
+  Math.floor((options.intervalSeconds ?? DEFAULT_POLL_INTERVAL_SECONDS) * 1000));
+...
+intervalMs = typeof result.intervalSeconds === "number" && Number.isFinite(result.intervalSeconds) &&
+  result.intervalSeconds > 0
+    ? Math.max(MINIMUM_INTERVAL_MS, Math.floor(result.intervalSeconds * 1000))
+    : Math.max(MINIMUM_INTERVAL_MS, intervalMs + SLOW_DOWN_INTERVAL_INCREMENT_MS);
+```
+
+`intervalSeconds` is a `number`, and the interface says so (`:13`, `:19`); the
+reference goes out of its way to accept any finite non-negative value. The port
+modelled it as an `int` end to end — the wire parse called `jsnum.ToInt`, the
+device-authorization structs held `*int`, and `deviceCodeIntervalDuration`
+multiplied an int by a second — so a fractional interval lost its fraction
+*before* the multiply:
+
+| `interval` | reference | port before D759 |
+| --- | --- | --- |
+| `2.7` | 2700 ms | 2000 ms |
+| `1.5` | 1500 ms | 1000 ms |
+| `1.999` | 1999 ms | 1000 ms |
+| `0.5` | 1000 ms (clamped) | 1000 ms |
+
+A 26 % faster poll loop against a device-code endpoint that uses `slow_down` to
+push a client back is the failure mode: the server answers `slow_down`, the error
+path fires, and the login fails after the flow has already throttled the device.
+
+The fields are now `*float64` from the wire to the poll loop and the conversion
+mirrors the reference exactly — `math.Floor(seconds * 1000)`, clamped up to the
+1000 ms minimum, saturating above the setTimeout range instead of overflowing. A
+pre-existing test (`TestOpenAICodexDeviceIntervalUsesNumber`) had pinned the
+truncation with a `{`1.9`, 1}` row; the reference keeps the raw number
+(`openai-codex.ts:213`), so that row now expects `1.9`.
+
+Test: `TestDeviceCodeIntervalKeepsAFractionalInterval`

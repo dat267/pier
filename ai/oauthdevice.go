@@ -117,7 +117,7 @@ type XaiDeviceCode struct {
 	UserCode                string
 	VerificationURI         string
 	VerificationURIComplete string
-	IntervalSeconds         *int
+	IntervalSeconds         *float64
 	ExpiresInSeconds        int
 }
 
@@ -269,8 +269,7 @@ func parseXaiDeviceCode(body map[string]any) (*XaiDeviceCode, error) {
 	// RFC 8628 allows interval 0 (no minimum wait), so non-positive or malformed
 	// values fall back to the poller's default.
 	if interval, ok := body["interval"].(float64); ok && interval > 0 {
-		seconds := jsnum.ToInt(interval)
-		device.IntervalSeconds = &seconds
+		device.IntervalSeconds = &interval
 	}
 	if complete, ok := body["verification_uri_complete"].(string); ok && complete != "" {
 		if device.VerificationURIComplete, err = ValidateXaiVerificationURI(complete); err != nil {
@@ -361,8 +360,7 @@ func PollXaiForTokens(ctx context.Context, device *XaiDeviceCode) (*OAuthCredent
 			case "slow_down":
 				result := OAuthDeviceCodePollResult[*OAuthCredential]{Status: "slow_down"}
 				if interval, ok := response.Body["interval"].(float64); ok {
-					seconds := jsnum.ToInt(interval)
-					result.IntervalSeconds = &seconds
+					result.IntervalSeconds = &interval
 				}
 				return result, nil
 			case "access_denied", "authorization_denied":
@@ -463,7 +461,7 @@ type KimiDeviceAuthorization struct {
 	UserCode                string
 	VerificationURI         string
 	VerificationURIComplete string
-	IntervalSeconds         int
+	IntervalSeconds         float64
 	ExpiresInSeconds        int
 }
 
@@ -520,7 +518,7 @@ func StartKimiDeviceAuthorization(ctx context.Context, oauthHost string) (*KimiD
 	return &KimiDeviceAuthorization{
 		DeviceCode: deviceCode, UserCode: userCode,
 		VerificationURI: trustedVerification, VerificationURIComplete: complete,
-		IntervalSeconds: intervalSeconds, ExpiresInSeconds: expiresInSeconds,
+		IntervalSeconds: float64(intervalSeconds), ExpiresInSeconds: expiresInSeconds,
 	}, nil
 }
 
@@ -593,8 +591,7 @@ func PollKimiForToken(ctx context.Context, oauthHost string, device *KimiDeviceA
 			case "slow_down":
 				result := OAuthDeviceCodePollResult[*kimiTokenResponse]{Status: "slow_down"}
 				if interval, ok := response.Body["interval"].(float64); ok && interval > 0 {
-					seconds := jsnum.ToInt(interval)
-					result.IntervalSeconds = &seconds
+					result.IntervalSeconds = &interval
 				}
 				return result, nil
 			case "expired_token":
