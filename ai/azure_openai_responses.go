@@ -115,12 +115,18 @@ func NormalizeAzureBaseURL(baseURL string) (string, error) {
 	// `/a/../v1` is `/v1` and a trailing `/v1/..` ends at the root. Go keeps the
 	// segments as written, which would send the request to a different path. The
 	// parser also decodes a percent-encoded dot before deciding, so `/a/%2e%2e/b`
-	// collapses the same way (D663); resolveDotSegments therefore runs on the
-	// decoded path, and only the segments the parser treats as dots collapse.
-	if unescaped, err := url.PathUnescape(parsed.EscapedPath()); err == nil {
-		if resolved := resolveDotSegments(unescaped); resolved != unescaped {
-			parsed.Path = resolved
+	// collapses the same way (D663). It does NOT decode an encoded slash into a
+	// segment boundary, so `/%2F..` keeps `%2F..` as one ordinary segment name
+	// (D763); resolveDotSegments works on the escaped path and decodes each
+	// segment only to classify it.
+	escaped := parsed.EscapedPath()
+	if resolved := resolveDotSegments(escaped); resolved != escaped {
+		if unescaped, err := url.PathUnescape(resolved); err == nil {
+			parsed.Path = unescaped
 			parsed.RawPath = ""
+			if escapedResolved := (&url.URL{Path: unescaped}).EscapedPath(); escapedResolved != resolved {
+				parsed.RawPath = resolved
+			}
 		}
 	}
 	normalizedPath := strings.TrimRight(parsed.EscapedPath(), "/")
@@ -140,15 +146,28 @@ func NormalizeAzureBaseURL(baseURL string) (string, error) {
 // dropped and a ".." segment removes the segment before it. A trailing "." or
 // ".." leaves a trailing slash, and ".." at the root stays at the root.
 func resolveDotSegments(p string) string {
-	if p == "" || (!strings.Contains(p, "/.") && !strings.HasSuffix(p, ".")) {
+	if p == "" {
 		return p
 	}
+	// A percent-encoded dot counts: the parser resolves `%2e` and `%2e%2e` the way
+	// it resolves `.` and `..`, so the cheap literal test cannot gate the scan.
+	lower := strings.ToLower(p)
+	if !strings.Contains(lower, "%2e") && !strings.Contains(p, "/.") && !strings.HasSuffix(p, ".") {
+		return p
+	}
+	// Each segment is decoded only to decide whether it is "." or "..". An
+	// encoded slash stays inside its segment: `/%2F..` is the single segment
+	// `/%2F..`, not `/`, `` and `..`, so nothing is resolved (D763).
 	leadingSlash := strings.HasPrefix(p, "/")
 	trailingSlash := strings.HasSuffix(p, "/") || strings.HasSuffix(p, "/.") || strings.HasSuffix(p, "/..")
 	segments := strings.Split(p, "/")
 	stack := make([]string, 0, len(segments))
 	for _, segment := range segments {
-		switch segment {
+		decoded := segment
+		if unescaped, err := url.PathUnescape(segment); err == nil {
+			decoded = unescaped
+		}
+		switch decoded {
 		case "", ".":
 			continue
 		case "..":

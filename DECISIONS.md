@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D762)
+# Deliberate divergences from pi (D1–D763)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15715,3 +15715,46 @@ provably ASCII-only:
 
 Tests: `TestFormatKeyTextExpandsAFullCaseMapping`,
 `TestAltScreenSearchKeyLabelCapitalizesTheFirstRune`
+
+### D763
+
+**An encoded slash is not a path-segment boundary, so a following `..` is not resolved.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `api/azure-openai-config.ts:41-64`:
+
+```ts
+url = new URL(trimmed);
+const normalizedPath = url.pathname.replace(/\/+$/, "");
+...
+return url.toString().replace(/\/+$/, "");
+```
+
+WHATWG `pathname` is the **serialized** path: the parser resolves `.` and `..`
+(including their percent-encoded spellings `%2e` and `%2e%2e`) but it does not
+decode `%2F` into a separator. So `/%2F..` serialises as `/%2F..` and is one
+ordinary segment named `%2F..`; `/a/%2e%2e/b` serialises as `/b`.
+
+The port decoded the whole escaped path and then split on `/`, which turned `%2F`
+into a real boundary:
+
+| input | reference | port (before) |
+| --- | --- | --- |
+| `/a/%2e%2e/b` | `/b` | `/b` |
+| `/%2F..` | `/%2F..` | `/` |
+| `/a/%2F..` | `/a/%2F..` | `/` |
+| `/a/b/%2F..` | `/a/b/%2F..` | `/a` |
+| `/a/%2F%2E%2E` | `/a/%2F%2E%2E` | `/` |
+| `/a/%2F.` | `/a/%2F.` | `/a` |
+| `/x%2F..%2Fy` | `/x%2F..%2Fy` | `/y` |
+
+`resolveDotSegments` now walks the **escaped** path and decodes each segment only
+to classify it as `.` or `..`, keeping the segment text as written. Its cheap
+early-return also had to learn about `%2e`, which the previous literal `/.` test
+never matched — that guard is why a first attempt looked correct on the encoded-dot
+rows while leaving them unresolved.
+
+On an Azure host the resolved path then feeds the `/openai/v1` rewrite, so the
+visible effect is a base URL that silently becomes `/openai/v1` (or loses a
+segment) instead of the literal endpoint the reference keeps.
+
+Test: `TestNormalizeAzureBaseURLResolvesEncodedDotSegments`

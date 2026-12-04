@@ -399,6 +399,15 @@ func TestNormalizeAzureBaseURLResolvesEncodedDotSegments(t *testing.T) {
 		{"https://my-proxy.example.com/%2e/b", "https://my-proxy.example.com/b"},
 		{"https://my-proxy.example.com/a/%2E%2E/b", "https://my-proxy.example.com/b"},
 		{"https://my-proxy.example.com/a/%2e/b", "https://my-proxy.example.com/a/b"},
+		// D763: WHATWG keeps an encoded slash literal, so a ".." after one is an
+		// ordinary segment name and is NOT resolved (azure-openai-config.ts:52
+		// reads `url.pathname` and only the parser's own dot resolution applies).
+		{"https://my-proxy.example.com/%2F..", "https://my-proxy.example.com/%2F.."},
+		{"https://my-proxy.example.com/a/%2F..", "https://my-proxy.example.com/a/%2F.."},
+		{"https://my-proxy.example.com/a/b/%2F..", "https://my-proxy.example.com/a/b/%2F.."},
+		{"https://my-proxy.example.com/a/%2F%2E%2E", "https://my-proxy.example.com/a/%2F%2E%2E"},
+		{"https://my-proxy.example.com/a/%2F.", "https://my-proxy.example.com/a/%2F."},
+		{"https://my-proxy.example.com/x%2F..%2Fy", "https://my-proxy.example.com/x%2F..%2Fy"},
 	}
 	for _, testCase := range cases {
 		got, err := NormalizeAzureBaseURL(testCase.input)
