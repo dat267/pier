@@ -957,3 +957,48 @@ func TestChangelogLatestVersionAcceptsUnicodeSpace(t *testing.T) {
 		}
 	}
 }
+
+// TestExportHTMLSubstitutesAssetsLiterally pins D778. The reference substituted
+// template placeholders with `String.prototype.replace(placeholder, value)`, whose
+// replacement string expands `$$` to `$` and `$&` to the matched text, so the
+// viewer script's `$${totalCost…}` and highlight.js's own `$` sequences were
+// inserted changed (pi v1.8.0 41da1a524, export-html/index.ts). It passes a
+// function instead, which disables that expansion.
+//
+// Go's strings.Replace has no replacement syntax at all, so pier cannot reproduce
+// the bug; this test pins that reason rather than a behaviour change.
+func TestExportHTMLSubstitutesAssetsLiterally(t *testing.T) {
+	prefix, suffix := sessionHTMLParts("dark")
+	if prefix == "" || suffix == "" {
+		t.Fatalf("template did not render: prefix=%d suffix=%d bytes", len(prefix), len(suffix))
+	}
+	document := prefix + suffix
+	// The assets carry `$` sequences; an expanding substitution would have
+	// collapsed `$$` to `$` and inserted the matched placeholder for `$&`.
+	assets := []struct{ name, body string }{
+		{"exportTemplateJS", exportTemplateJS},
+		{"exportMarkedJS", exportMarkedJS},
+		{"exportHighlightJS", exportHighlightJS},
+		{"exportTemplateCSS", exportTemplateCSS},
+	}
+	for _, asset := range assets {
+		if asset.body == "" {
+			t.Fatalf("%s is empty; the embedded asset is missing", asset.name)
+		}
+		// Pick the longest run of the asset that survives verbatim, and require it
+		// in the document: a changed `$$` would break it.
+		if marker := dollarProbe(asset.body); marker != "" && !strings.Contains(document, marker) {
+			t.Fatalf("%s did not reach the document verbatim (probe %q)", asset.name, marker)
+		}
+	}
+}
+
+// dollarProbe returns a distinctive slice of body containing `$$`, or "".
+func dollarProbe(body string) string {
+	if index := strings.Index(body, "$$"); index >= 0 {
+		start := max(0, index-8)
+		end := min(len(body), index+10)
+		return body[start:end]
+	}
+	return ""
+}

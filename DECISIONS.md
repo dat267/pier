@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D777)
+# Deliberate divergences from pi (D1–D778)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16273,3 +16273,25 @@ the thinking is kept. The test names `gemini-3-pro` again and the package is
 green.
 
 Test: `TestConvertGoogleMessagesKeepsAURLSafeThoughtSignature`
+
+### D778
+
+**An exported HTML document's embedded assets are inserted literally, so `$$` survives.**
+
+The reference rendered its page with chained
+`String.prototype.replace(placeholder, value)` calls. A JS replacement *string*
+expands `$$` to `$`, `$&` to the matched text, and `` $` ``/`$'` to the context
+before/after the match, so the viewer script's own `$${totalCost…}` template
+literals and highlight.js's `$` sequences were inserted **changed**. Upstream now
+passes a function (`() => value`), which disables that expansion (pi v1.8.0
+`41da1a524`, `core/export-html/index.ts`).
+
+Go's `strings.Replace` has no replacement syntax at all — the value is copied
+verbatim — so pier never had this bug. `coding/interactive/template.js` and
+`vendor/highlight.min.js` both contain `$$`, and the test drives
+`sessionHTMLParts` and requires each asset's `$$` neighbourhood to appear
+unchanged in the rendered document. Replacing `"$$"` with `"$"` at the
+`{{JS}}` substitution makes it fail with the exact probe, so the pin is not
+vacuous.
+
+Test: `TestExportHTMLSubstitutesAssetsLiterally`
