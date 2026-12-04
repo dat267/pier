@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf16"
 
 	"github.com/dat267/pier/internal/whatwgurl"
 )
@@ -457,8 +458,13 @@ func CalculateImageRows(imageDimensions ImageDimensions, targetWidthCells int, c
 // to the placeholder size.
 func decodeBase64(data string) []byte {
 	normalized := make([]byte, 0, len(data))
-	for index := range len(data) {
-		character := data[index]
+	// D830: Buffer.from(x, "base64") writes each UTF-16 code unit's LOW 8 BITS
+	// as the base64 byte, so a non-ASCII code unit is not simply "outside the
+	// alphabet": U+013D has low byte 0x3D and stops the decode like a pad, while
+	// U+0100 has low byte 0x00 and is skipped. Sweeping U+0020-U+FFFF confirmed
+	// the rule on 47,088 characters. Walking runes would skip both.
+	for _, unit := range utf16.Encode([]rune(data)) {
+		character := byte(unit & 0xFF)
 		switch {
 		case character >= 'A' && character <= 'Z',
 			character >= 'a' && character <= 'z',

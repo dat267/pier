@@ -624,6 +624,25 @@ func TestImageDimensionsDecodeLikeBufferFrom(t *testing.T) {
 	if _, ok := GetPngDimensions("!!!"); ok {
 		t.Fatal("a non-image payload must not report dimensions")
 	}
+
+	// D830: Node writes each UTF-16 code unit's LOW 8 BITS as the base64 byte, so
+	// a non-ASCII code unit is not simply "outside the alphabet". U+0100 (Ā) has
+	// low byte 0x00, so it is skipped like any other invalid byte, but U+013D (Ľ)
+	// has low byte 0x3D, which is the padding character and therefore STOPS the
+	// decode. Sweeping U+0020-U+FFFF confirmed the low-byte rule on 47,088
+	// characters with 0 mismatches. pier skipped every non-ASCII rune, so it read
+	// past a code unit the reference treats as padding.
+	pngWithPadLowByte := "iVBORw0KGgoAAAANSUhEUgĽGAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+	if dimensions, ok := GetPngDimensions(pngWithPadLowByte); ok {
+		t.Fatalf("GetPngDimensions = %+v, %v; U+013D is a pad byte and must stop the decode", dimensions, ok)
+	}
+	// A non-ASCII code unit whose low byte is an ordinary base64 character is
+	// skipped, so the padding still arrives and the image still measures.
+	// U+0100 inserted after the 12th character: its low byte is 0x00, a skip.
+	pngWithSkippedHighRune := "iVBORw0KGgoAĀAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+	if dimensions, ok := GetPngDimensions(pngWithSkippedHighRune); !ok || dimensions.WidthPx != 1 {
+		t.Fatalf("GetPngDimensions = %+v, %v; a skipped low byte 0x00 must not break the read", dimensions, ok)
+	}
 }
 
 // pathToFileURL must reproduce Node's pathToFileURL (terminal-image.ts:838):

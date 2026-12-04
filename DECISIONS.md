@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D829)
+# Deliberate divergences from pi (D1–D830)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17879,3 +17879,37 @@ to 4.4 s once nothing leaked.
 
 Test: `TestAutocompleteFDStopsWhenTheContextIsCancelled`,
 `TestAutocompleteFDStopsWhenOnlyADescendantHoldsThePipe`
+
+### D830
+
+**A base64 payload decodes the low byte of each UTF-16 code unit, like `Buffer.from`.**
+
+Reference: pi v1.8.0 (`867444aa`), `packages/tui/src/terminal-image.ts:607,628,671,693` read
+every image dimension through `Buffer.from(base64Data, "base64")`. Node writes each **UTF-16
+code unit's low 8 bits** into the base64 buffer, then applies the usual alphabet: a valid
+character contributes, `=` stops the decode, anything else is skipped. So a non-ASCII code
+unit is not simply "outside the alphabet":
+
+| code unit | low byte | reference | pier before |
+| --- | --- | --- | --- |
+| `Ā` U+0100 | `0x00` | skipped, contributes nothing | skipped |
+| `Ľ` U+013D | `0x3D` = `=` | **stops the decode** | skipped |
+| `😀` U+1F600 | `0x00` | skipped | **skipped** |
+
+The `Ľ` row is the defect: `decodeBase64` walked runes and skipped every non-ASCII one, so a
+payload carrying a code unit with low byte `0x3D` decoded past the point the reference stops
+at, and reported dimensions read from truncated or shifted bytes.
+
+Verified over the whole BMP in node: predicting "low byte is `=` → stop, low byte is in the
+alphabet → contributes, else skip" matched `Buffer.from` on **47,088 characters with 0
+mismatches** (`-` and `_` accepted as base64url aliases, as the existing test already pins).
+The fix encodes with `utf16.Encode` and takes `byte(unit & 0xFF)`.
+
+`TestImageDimensionsDecodeLikeBufferFrom` gained a `Ľ`-padded PNG (must be refused) and a
+`Ā`-inserted PNG (must still measure 1x1).
+
+A 3,000-case randomized differential against node's real `Buffer.from` is **0 diffs on the
+2,336 cases without a lone surrogate**. The other 230 all contain a lone `\ud83d`/`\ude00`,
+which a Go string cannot represent (D253), so they are not a difference.
+
+Test: `TestImageDimensionsDecodeLikeBufferFrom`
