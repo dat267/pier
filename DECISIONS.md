@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D741)
+# Deliberate divergences from pi (D1–D742)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14895,3 +14895,33 @@ a tab after the `---` delimiter never reaches the block, because the reference
 slices from offset 4.
 
 Tests: `TestParseFrontmatterRejectsTabIndentation`
+
+### D742
+
+**A scheme allowlist folds ASCII case, not Unicode case.**
+
+Reference: pi v1.7.0 (`fb0fe823`), two `i`-flagged regexes:
+`core/export-html/ansi-to-html.ts:200` `const SAFE_LINK_REGEX = /^(?:https?:|mailto:)/i`
+and `utils/changelog.ts:14` `const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i`.
+JavaScript's `i` flag without `/u` folds **ASCII only**.
+
+The port wrote both as Go `(?i)`, which applies Unicode simple folding, and that
+maps U+017F (LATIN SMALL LETTER LONG S) onto `s`, so `httpſ://…` matched:
+
+| input | reference | port before |
+| --- | --- | --- |
+| `httpſ://evil` (OSC 8 href) | plain text | `<a href="httpſ://evil">` |
+| `httpſ://a` (changelog target) | repository path | returned as a URL |
+
+The first row is the security-relevant one: `SAFE_LINK_REGEX` is the allowlist
+that decides whether an exported page carries a live `<a href>` at all, and it
+emitted a link the reference leaves inert. The second only misclassifies a
+nonsense scheme, but it is the same defect.
+
+Both patterns now spell the ASCII pairs out (`[hH][tT][tT][pP][sS]?:`,
+`^[a-zA-Z][a-zA-Z0-9+.-]*:`). Verified exhaustive rather than sampled: for every
+position of `https:` and `mailto:`, every rune U+0000–U+2FFF substituted in was
+compared against the reference's ASCII-only rule, **0 divergences over 14
+positions × 12,288 runes**; the changelog pattern agrees on 7/7 shapes.
+
+Tests: `TestAnsiToHTMLRejectsANonASCIISafeScheme`

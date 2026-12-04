@@ -68,7 +68,13 @@ var ansiSequenceRegex = regexp.MustCompile(
 var osc8SequenceRegex = regexp.MustCompile(`^8;[^;]*;(?s:(.*))$`)
 
 // safeLinkRegex is the URL scheme an exported link may carry.
-var safeLinkRegex = regexp.MustCompile(`(?i)^(?:https?:|mailto:)`)
+//
+// The reference is `/^(?:https?:|mailto:)/i`, and JavaScript's `i` flag without
+// /u folds ASCII only. Go's `(?i)` applies Unicode simple folding, which maps
+// U+017F (LONG S) onto `s`, so `httpſ://…` matched here and reached the exported
+// page as a live href where the reference emits plain text (D742). The scheme is
+// spelled out as ASCII pairs instead.
+var safeLinkRegex = regexp.MustCompile(`^[hH][tT][tT][pP][sS]?:|^[mM][aA][iI][lL][tT][oO]:`)
 
 // stripAnsiEscapes removes every escape sequence the converter drops, plus stray
 // ESC characters (ansi-to-html.ts stripAnsiEscapes).

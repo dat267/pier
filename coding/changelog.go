@@ -29,8 +29,11 @@ const changelogLinkBasePath = "packages/coding-agent"
 var (
 	// RE2 has no lookahead (D303), so the trailing "/ or end" rule is checked
 	// manually in replaceLegacyRepoPrefix.
-	legacyRepoPrefixRe   = regexp.MustCompile(`^https://github\.com/(?:badlogic|earendil-works)/pi-mono`)
-	urlSchemeRe          = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*:`)
+	legacyRepoPrefixRe = regexp.MustCompile(`^https://github\.com/(?:badlogic|earendil-works)/pi-mono`)
+	// /^[a-z][a-z0-9+.-]*:/i, with the ASCII-only folding JavaScript uses: Go's
+	// `(?i)` would also fold U+017F (LONG S) onto `s`, treating "httpſ://…" as a
+	// URL where the reference resolves it as a repository path (D742).
+	urlSchemeRe          = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*:`)
 	inlineMarkdownLinkRe = regexp.MustCompile(`(!?\[[^\]\n]+\]\()([^\s)]+)((?:\s+[^)]*)?\))`)
 	changelogVersionRe   = regexp.MustCompile(`##\s+\[?(\d+)\.(\d+)\.(\d+)\]?`)
 )

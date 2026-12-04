@@ -894,3 +894,26 @@ func TestExportedToolHTMLOmitsAResultThatRendersNothing(t *testing.T) {
 		t.Fatalf("an empty result produced map member %+v, want none", entry)
 	}
 }
+
+// D742: the safe-scheme allowlist is /^(?:https?:|mailto:)/i, and JavaScript's
+// `i` flag without /u folds ASCII only. Go's `(?i)` applies Unicode simple
+// folding, which maps U+017F (LATIN SMALL LETTER LONG S) onto `s`, so the
+// scheme "httpſ:" matched here and an OSC 8 hyperlink reached the exported page
+// as a live <a href> where the reference emits plain text.
+func TestAnsiToHTMLRejectsANonASCIISafeScheme(t *testing.T) {
+	// The reference's regexp leaves long-s alone, so this is not a link.
+	out := AnsiToHTML("\x1b]8;;http\u017f://evil\x07click\x1b]8;;\x07")
+	if strings.Contains(out, "<a href=") {
+		t.Fatalf("long-s scheme produced a link: %q", out)
+	}
+	if !strings.Contains(out, "click") {
+		t.Fatalf("link text was dropped: %q", out)
+	}
+	// The real schemes still link.
+	for _, url := range []string{"https://a", "HTTPS://a", "mailto:a@b", "MAILTO:a@b", "http://a"} {
+		linked := AnsiToHTML("\x1b]8;;" + url + "\x07x\x1b]8;;\x07")
+		if !strings.Contains(linked, `<a href="`) {
+			t.Fatalf("%q did not link: %q", url, linked)
+		}
+	}
+}
