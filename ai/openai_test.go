@@ -296,6 +296,15 @@ func TestParseChunkUsageDoesNotWrapHugeCacheOrTotalCounts(t *testing.T) {
 			raw:  `{"prompt_tokens":10,"completion_tokens":2.4}`,
 			want: Usage{Input: 10, Output: 2, TotalTokens: 12},
 		},
+		{
+			// D754: the reference's `??` chain (openai-completions.ts:1471-1472)
+			// has no number test, unlike its Mistral twin, so "9" there yields
+			// `cacheRead: "9"` and a string-concatenated `totalTokens: "390"` —
+			// both typed `number`. The port's typed decode reports 0 instead.
+			name: "a non-numeric cached count reports zero",
+			raw:  `{"prompt_tokens":10,"completion_tokens":2,"prompt_tokens_details":{"cached_tokens":"9"}}`,
+			want: Usage{Input: 10, Output: 2, TotalTokens: 12},
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			got := ParseChunkUsage([]byte(test.raw), testOpenAIModel())

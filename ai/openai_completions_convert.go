@@ -489,6 +489,12 @@ func ParseChunkUsage(raw []byte, model *Model) Usage {
 	_ = json.Unmarshal(raw, &u)
 
 	promptTokens := deref(u.PromptTokens)
+	// The reference's `??` chain (:1471-1472) has no number test, unlike its
+	// Mistral twin (mistral-conversations.ts:547), so a provider that sends
+	// `cached_tokens: "9"` makes it emit `cacheRead: "9"` and string-concatenate
+	// `totalTokens` into `"390"` — both typed `number` upstream. The port's typed
+	// decode reports 0 instead. Recorded as D754; a malformed field from a
+	// provider is not a reason to widen `Usage.CacheRead` to `any`.
 	cacheReadTokens := int64(0)
 	if u.PromptTokensDetails != nil && u.PromptTokensDetails.CachedTokens != nil {
 		cacheReadTokens = jsnum.ToInt64(*u.PromptTokensDetails.CachedTokens)

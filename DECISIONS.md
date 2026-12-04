@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D753)
+# Deliberate divergences from pi (D1–D754)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15385,3 +15385,36 @@ rejects. A payload that parses but is not an object (`42`, `"text"`, `true`,
 adapter drops it later — the SDK does not throw for those.
 
 Test: `TestOpenAIChunkParserKeepsTheDoneSentinelExact`, `TestOpenAIChunkParserRejectsMalformedJSON`
+
+### D754
+
+**A non-numeric cached-token count reports zero instead of leaking through as a string.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `api/openai-completions.ts:1471-1472`:
+
+```ts
+const cacheReadTokens =
+  rawUsage.prompt_tokens_details?.cached_tokens ?? rawUsage.prompt_cache_hit_tokens ?? rawUsage.cached_tokens ?? 0;
+```
+
+`??` skips only `null` and `undefined`, and unlike its Mistral twin
+(`mistral-conversations.ts:547`, which follows the same chain with
+`typeof rawCachedTokens === "number" && Number.isFinite(...)`) there is **no**
+number test afterwards. A provider that sends `cached_tokens: "9"` therefore
+makes the reference build `cacheRead: "9"` and, because the total is a plain
+sum, string-concatenate `totalTokens` into `"390"` — two fields its own
+`Usage` type declares as `number`, written to the session JSON as strings.
+Probed against the extracted `parseChunkUsage` body: `cacheRead` is a `string`
+and `totalTokens` is `"390"`.
+
+The port decodes each count as `*float64`, so a wrong-typed member leaves the
+pointer nil and the count is 0: `{"prompt_tokens":10,...,"cached_tokens":"9"}`
+reports `input: 10, cacheRead: 0, totalTokens: 12`. `Usage.CacheRead` is `int64`
+across the whole port, so the reference's state cannot be represented, and
+widening it to carry a string would push the corruption into cost arithmetic
+(where `(rates.cacheRead / 1e6) * "9"` is `NaN`) and into every session file.
+This is the same call as D508: a field only a malformed provider sends is not a
+reason to widen the model. A `null` leaf and an absent key still fall through the
+chain unchanged, and `0` stops it, both pinned by D701's neighbour note.
+
+Test: `TestParseChunkUsageDoesNotWrapHugeCacheOrTotalCounts`
