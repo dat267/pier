@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D787)
+# Deliberate divergences from pi (D1–D788)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16593,3 +16593,53 @@ page (2197 bytes).
 `Shutdown` call; all four servers now route through `shutdownCallbackServer`.
 
 Test: `TestShutdownCallbackServerClosesAPreconnectedSocket`
+
+### D788
+
+**A Windows bash takes its command from an environment variable, because the Cygwin runtime truncates a quoted argv.**
+
+Windows bash (Git Bash, MSYS2, Cygwin) parses its command line with the Cygwin
+runtime. For a process started by a native parent, that runtime silently cuts a
+quoted argument at about 8 KB and splits an unquoted one at newlines. So
+`bash -c <command>` runs only part of the command **and exits 0**:
+
+| command | result |
+| --- | --- |
+| a long script killed mid-way | prints `START`, never `DONE`, exit 0 |
+| `true\nfalse` | runs `true` with `$0=false`, exit 0 |
+
+Pier found `Git/bin/bash.exe` on Windows (`coding/shell.go:215-227`) and then passed
+the command as an argv argument, so every command over the limit was truncated
+(pi v1.8.0 `4b9d057f0`, #12340, `utils/shell.ts`).
+
+Such a shell now gets a third `CommandTransport`, `"env"`: the command goes in
+`PI_BASH_COMMAND` and the shell runs
+
+```sh
+: "${PI_BASH_COMMAND?pi: the command was not passed in PI_BASH_COMMAND}"; eval -- "unset PI_BASH_COMMAND; $PI_BASH_COMMAND"
+```
+
+The environment arrives whole or the spawn fails, with no 32 KB command-line cap.
+The variable is unset before the command runs, so children do not inherit it, and
+the missing-variable form makes a caller that still appends the command to argv
+error instead of running nothing. `unset` shares the command's first line so
+`$LINENO` matches `bash -c`, and `--` keeps a command starting with `-` from reading
+as an `eval` option.
+
+Launchers under a `WindowsApps` directory start WSL, which does not receive Windows
+environment variables, so they keep argv; the System32/Sysnative stub keeps its
+`stdin` transport. Other shells and other platforms are unchanged.
+
+The three call sites (`bashexecutor.go`, `tools_bash.go`,
+`resolveconfigvalue.go`) each repeated the transport decision and would each have
+needed the new arm. They now route through `prepareShellCommand`, which returns the
+argv, the stdin reader and the environment for one invocation, so a fourth
+transport cannot be added in one place and forgotten in the others.
+
+**Verification note**: this is a Windows-only path and CI has no Windows runner, so
+it is verified by the compiler on windows/amd64 and windows/arm64 plus
+`TestWindowsBashUsesEnvTransport`, which drives `bashShellConfigFor(goos, shell)`
+with the platform passed in. The truncation itself was not reproduced here: there
+is no Windows host. The authority is the reference commit's measurements.
+
+Test: `TestWindowsBashUsesEnvTransport`

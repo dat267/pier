@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -442,18 +443,14 @@ func (o *localShellOperations) Exec(ctx context.Context, command, cwd string, ex
 		return nil, fmt.Errorf("Working directory does not exist: %s\nCannot execute %s commands.", cwd, shellName)
 	}
 
-	commandFromStdin := config.CommandTransport == "stdin"
-	args := append([]string{}, config.Args...)
-	if !commandFromStdin {
-		args = append(args, command)
+	baseEnv := o.options.Env
+	if baseEnv == nil {
+		baseEnv = shellEnv(nil, true)
 	}
+	args, stdin, env := prepareShellCommand(*config, command, baseEnv)
 	cmd := exec.Command(config.Shell, args...)
 	cmd.Dir = cwd
-	if o.options.Env != nil {
-		cmd.Env = o.options.Env
-	} else {
-		cmd.Env = shellEnv(nil, true)
-	}
+	cmd.Env = env
 	configureDetachedCommand(cmd)
 
 	stdout, err := cmd.StdoutPipe()
@@ -464,14 +461,14 @@ func (o *localShellOperations) Exec(ctx context.Context, command, cwd string, ex
 	if err != nil {
 		return nil, err
 	}
-	if commandFromStdin {
-		stdin, err := cmd.StdinPipe()
+	if stdin != nil {
+		pipe, err := cmd.StdinPipe()
 		if err != nil {
 			return nil, err
 		}
 		go func() {
-			_, _ = stdin.Write([]byte(command))
-			_ = stdin.Close()
+			_, _ = io.Copy(pipe, stdin)
+			_ = pipe.Close()
 		}()
 	}
 

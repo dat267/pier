@@ -140,11 +140,80 @@ func shellPathExists(path string) bool {
 	return err == nil
 }
 
+// ShellCommandEnvVar carries the command when CommandTransport is "env".
+const ShellCommandEnvVar = "PI_BASH_COMMAND"
+
+// windowsEnvCommandRunner runs the command from ShellCommandEnvVar. It fails when
+// the variable is missing, so a caller that still appends the command to args
+// errors instead of running nothing. `unset` shares the command's first line so
+// $LINENO and error line numbers match `bash -c`, and `--` keeps a command that
+// starts with "-" from reading as an eval option.
+const windowsEnvCommandRunner = `: "${PI_BASH_COMMAND?pi: the command was not passed in PI_BASH_COMMAND}"; eval -- "unset PI_BASH_COMMAND; $PI_BASH_COMMAND"`
+
 func bashShellConfig(shell string) ShellConfig {
+	return bashShellConfigFor(runtime.GOOS, shell)
+}
+
+// bashShellConfigFor is bashShellConfig with the platform passed in, so the
+// Windows arms are reachable from a test on any host.
+func bashShellConfigFor(goos string, shell string) ShellConfig {
 	if isLegacyWslBashPath(shell) {
 		return ShellConfig{Shell: shell, Args: []string{"-s"}, CommandTransport: "stdin"}
 	}
+	if isWindowsBashPath(goos, shell) {
+		return ShellConfig{Shell: shell, Args: []string{"-c", windowsEnvCommandRunner}, CommandTransport: "env"}
+	}
 	return ShellConfig{Shell: shell, Args: []string{"-c"}}
+}
+
+// prepareShellCommand fills in the argv, stdin and environment for one shell
+// invocation. The command reaches the shell by exactly one route: appended to
+// argv (the default), written to stdin, or set in ShellCommandEnvVar. Routing all
+// three callers through this keeps the env arm from being forgotten, which is how
+// a Windows bash would silently run only part of a command (D788).
+//
+// The returned stdin reader is nil unless the command goes there. env is extended,
+// not replaced: the caller's environment is preserved and only the command
+// variable is added.
+func prepareShellCommand(config ShellConfig, command string, env []string) (args []string, stdin *strings.Reader, envOut []string) {
+	args = append([]string{}, config.Args...)
+	envOut = env
+	switch config.CommandTransport {
+	case "stdin":
+		stdin = strings.NewReader(command)
+	case "env":
+		envOut = append(append([]string{}, env...), ShellCommandEnvVar+"="+command)
+	default:
+		args = append(args, command)
+	}
+	return args, stdin, envOut
+}
+
+// isWindowsBashPath reports whether path is a Windows bash that reads its command
+// line through the Cygwin runtime: Git Bash, MSYS2 or Cygwin. That runtime cuts a
+// quoted argument at about 8 KB and splits an unquoted one at newlines, so a
+// `bash -c <command>` from a native parent can run only part of the command and
+// still exit 0 (#12340, pi v1.8.0 4b9d057f0). Such a shell takes the command from
+// ShellCommandEnvVar instead.
+//
+// Launchers under WindowsApps (the `bash.exe` alias and its package directories)
+// start WSL, which does not receive Windows environment variables, so they keep
+// argv. Any other shell, and any other platform, keeps argv.
+func isWindowsBashPath(goos string, path string) bool {
+	if goos != "windows" || path == "" {
+		return false
+	}
+	segments := strings.Split(strings.ToLower(normalizeWindowsPath(path)), `\`)
+	name := segments[len(segments)-1]
+	if name != "bash.exe" && name != "bash" {
+		return false
+	}
+	for _, segment := range segments[:len(segments)-1] {
+		if segment == "windowsapps" {
+			return false
+		}
+	}
+	return true
 }
 
 // findExecutableOnPath resolves an executable the way upstream does: `where`

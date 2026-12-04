@@ -723,22 +723,17 @@ func CreateShellTool(cwd string, config ShellToolConfig, options *BashToolOption
 				onUpdate(agent.AgentToolResult{Content: nil, Details: nil})
 			}
 
-			var cmd *exec.Cmd
-			commandFromStdin := shellConfig.CommandTransport == "stdin"
-			shellArgv := append([]string{shellConfig.Shell}, shellConfig.Args...)
-			if !commandFromStdin {
-				shellArgv = append(shellArgv, command)
-			}
-			cmd = exec.Command(shellArgv[0], shellArgv[1:]...)
+			args, stdin, env := prepareShellCommand(shellConfig, command, shellEnv(sessionEnv, exposeSessionEnv))
+			cmd := exec.Command(shellConfig.Shell, args...)
 			cmd.Dir = cwd
-			cmd.Env = shellEnv(sessionEnv, exposeSessionEnv)
+			cmd.Env = env
 			// Detached process group for tree kills.
 			configureDetachedCommand(cmd)
 
 			stdoutPipe, _ := cmd.StdoutPipe()
 			stderrPipe, _ := cmd.StderrPipe()
-			if commandFromStdin {
-				cmd.Stdin = strings.NewReader(command)
+			if stdin != nil {
+				cmd.Stdin = stdin
 			}
 
 			if err := cmd.Start(); err != nil {

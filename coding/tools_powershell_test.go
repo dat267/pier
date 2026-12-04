@@ -3,6 +3,7 @@ package coding
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -445,5 +446,114 @@ func TestAllToolsPowerShellOptionsIgnoreBashOptions(t *testing.T) {
 	powerShell := &BashToolOptions{CommandPrefix: "ps"}
 	if got := allToolsPowerShellOptions(&ToolsOptions{Bash: &BashToolOptions{CommandPrefix: "bash"}, PowerShell: powerShell}); got != powerShell {
 		t.Fatalf("PowerShell options = %+v, want the powershell entry", got)
+	}
+}
+
+// TestWindowsBashUsesEnvTransport pins D788. Windows bash (Git Bash, MSYS2,
+// Cygwin) parses its command line with the Cygwin runtime, which — from a parent
+// that is not Cygwin, such as any native spawn — silently cuts a quoted argument
+// at about 8 KB and splits an unquoted one at newlines. `bash -c <command>` then
+// runs only part of the command and still exits 0: a long script prints START and
+// never DONE, and `true\nfalse` runs `true` with `$0=false`. The command therefore
+// travels in an environment variable, which arrives whole or not at all
+// (pi v1.8.0 4b9d057f0, utils/shell.ts).
+//
+// The launcher under WindowsApps starts WSL, which does not receive Windows
+// environment variables, so it keeps argv; the System32/Sysnative stub keeps its
+// stdin transport, checked above.
+func TestWindowsBashUsesEnvTransport(t *testing.T) {
+	gitBash := `C:\Program Files\Git\bin\bash.exe`
+	if !isWindowsBashPath("windows", gitBash) {
+		t.Fatalf("Git Bash not recognised on windows: %s", gitBash)
+	}
+	config := bashShellConfigFor("windows", gitBash)
+	if config.CommandTransport != "env" {
+		t.Fatalf("transport = %q; Git Bash must take the command from the environment", config.CommandTransport)
+	}
+	if len(config.Args) != 2 || config.Args[0] != "-c" {
+		t.Fatalf("args = %#v; want -c and the env runner", config.Args)
+	}
+	// The runner must fail loudly when the variable is missing (a caller that
+	// still appends the command to args), and must drop the variable before the
+	// command runs so children do not inherit it. `--` keeps a command starting
+	// with "-" from reading as an eval option.
+	runner := config.Args[1]
+	for _, want := range []string{"PI_BASH_COMMAND", "eval --", "unset PI_BASH_COMMAND"} {
+		if !strings.Contains(runner, want) {
+			t.Fatalf("runner %q lacks %q", runner, want)
+		}
+	}
+
+	// A WSL launcher keeps argv: Windows environment variables do not cross over.
+	for _, wsl := range []string{
+		`C:\Users\u\AppData\Local\Microsoft\WindowsApps\bash.exe`,
+		`C:\Users\u\AppData\Local\Microsoft\WindowsApps\Ubuntu\bash.exe`,
+	} {
+		if isWindowsBashPath("windows", wsl) {
+			t.Fatalf("WSL launcher %s must keep argv", wsl)
+		}
+	}
+	// Other shells and other platforms keep argv.
+	for _, other := range []string{`C:\Program Files\Git\bin\sh.exe`, `C:\Windows\System32\cmd.exe`} {
+		if isWindowsBashPath("windows", other) {
+			t.Fatalf("%s must keep argv", other)
+		}
+	}
+	if isWindowsBashPath("linux", gitBash) {
+		t.Fatal("the env transport is a Windows-only workaround")
+	}
+	if got := bashShellConfigFor("linux", "/bin/bash"); got.CommandTransport != "" {
+		t.Fatalf("linux transport = %q, want argv", got.CommandTransport)
+	}
+	// The legacy WSL stub keeps stdin, not env.
+	if got := bashShellConfigFor("windows", `C:\Windows\System32\bash.exe`); got.CommandTransport != "stdin" {
+		t.Fatalf("legacy WSL transport = %q, want stdin", got.CommandTransport)
+	}
+
+	// The command reaches the shell by exactly one route, and the env arm keeps
+	// the caller's environment.
+	base := []string{"PATH=/usr/bin", "HOME=/home/u"}
+	for _, tc := range []struct {
+		name      string
+		config    ShellConfig
+		wantArgs  int
+		wantStdin bool
+		wantEnv   bool
+	}{
+		{"argv", ShellConfig{Shell: "sh", Args: []string{"-c"}}, 2, false, false},
+		{"stdin", ShellConfig{Shell: "bash", Args: []string{"-s"}, CommandTransport: "stdin"}, 1, true, false},
+		{"env", ShellConfig{Shell: "bash", Args: []string{"-c", windowsEnvCommandRunner}, CommandTransport: "env"}, 2, false, true},
+	} {
+		args, stdin, env := prepareShellCommand(tc.config, "echo hi", base)
+		if len(args) != tc.wantArgs {
+			t.Fatalf("%s: args = %#v, want %d", tc.name, args, tc.wantArgs)
+		}
+		if (stdin != nil) != tc.wantStdin {
+			t.Fatalf("%s: stdin present = %v", tc.name, stdin != nil)
+		}
+		if tc.wantStdin {
+			got, _ := io.ReadAll(stdin)
+			if string(got) != "echo hi" {
+				t.Fatalf("%s: stdin = %q", tc.name, got)
+			}
+		}
+		wantLen := len(base)
+		if tc.wantEnv {
+			wantLen++
+		}
+		if len(env) != wantLen {
+			t.Fatalf("%s: env = %#v, want %d entries", tc.name, env, wantLen)
+		}
+		if tc.wantEnv {
+			if env[len(env)-1] != ShellCommandEnvVar+"=echo hi" {
+				t.Fatalf("%s: command variable = %q", tc.name, env[len(env)-1])
+			}
+			// The caller's own entries survive, in order.
+			for i, want := range base {
+				if env[i] != want {
+					t.Fatalf("%s: env[%d] = %q, want %q", tc.name, i, env[i], want)
+				}
+			}
+		}
 	}
 }

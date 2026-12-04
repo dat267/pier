@@ -319,18 +319,15 @@ func executeWithConfiguredShell(command string) (value string, executed bool) {
 	if err != nil {
 		return "", false
 	}
-	commandFromStdin := config.CommandTransport == "stdin"
-	args := append([]string{}, config.Args...)
-	if !commandFromStdin {
-		args = append(args, command)
-	}
+	args, stdin, env := prepareShellCommand(config, command, os.Environ())
 	ctx, cancel := context.WithTimeout(context.Background(), configCommandTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, config.Shell, args...)
+	cmd.Env = env
 	hideConfigCommandWindow(cmd)
 	limitConfigCommandPipeWaitAfterCancel(cmd)
-	if commandFromStdin {
-		cmd.Stdin = strings.NewReader(command)
+	if stdin != nil {
+		cmd.Stdin = stdin
 	}
 	output, err := cmd.Output()
 	if err != nil {
