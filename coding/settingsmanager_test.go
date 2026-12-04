@@ -1188,3 +1188,38 @@ func TestSettingsNoticesMigrationAndSetNotice(t *testing.T) {
 		t.Fatalf("default notices = %+v", got)
 	}
 }
+
+// Reference: pi v1.7.0 (fb0fe823), core/settings-manager.ts getOutputPad is
+// `this.settings.outputPad === 0 ? 0 : SETTINGS_DEFAULTS.outputPad`. D694: an
+// exact `=== 0` test, so a stored fraction such as 0.4 or -0.5 is not zero and
+// the reference returns the default (1). Pier decoded outputPad through
+// decodeIntegerAsFloat, which truncates toward zero, so any fraction below 1
+// became 0 and the setting flipped to the zero padding the user never asked
+// for. D695: outputPad's getter cannot represent a fraction, so a fractional
+// number is rejected and the default applies.
+func TestGetOutputPadDoesNotTruncateAFractionToZero(t *testing.T) {
+	for _, testCase := range []struct {
+		raw  string
+		want int
+	}{
+		{`0`, 0},
+		{`0.0`, 0},
+		{`-0`, 0},
+		{`0.4`, 1},
+		{`0.5`, 1},
+		{`0.9`, 1},
+		{`-0.5`, 1},
+		{`-0.0001`, 1},
+		{`1`, 1},
+		{`1000.9`, 1},
+	} {
+		dir := t.TempDir()
+		cwd := filepath.Join(dir, "work")
+		agentDir := filepath.Join(dir, "agent")
+		writeFileMkdir(t, filepath.Join(agentDir, "settings.json"), `{"outputPad": `+testCase.raw+`}`)
+		manager := NewSettingsManagerFromFiles(cwd, agentDir, SettingsManagerCreateOptions{})
+		if got := manager.GetOutputPad(); got != testCase.want {
+			t.Fatalf("outputPad %s reads %d, want %d", testCase.raw, got, testCase.want)
+		}
+	}
+}

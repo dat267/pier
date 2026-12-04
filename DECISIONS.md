@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D694)
+# Deliberate divergences from pi (D1–D695)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13437,3 +13437,23 @@ since the guard is in the shared replacement path rather than in `switchSession`
 alone.
 
 Test: `TestSwitchSessionKeepsTheWriteQueue`
+
+### D695
+
+**A fractional `outputPad` is not zero, so it leaves the default padding.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `core/settings-manager.ts` `getOutputPad`
+returns `this.settings.outputPad === 0 ? 0 : SETTINGS_DEFAULTS.outputPad`. The
+test is exact equality with zero, so a hand-edited `settings.json` holding `0.4`
+or `-0.5` is **not** zero and the reference answers with the default `1`.
+
+Pier stores the member in a Go `*int`, and `decodeIntegerAsFloat` accepted any
+in-range JSON number by truncating toward zero, so every fraction below 1 became
+`0` and the getter then returned the zero padding the user never asked for. The
+three D546 members floor deliberately because their getters use the value as a
+count; `outputPad` is not one of them and its getter cannot represent a
+fraction at all. `outputPad` therefore rejects a fractional number like any
+other value the field cannot hold, which leaves the default `1`, while `0`,
+`0.0`, `-0` and an integral float still decode to their exact value.
+
+Test: `TestGetOutputPadDoesNotTruncateAFractionToZero`

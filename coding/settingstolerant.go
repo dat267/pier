@@ -204,6 +204,9 @@ func decodeTolerantValueForMember(name string, member json.RawMessage, target re
 			return decoded
 		}
 	}
+	if integralSettingsNumber(name) && isFractionalSettingsNumber(member) {
+		return false
+	}
 	return decodeTolerantValue(member, target)
 }
 
@@ -236,6 +239,31 @@ func floorsSettingsNumber(name string) bool {
 		return true
 	}
 	return false
+}
+
+// integralSettingsNumber reports a member whose getter compares the stored
+// number for exact equality with an integer, rather than using it as a count
+// (D695). getOutputPad is `outputPad === 0 ? 0 : default`, so a stored fraction
+// such as 0.4 or -0.5 is NOT zero and the reference returns the default. Pier
+// stores the member in an int; letting decodeIntegerAsFloat truncate it toward
+// zero would turn any fraction below 1 into a 0 the reference never sees.
+func integralSettingsNumber(name string) bool {
+	return name == "outputPad"
+}
+
+// isFractionalSettingsNumber reports a JSON number with a fractional part,
+// which the exact-equality getter cannot represent as an int. An integral float
+// and negative zero carry the same value as their int form, so they decode
+// normally; anything that is not a number does too.
+func isFractionalSettingsNumber(raw json.RawMessage) bool {
+	var number float64
+	if json.Unmarshal(raw, &number) != nil {
+		return false
+	}
+	if math.IsNaN(number) || math.IsInf(number, 0) {
+		return false
+	}
+	return number != math.Trunc(number)
 }
 
 // floorSettingsNumber decodes a fractional JSON number into an int field (or
