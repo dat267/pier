@@ -535,6 +535,12 @@ var retryableProviderErrorPattern = buildProviderErrorPattern([]string{
 	`rate.?limit`,
 	// OpenAI 429 `slow_down` (Codex) and Alibaba Qwen throttle wording (#12240).
 	`rate increased too quickly`, `too many requests`,
+	// FormatBedrockError's prefix for ThrottlingException. Bedrock reports both the
+	// token and the request throttle as that one exception, and only the request
+	// wording matched `too many requests`, so the token throttle was never retried
+	// (#12573, pi v1.8.0 84975815b). Anchored: a message that merely quotes the
+	// prefix mid-sentence is a validation error, not a throttle.
+	`^throttling error:`,
 	// A status code only when it stands alone: digits inside a request id or a
 	// byte count are not a status code (upstream v1.4.0 6e491cfa9, #11057).
 	// Upstream writes this with a lookbehind; RE2 has none, so the boundary is

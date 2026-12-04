@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D779)
+# Deliberate divergences from pi (D1–D780)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16322,3 +16322,32 @@ and the durable harness compaction do not consult overflow, and a summary reques
 serialises images as placeholders, so it cannot reach the byte cap.
 
 Test: `TestIsContextOverflowRequestSizeStatus`
+
+### D780
+
+**A Bedrock `Throttling error:` message is retryable, and only when the prefix starts it.**
+
+Bedrock reports both its token throttle and its request throttle as the one
+`ThrottlingException`, and `FormatBedrockError` renders either with a
+`Throttling error:` prefix:
+
+| message | reference | port (before) |
+| --- | --- | --- |
+| `Throttling error: Too many requests, …` | retried | retried (`too many requests`) |
+| `Throttling error: Too many tokens, …` | retried | **not retried** |
+
+Only the request wording happened to match an existing retryable pattern, so the
+token throttle reached the user as a hard failure (#12573, pi v1.8.0
+`84975815b`).
+
+`retryableProviderErrorPattern` now carries `^throttling error:`. The anchor
+matters as much as the text: upstream keeps the mid-message case non-retryable, so
+`Validation error: unexpected Throttling error: prefix` — a validation failure
+that merely quotes the prefix — must not be retried, and does not.
+
+This does not collide with `nonOverflowPatterns`, which already has
+`^(Throttling error|Service unavailable):`. That list suppresses *context
+overflow* for the prefix; this one enables *retrying*. Both decisions are asked of
+the same text and the answers differ, which is why the two lists stay separate.
+
+Test: `TestRetryableBedrockThrottling`

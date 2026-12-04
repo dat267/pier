@@ -197,6 +197,32 @@ func TestRetryableStatusCodesMatchOnlyStandaloneNumbers(t *testing.T) {
 	}
 }
 
+// TestRetryableBedrockThrottling pins D780. Bedrock reports both token and request
+// throttles as `ThrottlingException`, rendered by FormatBedrockError with a
+// "Throttling error:" prefix. `too many requests` already matched the request
+// throttle, but the token throttle's "Too many tokens" matched nothing, so it was
+// never retried (#12573, pi v1.8.0 84975815b).
+func TestRetryableBedrockThrottling(t *testing.T) {
+	for _, message := range []string{
+		"Throttling error: Too many tokens, please wait before trying again.",
+		"Throttling error: Too many requests, please wait before trying again.",
+	} {
+		if !IsRetryableAssistantError(errorAssistant(message)) {
+			t.Fatalf("%q should be retryable", message)
+		}
+	}
+	// The prefix must START the message: a validation error that merely quotes it
+	// is not a throttle, and must not be retried.
+	for _, message := range []string{
+		"Validation error: unexpected Throttling error: prefix",
+		"Throttling error is not how this message starts",
+	} {
+		if IsRetryableAssistantError(errorAssistant(message)) {
+			t.Fatalf("%q must not be retryable", message)
+		}
+	}
+}
+
 // errorAssistant wraps a provider error message in a failed assistant message.
 func errorAssistant(message string) *AssistantMessage {
 	text := message
