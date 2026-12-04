@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D698)
+# Deliberate divergences from pi (D1–D699)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13521,3 +13521,33 @@ The decoder is now `atobDecode`, the same helper D630 established for the JWT
 payload, so both callers share one reading of the format.
 
 Test: `TestBedrockImagePayloadDecodesLikeAtob`
+
+### D699
+
+**Two other base64 fields decode the way Node decodes them, not strictly.**
+
+D698 fixed the Bedrock image payload; sweeping the remaining
+`base64.StdEncoding.DecodeString` sites found two more whose reference decoder
+is not strict Go.
+
+Reference: pi v1.7.0 (`fb0fe823`),
+`packages/ai/src/api/bedrock-converse-stream.ts:1468-1475`
+`decodeRedactedContent` and
+`packages/coding-agent/src/core/tools/grep.ts:71-75` `decodeRgText` call
+`base64ToBytes` (`atob`) and `Buffer.from(data, "base64")` respectively. Both
+tolerate **missing** padding; `Buffer.from` additionally ignores characters
+outside the alphabet (including whitespace) and accepts either alphabet.
+
+- A stored encrypted-reasoning signature decoded with `StdEncoding` answered
+  nil for an unpadded payload, so `ConvertBedrockMessages` silently dropped the
+  `reasoningContent` block from the replay instead of sending the bytes.
+- A ripgrep `bytes` field decoded with `StdEncoding` answered "" for an
+  unpadded or space-separated line, so the match printed with its path and line
+  number but no text.
+
+Both now use the port's existing Node-faithful decoders: `atobDecode` (D630) for
+the signature, and `DecodeImageBase64` (M290) for the ripgrep field, which was
+already verified character for character against `Buffer.from`.
+
+Test: `TestBedrockRedactedContentDecodesLikeAtob`
+Test: `TestDecodeRgTextDecodesLikeBufferFromBase64`

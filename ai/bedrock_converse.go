@@ -530,8 +530,11 @@ func decodeBedrockRedactedContent(signature *string) []byte {
 	if signature == nil || *signature == "" {
 		return nil
 	}
-	decoded, err := base64.StdEncoding.DecodeString(*signature)
-	if err != nil {
+	// upstream's base64ToBytes is atob, whose forgiving-base64 skips ASCII
+	// whitespace and tolerates missing padding; a signature that is not base64
+	// at all is dropped rather than failing the request (D699).
+	decoded, ok := atobDecode(*signature)
+	if !ok {
 		return nil
 	}
 	return decoded

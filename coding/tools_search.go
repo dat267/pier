@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"cmp"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -441,8 +440,11 @@ func decodeRgText(text *string, encoded string) string {
 	if encoded == "" {
 		return ""
 	}
-	decoded, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
+	// upstream reads this with Buffer.from(data, "base64"), which ignores
+	// characters outside the alphabet, accepts either alphabet and needs no
+	// padding; Go's StdEncoding rejects all of that and blanked the line (D699).
+	decoded, ok := DecodeImageBase64(encoded)
+	if !ok {
 		return ""
 	}
 	return DecodeUTF8WithReplacement(decoded)

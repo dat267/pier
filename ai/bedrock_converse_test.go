@@ -622,3 +622,33 @@ func TestBedrockImagePayloadDecodesLikeAtob(t *testing.T) {
 		})
 	}
 }
+
+// Reference: pi v1.7.0 (fb0fe823),
+// packages/ai/src/api/bedrock-converse-stream.ts:1468-1475 decodeRedactedContent
+// calls base64ToBytes, which is atob: WHATWG forgiving-base64 skips ASCII
+// whitespace and tolerates MISSING padding. D699: an unpadded signature decodes
+// there, while Go's StdEncoding rejected it and decodeBedrockRedactedContent
+// answered nil, silently dropping the encrypted reasoning block from the replay.
+// D699 records the shared atob decoder.
+func TestBedrockRedactedContentDecodesLikeAtob(t *testing.T) {
+	want := []byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
+	for _, testCase := range []struct{ name, signature string }{
+		{"standard padding", "AQIDBAUGBwgJCg=="},
+		{"missing padding tolerated by atob", "AQIDBAUGBwgJCg"},
+		{"embedded space skipped by atob", "AQIDBAUGBwgJ Cg=="},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			signature := testCase.signature
+			decoded := decodeBedrockRedactedContent(&signature)
+			if !slices.Equal(decoded, want) {
+				t.Fatalf("decoded %v, want %v", decoded, want)
+			}
+		})
+	}
+	// A signature that is not base64 at all is still dropped, as upstream's
+	// try/catch does.
+	notBase64 := "!!!not-base64!!!"
+	if decoded := decodeBedrockRedactedContent(&notBase64); decoded != nil {
+		t.Fatalf("a non-base64 signature decoded to %v, want nil", decoded)
+	}
+}

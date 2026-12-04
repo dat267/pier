@@ -502,3 +502,29 @@ func TestFindWindowsPathPatternUsesTheMatcher(t *testing.T) {
 		})
 	}
 }
+
+// Reference: pi v1.7.0 (fb0fe823), core/tools/grep.ts:71-75 decodeRgText reads a
+// ripgrep `bytes` field with Buffer.from(data, "base64"). That decoder ignores
+// characters outside the alphabet, accepts either alphabet and needs no
+// padding, so a line whose text arrives unpadded or space-separated still shows.
+// D699: Go's StdEncoding rejected those and the line printed with empty text;
+// the decoder reused here is the one M290 verified against Buffer.from.
+func TestDecodeRgTextDecodesLikeBufferFromBase64(t *testing.T) {
+	for _, testCase := range []struct{ name, encoded, want string }{
+		{"standard padding", "Y2Fm6Qo=", "caf\uFFFD\n"},
+		{"missing padding tolerated by Buffer.from", "Y2Fm6Qo", "caf\uFFFD\n"},
+		{"embedded space ignored by Buffer.from", "Y2Fm6 Qo=", "caf\uFFFD\n"},
+		{"line without padding that decodes fully", "aGVsbG8", "hello"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			if got := decodeRgText(nil, testCase.encoded); got != testCase.want {
+				t.Fatalf("decodeRgText(%q) = %q, want %q", testCase.encoded, got, testCase.want)
+			}
+		})
+	}
+	// A `text` field always wins over `bytes`.
+	text := "from text"
+	if got := decodeRgText(&text, "Y2Fm6Qo="); got != "from text" {
+		t.Fatalf("a text field did not win: %q", got)
+	}
+}
