@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D755)
+# Deliberate divergences from pi (D1–D756)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15446,3 +15446,30 @@ spec's name, base URL and auth name was checked against the reference's own
 `builtinProviders()` — 31 names/auth names and 35 base URLs, no other difference.
 
 Test: `TestBuiltinProviderSpecs`
+
+### D756
+
+**The RGI ZWJ sequence table is pinned by bisectable count and digest, not a floor.**
+
+Reference: pi v1.7.0 (`fb0fe823`) gets this set from the Node runtime's ICU —
+`/\p{RGI_Emoji_ZWJ_Sequence}/v` over ICU 78 (Unicode 17.0). The port pins the
+list as data (`tui/emojizwjdata.go`, 1,614 sequences from
+`emoji-zwj-sequences.txt`) because Go has no equivalent property, and the table
+decides whether a segment is a single wide emoji or its parts.
+
+The table was checked only by `len(rgiZWJSequences) < 1500` plus four hand-picked
+sequences. Measured: deleting 90 sequences from the middle of the data block
+leaves 1,524, still above the floor and clear of the four spot checks, and the
+whole `./tui` suite passes — a missing emoji silently renders at the wrong width
+in the editor. Replacing one sequence with another valid one is likewise
+invisible. The test now asserts the exact count (1,614) and the SHA-256 of the
+data block, so any edit fails and names the generator.
+
+The data itself was verified exact against ICU 78.3 rather than assumed:
+1,549,234,323 three-component combinations enumerated (**15** are genuine RGI
+sequences, 0 missing), 60,236,288 built from the table's own 392 distinct
+components, 78 two-component chains, 26,568 gender/tone variants, 3,900 person
+chains — and every one of the 1,614 entries is accepted by
+`\p{RGI_Emoji_ZWJ_Sequence}`. No sequence is missing and none is spurious.
+
+Test: `TestRGIEmojiZWJTable`

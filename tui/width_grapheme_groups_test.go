@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"strings"
 	"testing"
 	"unicode"
@@ -110,8 +112,15 @@ func TestVisibleWidthMatchesGraphemeGrouping(t *testing.T) {
 // TestRGIEmojiZWJTable checks the generated table: sorted (the lookup binary
 // searches it), free of duplicates, and carrying the reference's sequences.
 func TestRGIEmojiZWJTable(t *testing.T) {
-	if len(rgiZWJSequences) < 1500 {
-		t.Fatalf("table has %d sequences; want the generated 1614", len(rgiZWJSequences))
+	// An exact count and a digest of the whole data block, not a floor: a floor
+	// and four spot checks let 90 real sequences be deleted from the middle of
+	// the table without any test failing. Upstream gets this set from the
+	// runtime's ICU (\p{RGI_Emoji_ZWJ_Sequence}), so the port pins it.
+	if want := 1614; len(rgiZWJSequences) != want {
+		t.Fatalf("table has %d sequences; want %d", len(rgiZWJSequences), want)
+	}
+	if got, want := fmt.Sprintf("%x", sha256.Sum256([]byte(rgiZWJSequenceData))), "81ec8ade79c94b9db176d7b1dea3447c6923ddf74f28d90e54e7ddaaf1a6e913"; got != want {
+		t.Fatalf("table digest = %s; want %s (regenerate from emoji-zwj-sequences.txt)", got, want)
 	}
 	for index := 1; index < len(rgiZWJSequences); index++ {
 		if rgiZWJSequences[index-1] >= rgiZWJSequences[index] {
