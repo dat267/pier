@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D788)
+# Deliberate divergences from pi (D1–D789)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16643,3 +16643,36 @@ with the platform passed in. The truncation itself was not reproduced here: ther
 is no Windows host. The authority is the reference commit's measurements.
 
 Test: `TestWindowsBashUsesEnvTransport`
+
+### D789
+
+**A loaded skill copies its name and description out of the parsed frontmatter.**
+
+The frontmatter parser returns substrings of the decoded file. Go keeps a
+substring's whole backing array alive while any slice into it is reachable, so a
+`Skill` holding only `name` and `description` still pinned the entire `SKILL.md`
+body. Upstream hit the same shape through V8's sliced strings (pi v1.8.0
+`fad055892`, `utils/skills.ts`).
+
+Measured on pier, 20 skills with 1 MiB bodies each:
+
+| | retained heap |
+| --- | --- |
+| before | **20.2 MiB** |
+| after | **0.0 MiB** |
+
+The cost is per live session, because each session builds its own resource loader,
+so a long-lived process accumulated one copy of every skill file per session.
+
+**Only the skill path copies.** A prompt template keeps the file body in `Content`
+by design, so a description that points into it costs nothing extra, and no other
+package parses `SKILL.md` frontmatter. `agent_session.go`'s skill-block slice reads
+the transcript, which is retained for other reasons.
+
+The regression test measures retained heap rather than a string header, because
+there is no way to read a string's real capacity without copying it:
+`unsafe.StringData` gives the data pointer, and `unsafe.Slice` over it always
+reports capacity equal to its length, so that assertion passed without the fix.
+The threshold is a quarter of the aliased size, well above GC noise.
+
+Test: `TestLoadSkillDoesNotRetainTheSkillFile`

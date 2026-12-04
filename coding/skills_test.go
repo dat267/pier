@@ -2,6 +2,7 @@ package coding
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -586,4 +587,63 @@ func TestParseFrontmatterRejectsTabIndentation(t *testing.T) {
 			t.Fatalf("%q: error = %q; want the yaml tab wording", content, parsed.Err)
 		}
 	}
+}
+
+// TestLoadSkillDoesNotRetainTheSkillFile pins D789. The frontmatter parser returns
+// substrings of the decoded file, and Go keeps a substring's whole backing array
+// alive as long as any slice into it is reachable. A Skill needs only its name and
+// description, but keeping them as substrings pinned the entire SKILL.md body: a
+// process that creates many sessions, each with its own resource loader, kept one
+// copy of every skill file per live session. Upstream measured 68.6 MB retained
+// for 5 skills with 270 KB files loaded 50 times, against 1.0 MB after copying
+// them out (pi v1.8.0 fad055892, utils/skills.ts).
+//
+// Retained heap is the property that matters, so it is what is measured: 20
+// skills with 1 MiB bodies retained 20.2 MiB before the copy and 0.0 MiB after.
+// The threshold sits well below the aliased size and well above GC noise.
+func TestLoadSkillDoesNotRetainTheSkillFile(t *testing.T) {
+	dir := t.TempDir()
+	const skills = 20
+	const body = 1 << 20 // 1 MiB per file
+	paths := make([]string, 0, skills)
+	for index := 0; index < skills; index++ {
+		skillDir := filepath.Join(dir, fmt.Sprintf("s%d", index))
+		if err := os.MkdirAll(skillDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		content := fmt.Sprintf("---\nname: skill-%d\ndescription: a skill\n---\n", index) +
+			strings.Repeat("x", body) + "\n"
+		path := filepath.Join(skillDir, "SKILL.md")
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, path)
+	}
+
+	runtime.GC()
+	var before runtime.MemStats
+	runtime.ReadMemStats(&before)
+
+	loaded := make([]*Skill, 0, skills)
+	for _, path := range paths {
+		skill, diagnostics := loadSkillFromFile(path, "user")
+		if skill == nil {
+			t.Fatalf("%s not loaded: %+v", path, diagnostics)
+		}
+		if skill.Description != "a skill" {
+			t.Fatalf("description = %q", skill.Description)
+		}
+		loaded = append(loaded, skill)
+	}
+
+	runtime.GC()
+	var after runtime.MemStats
+	runtime.ReadMemStats(&after)
+	retained := float64(after.HeapAlloc) - float64(before.HeapAlloc)
+	limit := float64(skills*body) / 4 // a quarter of the aliased size, well above noise
+	if retained > limit {
+		t.Fatalf("retained %.1f MiB for %d skills with %d MiB bodies; name and description must not pin the file",
+			retained/(1<<20), skills, body>>20)
+	}
+	runtime.KeepAlive(loaded)
 }

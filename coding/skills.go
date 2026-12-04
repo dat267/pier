@@ -685,9 +685,14 @@ func loadSkillFromFile(filePath string, source string) (*Skill, []ResourceDiagno
 		return nil, diagnostics
 	}
 
+	// Copy both strings out of the parsed frontmatter: the parser returns
+	// substrings of the decoded file, so a few hundred bytes of name and
+	// description would keep the whole SKILL.md body alive. A process that creates
+	// many sessions, each with its own resource loader, would keep one copy of
+	// every skill file per live session (pi v1.8.0 fad055892, utils/skills.ts).
 	return &Skill{
-		Name:                   name,
-		Description:            description,
+		Name:                   strings.Clone(name),
+		Description:            strings.Clone(description),
 		FilePath:               filePath,
 		BaseDir:                skillDir,
 		SourceInfo:             createSkillSourceInfo(filePath, skillDir, source),
