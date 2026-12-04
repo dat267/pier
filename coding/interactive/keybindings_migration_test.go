@@ -155,3 +155,26 @@ func TestMarshalKeybindingsIndentsNestedContainers(t *testing.T) {
 		t.Fatalf("emitted\n%q\nwant\n%q", string(out), want)
 	}
 }
+
+// D738: the extras after the table order are sorted with the reference's
+// `Object.keys(config).filter(...).sort()` (core/keybindings.ts:308-310), and
+// `Array.prototype.sort` with no comparator compares UTF-16 code units, not
+// bytes. `slices.Sort` ordered a supplementary scalar after U+FFFD where
+// JavaScript puts it first, and this order is written to disk by the migration.
+func TestMarshalKeybindingsSortsExtrasByUTF16Order(t *testing.T) {
+	config := map[string]json.RawMessage{
+		"zeta":       json.RawMessage(`"x"`),
+		"\uFFFD":     json.RawMessage(`"x"`),
+		"alpha":      json.RawMessage(`"x"`),
+		"\U0001F600": json.RawMessage(`"x"`),
+	}
+	encoded, err := marshalOrderedKeybindings(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Reference order: alpha, zeta, U+1F600, U+FFFD.
+	want := "{\n  \"alpha\": \"x\",\n  \"zeta\": \"x\",\n  \"\U0001F600\": \"x\",\n  \"\uFFFD\": \"x\"\n}\n"
+	if string(encoded) != want {
+		t.Fatalf("encoded = %q; want %q", encoded, want)
+	}
+}

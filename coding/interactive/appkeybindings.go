@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
+	"sort"
 	"strings"
 
 	"github.com/dat267/pier/ai"
@@ -249,7 +249,9 @@ func OrderKeybindingsConfig(config map[string]json.RawMessage) map[string]json.R
 			extras = append(extras, key)
 		}
 	}
-	slices.Sort(extras)
+	// The reference is `.sort()` with no comparator, which compares UTF-16 code
+	// units rather than bytes (D738).
+	sort.Slice(extras, func(i, j int) bool { return coding.CompareUTF16(extras[i], extras[j]) < 0 })
 	for _, key := range extras {
 		ordered[key] = config[key]
 	}
@@ -369,7 +371,9 @@ func marshalOrderedKeybindings(config map[string]json.RawMessage) ([]byte, error
 			extras = append(extras, key)
 		}
 	}
-	slices.Sort(extras)
+	// The reference is `.sort()` with no comparator, which compares UTF-16 code
+	// units rather than bytes (D738).
+	sort.Slice(extras, func(i, j int) bool { return coding.CompareUTF16(extras[i], extras[j]) < 0 })
 	keys = append(keys, extras...)
 
 	var out strings.Builder

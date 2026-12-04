@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D737)
+# Deliberate divergences from pi (D1–D738)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14774,3 +14774,26 @@ helper D473 introduced for the compaction file lists, so both `auth login` and
 `auth logout` list ids in the reference's order.
 
 Tests: `TestAuthLoginListsProviderIDsInUTF16Order`
+
+### D738
+
+**The keybinding migration orders extra keys by UTF-16 code units.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/coding-agent/src/core/keybindings.ts:308-310`:
+`Object.keys(config).filter((key) => !Object.hasOwn(ordered, key)).sort()`,
+rendered by `JSON.stringify(config, null, 2)`. `Array.prototype.sort` with no
+comparator compares the strings' UTF-16 code units.
+
+The port used `slices.Sort`, which compares UTF-8 bytes. For the extra keys
+`zeta, U+FFFD, alpha, U+1F600` the reference writes
+`alpha, zeta, 😀, �` and byte order wrote `alpha, zeta, �, 😀`.
+
+This reaches disk, not just the screen: `marshalOrderedKeybindings` renders the
+migrated config that `MigrateKeybindingsFile` publishes atomically (D454), so a
+legacy `keybindings.json` holding such a key was rewritten in an order the
+reference would not produce.
+
+Both `orderKeybindingsConfig` and `marshalOrderedKeybindings` now sort with
+`coding.CompareUTF16`, newly exported from the helper D473 introduced.
+
+Tests: `TestMarshalKeybindingsSortsExtrasByUTF16Order`

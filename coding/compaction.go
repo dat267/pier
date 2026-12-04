@@ -1889,12 +1889,18 @@ func sortStrings(list []string) {
 	sort.Slice(list, func(i, j int) bool { return compareUTF16(list[i], list[j]) < 0 })
 }
 
-// compareUTF16 compares two strings by their UTF-16 code-unit sequences.
+// compareUTF16 compares two strings by their UTF-16 code-unit sequences, the
+// order JavaScript's `Array.prototype.sort` uses with no comparator.
 // Equal decoded runes carry equal unit sequences, so a rune walk decides at
 // the first differing rune; its two units are compared in order (a decoded Go
 // rune never encodes to a lone surrogate, so a one-unit rune cannot prefix a
 // two-unit one).
-func compareUTF16(a, b string) int {
+func compareUTF16(a, b string) int { return CompareUTF16(a, b) }
+
+// CompareUTF16 is compareUTF16 exported for callers outside this package, whose
+// ordering is also JavaScript's default sort (the keybinding migration's JSON
+// key order).
+func CompareUTF16(a, b string) int {
 	indexA, indexB := 0, 0
 	for indexA < len(a) && indexB < len(b) {
 		runeA, sizeA := utf8.DecodeRuneInString(a[indexA:])
