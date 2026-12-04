@@ -177,6 +177,13 @@ func TestBuiltinProviderSpecs(t *testing.T) {
 		"fireworks":         {"Fireworks", "https://api.fireworks.ai/inference"},
 		"huggingface":       {"Hugging Face", "https://router.huggingface.co/v1"},
 		"github-copilot":    {"GitHub Copilot", "https://api.individual.githubcopilot.com"},
+		// D755: qwen-token-plan.ts:8-12 spells the display and auth names with
+		// "Team"; the port dropped it, so the model selector and the auth prompt
+		// named a different product than the reference.
+		"qwen-token-plan":               {"Qwen Token Plan Team", "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1"},
+		"qwen-token-plan-cn":            {"Qwen Token Plan Team CN", "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1"},
+		"qwen-token-plan-individual":    {"Qwen Token Plan Individual", "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1"},
+		"qwen-token-plan-individual-cn": {"Qwen Token Plan Individual CN", "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1"},
 	}
 	for id, want := range expected {
 		provider := byID[id]

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D754)
+# Deliberate divergences from pi (D1–D755)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15418,3 +15418,31 @@ reason to widen the model. A `null` leaf and an absent key still fall through th
 chain unchanged, and `0` stops it, both pinned by D701's neighbour note.
 
 Test: `TestParseChunkUsageDoesNotWrapHugeCacheOrTotalCounts`
+
+### D755
+
+**The qwen-token-plan providers are named "... Team ...", as the reference spells them.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `providers/qwen-token-plan.ts:8-12` and
+`qwen-token-plan-cn.ts:8-12`:
+
+```ts
+id: "qwen-token-plan",
+name: "Qwen Token Plan Team",
+auth: { apiKey: envApiKeyAuth("Qwen Token Plan Team API key", [...]) },
+```
+
+and for the CN variant `name: "Qwen Token Plan Team CN"` with
+`"Qwen Token Plan Team CN API key"`. The port dropped the `Team` word from both,
+so the model selector and the interactive auth prompt named a product the
+reference does not have. The two individual plans
+(`qwen-token-plan-individual`, `...-individual-cn`) already matched, which is
+what made the omission easy to miss: only the pair with `TEAM` in its environment
+variable name differed.
+
+Provider display names and auth names are user-visible (the model selector and
+the API-key prompt), so this is a real if cosmetic divergence. Every other thin
+spec's name, base URL and auth name was checked against the reference's own
+`builtinProviders()` — 31 names/auth names and 35 base URLs, no other difference.
+
+Test: `TestBuiltinProviderSpecs`
