@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D736)
+# Deliberate divergences from pi (D1–D737)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14754,3 +14754,23 @@ D257 introduced so provider and footer ordering use root collation rather than
 the host locale.
 
 Tests: `TestScanSessionDirOrdersNamesByDescendingLocaleCollation`
+
+### D737
+
+**The login provider listing sorts ids by UTF-16 code units.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/coding-agent/src/cli/auth-login.ts:52`:
+`.map((candidate) => candidate.id).sort()`. `Array.prototype.sort` with no
+comparator compares the strings' UTF-16 code units.
+
+The port used `slices.Sort`, which compares UTF-8 bytes. This is D735 in the
+sibling command, and the same configuration reaches both: a provider id is a
+`models.json` key, so an id holding a supplementary scalar or U+FFFD orders
+differently. For `zeta, U+FFFD, alpha, U+1F600` JavaScript emits
+`alpha, zeta, 😀, �` and byte order emitted `… zeta, �, 😀`.
+
+The `Providers:` hint on an unknown provider now sorts with `compareUTF16`, the
+helper D473 introduced for the compaction file lists, so both `auth login` and
+`auth logout` list ids in the reference's order.
+
+Tests: `TestAuthLoginListsProviderIDsInUTF16Order`

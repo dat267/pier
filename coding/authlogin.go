@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -83,7 +83,11 @@ func RunAuthLogin(appName string, args []string, terminal LoginTerminal, agentDi
 				loginProviders = append(loginProviders, candidate.ID)
 			}
 		}
-		slices.Sort(loginProviders)
+		// The reference is `.map((c) => c.id).sort()`, and Array.prototype.sort with
+		// no comparator compares UTF-16 code units, not bytes (D737).
+		sort.Slice(loginProviders, func(i, j int) bool {
+			return compareUTF16(loginProviders[i], loginProviders[j]) < 0
+		})
 		terminal.Error(FormatCLIError(fmt.Sprintf("Unknown provider %q.", ReplaceControlCharacterRuns(request.providerRef))))
 		terminal.Error(FormatCLIError("Providers: " + strings.Join(loginProviders, ", ")))
 		return 1

@@ -265,3 +265,34 @@ func TestSelectInTerminalTrimsTheAnswerLikeStringTrim(t *testing.T) {
 		t.Fatalf("BOM-prefixed answer chose %q, want the first option", choice)
 	}
 }
+
+// D737: the unknown-provider listing is ordered like the reference's
+// `.map((c) => c.id).sort()` (cli/auth-login.ts:52), and `Array.prototype.sort`
+// with no comparator compares UTF-16 code units, not bytes. This is D735 in the
+// sibling command: an id holding a supplementary scalar sorts before U+FFFD in
+// JavaScript and after it in UTF-8, so the "Providers:" hint listed them in the
+// wrong order.
+func TestAuthLoginListsProviderIDsInUTF16Order(t *testing.T) {
+	agentDir := t.TempDir()
+	t.Setenv("PI_CODING_AGENT_DIR", agentDir)
+	// Every provider needs an apiKey login so the filter keeps it.
+	models := `{"providers":{` +
+		`"zeta":{"baseUrl":"https://z.example/v1","api":"openai-completions","models":[{"id":"m"}],"apiKey":"k"},` +
+		`"\ufffd":{"baseUrl":"https://r.example/v1","api":"openai-completions","models":[{"id":"m"}],"apiKey":"k"},` +
+		`"alpha":{"baseUrl":"https://a.example/v1","api":"openai-completions","models":[{"id":"m"}],"apiKey":"k"},` +
+		`"\ud83d\ude00":{"baseUrl":"https://e.example/v1","api":"openai-completions","models":[{"id":"m"}],"apiKey":"k"}}}`
+	if err := os.WriteFile(filepath.Join(agentDir, "models.json"), []byte(models), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	terminal := newLoginTestTerminal(true, "sk-test")
+	if code := RunAuthLogin("pier", []string{"nope"}, terminal, agentDir, agentDir, func() string { return "device" }); code != 1 {
+		t.Fatalf("exit = %d, errors = %v", code, terminal.errors)
+	}
+	// The built-in providers sort alongside the four configured ones, so assert
+	// on the tail: reference order is alpha, zeta, U+1F600, U+FFFD.
+	want := "zeta, \U0001F600, \uFFFD\x1b[39m"
+	if joined := strings.Join(terminal.errors, "\n"); !strings.HasSuffix(joined, want) {
+		t.Fatalf("errors = %q, want it to end with %q", joined, want)
+	}
+}
