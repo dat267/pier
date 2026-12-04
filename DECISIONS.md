@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D799)
+# Deliberate divergences from pi (D1–D800)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17000,3 +17000,39 @@ down where upstream's editor also does it.
 
 Test: `TestHandleRightClickPasteRejectsControlCharactersInFilePaths`,
 `TestHandleRightClickPasteQuotesPathsInBashMode`
+
+### D800
+
+**A provider's baseline and fetched model catalogs are merged once per publish, not on every read.**
+
+Upstream `createProvider` re-merged `baselineModels` with the fetched catalog on every
+`getModels()`/`getAllModels()` call, using a `findIndex` per fetched model, and
+`Models.getModel()` calls `getModels()` — so each lookup was quadratic in catalog size.
+`073b0bae8` ("merge createProvider model catalog once per publish, not per read",
+#12366, closes #12311) moved the merge into the two publish update callbacks and cached
+the result; `packages/ai/src/models.ts:1127`. The commit body carries the measurement
+the port can be held to: **300 baseline + 5,000 fetched models, 100 `getModel()` calls
+take 8 ms.**
+
+That fix is inside the pinned v1.8.0, and pier still had the pre-fix shape: the getter
+locked and rebuilt the merged slice on every call. Measured on upstream's own numbers,
+before this row:
+
+| | 100 `getModel()` calls, 300 + 5,000 models |
+| --- | --- |
+| reference (pinned, after `073b0bae8`) | **8 ms** |
+| pier before | **8.65 s** |
+| pier after | **91 ms** |
+
+`CreateProvider` now merges once and caches, and every path that installs a dynamic
+catalog (the stored-restore update and the network-refresh update) resets the cache
+through `setDynamicModels`. The merge itself moved to `mergeProviderModels`, unchanged
+in semantics: a dynamic entry replaces a baseline entry with the same type and id, and
+otherwise appends.
+
+`ModelsGetter` still supplies the baseline on the first read after a publish. Its one
+caller (`WrapProviderWithVirtualModels`, `ai/virtualmodels.go:24`) returns a fixed
+slice, so a getter that returned a fresh list per call would need the cache invalidated
+on every read; the seam is documented as the current model list, and no caller varies it.
+
+Test: `TestCreateProviderMergesModelsOncePerPublish`

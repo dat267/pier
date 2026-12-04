@@ -216,28 +216,52 @@ type CreateProviderOptions struct {
 // CreateProvider builds a provider from parts. A single API streams all
 // models; a per-API map dispatches on Model.API, and a model whose api has
 // no entry produces a stream error.
+// mergeProviderModels merges a provider's static baseline with its published
+// dynamic catalog, keyed by model type and id; a dynamic entry replaces a
+// baseline entry with the same key and otherwise appends (upstream
+// setDynamicModels).
+func mergeProviderModels(baseline []*Model, getter func() []*Model, dynamic []*Model) []*Model {
+	if getter != nil {
+		baseline = getter()
+	}
+	merged := append([]*Model{}, baseline...)
+	for _, model := range dynamic {
+		index := slices.IndexFunc(merged, func(entry *Model) bool {
+			return GetModelType(entry) == GetModelType(model) && entry.ID == model.ID
+		})
+		if index >= 0 {
+			merged[index] = model
+		} else {
+			merged = append(merged, model)
+		}
+	}
+	return merged
+}
+
 func CreateProvider(input CreateProviderOptions) *Provider {
 	var dynamicMu sync.Mutex
 	var dynamicModels []*Model
+	// merged caches the baseline+dynamic catalog. D800: the merge used to run on
+	// every read with a per-model scan, so Models.getModel() was quadratic in
+	// catalog size (300 baseline + 5,000 fetched models: 100 lookups took 8.6 s
+	// where the reference takes 8 ms). It now runs once per publish, which is
+	// every path that assigns dynamicModels (#12311/#12366).
+	var merged []*Model
 	currentModels := func() []*Model {
-		baseline := input.Models
-		if input.ModelsGetter != nil {
-			baseline = input.ModelsGetter()
-		}
 		dynamicMu.Lock()
 		defer dynamicMu.Unlock()
-		merged := append([]*Model{}, baseline...)
-		for _, model := range dynamicModels {
-			index := slices.IndexFunc(merged, func(entry *Model) bool {
-				return GetModelType(entry) == GetModelType(model) && entry.ID == model.ID
-			})
-			if index >= 0 {
-				merged[index] = model
-			} else {
-				merged = append(merged, model)
-			}
+		if merged != nil {
+			return merged
 		}
+		merged = mergeProviderModels(input.Models, input.ModelsGetter, dynamicModels)
 		return merged
+	}
+	// setDynamicModels installs a published catalog and invalidates the merge.
+	setDynamicModels := func(models []*Model) {
+		dynamicMu.Lock()
+		dynamicModels = models
+		merged = nil
+		dynamicMu.Unlock()
 	}
 
 	var streamsFor func(model *Model) ProviderStreams
@@ -277,11 +301,7 @@ func CreateProvider(input CreateProviderOptions) *Provider {
 					}
 				}
 				published := context.Publish(ModelsPublication{
-					Update: func() {
-						dynamicMu.Lock()
-						dynamicModels = restored
-						dynamicMu.Unlock()
-					},
+					Update: func() { setDynamicModels(restored) },
 				})
 				if !published {
 					return nil
@@ -300,11 +320,7 @@ func CreateProvider(input CreateProviderOptions) *Provider {
 			checkedAt := timeNowMS()
 			context.Publish(ModelsPublication{
 				Persist: &ModelsStoreEntry{Models: refreshed, CheckedAt: &checkedAt},
-				Update: func() {
-					dynamicMu.Lock()
-					dynamicModels = refreshed
-					dynamicMu.Unlock()
-				},
+				Update:  func() { setDynamicModels(refreshed) },
 			})
 			return nil
 		}

@@ -435,3 +435,64 @@ func TestCalculateCostImageOutput(t *testing.T) {
 		t.Fatalf("split output cost = %v, want %v", usage.Cost.Output, want)
 	}
 }
+
+// TestCreateProviderMergesModelsOncePerPublish covers upstream #12311/#12366
+// (pi v1.8.0, models.ts:1127): createProvider with fetchModels used to re-merge
+// the baseline and fetched catalogs on every getModels() call with a findIndex
+// per fetched model, so Models.getModel() was quadratic in catalog size. 300
+// baseline + 5,000 fetched models took 8 ms for 100 lookups upstream after the
+// fix, and seconds before it. This asserts the per-read merge is gone by
+// comparing repeated reads against a single read (D800).
+func TestCreateProviderMergesModelsOncePerPublish(t *testing.T) {
+	baseline := make([]*Model, 300)
+	for i := range baseline {
+		baseline[i] = &Model{ID: "base-" + itoa(i), Provider: "p", API: APIAnthropicMessages, Type: "chat"}
+	}
+	fetched := make([]*Model, 5000)
+	for i := range fetched {
+		fetched[i] = &Model{ID: "dyn-" + itoa(i), Provider: "p", API: APIAnthropicMessages, Type: "chat"}
+	}
+	provider := CreateProvider(CreateProviderOptions{
+		ID: "p", Auth: ProviderAuth{}, Models: baseline,
+		FetchModels: func(*RefreshModelsContext) ([]*Model, error) { return fetched, nil },
+	})
+	ctx := &RefreshModelsContext{AllowNetwork: true, Ctx: context.Background(),
+		Publish: func(pub ModelsPublication) bool {
+			if pub.Update != nil {
+				pub.Update()
+			}
+			return true
+		}}
+	if err := provider.RefreshModels(ctx); err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	if got := len(provider.GetModels()); got != 5300 {
+		t.Fatalf("models = %d, want 5300", got)
+	}
+
+	// A per-read merge is quadratic: 20 reads must not cost ~20x one read.
+	start := time.Now()
+	_ = provider.GetModels()
+	one := time.Since(start)
+	start = time.Now()
+	for range 20 {
+		_ = provider.GetModels()
+	}
+	twenty := time.Since(start)
+	if twenty > 10*one+(20*time.Millisecond) {
+		t.Fatalf("20 reads = %v, one read = %v: the catalog is re-merged per read", twenty, one)
+	}
+}
+
+// itoa avoids pulling strconv into this test file's imports for one call.
+func itoa(value int) string {
+	if value == 0 {
+		return "0"
+	}
+	var digits []byte
+	for value > 0 {
+		digits = append([]byte{byte('0' + value%10)}, digits...)
+		value /= 10
+	}
+	return string(digits)
+}
