@@ -423,3 +423,27 @@ func TestRetryProviderRequestReportsErrorResponses(t *testing.T) {
 		t.Fatalf("attempts = %d, statuses = %v, err = %v", attempts, statuses, err)
 	}
 }
+
+// D742: utils/retry.ts:4 builds its patterns with `new RegExp(..., "i")`, and
+// JavaScript's `i` flag without /u folds ASCII only. Go's `(?i)` maps U+017F
+// (LONG S) onto `s`, so `inſufficient_quota` matched the non-retryable limit
+// pattern here and a billing error became retryable where the reference refuses.
+func TestProviderErrorPatternsFoldASCIIOnly(t *testing.T) {
+	for _, message := range []string{
+		"in\u017fufficient_quota",
+		"subscription_\u017fharing_usage_limit_exceeded",
+	} {
+		if nonRetryableProviderLimitErrorPattern.MatchString(message) {
+			t.Fatalf("%q must not match the non-retryable limit pattern", message)
+		}
+	}
+	// ASCII case still folds both ways.
+	for _, message := range []string{"INSUFFICIENT_QUOTA", "Quota Exceeded", "BILLING", "quota exceeded with \u017ftrange casing"} {
+		if !nonRetryableProviderLimitErrorPattern.MatchString(message) {
+			t.Fatalf("%q should still match", message)
+		}
+	}
+	if !retryableProviderErrorPattern.MatchString("OVERLOADED") {
+		t.Fatal("OVERLOADED should still be retryable")
+	}
+}

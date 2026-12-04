@@ -376,3 +376,18 @@ func TestPathToFileURLMatchesNodeUnix(t *testing.T) {
 		}
 	}
 }
+
+// D742: utils/paths.ts:114 is /^\/(?:mnt\/|cygdrive\/)?([a-z])(?:\/(.*))?$/i
+// with no /u flag, so `i` folds ASCII only. Go's `(?i)` folds U+017F (LONG S)
+// onto `s`, which rewrote `/ſ/x` to the bogus drive path `S:\x`.
+func TestNormalizeWindowsShellPathRejectsANonASCIIDriveLetter(t *testing.T) {
+	for _, input := range []string{"/\u017f/x", "/mnt/\u017f/x", "/cygdrive/\u017f/x"} {
+		if got := NormalizeWindowsShellPath(input); got != input {
+			t.Fatalf("%q: got %q, want it unchanged", input, got)
+		}
+	}
+	// The real drive letters still convert.
+	if got := NormalizeWindowsShellPath("/mnt/C/x"); got != "C:\\x" {
+		t.Fatalf("got %q", got)
+	}
+}

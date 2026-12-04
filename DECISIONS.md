@@ -14900,28 +14900,50 @@ Tests: `TestParseFrontmatterRejectsTabIndentation`
 
 **A scheme allowlist folds ASCII case, not Unicode case.**
 
-Reference: pi v1.7.0 (`fb0fe823`), two `i`-flagged regexes:
-`core/export-html/ansi-to-html.ts:200` `const SAFE_LINK_REGEX = /^(?:https?:|mailto:)/i`
-and `utils/changelog.ts:14` `const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i`.
-JavaScript's `i` flag without `/u` folds **ASCII only**.
+Reference: pi v1.7.0 (`fb0fe823`). JavaScript's `i` flag without `/u` folds
+**ASCII only**; Go's `(?i)` applies Unicode simple folding, which maps U+017F
+(LATIN SMALL LETTER LONG S) onto `s`. Four `i`-flagged sites were affected:
 
-The port wrote both as Go `(?i)`, which applies Unicode simple folding, and that
-maps U+017F (LATIN SMALL LETTER LONG S) onto `s`, so `httpſ://…` matched:
+- `core/export-html/ansi-to-html.ts:200` `const SAFE_LINK_REGEX = /^(?:https?:|mailto:)/i`
+- `utils/changelog.ts:14` `const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i`
+- `utils/paths.ts:114` `filePath.match(/^\/(?:mnt\/|cygdrive\/)?([a-z])(?:\/(.*))?$/i)`
+- `packages/ai/src/utils/retry.ts:4` `new RegExp(patterns.join("|"), "i")`
+
+The port wrote all four as Go `(?i)`, so `ſ` matched an `s`:
 
 | input | reference | port before |
 | --- | --- | --- |
 | `httpſ://evil` (OSC 8 href) | plain text | `<a href="httpſ://evil">` |
 | `httpſ://a` (changelog target) | repository path | returned as a URL |
+| `/ſ/x` (Windows shell path) | `/ſ/x` | `S:\x` |
+| `inſufficient_quota` (error text) | non-retryable | retryable |
 
 The first row is the security-relevant one: `SAFE_LINK_REGEX` is the allowlist
 that decides whether an exported page carries a live `<a href>` at all, and it
-emitted a link the reference leaves inert. The second only misclassifies a
-nonsense scheme, but it is the same defect.
+emitted a link the reference leaves inert. The fourth changes a **retry
+decision** on every provider error: a billing exhaustion misread as transient is
+retried until the attempt budget runs out.
 
-Both patterns now spell the ASCII pairs out (`[hH][tT][tT][pP][sS]?:`,
-`^[a-zA-Z][a-zA-Z0-9+.-]*:`). Verified exhaustive rather than sampled: for every
-position of `https:` and `mailto:`, every rune U+0000–U+2FFF substituted in was
-compared against the reference's ASCII-only rule, **0 divergences over 14
-positions × 12,288 runes**; the changelog pattern agrees on 7/7 shapes.
+Every pattern now spells the ASCII pairs out (`[hH][tT][tT][pP][sS]?:`,
+`^[a-zA-Z][a-zA-Z0-9+.-]*:`, `([a-zA-Z])`, `[sS]`), the same way
+`compileOverflowPattern` already translated its own `/i` sources. Character
+classes need the same expansion, not just the literals: dropping `(?i)` on its
+own made `[^a-z0-9]` stop excluding `Z`, so `Z503` and `ECONNRESETTING` stopped
+being rejected as bounded words. `expandASCIIFolding` rewrites a class body
+(`^a-z0-9` to `^a-zA-Z0-9`, a bare `a` to `aA`) and leaves escapes alone. Verified
+exhaustive rather than sampled:
 
-Tests: `TestAnsiToHTMLRejectsANonASCIISafeScheme`
+- the two scheme patterns: every rune U+0000–U+2FFF in every position of
+  `https:` and `mailto:`, **0 divergences over 14 positions × 12,288 runes**;
+- the retry patterns: every rune U+0020–U+024F plus U+017F/U+212A/U+1E9E/U+0130
+  and the JS whitespace set in every position of five literals **plus** every
+  prefix/suffix combination from `{"", Z, a, 1, _, -, " ", é, ſ}` around `429`,
+  `500`, `520`, `ECONNRESET` and `EPIPE`, compared against the real
+  `new RegExp(..., "i")` in node — **12 differences of 71,175 before; 0 of
+  50,405 after**, the second corpus being the one that covers the classes;
+- the Windows path pattern agrees on 7/7 shapes, including `/c`, `/c/` and
+  `/notadrive/x`.
+
+Tests: `TestAnsiToHTMLRejectsANonASCIISafeScheme`,
+`TestNormalizeWindowsShellPathRejectsANonASCIIDriveLetter`,
+`TestProviderErrorPatternsFoldASCIIOnly`

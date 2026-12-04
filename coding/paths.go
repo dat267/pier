@@ -143,7 +143,11 @@ func joinExpandedHome(home, rest string) string {
 	return joined + trailing
 }
 
-var windowsShellPathPattern = regexp.MustCompile(`(?i)^/(?:mnt/|cygdrive/)?([a-z])(?:/(.*))?$`)
+// /^\/(?:mnt\/|cygdrive\/)?([a-z])(?:\/(.*))?$/i. The reference has no /u flag, so
+// `i` folds ASCII only; Go's `(?i)` would fold U+017F (LONG S) onto `s` and
+// rewrite `/ſ/x` to the bogus drive path `S:\x` where the reference leaves it
+// alone (D742).
+var windowsShellPathPattern = regexp.MustCompile(`^/(?:[mM][nN][tT]/|[cC][yY][gG][dD][rR][iI][vV][eE]/)?([a-zA-Z])(?:/(.*))?$`)
 
 // NormalizeWindowsShellPath rewrites an MSYS/Git-Bash/WSL mount path such as
 // /c/Users/me, /mnt/c/Users/me or /cygdrive/c/Users/me to C:\Users\me

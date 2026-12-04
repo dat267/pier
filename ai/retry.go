@@ -413,9 +413,16 @@ func RetryAssistantCall(
 // The reference regexes have no /s flag, so `.` excludes CR, U+2028 and U+2029
 // as well as LF; Go's `.` only excludes LF, so translate the dots (leaving
 // escapes and character classes alone).
+//
+// The `/i` flag is JavaScript's, which without /u folds ASCII only. Go's `(?i)`
+// applies Unicode simple folding and maps U+017F (LONG S) onto `s`, so
+// `inſufficient_quota` matched the non-retryable limit pattern here and made a
+// billing error retryable where the reference does not (D742). ASCII letters
+// are spelled out as `[sS]` pairs instead, the same way compileOverflowPattern
+// translates its patterns. Character classes need the same treatment: `(?i)`
+// made `[^a-z0-9]` exclude `Z` as well, so the class bodies are expanded too.
 func buildProviderErrorPattern(patterns []string) *regexp.Regexp {
 	var builder strings.Builder
-	builder.WriteString("(?i)")
 	for index, pattern := range patterns {
 		if index > 0 {
 			builder.WriteByte('|')
@@ -428,20 +435,72 @@ func buildProviderErrorPattern(patterns []string) *regexp.Regexp {
 				builder.WriteByte(char)
 				position++
 				builder.WriteByte(pattern[position])
-			case char == '[':
-				inClass = true
-				builder.WriteByte(char)
-			case char == ']' && inClass:
-				inClass = false
-				builder.WriteByte(char)
+			case char == '[' && !inClass:
+				end := strings.IndexByte(pattern[position+1:], ']')
+				if end < 0 {
+					inClass = true
+					builder.WriteByte(char)
+					continue
+				}
+				body := pattern[position+1 : position+1+end]
+				builder.WriteByte('[')
+				builder.WriteString(expandASCIIFolding(body))
+				builder.WriteByte(']')
+				position += end + 1
 			case char == '.' && !inClass:
 				builder.WriteString(`[^\n\r\x{2028}\x{2029}]`)
+			case !inClass && (char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z'):
+				builder.WriteByte('[')
+				builder.WriteByte(char | 32)
+				builder.WriteByte(char &^ 32)
+				builder.WriteByte(']')
 			default:
 				builder.WriteByte(char)
 			}
 		}
 	}
 	return regexp.MustCompile(builder.String())
+}
+
+// expandASCIIFolding rewrites a character-class body so that it matches ASCII
+// letters in both cases, which is what a JavaScript class under `/i` does.
+// `^a-z0-9` becomes `^a-zA-Z0-9` and `a` becomes `aA`; escapes are left alone.
+func expandASCIIFolding(body string) string {
+	isLower := func(c byte) bool { return c >= 'a' && c <= 'z' }
+	isUpper := func(c byte) bool { return c >= 'A' && c <= 'Z' }
+	isLetter := func(c byte) bool { return isLower(c) || isUpper(c) }
+	var out strings.Builder
+	for index := 0; index < len(body); index++ {
+		char := body[index]
+		if char == '\\' && index+1 < len(body) {
+			out.WriteByte(char)
+			index++
+			out.WriteByte(body[index])
+			continue
+		}
+		if index+2 < len(body) && body[index+1] == '-' && isLetter(char) && isLetter(body[index+2]) &&
+			(isLower(char) == isLower(body[index+2])) {
+			out.WriteString(body[index : index+3])
+			if isLower(char) {
+				out.WriteString(strings.ToUpper(body[index : index+3])[:1] + "-" + strings.ToUpper(body[index+2:index+3]))
+			} else {
+				out.WriteString(strings.ToLower(body[index : index+3])[:1] + "-" + strings.ToLower(body[index+2:index+3]))
+			}
+			index += 2
+			continue
+		}
+		if isLetter(char) {
+			out.WriteByte(char)
+			if isLower(char) {
+				out.WriteByte(char - 32)
+			} else {
+				out.WriteByte(char + 32)
+			}
+			continue
+		}
+		out.WriteByte(char)
+	}
+	return out.String()
 }
 
 // Non-retryable provider limit errors (subscription/account limits, billing).
