@@ -8014,11 +8014,18 @@ tool section).
 **A surrogate numeric entity decodes to U+FFFD instead of failing the export.**
 
 `decodeHtmlEntity` (`packages/coding-agent/src/utils/html.ts`) turns a numeric
-entity into a character with `String.fromCodePoint`, which throws `RangeError`
-for a surrogate code point. A tool result containing `&#xD800;` therefore breaks
-the HTML export upstream instead of rendering it. A Go string cannot hold an
-unpaired surrogate, so the rune conversion yields U+FFFD and the export keeps
-going, which is also what the JSON paths do with a lone surrogate escape (D253).
+entity into a character with `String.fromCodePoint`, and for a surrogate code
+point it returns a lone surrogate: `String.fromCodePoint(0xD800)` is the
+one-code-unit string `"\ud800"`, which is well formed for JavaScript. A tool
+result containing `&#xD800;` therefore carries an unpaired surrogate into the
+HTML export upstream. A Go string cannot hold one, so the rune conversion yields
+U+FFFD and the export keeps going, which is also what the JSON paths do with a
+lone surrogate escape (D253).
+
+`String.fromCodePoint` throws `RangeError` only for a value that is not an
+integer in 0..0x10FFFF (negative, fractional, `NaN`, `Infinity` or above the
+range), and those are already refused before the conversion by the port's own
+range check.
 
 Test: `TestDecodeHtmlEntityMatchesParseInt`.
 
