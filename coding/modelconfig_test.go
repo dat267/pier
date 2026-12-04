@@ -145,7 +145,27 @@ func TestModelConfigLoad(t *testing.T) {
 	// GetProviderIDs returns a copy.
 	ids[0] = "mutated"
 	if config.GetProviderIDs()[0] != "custom" {
+		t.Fatal("GetProviderIDs order changed")
 		t.Fatal("ids were mutated")
+	}
+}
+
+// TestModelConfigProviderIDSortOrder pins JSON.parse's key ordering: an
+// integer-like provider id leads in ascending numeric order, not file order
+// (`getProviderIds()` is `[...this.providers.keys()]` over a Map built from
+// JSON.parse, model-config.ts:213-215). D716.
+func TestModelConfigProviderIDSortOrder(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "models.json")
+	content := `{ "providers": { "10": {}, "9": {}, "b": {}, "0": {} } }`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := LoadModelConfig(path)
+	if err := config.GetError(); err != "" {
+		t.Fatalf("error = %s", err)
+	}
+	if got := strings.Join(config.GetProviderIDs(), ","); got != "0,9,10,b" {
+		t.Fatalf("GetProviderIDs = %q, want %q", got, "0,9,10,b")
 	}
 }
 

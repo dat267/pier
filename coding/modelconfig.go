@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/dat267/pier/ai"
+	"github.com/dat267/pier/internal/jsnum"
 )
 
 // Port of core/model-config.ts: an immutable, credential-blind models.json
@@ -322,7 +323,10 @@ func LoadModelConfig(modelsJSONPath string) *ModelConfig {
 	object := parsed.(map[string]any)
 	providersObject, _ := object["providers"].(map[string]any)
 	order := make([]string, 0, len(providersObject))
-	for _, name := range topLevelJSONOrder(StripJSONComments(StripBom(string(raw))), "providers") {
+	// JSON.parse hands back an ordinary object, so integer-like keys lead in
+	// ascending order whatever their file position, and `[...map.keys()]` keeps
+	// that order (D716).
+	for _, name := range jsnum.ObjectKeyOrder(topLevelJSONOrder(StripJSONComments(StripBom(string(raw))), "providers")) {
 		if _, ok := providersObject[name]; ok {
 			order = append(order, name)
 		}

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D715)
+# Deliberate divergences from pi (D1–D716)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14138,3 +14138,25 @@ decoding units would index a surrogate half. That is the astral limitation D49
 already records for this package, and it is unchanged by this row.
 
 Test: `TestStdinBufferMouseEvents`
+
+### D716
+
+**An integer-like provider id leads `GetProviderIDs` in ascending order.**
+
+Reference: pi v1.7.0 (`fb0fe823`) `packages/coding-agent/src/core/model-config.ts:213-215`
+returns `[...this.providers.keys()]` over a `Map` built from `JSON.parse`. Because
+`JSON.parse` produces an ordinary object, JavaScript's own key ordering applies: keys
+that are array indices come first in ascending numeric order, whatever their position
+in the file, and only then the remaining keys in insertion order.
+
+Pier recovered file order from the raw text (`topLevelJSONOrder`) and used it
+unchanged, so `{ "providers": { "10": {}, "9": {}, "b": {}, "0": {} } }` reported
+`10,9,b,0` where the reference reports `0,9,10,b`. The order reaches the model list
+(`model-runtime.ts:274,292` iterates `getProviderIds()`), so a numeric provider id
+appeared in the wrong place. `mcpconfig.go:147` already applied this rule to server
+keys; the model path did not.
+
+`LoadModelConfig` now runs the recovered order through `jsnum.ObjectKeyOrder`, the
+same helper, before filtering to keys the decoded object actually holds.
+
+Test: `TestModelConfigProviderIDSortOrder`
