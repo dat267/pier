@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D703)
+# Deliberate divergences from pi (D1–D704)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13699,3 +13699,37 @@ its other callers (`secureEndpoint`, `deriveApplicationType`) — a separate cha
 from this host normalizer, so it is recorded here rather than folded in.
 
 Test: `TestCanonicalMcpServerURLMatchesNewURL`
+
+### D704
+
+**`parseHTTPURL` decodes a percent-escaped host the way WHATWG parsing does.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/mcp/src/oauth/flow.ts:133-136` parses
+with `new URL(value)`, which percent-decodes the authority, validates the decoded
+bytes, and lowercases the result while parsing. Go's `url.Parse` instead **refuses
+any escape in the authority**, so `https://ex%41mple.test/` — a legal host that
+WHATWG resolves to `https://example.test/` — failed as `not an HTTP URL`. A user
+who wrote an escaped host in `mcp.json` or in a redirect URI was told it was not a
+URL at all.
+
+D703 recorded this as the one remaining host gap in the credential keying; this
+row is those cases closed. `parseHTTPURL` now decodes the authority before
+parsing, applying the same three rules WHATWG does:
+
+- the decoded byte is lowercased, so `%41` is `a` and not `A`;
+- a **forbidden host code point** is refused — the C0 controls, space, DEL, `%`
+  (a second escape, which is how `%2541` fails), `/ \ # ? [ ] < > ^ | @ :`;
+- the decoded host must be valid UTF-8, so `%c3%a9` becomes `é` (and is
+  IDNA-encoded by D703's normalizer) while `%ff` and `%a0` are refused like the
+  reference.
+
+A malformed escape (`%zz`, a truncated `%4`) is refused. A URL without `://` is
+returned unchanged for the existing scheme-repair path to handle.
+
+Probed 112 hostile-host combinations against real `new URL` — escapes of letters,
+dots, slashes, NUL, space, DEL, `@`, `:`, `[`, `%ff`, `%a0`, `%c3%a9`, `%zz`, a
+truncated `%4`, a doubly-encoded `%2541`, plus plain, IDN, IPv4 and IPv6 hosts
+each with four path/port/query tails: **0 mismatches** on accept/reject and on the
+resulting host.
+
+Test: `TestParseHTTPURLMatchesWHATWGDiagnostics`

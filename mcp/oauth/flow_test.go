@@ -147,6 +147,21 @@ func TestParseHTTPURLMatchesWHATWGDiagnostics(t *testing.T) {
 		{in: "https:/", wantErr: true},
 		{in: "https://:443/x", wantErr: true},
 		{in: "ftp://a.example/", wantErr: true},
+		// WHATWG percent-decodes the host once and then applies the forbidden
+		// host code points, so `%41` is a legal `A` while `%2F`, `%00` and a
+		// doubly-encoded `%2541` are refused. Go's url.Parse rejects every escape
+		// in the authority, which made a legal host unparsable (D704).
+		{in: "https://ex%41mple.test/", host: "example.test"},
+		{in: "https://ex%2em%2e/", host: "ex.m."},
+		{in: "https://ex%2Fmple.test/", wantErr: true},
+		{in: "https://ex%00mple.test/", wantErr: true},
+		{in: "https://ex%zz.test/", wantErr: true},
+		{in: "https://ex%2541mple.test/", wantErr: true},
+		// A host escape decodes as UTF-8: a valid sequence is kept (`%c3%a9` is
+		// `é`), an invalid one is refused as WHATWG does (D704).
+		{in: "https://ex%c3%a9.test/", host: "ex\u00e9.test"},
+		{in: "https://ex%ffmple.test/", wantErr: true},
+		{in: "https://ex%a0.test/", wantErr: true},
 	} {
 		parsed, err := parseHTTPURL(tc.in)
 		if tc.wantErr {

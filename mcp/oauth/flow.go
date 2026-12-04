@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/dat267/pier/internal/whatwgurl"
 
@@ -133,6 +135,10 @@ var errHTTPURLNoHost = errors.New("HTTP URL has no host")
 // separators.
 func parseHTTPURL(value string) (*url.URL, error) {
 	value = whatwgurl.StripWhitespace(value)
+	value, err := decodeURLHostEscapes(value)
+	if err != nil {
+		return nil, err
+	}
 	parsed, err := url.Parse(value)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return nil, errors.New("not an HTTP URL")
@@ -169,6 +175,74 @@ func parseHTTPURL(value string) (*url.URL, error) {
 		}
 	}
 	return parsed, nil
+}
+
+// decodeURLHostEscapes percent-decodes the authority of an absolute http(s) URL,
+// as WHATWG parsing does before it applies the forbidden host code points
+// (D704). Go's url.Parse refuses any escape in the authority, so `ex%41mple` —
+// which WHATWG decodes to `example` — could not be parsed at all.
+//
+// A decoded byte that WHATWG forbids in a host, or a second escape, reports an
+// error: `%2F` would be a path separator, `%00` a control byte, and `%2541` is a
+// doubly-encoded escape that WHATWG also refuses.
+func decodeURLHostEscapes(value string) (string, error) {
+	separator := strings.Index(value, "://")
+	if separator < 0 {
+		return value, nil
+	}
+	start := separator + 3
+	end := len(value)
+	for index := start; index < len(value); index++ {
+		if value[index] == '/' || value[index] == '?' || value[index] == '#' {
+			end = index
+			break
+		}
+	}
+	authority := value[start:end]
+	if !strings.Contains(authority, "%") {
+		return value, nil
+	}
+	var builder strings.Builder
+	builder.Grow(len(authority))
+	for index := 0; index < len(authority); index++ {
+		if authority[index] != '%' {
+			builder.WriteByte(authority[index])
+			continue
+		}
+		if index+2 >= len(authority) {
+			return "", errors.New("HTTP URL has a malformed host escape")
+		}
+		decoded, decodeErr := hex.DecodeString(authority[index+1 : index+3])
+		if decodeErr != nil {
+			return "", errors.New("HTTP URL has a malformed host escape")
+		}
+		// WHATWG rejects a forbidden host code point, and a second escape.
+		if decoded[0] <= 0x20 || decoded[0] == 0x7f || decoded[0] == '%' ||
+			decoded[0] == '/' || decoded[0] == '\\' || decoded[0] == '#' ||
+			decoded[0] == '?' || decoded[0] == '[' || decoded[0] == ']' ||
+			decoded[0] == '<' || decoded[0] == '>' || decoded[0] == '^' || decoded[0] == '|' ||
+			decoded[0] == '@' || decoded[0] == ':' {
+			return "", errors.New("HTTP URL has a forbidden host character")
+		}
+		// WHATWG lowercases the host after decoding, so a decoded `A` is `a`.
+		builder.WriteByte(asciiLowerByte(decoded[0]))
+		index += 2
+	}
+	decodedHost := builder.String()
+	// WHATWG decodes the host as UTF-8 and refuses an invalid sequence, so
+	// `%c3%a9` is `é` (then IDNA-encoded) while `%ff` and `%a0` are refused.
+	if !utf8.ValidString(decodedHost) {
+		return "", errors.New("HTTP URL has an invalid host encoding")
+	}
+	return value[:start] + decodedHost + value[end:], nil
+}
+
+// asciiLowerByte lowercases an ASCII letter, leaving every other byte alone.
+func asciiLowerByte(value byte) byte {
+	if value >= 'A' && value <= 'Z' {
+		return value + ('a' - 'A')
+	}
+	return value
 }
 
 // deriveApplicationType applies MCP SEP-837 to OAuth redirect URIs: custom
