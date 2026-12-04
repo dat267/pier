@@ -653,10 +653,14 @@ func (p *CombinedAutocompleteProvider) getFileSuggestions(prefix string) []Autoc
 		displayPrefix := rawPrefix
 		var relativePath string
 		switch {
-		case parentTail:
-			relativePath = displayPrefix + "/" + name
+		// A trailing separator comes first, as in the reference
+		// (autocomplete.ts:665): a prefix that both ends in "/" and carries a
+		// ".." segment appends the name to the prefix as written, so
+		// "sub/../" yields "sub/../sub/" and not "sub/..//sub/".
 		case strings.HasSuffix(displayPrefix, "/"):
 			relativePath = displayPrefix + name
+		case parentTail:
+			relativePath = displayPrefix + "/" + name
 		case strings.Contains(displayPrefix, "/") || strings.Contains(displayPrefix, "\\"):
 			switch {
 			case strings.HasPrefix(displayPrefix, "~/"):

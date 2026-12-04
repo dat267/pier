@@ -504,3 +504,37 @@ func TestPathSuggestionsUseLocaleOrdering(t *testing.T) {
 		t.Fatalf("order = %s\nwant    %s", strings.Join(got, " | "), want)
 	}
 }
+
+// TestFileCompletionAppendsAfterTrailingSlash covers a prefix that ends in "/"
+// and also contains a ".." segment, e.g. "sub/../". Upstream tests
+// `displayPrefix.endsWith("/")` before its `..` handling
+// (packages/tui/src/autocomplete.ts:665), so the entry is appended to the
+// prefix as it stands and one separator results. Pier tested the ".." tail
+// first and emitted `displayPrefix + "/" + name`, doubling the separator
+// (`sub/..//sub/`).
+func TestFileCompletionAppendsAfterTrailingSlash(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"sub", "sub/deep"} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(name)), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", name, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "sub", "one.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	provider := NewCombinedAutocompleteProvider(nil, root, "")
+	for _, prefix := range []string{"sub/../", "sub/deep/../", "./sub/../"} {
+		suggestions := provider.GetSuggestions(context.Background(), []string{prefix}, 0, len(prefix), true)
+		if suggestions == nil {
+			t.Fatalf("%s: no suggestions", prefix)
+		}
+		var got []string
+		for _, item := range suggestions.Items {
+			got = append(got, item.Value)
+		}
+		if strings.Contains(strings.Join(got, " "), "//") {
+			t.Fatalf("%s: suggested %q; a trailing slash must not be doubled", prefix, got)
+		}
+	}
+}
