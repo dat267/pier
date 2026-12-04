@@ -90,14 +90,11 @@ export const legacyComponent = (name) => {
 		);
 	} else if (name === "settings-selector") {
 		const current = readFileSync(resolve(root, path), "utf8");
-		// Preserve the existing fixture's menu surface (no session-share setting)
-		// and its display casing; do not silently change settings in a color task.
+		// Preserve the existing fixture's menu surface (no session-share setting);
+		// do not silently change settings in a color task.
 		legacySources.set(
 			url,
-			current
-				.replace(/\n\t\t\t\{\n\t\t\t\tid: "share-destination",[\s\S]*?\n\t\t\t\},/, "")
-				.replace('label: "  automatic"', 'label: "  Automatic"')
-				.replace("choose automatic to follow", "choose Automatic to follow"),
+			current.replace(/\n\t\t\t\{\n\t\t\t\tid: "share-destination",[\s\S]*?\n\t\t\t\},/, ""),
 		);
 	} else legacySources.set(url, original);
 	return component(name);

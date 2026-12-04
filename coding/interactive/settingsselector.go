@@ -259,7 +259,7 @@ func singleModeThemeItems(availableThemes []string, currentTheme string) []tui.S
 	out := append([]tui.SelectItem{}, system...)
 	out = append(out, tui.SelectItem{
 		Value:       automaticThemeValue,
-		Label:       "  Automatic",
+		Label:       "  automatic",
 		Description: "Use separate themes for light and dark terminal appearance",
 	})
 	return append(out, items...)
@@ -363,7 +363,7 @@ func (c *ThemeSubmenu) showSingleMenu() {
 	c.mode = "single"
 	menu := NewSelectSubmenu(
 		"Theme",
-		"Select a theme, or choose Automatic to follow terminal appearance.",
+		"Select a theme, or choose automatic to follow terminal appearance.",
 		singleModeThemeItems(c.availableThemes, c.singleTheme),
 		c.singleTheme,
 		func(value string) {

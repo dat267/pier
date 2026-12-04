@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D712)
+# Deliberate divergences from pi (D1–D713)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14065,3 +14065,26 @@ reference; the duplicate-key case was the only observable divergence.
 
 Tests: `TestParseFrontmatterReportsADuplicateKey`,
 `TestLoadSkillsRejectsADuplicateKey`
+
+### D713
+
+**A theme menu entry says `automatic`, not `Automatic`.**
+
+Reference: pi v1.7.0 (`fb0fe823`)
+`packages/coding-agent/src/modes/interactive/components/settings-selector.ts:262`
+(`label: "  automatic"`) and `:344` (`"Select a theme, or choose automatic to
+follow terminal appearance."`). Both strings are lowercase in v1.4.0 too (`:232`,
+`:315`), so no upstream revision spells them capitalised.
+
+The port capitalised both. The parity golden did not catch it because
+`coding/interactive/testdata/golden-reference.mjs` patched the loaded upstream
+source — `.replace('label: "  automatic"', 'label: "  Automatic"')` and the same
+for the description — to keep the already-committed fixture, so the golden
+asserted pier's wording against itself. The loader's patch hid a real difference
+in the user-visible menu rather than pinning it.
+
+The two strings now match the pin, and the loader patch is gone; the regenerated
+golden carries the lowercase form, so the fixture now comes from the reference
+unedited.
+
+Test: `TestSettingsSelectorHelpers`

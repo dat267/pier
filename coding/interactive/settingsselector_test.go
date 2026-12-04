@@ -388,6 +388,17 @@ func TestSettingsSelectorHelpers(t *testing.T) {
 	if items := singleModeThemeItems(themes, "dark"); items[0].Value != automaticThemeValue {
 		t.Fatalf("singleModeThemeItems = %+v", items)
 	}
+	// The automatic entry's label is lowercase in the reference
+	// (`settings-selector.ts:262`, `label: "  automatic"`); pier shipped
+	// "  Automatic" and the golden loader patched the upstream source to match,
+	// which hid the difference instead of pinning it (D713).
+	autoItems := singleModeThemeItems(themes, "dark")
+	if autoItems[0].Label != "  automatic" {
+		t.Fatalf("automatic theme label = %q, want %q", autoItems[0].Label, "  automatic")
+	}
+	if description := autoItems[0].Description; description != "Use separate themes for light and dark terminal appearance" {
+		t.Fatalf("automatic theme description = %q", description)
+	}
 	if _, ok := defaultProjectTrustByLabel("Always trust"); !ok {
 		t.Fatal("trust label lookup failed")
 	}

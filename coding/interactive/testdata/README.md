@@ -44,8 +44,8 @@ fixtures. This color migration deliberately does not change those behaviors:
   (original port `acd62d7`); all other methods execute from v1.4.0. Thus the
   throwing-call-renderer case keeps its name-only fallback, without adding args.
 - The settings fixture uses v1.4.0's renderer but excludes the session-share
-  destination row and retains the existing `Automatic` display casing. The
-  transformation is explicit in the loader, not a post-render golden rewrite.
+  destination row. The transformation is explicit in the loader, not a
+  post-render golden rewrite.
 - D478 omits the announcement image; the harness removes the Image component,
   leaving its surrounding spacers. D263's thinking-italic difference is still
   normalized only by its existing Go test, with its separate regression intact.
