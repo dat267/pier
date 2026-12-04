@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D700)
+# Deliberate divergences from pi (D1–D701)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13581,3 +13581,36 @@ the fix.
 decoders stay separate (D699).
 
 Test: `TestAtobDecodeRejectsTheURLSafeAlphabet`
+
+### D701
+
+**A zero reasoning count inside the details block falls through to the
+top-level count.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `api/openai-completions.ts:1494` selects the
+count with an OR chain:
+
+```js
+reasoning:
+  rawUsage.completion_tokens_details?.reasoning_tokens ||
+  rawUsage.reasoning_tokens ||
+  0,
+```
+
+`||` takes the right operand for **any** falsy value, so a `0` inside
+`completion_tokens_details` falls through to the top-level `reasoning_tokens`,
+which in turn falls through to `0`. Pier selected with a nullish test
+(`ReasoningTokens != nil`), which took the explicit `0` and reported no
+reasoning at all.
+
+This is the case v1.6.0's #12110 added the top-level fallback for: GitHub
+Copilot's Gemini and Kimi models report `completion_tokens_details.reasoning_tokens`
+as `0` and put the real count at the top of `usage`, so the port reported 0
+reasoning tokens for exactly the models the upstream fix was written for. The
+selection now follows the OR chain for the details member.
+
+The neighbouring cache-read chain keeps its nullish behaviour, because the
+reference uses `??` there: probed `{"prompt_tokens_details":{"cached_tokens":0},
+"prompt_cache_hit_tokens":30}`, which is `cacheRead: 0` in both.
+
+Test: `TestOpenAICompletionsReadsTopLevelReasoningTokens`

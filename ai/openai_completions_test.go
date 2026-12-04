@@ -420,6 +420,13 @@ func TestOpenAICompletionsReadsTopLevelReasoningTokens(t *testing.T) {
 		{"details", `{"prompt_tokens":10,"completion_tokens":20,"completion_tokens_details":{"reasoning_tokens":7}}`, 7},
 		{"top level", `{"prompt_tokens":10,"completion_tokens":20,"reasoning_tokens":5}`, 5},
 		{"details wins", `{"prompt_tokens":10,"completion_tokens":20,"reasoning_tokens":5,"completion_tokens_details":{"reasoning_tokens":7}}`, 7},
+		// Reference: pi v1.7.0 (fb0fe823), openai-completions.ts:1494 selects with
+		// `completion_tokens_details?.reasoning_tokens || rawUsage.reasoning_tokens
+		// || 0`, an OR chain, so a falsy 0 inside the details block falls through to
+		// the top-level count. This is exactly the Copilot case #12110 added the
+		// top-level fallback for: it reports 0 there and the real count at the top.
+		// D701: a nullish check took the 0 and reported no reasoning at all.
+		{"details zero falls through", `{"prompt_tokens":10,"completion_tokens":20,"reasoning_tokens":5,"completion_tokens_details":{"reasoning_tokens":0}}`, 5},
 		{"neither", `{"prompt_tokens":10,"completion_tokens":20}`, 0},
 	}
 	for _, tc := range cases {

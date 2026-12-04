@@ -514,11 +514,14 @@ func ParseChunkUsage(raw []byte, model *Model) Usage {
 	// Upstream always reports a numeric reasoning count
 	// (`completion_tokens_details?.reasoning_tokens || 0`), so an absent block
 	// still serializes "reasoning":0 in the assistant message.
+	// `a || b || 0` is an OR chain, not a nullish one: a falsy 0 inside the
+	// details block must fall through to the top-level count. That is the case
+	// #12110 added the top-level fallback for, since Copilot reports 0 there and
+	// the real count at the top (D701).
 	reasoning := int64(0)
-	switch {
-	case u.CompletionTokensDetails != nil && u.CompletionTokensDetails.ReasoningTokens != nil:
-		reasoning = jsnum.ToInt64(*u.CompletionTokensDetails.ReasoningTokens)
-	case u.ReasoningTokens != nil:
+	if details := u.CompletionTokensDetails; details != nil && details.ReasoningTokens != nil && *details.ReasoningTokens != 0 {
+		reasoning = jsnum.ToInt64(*details.ReasoningTokens)
+	} else if u.ReasoningTokens != nil {
 		reasoning = jsnum.ToInt64(*u.ReasoningTokens)
 	}
 	usage.Reasoning = &reasoning
