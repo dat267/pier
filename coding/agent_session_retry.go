@@ -160,6 +160,16 @@ func (s *AgentSession) runPostRunLoop(ctx context.Context) error {
 			return nil
 		}
 		if message == nil {
+			// A run that left no assistant message can still have queued work: an
+			// agent_end listener's follow-up. Upstream returns
+			// `this.agent.hasQueuedMessages()` here, so the loop continues
+			// instead of settling with the message queued (D774).
+			if s.Agent.HasQueuedMessages() {
+				if err := s.Agent.Continue(ctx); err != nil {
+					return err
+				}
+				continue
+			}
 			return nil
 		}
 

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D773)
+# Deliberate divergences from pi (D1–D774)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16135,3 +16135,35 @@ fails (`createWriteStream` with `flags:"wx"`). Every port consumer already rende
 The fix latches the create error into `tempErr` the way a write failure does.
 
 Test: `TestBashExecutorReportsAFailedSpillCreate`
+
+### D774
+
+**A run that left no assistant message still continues a queued message.**
+
+The reference's `_handlePostAgentRun` (`core/agent-session.ts:2063-2071`) takes two
+early exits in order:
+
+```ts
+if (this._agentRunAbortRequested) { this._finishCancelledRetry(); return false; }
+if (!message) return this.agent.hasQueuedMessages();
+```
+
+The port checked the cancellation first and then returned nil for the missing
+message:
+
+```go
+if ctx.Err() != nil { s.finishCancelledRetry(); return nil }
+if message == nil { return nil }   // dropped the queued work
+```
+
+A run can end without an assistant message — `lastAssistantMessage` is set only on
+a `MessageEnd` event for an assistant message — while an `agent_end` listener's
+follow-up, or a steer, is still queued. The reference then **continues the agent**;
+the port settled and left the message queued forever.
+
+`Agent.HasQueuedMessages` (`agent/agent.go:623`) had no production caller at all:
+it was ported for exactly this site and never wired, which is why the callers
+looked complete. The loop now continues through `Agent.Continue` when the queue is
+non-empty.
+
+Test: `TestPostRunContinuesAQueuedMessageWithoutAnAssistantReply`

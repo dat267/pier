@@ -113,3 +113,37 @@ func TestPromptWithABehaviorQueuesWhenAnotherRunStartsFirst(t *testing.T) {
 		}
 	}
 }
+
+// TestPostRunContinuesAQueuedMessageWithoutAnAssistantReply pins D774. The
+// reference's _handlePostAgentRun returns `this.agent.hasQueuedMessages()` when
+// the run left no assistant message (core/agent-session.ts:2069), so a follow-up
+// queued by an agent_end listener still runs. The port returned nil there, ending
+// the loop with the message still queued; `Agent.HasQueuedMessages` had no
+// production caller, having been ported for exactly this site.
+func TestPostRunContinuesAQueuedMessageWithoutAnAssistantReply(t *testing.T) {
+	session := newJitteredSession(t)
+	defer session.Dispose()
+
+	// A run that ended after the user message but before any assistant reply: the
+	// post-run loop sees a nil message and must still continue for the queued
+	// follow-up.
+	// One completed prompt gives the agent history to continue from, without an
+	// assistant message still pending for the post-run loop.
+	if err := session.Prompt(context.Background(), "earlier prompt", nil); err != nil {
+		t.Fatalf("Prompt: %v", err)
+	}
+	session.lastAssistantMessage = nil
+	session.Agent.FollowUp(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "queued while ending"}})
+	if !session.Agent.HasQueuedMessages() {
+		t.Fatal("precondition: the follow-up must be queued")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	err := session.runPostRunLoop(ctx)
+	cancel()
+	if err != nil {
+		t.Fatalf("runPostRunLoop: %v", err)
+	}
+	if session.Agent.HasQueuedMessages() {
+		t.Fatal("the queued follow-up survived the post-run loop; upstream continues the agent instead")
+	}
+}
