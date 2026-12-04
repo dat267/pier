@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D794)
+# Deliberate divergences from pi (D1–D795)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16838,3 +16838,44 @@ quota or billing prefix still wins over it — all three matching the pinned
 module's results exactly.
 
 Tests: `TestRetryableProviderErrorsMatchRelayedGatewayWording`
+
+### D795
+
+**A lost terminal runs the shutdown's cleanup instead of exiting on the spot, and never cuts a running shutdown short.**
+
+Interactive mode exited 129 on the first `EIO`/`EPIPE`/`ENOTCONN`/`ENOTTY` from a
+standard stream, which skips every cleanup: the aborted turn is not saved,
+extensions never see `session_shutdown`, so a subagent runner stays orphaned, and
+pending credential writes are not awaited (pi v1.8.0 `402b2134e`, #12317,
+`handleTerminalLost`).
+
+Three defects on the same path, two of them reachable in pier:
+
+| | reference | pier (before) |
+| --- | --- | --- |
+| cleanup before the terminal-lost exit | the SIGHUP cleanup | **none: exit 129 at once** |
+| terminal error during a running SIGHUP shutdown | arms a 5 s deadline, shutdown continues | **hard exit cuts it short** |
+| terminal code reaching an uncaught exception | a real crash, recorded | **silently exited 129** |
+
+`HandleTerminalError` now records the loss, and either forces an exit after a 5
+second deadline when a shutdown is already running, or runs the shutdown cleanup
+and exits 129. The deadline is closed when the shutdown finishes, so a completed
+shutdown stands the timer down rather than racing it.
+
+`UncaughtCrash` no longer special-cases a terminal code: genuine terminal errors
+go to the stream handler above, so one arriving here came from elsewhere, such as
+a write to the exited child's stdin, and is recorded as a crash.
+
+**The extension half has no target in pier.** `DisposeRuntime` is wired by no
+production caller because extension mechanics are out of scope (D41). The hook is
+now called on the terminal-lost path anyway, so the behaviour is correct the moment
+a caller wires it, and the orphaned-subagent half of the upstream bug is
+unreachable here rather than fixed.
+
+**A pre-existing test encoded the old `UncaughtCrash` behaviour** — "a dead-terminal
+error is not a crash: it takes the emergency exit path without recording". Upstream
+changed that deliberately, so the test changed with it rather than the fix bending
+to it.
+
+Tests: `TestLifecycleTerminalErrorDuringShutdownDoesNotCutItShort`,
+`TestLifecycleTerminalLostExitsAfterCleanup`, `TestLifecycleCrashPaths`

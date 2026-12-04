@@ -305,14 +305,18 @@ func TestLifecycleCrashPaths(t *testing.T) {
 		t.Fatalf("exits = %v", *exits3)
 	}
 
-	// A dead-terminal error is not a crash: it takes the emergency exit path
-	// without recording (upstream uncaughtCrash).
+	// A terminal code reaching an uncaught exception is a real crash now: the
+	// stream error handler takes genuine terminal errors, so one here came from
+	// something else, such as a write to an exited child's stdin, and it is
+	// recorded instead of vanishing silently (pi v1.8.0 402b2134e, #12317; D795).
 	dead, _, exits4, _ := newLifecycleTest(t)
 	recorded := 0
 	dead.options.RecordCrash = func(string, error) bool { recorded++; return true }
+	dead.options.WriteErr = func(string) {}
+	dead.options.CrashReportInstructions = func() string { return "hint" }
 	dead.UncaughtCrash(errorsNew("write |1: EIO"))
-	if len(*exits4) != 1 || (*exits4)[0] != 129 || recorded != 0 {
-		t.Fatalf("dead-terminal: exits = %v, recorded = %d", *exits4, recorded)
+	if len(*exits4) != 1 || (*exits4)[0] != 1 || recorded != 1 {
+		t.Fatalf("terminal-code crash: exits = %v, recorded = %d; want a recorded crash", *exits4, recorded)
 	}
 }
 
@@ -632,5 +636,56 @@ func TestExternalSIGTSTPRestoresTheTerminalThenSuspends(t *testing.T) {
 	}
 	if suspended != 1 {
 		t.Fatalf("suspend ran %d times, want once", suspended)
+	}
+}
+
+// TestLifecycleTerminalErrorDuringShutdownDoesNotCutItShort pins D795. When the
+// terminal goes away, the renderer reports EIO/EPIPE/ENOTTY. If that happens while
+// a SIGHUP shutdown is already running, the old path called the hard exit
+// immediately, so the extension cleanup that runs before touching the terminal was
+// cut short: a subagent runner could stay orphaned. A terminal error during a
+// shutdown now only arms the deadline; the shutdown keeps going
+// (pi v1.8.0 402b2134e, handleTerminalLost).
+func TestLifecycleTerminalErrorDuringShutdownDoesNotCutItShort(t *testing.T) {
+	lifecycle, _, exits, _ := newLifecycleTest(t)
+	order := []string{}
+	lifecycle.options.DisposeRuntime = func() { order = append(order, "dispose") }
+	lifecycle.options.Exit = func(code int) {
+		order = append(order, "exit")
+		*exits = append(*exits, code)
+	}
+
+	// A shutdown is in progress; the terminal error arrives mid-way.
+	lifecycle.shuttingDown.Store(true)
+	defer lifecycle.closeTerminalLostDeadline()
+	lifecycle.HandleTerminalError(fmt.Errorf("write EPIPE"))
+
+	// The hard exit must not have run; the shutdown stays responsible.
+	if len(*exits) != 0 {
+		t.Fatalf("exits = %v; a terminal error during shutdown must not force an exit", *exits)
+	}
+	if !lifecycle.TerminalLost() {
+		t.Fatal("the terminal loss was not recorded")
+	}
+}
+
+// TestLifecycleTerminalLostExitsAfterCleanup covers the same path when no
+// shutdown is running: cleanup runs, then the process exits 129.
+func TestLifecycleTerminalLostExitsAfterCleanup(t *testing.T) {
+	lifecycle, _, exits, _ := newLifecycleTest(t)
+	var disposed, killed int
+	lifecycle.options.DisposeRuntime = func() { disposed++ }
+	lifecycle.options.KillDetachedChildren = func() { killed++ }
+
+	lifecycle.HandleTerminalError(fmt.Errorf("write EPIPE"))
+
+	if len(*exits) != 1 || (*exits)[0] != 129 {
+		t.Fatalf("exits = %v; want one exit with 129", *exits)
+	}
+	if disposed != 1 {
+		t.Fatalf("disposed = %d; the runtime must be disposed, so extensions see shutdown", disposed)
+	}
+	if killed != 1 {
+		t.Fatalf("killed = %d", killed)
 	}
 }

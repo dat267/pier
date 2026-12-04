@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -121,7 +122,14 @@ type Lifecycle struct {
 	initialized       atomic.Bool
 	shuttingDown      atomic.Bool
 	shutdownRequested atomic.Bool
-	lastSigintTimeMS  atomic.Int64
+	// terminalLost records that the terminal went away, so the exit is reported as
+	// a lost terminal rather than a crash (pi v1.8.0 402b2134e).
+	terminalLost atomic.Bool
+	// terminalLostDeadline is closed once the shutdown finishes, so a pending
+	// forced exit stands down.
+	terminalLostDeadline chan struct{}
+	terminalLostOnce     sync.Once
+	lastSigintTimeMS     atomic.Int64
 	// signalCleanups is swapped atomically (registration is loop-side, the
 	// emergency path may unregister from the terminal goroutine).
 	signalCleanups  atomic.Pointer[[]func()]
@@ -156,7 +164,7 @@ func NewLifecycle(options LifecycleOptions) *Lifecycle {
 			})
 		}
 	}
-	lifecycle := &Lifecycle{options: options, now: options.Now}
+	lifecycle := &Lifecycle{options: options, now: options.Now, terminalLostDeadline: make(chan struct{})}
 	lifecycle.currentUI.Store(&lifecycleUISnapshot{renderer: options.UI})
 	return lifecycle
 }
@@ -334,6 +342,8 @@ func (l *Lifecycle) Shutdown(fromSignal bool) {
 	if l.shuttingDown.Swap(true) {
 		return
 	}
+	// Stand down any forced exit armed by a terminal error during this shutdown.
+	defer l.closeTerminalLostDeadline()
 
 	if fromSignal {
 		// Emit the extension cleanup before touching the terminal.
@@ -442,10 +452,57 @@ func (l *Lifecycle) Stop() {
 	}
 }
 
+// closeTerminalLostDeadline releases a pending forced exit. It is idempotent.
+func (l *Lifecycle) closeTerminalLostDeadline() {
+	l.terminalLostOnce.Do(func() { close(l.terminalLostDeadline) })
+}
+
+// TerminalLost reports whether the terminal went away.
+func (l *Lifecycle) TerminalLost() bool { return l.terminalLost.Load() }
+
+// HandleTerminalError handles a read or write error from the terminal
+// (EIO/EPIPE/ENOTCONN/ENOTTY), whose only cure is to stop.
+//
+// When a shutdown is already running it does not cut it short: the cleanup that
+// runs before touching the terminal must finish, or a subagent runner is left
+// orphaned. It only records the loss and arms the deadline. Otherwise it runs the
+// same cleanup a SIGHUP shutdown does and then exits 129
+// (pi v1.8.0 402b2134e handleTerminalLost).
+func (l *Lifecycle) HandleTerminalError(err error) {
+	l.terminalLost.Store(true)
+	if l.shuttingDown.Load() {
+		l.armTerminalLostDeadline()
+		return
+	}
+	l.EmergencyTerminalExit()
+}
+
+// armTerminalLostDeadline forces the exit if a shutdown handler hangs. Nobody is
+// left to press Ctrl+C once the terminal is gone (#4144).
+func (l *Lifecycle) armTerminalLostDeadline() {
+	done := l.terminalLostDeadline
+	if done == nil {
+		return
+	}
+	go func() {
+		select {
+		case <-done:
+		case <-time.After(terminalLostTimeout):
+			l.options.Exit(129)
+		}
+	}()
+}
+
+// terminalLostTimeout bounds a shutdown that hangs after the terminal is gone.
+var terminalLostTimeout = 5 * time.Second
+
 // EmergencyTerminalExit exits when the terminal is gone.
 func (l *Lifecycle) EmergencyTerminalExit() {
 	l.shuttingDown.Store(true)
 	l.UnregisterSignalHandlers()
+	if l.options.DisposeRuntime != nil {
+		l.options.DisposeRuntime()
+	}
 	if l.options.KillDetachedChildren != nil {
 		l.options.KillDetachedChildren()
 	}
@@ -454,12 +511,10 @@ func (l *Lifecycle) EmergencyTerminalExit() {
 
 // UncaughtCrash restores the terminal and exits after an uncaught exception.
 func (l *Lifecycle) UncaughtCrash(err error) {
-	// A dead terminal is not a crash: do not try to restore it or record it
-	// (upstream uncaughtCrash).
-	if isDeadTerminalError(err) {
-		l.EmergencyTerminalExit()
-		return
-	}
+	// A terminal error is not special-cased here: the stream error handler takes
+	// those, so one that reaches an uncaught exception came from somewhere else,
+	// such as a write to the stdin of an exited child process, and is a real
+	// crash worth recording (pi v1.8.0 402b2134e, #12317).
 	if l.shuttingDown.Load() {
 		l.options.Exit(1)
 		return
@@ -542,10 +597,13 @@ func (l *Lifecycle) RegisterSignalHandlers() {
 
 	if l.options.OnTerminalError != nil {
 		cleanup := l.options.OnTerminalError(func(err error) {
-			if isDeadTerminalError(err) {
-				l.EmergencyTerminalExit()
+			// Only a dead terminal is handled here; anything else is a real error and
+			// is rethrown. A loss during a running shutdown must not cut it short
+			// (pi v1.8.0 402b2134e).
+			if !isDeadTerminalError(err) {
+				panic(err)
 			}
-			panic(err)
+			l.HandleTerminalError(err)
 		})
 		l.addSignalCleanup(cleanup)
 	}
