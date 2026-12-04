@@ -545,8 +545,16 @@ func (t *ProcessTerminal) filterInputSequence(sequences []string, sequence strin
 	if pendingInput != "" {
 		sequences = append(sequences, pendingInput)
 	}
-	if !handled && sequence != "" {
-		sequences = append(sequences, sequence)
+	if !handled {
+		// `negotiation?.sequence ?? sequence`: a reassembled reply is the input, and
+		// the bare fragment is only the fallback when nothing was buffered (D775).
+		forwarded := negotiationSequence.forwarded
+		if forwarded == "" {
+			forwarded = sequence
+		}
+		if forwarded != "" {
+			sequences = append(sequences, forwarded)
+		}
 	}
 	return sequences
 }
@@ -621,6 +629,11 @@ func (t *ProcessTerminal) handleKeyboardProtocolNegotiationSequence(negotiationS
 type negotiationResult struct {
 	kind   string // "sequence" | "pending" | "none"
 	parsed *KeyboardProtocolNegotiationSequence
+	// forwarded is the reply as reassembled from the buffer and this fragment. The
+	// reference returns it alongside `parsed` (terminal.ts:349-355) and the caller
+	// forwards `negotiation?.sequence ?? sequence` (:270), so a split reply reaches
+	// the input handler whole instead of as its bare tail (D775).
+	forwarded string
 }
 
 var negotiationPending = negotiationResult{kind: "pending"}
@@ -630,7 +643,7 @@ func (t *ProcessTerminal) readKeyboardProtocolNegotiationSequence(sequence strin
 		bufferedSequence := t.keyboardProtocolNegotiationBuffer + sequence
 		if parsed := ParseKeyboardProtocolNegotiationSequence(bufferedSequence); parsed != nil {
 			t.clearKeyboardProtocolNegotiationBuffer()
-			return negotiationResult{kind: "sequence", parsed: parsed}, ""
+			return negotiationResult{kind: "sequence", parsed: parsed, forwarded: bufferedSequence}, ""
 		}
 		if isKeyboardProtocolNegotiationSequencePrefix(bufferedSequence) {
 			t.keyboardProtocolNegotiationBuffer = bufferedSequence

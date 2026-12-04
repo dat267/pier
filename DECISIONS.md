@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D774)
+# Deliberate divergences from pi (D1–D775)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16167,3 +16167,43 @@ looked complete. The loop now continues through `Agent.Continue` when the queue 
 non-empty.
 
 Test: `TestPostRunContinuesAQueuedMessageWithoutAnAssistantReply`
+
+### D775
+
+**A reassembled keyboard-protocol reply is forwarded whole, not as its bare tail.**
+
+`readKeyboardProtocolNegotiationSequence` reassembles a split escape sequence from
+the buffer. The reference returns the joined text alongside the parse
+(`core/terminal.ts:349-355`):
+
+```ts
+const bufferedSequence = this.keyboardProtocolNegotiationBuffer + sequence;
+if (negotiationSequence) {
+    this.clearKeyboardProtocolNegotiationBuffer();
+    return { parsed: negotiationSequence, sequence: bufferedSequence };
+}
+```
+
+and the caller forwards exactly that (`terminal.ts:270`):
+`this.forwardInputSequence(negotiation?.sequence ?? sequence)`.
+
+The port returned only `{kind, parsed}`, so the buffered head was dropped and the
+bare tail was dispatched as input:
+
+| buffered | fragment | reference forwards | port forwarded |
+| --- | --- | --- | --- |
+| `\u001b[?1` | `;2c` | `\u001b[?1;2c` | `;2c` |
+
+Reachable whenever a terminal reply straddles two stdin reads, which a 150 ms
+`keyboardProtocolResponseFragmentTimeoutMS` exists to handle — the port kept the
+buffer but then discarded what it had buffered. A `;2c` fragment reaching the input
+handler types stray characters into the prompt.
+
+Only this arm was wrong. The other two are already correct and are pinned in the
+same test: a handled kitty reply is consumed, and a head that does not join into a
+reply is flushed as its own sequence before the fragment, which is what
+`flushKeyboardProtocolNegotiationBufferAsInput` then `:270` do. I first "fixed" both
+and reverted them after driving the compiled method with a fake receiver showed the
+port already matched.
+
+Test: `TestFilterInputSequenceForwardsAReassembledSplit`

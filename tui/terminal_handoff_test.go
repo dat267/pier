@@ -68,3 +68,35 @@ func TestStdinHandoffBetweenTerminalsDeliversToTheStartedOne(t *testing.T) {
 		outR.Close()
 	}
 }
+
+// TestFilterInputSequenceForwardsAReassembledSplit pins D775. When a fragment
+// completes a buffered keyboard-protocol reply, core/terminal.ts:349-355 returns
+// `{ parsed, sequence: bufferedSequence }` — the whole reassembled reply — and the
+// caller forwards `negotiation?.sequence ?? sequence` (terminal.ts:270). The port
+// returned only the parsed value, so the buffered head was dropped and the bare tail
+// was dispatched as input: a split `\u001b[?1` + `;2c` delivered `;2c`.
+func TestFilterInputSequenceForwardsAReassembledSplit(t *testing.T) {
+	// No query is outstanding, so handleKeyboardProtocolNegotiationSequence declines
+	// the reply and the reassembled text is forwarded as input.
+	reply := &ProcessTerminal{keyboardProtocolNegotiationBuffer: "\x1b[?1"}
+	got := reply.filterInputSequence(nil, ";2c")
+	if len(got) != 1 || got[0] != "\x1b[?1;2c" {
+		t.Fatalf("split negotiation reply dispatched %q, want the reassembled %q", got, "\x1b[?1;2c")
+	}
+
+	// A kitty-flags reply is consumed, so nothing is forwarded and the buffer clears.
+	consumed := &ProcessTerminal{keyboardProtocolNegotiationBuffer: "\x1b[?7"}
+	if got := consumed.filterInputSequence(nil, "u"); len(got) != 0 {
+		t.Fatalf("a handled kitty reply dispatched %q", got)
+	}
+	if consumed.keyboardProtocolNegotiationBuffer != "" {
+		t.Fatalf("buffer = %q, want it cleared", consumed.keyboardProtocolNegotiationBuffer)
+	}
+
+	// A head that does not join into a reply is flushed as its own input, then the
+	// fragment is forwarded separately (terminal.ts:361, then :270 with no sequence).
+	split := &ProcessTerminal{keyboardProtocolNegotiationBuffer: "\x1b["}
+	if got := split.filterInputSequence(nil, "A"); len(got) != 2 || got[0] != "\x1b[" || got[1] != "A" {
+		t.Fatalf("flushed head dispatched %q, want the head then the fragment", got)
+	}
+}
