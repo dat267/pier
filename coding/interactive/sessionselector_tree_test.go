@@ -112,3 +112,35 @@ func BenchmarkBuildSessionTreeAllSessions(b *testing.B) {
 		})
 	}
 }
+
+// TestBuildSessionTreeTerminatesOnAChainIntoACycle covers the cycle cut in
+// buildSessionTree: the walk that promotes a cycle member to a root stopped
+// only when the parent chain reached the promoted node itself, so a chain
+// hanging off a two-node cycle never terminated and the session picker hung the
+// UI thread. The walk now stops at the first node it has already cut (D801).
+func TestBuildSessionTreeTerminatesOnAChainIntoACycle(t *testing.T) {
+	now := time.Now()
+	sessions := []coding.SessionInfo{
+		{Path: "/x", ParentSessionPath: "/a", Modified: now},
+		{Path: "/a", ParentSessionPath: "/b", Modified: now.Add(time.Minute)},
+		{Path: "/b", ParentSessionPath: "/a", Modified: now.Add(2 * time.Minute)},
+	}
+	done := make(chan []*sessionTreeNode, 1)
+	go func() {
+		done <- buildSessionTree(sessions, func(path string) string { return path })
+	}()
+	select {
+	case roots := <-done:
+		seen := map[string]bool{}
+		for _, node := range flattenSessionTree(roots) {
+			seen[node.Session.Path] = true
+		}
+		for _, session := range sessions {
+			if !seen[session.Path] {
+				t.Errorf("session %s is missing from the flattened tree (roots=%d)", session.Path, len(roots))
+			}
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("buildSessionTree did not terminate on a chain into a parent cycle")
+	}
+}

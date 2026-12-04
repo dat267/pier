@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D800)
+# Deliberate divergences from pi (D1–D801)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17036,3 +17036,34 @@ slice, so a getter that returned a fresh list per call would need the cache inva
 on every read; the seam is documented as the current model list, and no caller varies it.
 
 Test: `TestCreateProviderMergesModelsOncePerPublish`
+
+### D801
+
+**A session tree with a chain hanging off a parent cycle is still walked in finite time.**
+
+The reference has no cycle handling: `buildSessionTree` (`session-selector.ts:196-240`)
+pushes a child under any parent it finds, so a session file whose `parentSessionPath`
+points at itself or at a two-node loop makes both of them unreachable from any root,
+and the picker silently drops them. The port added a repair (D567) that marks the tree
+proper by reachability from the roots and promotes every unmarked cycle member to a
+root, cutting each edge into it so the promoted node is not its own descendant.
+
+That cut walked the parent chain until it arrived back at the promoted node. A chain
+hanging off the loop never arrives: with `/x -> /a`, `/a -> /b`, `/b -> /a`, the walk
+from `/x` visits `/a`, `/b`, `/a`, `/b`, … forever. `buildSessionTree` runs on the
+loader-progress path and on every filter change, on the UI thread, so the session
+picker hung instead of showing the list.
+
+The walk now stops at the first ancestor it has already cut:
+
+```go
+cut := map[*sessionTreeNode]bool{node: true}
+for parent := parentOf[node]; parent != nil && !cut[parent]; parent = parentOf[parent] {
+```
+
+Verified on six shapes with no session dropped and acyclic chains intact: a three-node
+cycle, a chain into a two-node cycle, a chain into a three-node cycle, two disjoint
+cycles, a self-parent, and a plain chain (`/r -> /s -> /t` still renders at depths
+0/1/2).
+
+Test: `TestBuildSessionTreeTerminatesOnAChainIntoACycle`

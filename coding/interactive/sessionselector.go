@@ -450,9 +450,15 @@ func buildSessionTree(sessions []coding.SessionInfo, pathKey func(string) string
 			if reachable[node] {
 				continue
 			}
-			// A cycle member becomes a root, and every cycle edge into it is cut,
-			// or the promoted node would still be its own descendant.
-			for parent := parentOf[node]; parent != nil; {
+			// A cycle member becomes a root, and every edge into it is cut, or the
+			// promoted node would still be its own descendant. The walk stops at
+			// the first ancestor already cut rather than waiting to come back to
+			// node: a chain hanging off a cycle (/x -> /a -> /b -> /a) never
+			// reaches node at all, and the walk used to spin forever, hanging the
+			// picker on the UI thread (D801).
+			cut := map[*sessionTreeNode]bool{node: true}
+			for parent := parentOf[node]; parent != nil && !cut[parent]; parent = parentOf[parent] {
+				cut[parent] = true
 				kept := parent.Children[:0]
 				for _, child := range parent.Children {
 					if child != node {
@@ -460,10 +466,6 @@ func buildSessionTree(sessions []coding.SessionInfo, pathKey func(string) string
 					}
 				}
 				parent.Children = kept
-				parent = parentOf[parent]
-				if parent == node {
-					break
-				}
 			}
 			reachable[node] = true
 			for _, child := range node.Children {
