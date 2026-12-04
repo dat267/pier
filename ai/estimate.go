@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"encoding/json"
 	"math"
 
 	"github.com/dat267/pier/internal/jsnum"
@@ -38,12 +39,58 @@ func CalculateContextTokens(usage Usage) int {
 	return jsnum.ToInt(total)
 }
 
+// safeJSONStringify is the reference's safeJsonStringify. `JSON.stringify`
+// returns undefined for a value it cannot represent (and the reference's
+// `?? "undefined"` turns that into the word), so a nil here is spelled the same
+// way rather than marshalling to "null": the two differ in length, and this
+// feeds a character count.
 func safeJSONStringify(v any) string {
+	// A nil json.RawMessage inside an `any` is not interface-nil, and marshals
+	// to "null"; a JSON null and a missing member are the same Go value here,
+	// so both spell the reference's `JSON.stringify(undefined) ?? "undefined"`.
+	if v == nil {
+		return "undefined"
+	}
+	if raw, ok := v.(json.RawMessage); ok && len(raw) == 0 {
+		return "undefined"
+	}
 	enc, err := MarshalJSON(v)
 	if err != nil {
 		return "[unserializable]"
 	}
 	return string(enc)
+}
+
+// opaqueToolCallWeight reads the `name` and `arguments` members an unknown
+// block carries, which the reference reads off the block object directly. An
+// absent member stays nil so safeJSONStringify reports it the way `JSON.
+// stringify(undefined)` does.
+func opaqueToolCallWeight(block Content) (name string, arguments any) {
+	var opaque OpaqueContent
+	switch b := block.(type) {
+	case OpaqueContent:
+		opaque = b
+	case *OpaqueContent:
+		if b == nil {
+			return "", nil
+		}
+		opaque = *b
+	default:
+		return "", nil
+	}
+	var members map[string]json.RawMessage
+	if json.Unmarshal(opaque.Raw, &members) != nil {
+		return "", nil
+	}
+	if raw, ok := members["name"]; ok {
+		if json.Unmarshal(raw, &name) != nil {
+			name = ""
+		}
+	}
+	if raw, ok := members["arguments"]; ok {
+		return name, json.RawMessage(raw)
+	}
+	return name, nil
 }
 
 // EstimateTextTokens of a text.
@@ -101,6 +148,13 @@ func EstimateMessageTokens(message Message) int {
 				chars += JSLength(b.Thinking)
 			case ToolCall:
 				chars += JSLength(b.Name) + JSLength(safeJSONStringify(b.Arguments))
+			default:
+				// The reference's last arm is a bare `else`, so any block that is
+				// neither text nor thinking is weighed as a tool call, an unknown
+				// type included (D730). OpaqueContent keeps the block's own bytes,
+				// so read the two members from there.
+				name, arguments := opaqueToolCallWeight(block)
+				chars += JSLength(name) + JSLength(safeJSONStringify(arguments))
 			}
 		}
 		return ceilDiv(chars, charsPerToken)

@@ -111,3 +111,61 @@ func TestStaleUsageAfterACustomMessageRecomputesTheWholeEstimate(t *testing.T) {
 		t.Fatalf("Tokens = %d, want the full estimate %d", got.Tokens, want)
 	}
 }
+
+// D730: an assistant content block whose type this version does not know keeps
+// contributing its weight to the estimate, as the reference's final `else`
+// branch does (it reads `name` and `arguments` off any block that is neither
+// text nor thinking).
+//
+// Reference: pi v1.7.0 (fb0fe823), packages/ai/src/utils/estimate.ts:60-68.
+// `estimateMessageTokens` walks every block and its last arm is
+// `chars += block.name.length + safeJsonStringify(block.arguments).length`, so
+// an unknown block is counted like a tool call rather than skipped. The port's
+// `switch` had cases only for TextContent, ThinkingContent and ToolCall, so an
+// OpaqueContent (D554) added zero and a transcript holding one was estimated
+// short.
+//
+// Test: TestEstimateMessageTokensCountsAnUnknownAssistantBlock
+func TestEstimateMessageTokensCountsAnUnknownAssistantBlock(t *testing.T) {
+	message, err := UnmarshalMessage(json.RawMessage(`{"role":"assistant","provider":"p","api":"x","model":"m","content":[{"type":"futureBlock","name":"abc","arguments":{"a":1}},{"type":"text","text":"hello"}],"stopReason":"stop","timestamp":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assistant, ok := message.(*AssistantMessage)
+	if !ok {
+		t.Fatalf("message = %T, want *AssistantMessage", message)
+	}
+	if _, ok := assistant.Content[0].(OpaqueContent); !ok {
+		t.Fatalf("first block = %T, want OpaqueContent", assistant.Content[0])
+	}
+	// name "abc" (3) + {"a":1} (7) + "hello" (5) = 15 chars; ceil(15/3.5) = 5.
+	if got := EstimateMessageTokens(assistant); got != 5 {
+		t.Fatalf("EstimateMessageTokens = %d, want 5", got)
+	}
+}
+
+// D730, the toolCall half: a call whose `arguments` member is absent from the
+// stored line weighs the word "undefined", not "null". The reference reads the
+// member as `undefined` and `safeJsonStringify` returns
+// `JSON.stringify(value) ?? "undefined"`, which are six characters apart, so a
+// missing and an explicit null `arguments` estimate differently.
+func TestEstimateMessageTokensDistinguishesAnAbsentArgumentsMember(t *testing.T) {
+	decode := func(raw string) *AssistantMessage {
+		t.Helper()
+		message, err := UnmarshalMessage(json.RawMessage(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return message.(*AssistantMessage)
+	}
+	// "read" (4) + "undefined" (9) = 13 chars; ceil(13/3.5) = 4.
+	absent := decode(`{"role":"assistant","provider":"p","api":"x","model":"m","content":[{"type":"toolCall","id":"c","name":"read"}],"stopReason":"stop","timestamp":1}`)
+	if got := EstimateMessageTokens(absent); got != 4 {
+		t.Fatalf("absent arguments = %d, want 4", got)
+	}
+	// "read" (4) + "null" (4) = 8 chars; ceil(8/3.5) = 3.
+	present := decode(`{"role":"assistant","provider":"p","api":"x","model":"m","content":[{"type":"toolCall","id":"c","name":"read","arguments":null}],"stopReason":"stop","timestamp":1}`)
+	if got := EstimateMessageTokens(present); got != 3 {
+		t.Fatalf("null arguments = %d, want 3", got)
+	}
+}

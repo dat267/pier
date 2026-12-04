@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D729)
+# Deliberate divergences from pi (D1–D730)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14528,3 +14528,41 @@ had to be made symmetric before the difference was visible. That asymmetry was
 its own defect, in the test harness rather than in production.
 
 Tests: `TestTransformImageDowngradeMatchesReference`
+
+### D730
+
+**A context estimate weighs a block type it does not know, and tells a missing
+tool argument from a null one.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/ai/src/utils/estimate.ts:60-68` and
+`:22-28`. `estimateMessageTokens` walks an assistant message's blocks with
+`if (block.type === "text") … else if (block.type === "thinking") … else
+chars += block.name.length + safeJsonStringify(block.arguments).length`. The
+last arm is a bare `else`, so **any** block that is neither text nor thinking is
+weighed as a tool call. `safeJsonStringify` is `JSON.stringify(value) ??
+"undefined"`, so a member that is absent (JavaScript `undefined`) contributes
+the nine characters of `"undefined"` while an explicit `null` contributes the
+four of `"null"`.
+
+Two divergences came from the port's typed `switch`:
+
+- It had cases only for `TextContent`, `ThinkingContent` and `ToolCall`, so an
+  `OpaqueContent` (D554) fell through and added **zero**. An assistant message
+  holding `{"type":"futureBlock","name":"abc","arguments":{"a":1}}` plus
+  `{"type":"text","text":"hello"}` estimated 2 tokens where the reference
+  estimates 5 (3 + 7 + 5 chars, `ceil(15/3.5)`).
+- `safeJSONStringify` marshalled a nil argument to `"null"`. A `ToolCall` whose
+  stored line omits `arguments` decoded to a nil `json.RawMessage`, which then
+  weighed 4 characters instead of 9: 3 tokens where the reference gives 4.
+
+The estimate feeds `ClampMaxTokensToContext`, so an under-count hands the model
+more output room than the window allows, and compaction triggers late.
+
+The last arm is now a `default` that reads `name` and `arguments` out of an
+opaque block's own bytes, and `safeJSONStringify` spells a nil (or a nil
+`json.RawMessage`) as `"undefined"`. The reference **throws** a `TypeError` on an
+unknown block with no `name`; pier counts it as an empty name and no arguments,
+because crashing a context estimate is not a behaviour worth reproducing.
+
+Tests: `TestEstimateMessageTokensCountsAnUnknownAssistantBlock`,
+`TestEstimateMessageTokensDistinguishesAnAbsentArgumentsMember`
