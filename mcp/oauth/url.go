@@ -1,6 +1,7 @@
 package oauth
 
 import (
+	"errors"
 	"net/url"
 	"slices"
 	"strings"
@@ -12,7 +13,17 @@ import (
 // header or a discovery document member) the way the reference's `new URL`
 // does before reading its components.
 func parseWHATWGURL(value string) (*url.URL, error) {
-	parsed, err := url.Parse(whatwgurl.StripWhitespace(value))
+	value = whatwgurl.StripWhitespace(value)
+	// WHATWG decodes a percent-escaped host before validating it, so
+	// `http://loc%61lhost/` is `http://localhost/`; Go's url.Parse refuses any
+	// escape in the authority. Same fix D707 applied to parseMcpHTTPURL, now on
+	// the shared entry point so every component reader sees the decoded host
+	// (D767).
+	decoded, ok := whatwgurl.DecodeHostEscapes(value)
+	if !ok {
+		return nil, errors.New("invalid URL host escape")
+	}
+	parsed, err := url.Parse(decoded)
 	if err != nil {
 		return nil, err
 	}

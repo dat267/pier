@@ -123,7 +123,11 @@ type TokenRequestOptions struct {
 }
 
 func loopback(hostname string) bool {
-	hostname = strings.ToLower(strings.Trim(hostname, "[]"))
+	// `url.hostname` is already canonicalized, so every spelling WHATWG resolves
+	// to a loopback address must compare equal here too. This is the same rule
+	// D707 applied to isLoopbackRedirectUri; flow.ts's own loopback() compares the
+	// parser's output, and only this port did the comparison on a raw spelling.
+	hostname = strings.ToLower(whatwgurl.CanonicalizeHost(strings.Trim(hostname, "[]")))
 	return hostname == "localhost" || hostname == "127.0.0.1" || hostname == "::1"
 }
 

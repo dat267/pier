@@ -81,13 +81,27 @@ func TestWithScopeOmitsEmptyScope(t *testing.T) {
 }
 
 func TestSecureEndpointLoopbackIsCaseInsensitive(t *testing.T) {
-	for _, value := range []string{"http://localhost:8080/x", "http://LOCALHOST/x", "http://127.0.0.1/x", "http://[::1]/x"} {
+	// D767: `url.hostname` is canonicalized, so every spelling WHATWG resolves to
+	// a loopback address is admitted, exactly as D707 required for
+	// isLoopbackRedirectUri (packages/mcp/src/config.ts:230-234).
+	for _, value := range []string{
+		"http://localhost:8080/x", "http://LOCALHOST/x", "http://127.0.0.1/x", "http://[::1]/x",
+		"http://127.1/x", "http://2130706433/x", "http://0x7f.0.0.1/x", "http://0177.0.0.1/x",
+		"http://127.0.0.01/x", "http://[0:0:0:0:0:0:0:1]/x", "http://loc%61lhost/x",
+	} {
 		if _, err := secureEndpoint(value); err != nil {
 			t.Errorf("secureEndpoint(%q) = %v, want allowed", value, err)
 		}
 	}
-	if _, err := secureEndpoint("http://example.com/x"); err == nil {
-		t.Error("secureEndpoint(http://example.com) accepted a non-loopback HTTP URL")
+	// Near-misses that must stay refused (the D707 list).
+	for _, value := range []string{
+		"http://example.com/x", "http://127.0.0.2/x", "http://2130706434/x", "http://0x7f.0.0.2/x",
+		"http://[::2]/x", "http://[0:0:0:0:0:0:0:2]/x", "http://sub.localhost/x", "http://localhost./x",
+		"http://localhost.example.com/x", "http://4294967296/x",
+	} {
+		if _, err := secureEndpoint(value); err == nil {
+			t.Errorf("secureEndpoint(%q) accepted a non-loopback HTTP URL", value)
+		}
 	}
 }
 
@@ -193,6 +207,18 @@ func TestDeriveApplicationTypeFollowsSEP837(t *testing.T) {
 		{[]string{"http://localhost:1234/cb"}, "native"},
 		{[]string{"http://[::1]/cb"}, "native"},
 		{[]string{"http:\\\\localhost/cb"}, "native"},
+		// D767: the parser canonicalizes these to 127.0.0.1 / [::1] before the
+		// loopback comparison, so they are native, not web.
+		{[]string{"http://127.1:8080/cb"}, "native"},
+		{[]string{"http://2130706433:8080/cb"}, "native"},
+		{[]string{"http://0x7f.0.0.1:8080/cb"}, "native"},
+		{[]string{"http://0177.0.0.1:8080/cb"}, "native"},
+		{[]string{"http://127.0.0.01:8080/cb"}, "native"},
+		{[]string{"http://[0:0:0:0:0:0:0:1]:8080/cb"}, "native"},
+		{[]string{"http://loc%61lhost:8080/cb"}, "native"},
+		// Still web: a non-loopback address however it is spelled.
+		{[]string{"http://127.0.0.2:8080/cb"}, "web"},
+		{[]string{"http://2130706434:8080/cb"}, "web"},
 		{[]string{"com.example.app:/cb"}, "native"},
 		{[]string{"https://a.example/cb"}, "web"},
 		{[]string{"https://a.example/cb", "http://127.0.0.1/cb"}, "native"},

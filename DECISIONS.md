@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D766)
+# Deliberate divergences from pi (D1–D767)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15865,3 +15865,49 @@ port table was aligned.
 Tests: `TestDefaultPortCoversEverySpecialScheme`,
 `TestOriginDropsASpecialSchemesDefaultPort`,
 `TestWwwAuthenticateDropsASpecialSchemesDefaultPort`
+
+### D767
+
+**The MCP OAuth loopback check compares the canonicalized host, as D707 already required elsewhere.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `oauth/flow.ts:116-118`:
+
+```ts
+function loopback(hostname: string): boolean {
+	return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1";
+}
+```
+
+Every caller passes `url.hostname`, which the WHATWG parser has already
+canonicalized, so the comparison is against a resolved address:
+
+| typed | `new URL(...).hostname` |
+| --- | --- |
+| `127.1`, `2130706433`, `0x7f.0.0.1`, `0177.0.0.1`, `127.0.0.01` | `127.0.0.1` |
+| `[0:0:0:0:0:0:0:1]` | `[::1]` |
+| `loc%61lhost`, `%6cocalhost` | `localhost` |
+
+D707 fixed exactly this for `isLoopbackRedirectUri` in `coding/mcpservers.go` and
+introduced `whatwgurl.CanonicalizeHost` for it, but `mcp/oauth/flow.go` kept
+comparing Go's raw `Hostname()`. Two behaviours were wrong for six spellings:
+
+- `deriveApplicationType` returned `web` where the reference sends `native`. A
+  server that requires `application_type: native` for a loopback redirect then
+  rejects the registration, so the login cannot start.
+- `secureEndpoint` refused the URL as non-HTTPS with
+  `Refusing to send OAuth credentials to non-HTTPS endpoint`, where the reference
+  allows a loopback endpoint over plain HTTP.
+
+`loopback` now runs `whatwgurl.CanonicalizeHost` before the list comparison,
+so it accepts exactly the hosts the list already admitted — no new host class.
+The near-misses stay refused: `127.0.0.2`, `2130706434`, `0x7f.0.0.2`, `[::2]`,
+`[0:0:0:0:0:0:0:2]`, `sub.localhost`, `localhost.`, `localhost.example.com`,
+`4294967296`.
+
+`parseWHATWGURL` also now decodes percent-escaped host characters, the same
+`whatwgurl.DecodeHostEscapes` step `parseMcpHTTPURL` took in D707. Without it an
+escaped loopback spelling was unparsable here and `deriveApplicationType`
+skipped the URI rather than resolving it.
+
+Tests: `TestSecureEndpointLoopbackIsCaseInsensitive`,
+`TestDeriveApplicationTypeFollowsSEP837`
