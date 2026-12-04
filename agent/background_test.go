@@ -881,3 +881,39 @@ func TestBackgroundOutputClaimedForTheCallsLife(t *testing.T) {
 		t.Fatalf("release calls = %d, want 1", released)
 	}
 }
+
+// TestParseCompletionNoticeRoundTripsEveryToolName pins D772. The notice header
+// wraps the tool name in parentheses and completionNoticePattern reads it with
+// `\(([^()\n]+)\)`, so a name containing a paren or a newline cannot be read back.
+// The consequence is not cosmetic: coding/interactive's
+// closeBackgroundFrameFromNotice returns early when the parse fails, so the frame
+// stays mounted forever after the call has finished. MCP servers name their own
+// tools and nothing validates the characters, so such a name is reachable.
+func TestParseCompletionNoticeRoundTripsEveryToolName(t *testing.T) {
+	for _, name := range []string{
+		"bash", "github_search", "a b", "中文", "my(tool)", "a(b)c", "inject) (finished",
+		"tool\nsecond line", "tool\r\nx", "tool) finished",
+	} {
+		handle := ToolCallHandle{ID: "bg-1a2b3c", ToolName: name, OutputPath: "/tmp/o.log"}
+		for _, result := range []AgentToolResult{{}, {IsError: true}} {
+			notice := CompletionNotice(handle, result)
+			title, _, ok := ParseCompletionNotice(messageText(notice))
+			if !ok {
+				t.Fatalf("tool name %q: the notice did not parse back: %q", name, messageText(notice))
+			}
+			if !strings.HasPrefix(title, "bg-1a2b3c (") {
+				t.Fatalf("tool name %q: title = %q, want it to start with the handle", name, title)
+			}
+			// The status must stay readable, because the frame-closing reader cuts
+			// the title at ") " to find it.
+			_, status, cut := strings.Cut(title, ") ")
+			if !cut || !(strings.HasPrefix(status, "finished") || strings.HasPrefix(status, "failed")) {
+				t.Fatalf("tool name %q: title = %q has no readable status", name, title)
+			}
+		}
+		started := StartedNotice(handle)
+		if _, _, ok := ParseCompletionNotice(messageText(started)); !ok {
+			t.Fatalf("tool name %q: the started notice did not parse back", name)
+		}
+	}
+}

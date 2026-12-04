@@ -230,7 +230,7 @@ func CompletionNotice(handle ToolCallHandle, result AgentToolResult) ai.Message 
 		took = " in " + formatBackgroundDuration(time.Since(handle.StartedAt))
 	}
 	text := fmt.Sprintf("Background call %s (%s) %s%s.%s\n\n%s",
-		handle.ID, handle.ToolName, status, took, where, clipBackgroundBody(body))
+		handle.ID, noticeToolName(handle.ToolName), status, took, where, clipBackgroundBody(body))
 	return &ai.UserMessage{Content: ai.StringOrBlocks{Text: text}}
 }
 
@@ -249,7 +249,7 @@ func StartedNotice(handle ToolCallHandle) ai.Message {
 		took = " after " + formatBackgroundDuration(time.Since(handle.StartedAt))
 	}
 	text := fmt.Sprintf("Background call %s (%s) started%s.%s\n\nContinue with other work; "+
-		"you will be told again when it finishes.", handle.ID, handle.ToolName, took, where)
+		"you will be told again when it finishes.", handle.ID, noticeToolName(handle.ToolName), took, where)
 	return &ai.UserMessage{Content: ai.StringOrBlocks{Text: text}}
 }
 
@@ -281,6 +281,26 @@ func ParseCompletionNotice(text string) (title string, body string, ok bool) {
 		body = where + "\n\n" + body
 	}
 	return title, body, true
+}
+
+// noticeToolName makes a tool name readable by completionNoticePattern, whose
+// header form is `Background call <id> (<tool>) <status>`. The name is wrapped in
+// parentheses and the pattern reads it with `[^()\n]+`, so a name carrying a
+// paren or a newline could not be read back — and a notice that fails to parse
+// leaves its background frame mounted forever (D772). MCP servers name their own
+// tools, so the characters must be neutralized rather than assumed absent. The
+// substitution is display-only: the handle keeps the real name.
+func noticeToolName(name string) string {
+	if !strings.ContainsAny(name, "()\n\r") {
+		return name
+	}
+	return strings.Map(func(r rune) rune {
+		switch r {
+		case '(', ')', '\n', '\r':
+			return '-'
+		}
+		return r
+	}, name)
 }
 
 // backgroundNoticeBodyLimit is pi's model-facing output limit

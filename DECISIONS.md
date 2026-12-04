@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D771)
+# Deliberate divergences from pi (D1–D772)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16066,3 +16066,34 @@ worth pinning: the mapping is the port's contract with a malformed or proxied
 stream, and `??` versus `omitempty` is the same class D701/D702/D754/D769 record.
 
 Test: `TestAnthropicInputTransformationDetailsKeepsAnEmptyString`
+
+### D772
+
+**A completion notice neutralizes parentheses and newlines in the tool name, so it can be parsed back.**
+
+The background-call notice is pier-local: upstream has no backgrounded-tool feature
+(pass 150 records that), so this row cites pier's own writer and reader rather than
+a pin.
+
+`CompletionNotice` writes `Background call <id> (<tool>) <status>…`, and
+`completionNoticePattern` reads the name back with `\(([^()\n]+)\)`. A tool name
+containing `(`, `)` or a newline therefore produced a header its own parser rejects:
+
+| tool name | notice parses back |
+| --- | --- |
+| `bash`, `github_search`, `a b`, `中文` | yes |
+| `my(tool)`, `inject) (finished`, `tool\nx` | **no** |
+
+The consequence is not the wrong title. `coding/interactive`'s
+`closeBackgroundFrameFromNotice` returns early when `ParseCompletionNotice` fails,
+so the background frame for that call **stays mounted after the call has finished**
+— the UI keeps showing a running call that is long done.
+
+Reachable: MCP servers name their own tools, and nothing validates the characters
+in a server-supplied tool name, so `my(tool)` can arrive from a server or an
+extension. The writer now maps `(`, `)`, `\n` and `\r` to `-` through
+`noticeToolName`; the substitution is display-only and the handle keeps the real
+name. Paths are unaffected — a `)` in the output path already round-trips, because
+the pattern's trailing `The full output is in [^\n]*\.` group accepts it.
+
+Test: `TestParseCompletionNoticeRoundTripsEveryToolName`
