@@ -658,3 +658,69 @@ func TestBedrockARNRegionFollowsTheReferencePattern(t *testing.T) {
 		t.Errorf("region = %q, want the configured region when the ARN region is invalid", region)
 	}
 }
+
+// AWS_CONFIG_FILE redirects only the shared config file; the credentials file
+// keeps its own default (Smithy getConfigFilepath/getCredentialsFilepath resolve
+// the two independently). The port treated AWS_CONFIG_FILE as replacing the whole
+// search path, so credentials from ~/.aws/credentials were never read (D719).
+func TestAWSConfigFileRedirectKeepsTheCredentialsFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	configDir := t.TempDir()
+	configPath := filepath.Join(configDir, "myconfig")
+	credentialsPath := filepath.Join(home, ".aws", "credentials")
+	if err := os.MkdirAll(filepath.Dir(credentialsPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configPath, []byte("[profile p]\nregion = eu-west-1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(credentialsPath, []byte("[p]\naws_access_key_id = CREDKEY\naws_secret_access_key = CREDSECRET\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := ProviderEnv{"AWS_CONFIG_FILE": configPath}
+
+	credentials, ok := ResolveAWSProfileCredentials("p", env)
+	if !ok || credentials.AccessKeyID != "CREDKEY" || credentials.SecretAccessKey != "CREDSECRET" {
+		t.Fatalf("credentials = %+v ok=%v; want the ~/.aws/credentials values", credentials, ok)
+	}
+	if region := ResolveAWSProfileRegion("p", env); region != "eu-west-1" {
+		t.Fatalf("region = %q; want eu-west-1 from AWS_CONFIG_FILE", region)
+	}
+
+	// AWS_SHARED_CREDENTIALS_FILE still redirects the credentials file.
+	otherDir := t.TempDir()
+	otherPath := filepath.Join(otherDir, "creds")
+	if err := os.WriteFile(otherPath, []byte("[p]\naws_access_key_id = OTHER\naws_secret_access_key = OTHERSECRET\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env["AWS_SHARED_CREDENTIALS_FILE"] = otherPath
+	credentials, ok = ResolveAWSProfileCredentials("p", env)
+	if !ok || credentials.AccessKeyID != "OTHER" {
+		t.Fatalf("credentials with AWS_SHARED_CREDENTIALS_FILE = %+v ok=%v; want OTHER", credentials, ok)
+	}
+}
+
+// AWS_SHARED_CREDENTIALS_FILE likewise redirects only the credentials file: the
+// shared config file is still read, so a profile whose keys live there resolves
+// (Smithy loadSharedConfigFiles loads both files every time) (D719).
+func TestAWSCredentialsFileRedirectKeepsTheConfigFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	configPath := filepath.Join(home, ".aws", "config")
+	if err := os.MkdirAll(filepath.Dir(configPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(configPath, []byte("[profile p]\naws_access_key_id = FROMCONFIG\naws_secret_access_key = FROMSECRET\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	otherPath := filepath.Join(t.TempDir(), "creds")
+	if err := os.WriteFile(otherPath, []byte("[q]\naws_access_key_id = Q\naws_secret_access_key = QS\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := ProviderEnv{"AWS_SHARED_CREDENTIALS_FILE": otherPath}
+	credentials, ok := ResolveAWSProfileCredentials("p", env)
+	if !ok || credentials.AccessKeyID != "FROMCONFIG" {
+		t.Fatalf("credentials = %+v ok=%v; want the ~/.aws/config values", credentials, ok)
+	}
+}

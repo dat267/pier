@@ -362,22 +362,33 @@ func ResolveAWSProfileCredentials(profile string, env ProviderEnv) (AWSCredentia
 	return AWSCredentials{}, false
 }
 
+// awsConfigPaths lists the files to search for a profile's credentials, in
+// precedence order. The two path variables are independent, exactly as Smithy's
+// getCredentialsFilepath and getConfigFilepath resolve them, and
+// loadSharedConfigFiles always reads both files, so setting one variable must
+// not drop the other file (D719).
 func awsConfigPaths(env ProviderEnv) []string {
-	if shared := GetProviderEnvValueOr("AWS_SHARED_CREDENTIALS_FILE", env); shared != "" {
-		return []string{shared}
-	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return nil
+		// Without a home directory only an explicit path can name a file.
+		var explicit []string
+		if shared := GetProviderEnvValueOr("AWS_SHARED_CREDENTIALS_FILE", env); shared != "" {
+			explicit = append(explicit, shared)
+		}
+		if config := GetProviderEnvValueOr("AWS_CONFIG_FILE", env); config != "" {
+			explicit = append(explicit, config)
+		}
+		return explicit
 	}
-	dir := GetProviderEnvValueOr("AWS_CONFIG_FILE", env)
-	if dir != "" {
-		return []string{dir, filepath.Join(home, ".aws", "credentials")}
+	credentials := GetProviderEnvValueOr("AWS_SHARED_CREDENTIALS_FILE", env)
+	if credentials == "" {
+		credentials = filepath.Join(home, ".aws", "credentials")
 	}
-	return []string{
-		filepath.Join(home, ".aws", "credentials"),
-		filepath.Join(home, ".aws", "config"),
+	config := GetProviderEnvValueOr("AWS_CONFIG_FILE", env)
+	if config == "" {
+		config = filepath.Join(home, ".aws", "config")
 	}
+	return []string{credentials, config}
 }
 
 // readAWSProfileFile reads one INI file for a profile's credentials. The config

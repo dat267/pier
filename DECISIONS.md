@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D718)
+# Deliberate divergences from pi (D1–D719)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14207,3 +14207,28 @@ malformed event, and a BOM-wrapped one made pier drop a well-formed one, ending 
 stream with a spurious error. The payload now runs through `ai.JSTrim`.
 
 Test: `TestProxyTrimsLikeJSTrim`
+
+### D719
+
+**`AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` redirect only their own file.**
+
+Reference: pi v1.7.0 (`fb0fe823`) delegates the shared-config chain to the AWS SDK.
+`@smithy/core` resolves the two paths independently —
+`getCredentialsFilepath` reads `AWS_SHARED_CREDENTIALS_FILE` else
+`~/.aws/credentials`, `getConfigFilepath` reads `AWS_CONFIG_FILE` else `~/.aws/config`
+— and `loadSharedConfigFiles` always loads **both**.
+
+Pier's `awsConfigPaths` treated the variables as replacing the whole search path.
+Setting `AWS_SHARED_CREDENTIALS_FILE` returned `{that file}` alone, so `~/.aws/config`
+(or `AWS_CONFIG_FILE`) was never read; setting `AWS_CONFIG_FILE` returned
+`{that file, ~/.aws/credentials}`, which happened to keep the credentials file but
+only by accident of ordering. A profile whose keys live in the shared config file
+therefore resolved to no credentials whenever a credentials-file override was set, and
+the request went out unauthenticated.
+
+Both paths now resolve independently and are always both returned, credentials file
+first, with the home-directory fallback preserved for the case where only an explicit
+path is available.
+
+Tests: `TestAWSCredentialsFileRedirectKeepsTheConfigFile`,
+`TestAWSConfigFileRedirectKeepsTheCredentialsFile`
