@@ -27,6 +27,15 @@ const cases = [
 	{ name: "image-capable-model", input: ["text", "image"], messages: [{ role: "user", content: [text("look"), image("QQ==")], timestamp: stamp }] },
 	{ name: "empty-input-model", input: [], messages: [{ role: "user", content: [text("look"), image("QQ==")], timestamp: stamp }] },
 	{ name: "system-message-with-image-block", input: ["text"], messages: [{ role: "system", content: "sys", timestamp: stamp }] },
+	// D729: a user message can hold a block type this version does not know
+	// (D554 keeps it verbatim). A non-vision downgrade must leave it alone
+	// rather than replacing it.
+	{ name: "user-unknown-block-non-vision", input: ["text"], messages: [{ role: "user", content: [{ type: "futureBlock", v: 1 }, image("QQ=="), text("keep")], timestamp: stamp }] },
+	{ name: "tool-result-unknown-block-non-vision", input: ["text"], messages: [
+		{ role: "user", content: "go", timestamp: stamp },
+		{ role: "assistant", api: "openai-responses", provider: "openai", model: "gpt-5", content: [{ type: "toolCall", id: "call_1", name: "shot", arguments: {} }], stopReason: "toolUse", timestamp: stamp },
+		{ role: "toolResult", toolCallId: "call_1", toolName: "shot", isError: false, content: [{ type: "futureBlock", v: 2 }, image("QQ==")], timestamp: stamp },
+	] },
 	{ name: "assistant-text-only", input: ["text"], messages: [
 		{ role: "user", content: "go", timestamp: stamp },
 		{ role: "assistant", api: "openai-responses", provider: "openai", model: "gpt-5", content: [text("ok")], stopReason: "stop", timestamp: stamp },

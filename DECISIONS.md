@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D728)
+# Deliberate divergences from pi (D1–D729)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14495,3 +14495,36 @@ cursor, matching `slice(0, n)`'s clamp. When the start is already in range the
 two are identical, so every ordinary yank-pop is unchanged.
 
 Test: `TestInputYankPopClampsLikeJSSlice`
+
+### D729
+
+**A non-vision image downgrade keeps a block type it does not know.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/ai/src/api/transform-messages.ts:42-60`.
+`replaceImagesWithPlaceholder` is typed `(TextContent | ImageContent)[]` and its
+loop ends with `result.push(block)`, so every non-image block is appended
+**unchanged**. Only `block.type === "image"` is rewritten.
+
+The port's parameter is the wider `ContentList`, which also carries
+`OpaqueContent` (D554) for a block type this version does not know, and
+`OpaqueContent` satisfies `UserContent`, so such a block really does sit in a
+user message or a tool result. The loop did `text, _ := block.(TextContent)`
+unconditionally and appended that, so an unknown block was silently replaced by
+an **empty text block**: `{"type":"futureBlock","v":1}` became
+`{"type":"text","text":""}` for any non-vision model. The block's content was
+lost from the request, and on the tool-result arm the same rewrite ran through a
+`UserContent` filter that would also have dropped a block it could not re-assert.
+
+The loop now appends every non-image block as-is and only reads
+`previousWasPlaceholder` from a `TextContent`; a non-text block resets that flag,
+which is what `block.text === placeholder` evaluates to when `text` is
+`undefined`.
+
+Found by extending `ai/testdata/transform-images/generate.mjs` with a
+user-message and a tool-result case that carry a `futureBlock`: the generator
+projects every non-text block as `{type: b.type, text: b.text ?? ""}`, and the Go
+side of the comparison dropped `OpaqueContent` entirely, so the two projections
+had to be made symmetric before the difference was visible. That asymmetry was
+its own defect, in the test harness rather than in production.
+
+Tests: `TestTransformImageDowngradeMatchesReference`

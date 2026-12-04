@@ -13,6 +13,9 @@ import (
 // block types with their text (so a placeholder shows), and a tool result's id.
 //
 // Regenerate: node --experimental-strip-types testdata/transform-images/generate.mjs ../pi > testdata/transform-images/golden.json
+//
+// The two *-unknown-block-non-vision cases cover D729: a block type this
+// version does not know must survive a downgrade verbatim.
 func TestTransformImageDowngradeMatchesReference(t *testing.T) {
 	data, err := os.ReadFile("testdata/transform-images/golden.json")
 	if err != nil {
@@ -98,6 +101,12 @@ func projectContent(message Message) []struct{ kind, text string } {
 				add("text", b.Text)
 			case ImageContent:
 				add("image", "")
+			case OpaqueContent:
+				// The generator projects every non-text block as
+				// {type: b.type, text: b.text ?? ""}, so an unknown block
+				// keeps its discriminator. Omitting it here silently hid a
+				// block the reference preserves (D729).
+				add(string(b.Kind), "")
 			}
 		}
 	case *ToolResultMessage:
@@ -107,6 +116,8 @@ func projectContent(message Message) []struct{ kind, text string } {
 				add("text", b.Text)
 			case ImageContent:
 				add("image", "")
+			case OpaqueContent:
+				add(string(b.Kind), "")
 			}
 		}
 	case *AssistantMessage:

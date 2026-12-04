@@ -61,7 +61,11 @@ func contentListToUserContent(content ContentList) UserContentList {
 
 // replaceImagesWithPlaceholder collapses image blocks to text placeholders,
 // deduplicating consecutive placeholders (upstream semantics: a placeholder
-// is emitted once per run of images).
+// is emitted once per run of images). Every other block is appended unchanged:
+// the reference's parameter is typed `(TextContent | ImageContent)[]`, so its
+// `result.push(block)` never meets a third type, but this port's ContentList
+// also carries OpaqueContent (D554), which a downgrade must leave verbatim
+// rather than replacing with an empty text block (D729).
 func replaceImagesWithPlaceholder(content ContentList, placeholder string) ContentList {
 	result := make(ContentList, 0, len(content))
 	previousWasPlaceholder := false
@@ -73,9 +77,12 @@ func replaceImagesWithPlaceholder(content ContentList, placeholder string) Conte
 			previousWasPlaceholder = true
 			continue
 		}
-		text, _ := block.(TextContent)
-		result = append(result, text)
-		previousWasPlaceholder = text.Text == placeholder
+		result = append(result, block)
+		if text, ok := block.(TextContent); ok {
+			previousWasPlaceholder = text.Text == placeholder
+		} else {
+			previousWasPlaceholder = false
+		}
 	}
 	return result
 }

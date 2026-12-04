@@ -236,6 +236,92 @@
   "want": "[{\"role\":\"system\",\"content\":[{\"type\":\"string\",\"text\":\"sys\"}]}]"
  },
  {
+  "name": "user-unknown-block-non-vision",
+  "model": {
+   "api": "openai-responses",
+   "id": "gpt-5",
+   "provider": "openai",
+   "input": [
+    "text"
+   ]
+  },
+  "messages": [
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "futureBlock",
+      "v": 1
+     },
+     {
+      "type": "image",
+      "data": "QQ==",
+      "mimeType": "image/png"
+     },
+     {
+      "type": "text",
+      "text": "keep"
+     }
+    ],
+    "timestamp": 1
+   }
+  ],
+  "want": "[{\"role\":\"user\",\"content\":[{\"type\":\"futureBlock\",\"text\":\"\"},{\"type\":\"text\",\"text\":\"(image omitted: model does not support images)\"},{\"type\":\"text\",\"text\":\"keep\"}]}]"
+ },
+ {
+  "name": "tool-result-unknown-block-non-vision",
+  "model": {
+   "api": "openai-responses",
+   "id": "gpt-5",
+   "provider": "openai",
+   "input": [
+    "text"
+   ]
+  },
+  "messages": [
+   {
+    "role": "user",
+    "content": "go",
+    "timestamp": 1
+   },
+   {
+    "role": "assistant",
+    "api": "openai-responses",
+    "provider": "openai",
+    "model": "gpt-5",
+    "content": [
+     {
+      "type": "toolCall",
+      "id": "call_1",
+      "name": "shot",
+      "arguments": {}
+     }
+    ],
+    "stopReason": "toolUse",
+    "timestamp": 1
+   },
+   {
+    "role": "toolResult",
+    "toolCallId": "call_1",
+    "toolName": "shot",
+    "isError": false,
+    "content": [
+     {
+      "type": "futureBlock",
+      "v": 2
+     },
+     {
+      "type": "image",
+      "data": "QQ==",
+      "mimeType": "image/png"
+     }
+    ],
+    "timestamp": 1
+   }
+  ],
+  "want": "[{\"role\":\"user\",\"content\":[{\"type\":\"string\",\"text\":\"go\"}]},{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"text\":\"\"}]},{\"role\":\"toolResult\",\"toolCallId\":\"call_1\",\"content\":[{\"type\":\"futureBlock\",\"text\":\"\"},{\"type\":\"text\",\"text\":\"(tool image omitted: model does not support images)\"}]}]"
+ },
+ {
   "name": "assistant-text-only",
   "model": {
    "api": "openai-responses",
