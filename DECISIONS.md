@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D705)
+# Deliberate divergences from pi (D1–D706)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13774,3 +13774,35 @@ Kimi helper and accepts `http:` as well; the xAI authority here is the stricter
 `https:`-only `validateVerificationUri`, which is what pier's function ports.
 
 Test: `TestValidateXaiVerificationURIReturnsTheWHATWGSerialization`
+
+### D706
+
+**A GitHub Enterprise domain with a port above 65535 is refused.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/ai/src/auth/oauth/github-copilot.ts:42-50`
+`normalizeDomain` builds `new URL(trimmed.includes("://") ? trimmed : "https://" + trimmed)`
+and returns `url.hostname`, or `null` when the constructor throws.
+`LoginGitHubCopilot` then reads it as
+`if (trimmed && !enterpriseDomain) throw new Error("Invalid GitHub Enterprise URL/domain")`.
+
+`new URL` refuses a port above 65535 while parsing, so `https://github.com:99999/`
+yields `null` and the reference reports an invalid enterprise URL. Go's
+`url.Parse` keeps the port and `Hostname()` drops it, so pier returned
+`github.com` and `true` — the login proceeded against the public host, silently
+discarding the port the user typed. `copilotEnterpriseDomain` reaches the same
+function from a stored credential, so a saved domain is re-validated the same way.
+
+`NormalizeGitHubDomain` now checks the port range before taking the hostname, so
+both spellings (`https://github.com:99999/` and a bare `github.com:99999`) report
+an invalid domain like the reference.
+
+Four host-spelling differences remain and are deliberately not normalized, because
+each still produces a usable URL rather than a wrong one — the port the user typed
+is gone, but the host resolves: `https://2130706433/` keeps the integer IPv4 form,
+`https://é.com/` keeps the Unicode host (Go's transport IDNA-encodes at dial time),
+and `https://[0:0:0:0:0:0:0:1]/` keeps the uncompressed IPv6 literal. The
+reference would store `127.0.0.1`, `xn--9ca.com` and `[::1]`; the request reaches
+the same host either way, and `D703`/`D705` cover the cases where normalizing the
+host actually changes which server answers.
+
+Test: `TestNormalizeGitHubDomain`

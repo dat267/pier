@@ -47,6 +47,12 @@ func TestNormalizeGitHubDomain(t *testing.T) {
 		{"ftp://github.com", "github.com", true},
 		{"file:///etc", "", false},
 		{"javascript:alert(1)", "", false},
+		// `new URL` throws on a port above 65535, so normalizeDomain returns null
+		// and the caller reports an invalid enterprise URL. Go's url.Parse keeps
+		// the port, pier dropped it with Hostname() and accepted the domain
+		// (D706).
+		{"https://github.com:99999/", "", false},
+		{"github.com:99999", "", false},
 	}
 	for _, testCase := range cases {
 		got, ok := NormalizeGitHubDomain(testCase.input)

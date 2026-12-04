@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -79,6 +80,16 @@ func NormalizeGitHubDomain(input string) (string, bool) {
 		}
 		parsed, err = url.Parse(strings.SplitN(candidate, ":", 2)[0] + "://" + remainder)
 		if err != nil {
+			return "", false
+		}
+	}
+	// `new URL` refuses a port above 65535 while parsing, so the reference's
+	// normalizeDomain returns null and the caller reports an invalid enterprise
+	// URL. Go keeps the port and Hostname() drops it, which silently accepted the
+	// domain and dropped the port (D706).
+	if port := parsed.Port(); port != "" {
+		number, portErr := strconv.Atoi(port)
+		if portErr != nil || number < 0 || number > 65535 {
 			return "", false
 		}
 	}
