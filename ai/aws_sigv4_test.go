@@ -60,3 +60,32 @@ func TestCanonicalAWSHeaderValueUsesJavaScriptWhitespace(t *testing.T) {
 		}
 	}
 }
+
+// D758: the AWS SigV4 canonical query string sorts the ENCODED names and values,
+// not the decoded ones. docs.aws.amazon.com "Create a canonical request for AWS
+// Signature Version 4" step 3: "Sort the encoded parameter names by character
+// code point (ASCII order)... and then sort by encoded value". Sorting the
+// decoded form diverges whenever a name holds a character whose percent
+// encoding reorders it, because '%' (U+0025) sorts below most printable
+// characters: "z" is unreserved and "{"/"}" encode to %7B/%7D, so decoded order
+// is z < { while encoded order is %7B < z. The signature the server recomputes
+// differs, so the request fails AuthorizationHeaderMalformed instead of
+// reaching the model.
+func TestCanonicalizeAWSQuerySortsEncodedNamesAndValues(t *testing.T) {
+	for _, tc := range []struct{ raw, want string }{
+		// "{" encodes to %7B, which sorts before the unreserved "z".
+		{"z=1&%7B=2", "%7B=2&z=1"},
+		{"%7B=1&z=2", "%7B=1&z=2"},
+		// The same rule for two values of one name.
+		{"k=z&k=%7B", "k=%7B&k=z"},
+		// Unreserved characters keep their natural order, so nothing else moves.
+		{"b=2&a=1", "a=1&b=2"},
+		{"a=2&a=1", "a=1&a=2"},
+		{"a=x+y", "a=x%2By"},
+	} {
+		requestURL := &url.URL{Scheme: "https", Host: "x", RawQuery: tc.raw}
+		if got := canonicalizeAWSQuery(requestURL); got != tc.want {
+			t.Errorf("canonicalizeAWSQuery(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+}

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D757)
+# Deliberate divergences from pi (D1–D758)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15502,3 +15502,40 @@ mutation was still in the tree, not a real difference. Re-dumping from the clean
 tree gave zero.)
 
 Test: `TestEmojiRangeTables`
+
+### D758
+
+**The SigV4 canonical query string sorts the encoded names and values, not the decoded ones.**
+
+Reference: AWS "Create a canonical request for AWS Signature Version 4", step 3 —
+"Sort the encoded parameter names by character code point (ASCII order)... then
+sort by encoded value" — and the library pi actually signs Bedrock with,
+`@smithy/signature-v4` `getCanonicalQuery` (`dist-cjs/index.js:176-200`), which
+calls `escapeUri` on each key and value *before* sorting. pi has no SigV4 code of
+its own (Bedrock goes through the AWS SDK), so the specification and that library
+are the oracle.
+
+`canonicalizeAWSQuery` decoded both halves, sorted the **decoded** pairs, then
+encoded each for output. Sorting the decoded form agrees with the encoded form
+only while every name and value is unreserved. A character whose percent
+encoding reorders it breaks that, because `%` (U+0025) sorts below most
+printables: `z` is unreserved and `{` encodes to `%7B`, so
+
+```
+decoded order:  z=1&%7B=2     (z < {)
+encoded order:  %7B=2&z=1     (% < z)
+```
+
+The canonical request is part of the signed payload, so the server recomputes a
+different `Authorization` header and rejects the request — a Bedrock call that
+never reaches the model. Anything signing a query with a brace, a space, a comma
+or another reserved character is affected; an unescaped `z` next to it is the
+common shape, since model ids and prefixes fill that role.
+
+Probed against the real library, not the prose: `getCanonicalQuery({query:{z:"1",
+"{":"2"}})` returns `%7B=2&z=1`, and `{k:["z","{"]}` returns `k=%7B&k=z`, while
+the port produced the raw order in both. The fix encodes first, then sorts, so
+the two agree for reserved and unreserved characters alike; `a=x+y` still
+reaches `a=x%2By` and `b=2&a=1` still becomes `a=1&b=2`.
+
+Test: `TestCanonicalizeAWSQuerySortsEncodedNamesAndValues`

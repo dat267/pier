@@ -186,8 +186,9 @@ func sha256Hex(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// canonicalizeAWSQuery renders the canonical query string: parameters sorted by
-// name (then value), each name and value URI-encoded (space as %20).
+// canonicalizeAWSQuery renders the canonical query string: each name and value
+// URI-encoded (space as %20), then the ENCODED pairs sorted by name, then value
+// (D758; AWS canonical-request step 3).
 func canonicalizeAWSQuery(requestURL *url.URL) string {
 	if requestURL == nil || requestURL.RawQuery == "" {
 		return ""
@@ -212,15 +213,24 @@ func canonicalizeAWSQuery(requestURL *url.URL) string {
 		}
 		pairs = append(pairs, pair{name: name, value: value})
 	}
-	sort.Slice(pairs, func(i, j int) bool {
-		if pairs[i].name != pairs[j].name {
-			return pairs[i].name < pairs[j].name
-		}
-		return pairs[i].value < pairs[j].value
-	})
-	parts := make([]string, 0, len(pairs))
+	// D758: the canonical request sorts the ENCODED names and values, not the
+	// decoded ones (AWS "Create a canonical request" step 3). Sorting decoded
+	// diverges whenever a character's percent encoding reorders it, because '%'
+	// (U+0025) sorts below most printables: "z" is unreserved and "{" encodes to
+	// %7B, so decoded order is z < { while encoded order is %7B < z.
+	encoded := make([]pair, 0, len(pairs))
 	for _, entry := range pairs {
-		parts = append(parts, awsURIEncode(entry.name)+"="+awsURIEncode(entry.value))
+		encoded = append(encoded, pair{name: awsURIEncode(entry.name), value: awsURIEncode(entry.value)})
+	}
+	sort.Slice(encoded, func(i, j int) bool {
+		if encoded[i].name != encoded[j].name {
+			return encoded[i].name < encoded[j].name
+		}
+		return encoded[i].value < encoded[j].value
+	})
+	parts := make([]string, 0, len(encoded))
+	for _, entry := range encoded {
+		parts = append(parts, entry.name+"="+entry.value)
 	}
 	return strings.Join(parts, "&")
 }
