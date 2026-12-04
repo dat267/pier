@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D822)
+# Deliberate divergences from pi (D1–D823)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17680,3 +17680,37 @@ end-of-input shapes and three content-following ones; ten assertions fail with
 `internal/markdown/inline.go` stashed.
 
 Test: `TestInlineHardBreakNeedsFollowingContent`
+
+### D823
+
+**The two Codex retry patterns fold ASCII case, not Unicode case.**
+
+Reference: pi v1.8.0 (`867444aa`), `packages/ai/src/api/openai-codex-responses.ts:119` and
+`:131`, both `/i`-flagged with no `/u`:
+
+```js
+/GoUsageLimitError|FreeUsageLimitError|Monthly usage limit reached|available balance|insufficient_quota|out of budget|quota exceeded|billing/i
+/rate.?limit|overloaded|service.?unavailable|upstream.?connect|connection.?refused/i
+```
+
+This is D742's rule, and both patterns were written with Go `(?i)` after that pass — D742
+fixed five sites and these two were missed. Sweeping U+0021–U+FFFF in the position of the `s`
+in `insufficient_quota` and `service unavailable` found exactly one extra code point on each:
+Go folds U+017F (long s) onto `s` and JavaScript's `/i` does not.
+
+| input | reference | pier before |
+| --- | --- | --- |
+| `in\u017Fufficient_quota` | not terminal → **retried** | terminal → **retry suppressed** |
+| `\u017Fervice unavailable` | not retryable | **retryable** |
+
+The first row is the harmful direction: a usage-limit error the reference does not recognize
+keeps its normal retry path, while pier stopped retrying. The second is the reverse. Both
+patterns now spell their ASCII pairs out. `.?` is a literal optional dot, so the `.` needs no
+class expansion, and the character-class caveat D742 records does not arise.
+
+Verified exhaustively at the sweep position and on a 30-needle corpus (case variants,
+hyphen/space/`XXX` separators, dotless i, long s at every `s`) against the real
+`new RegExp(..., "i")` in node: **2 differences of 30 before, 0 after**.
+`TestCodexRetryClassification` grew both assertions.
+
+Test: `TestCodexRetryClassification`

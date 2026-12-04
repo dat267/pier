@@ -141,6 +141,24 @@ func TestCodexRetryClassification(t *testing.T) {
 		t.Fatal("transport text must be retryable")
 	}
 
+	// JavaScript's /i folds ASCII only, so a long s (U+017F) is not an "s" for
+	// either pattern. Go's (?i) folds it onto "s", which made "in\u017Fufficient_quota"
+	// terminal and SUPPRESSED the retry, and "\u017Fervice unavailable" retryable
+	// where the reference falls through to its default (D823).
+	if IsCodexRetryableError(http.StatusTooManyRequests, "in\u017Fufficient_quota") != true {
+		t.Error("a long s must not be read as a terminal quota error")
+	}
+	if IsCodexRetryableError(400, "\u017Fervice unavailable") != false {
+		t.Error("a long s must not be read as a transient failure")
+	}
+	// Every other spelling still classifies the same way.
+	for _, text := range []string{"INSuFFICIENT_QUOTA", "Insufficient_Quota", "SERVICE UNAVAILABLE", "Service-Unavailable"} {
+		terminal := IsCodexTerminalRateLimitError(text)
+		if terminal != strings.Contains(strings.ToLower(text), "insufficient_quota") {
+			t.Errorf("%q terminal = %v", text, terminal)
+		}
+	}
+
 	// Retry-after headers, including the millisecond variant and dates.
 	headers := http.Header{}
 	headers.Set("retry-after-ms", "1500")

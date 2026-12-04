@@ -75,12 +75,17 @@ func ExtractCodexAccountID(token string) (string, error) {
 }
 
 // codexTerminalRateLimitPattern matches usage-limit errors that must not retry.
+// D823: JavaScript's /i folds ASCII only, so the literals spell their case
+// pairs out (D742's rule). Go's (?i) also folds U+017F onto "s", which made
+// "in\u017Fufficient_quota" a terminal quota error and suppressed the retry.
 var codexTerminalRateLimitPattern = regexp.MustCompile(
-	`(?i)GoUsageLimitError|FreeUsageLimitError|Monthly usage limit reached|available balance|insufficient_quota|out of budget|quota exceeded|billing`)
+	`[gG][oO][uU][sS][aA][gG][eE][lL][iI][mM][iI][tT][eE][rR][rR][oO][rR]|[fF][rR][eE][eE][uU][sS][aA][gG][eE][lL][iI][mM][iI][tT][eE][rR][rR][oO][rR]|[mM][oO][nN][tT][hH][lL][yY] [uU][sS][aA][gG][eE] [lL][iI][mM][iI][tT] [rR][eE][aA][cC][hH][eE][dD]|[aA][vV][aA][iI][lL][aA][bB][lL][eE] [bB][aA][lL][aA][nN][cC][eE]|[iI][nN][sS][uU][fF][fF][iI][cC][iI][eE][nN][tT]_[qQ][uU][oO][tT][aA]|[oO][uU][tT] [oO][fF] [bB][uU][dD][gG][eE][tT]|[qQ][uU][oO][tT][aA] [eE][xX][cC][eE][eE][dD][eE][dD]|[bB][iI][lL][lL][iI][nN][gG]`)
 
-// codexRetryableTextPattern matches transient failures worth retrying.
+// codexRetryableTextPattern matches transient failures worth retrying. Same
+// ASCII-only folding as the terminal pattern (D823); `.?` is a literal dot
+// optional, so the class needs no expansion.
 var codexRetryableTextPattern = regexp.MustCompile(
-	`(?i)rate.?limit|overloaded|service.?unavailable|upstream.?connect|connection.?refused`)
+	`[rR][aA][tT][eE].?[lL][iI][mM][iI][tT]|[oO][vV][eE][rR][lL][oO][aA][dD][eE][dD]|[sS][eE][rR][vV][iI][cC][eE].?[uU][nN][aA][vV][aA][iI][lL][aA][bB][lL][eE]|[uU][pP][sS][tT][rR][eE][aA][mM].?[cC][oO][nN][nN][eE][cC][tT]|[cC][oO][nN][nN][eE][cC][tT][iI][oO][nN].?[rR][eE][fF][uU][sS][eE][dD]`)
 
 // IsCodexTerminalRateLimitError reports whether a 429 is a terminal quota error.
 func IsCodexTerminalRateLimitError(errorText string) bool {
