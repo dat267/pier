@@ -491,7 +491,11 @@ func CreateGrepTool(cwd string) agent.AgentTool {
 			// limit are clamped so String() never yields exponent notation.
 			contextValue := int64(0)
 			if input.Context != nil && *input.Context > 0 {
-				contextValue = int64(math.Floor(*input.Context))
+				// Clamped to Number.MAX_SAFE_INTEGER before the integer conversion:
+				// upstream clamps with Math.min so String() never yields exponent
+				// notation, and an unclamped conversion saturates to the minimum int
+				// and drops the flag entirely (D711).
+				contextValue = int64(math.Min(math.Floor(*input.Context), float64(uncappedLines)))
 			}
 			// A JavaScript number, not an integer: upstream compares matchCount
 			// against it, and a limit past the int64 range must simply never fire

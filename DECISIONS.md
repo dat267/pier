@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D710)
+# Deliberate divergences from pi (D1–D711)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13971,3 +13971,49 @@ unfixed, and at most 20x20 after. The two sites differ only in where they fire
 `TestGetContextUsageUsesThePhysicalModelForAVirtualSelection`.
 
 Test: `TestPromptResizeProfileUsesThePhysicalModelForAVirtualSelection`
+
+### D711
+
+**A huge grep `context` count is clamped before the integer conversion.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `core/tools/grep.ts:147-149`:
+
+```ts
+// Clamp so String() never yields exponent notation, which rg rejects.
+const contextValue =
+    context && context > 0 ? Math.min(Math.floor(context), Number.MAX_SAFE_INTEGER) : 0;
+```
+
+Pier floored without the `Math.min`:
+
+```go
+contextValue = int64(math.Floor(*input.Context))
+```
+
+The `context` field is a JSON number, so a finite value beyond the int64 range is
+reachable — `{"context": 9.3e18}` passes `json.Unmarshal` into a `float64`. Go's
+float→int conversion out of range is implementation-defined and yields the minimum
+int on every platform the port targets, so:
+
+| `context` | reference `--context` | pier (before) |
+| --- | --- | --- |
+| `9.3e18` | `9007199254740991` | **no `--context` at all** |
+| `1e308` | `9007199254740991` | **no `--context` at all** |
+
+`contextValue` became `-9223372036854775808`, and because `if contextValue > 0`
+gates the flag, the request silently lost every context line the user asked for
+rather than sending a bad number. The `--context` argument is also formatted with
+`formatToolNumber(float64(contextValue))`, so the overflow would have produced
+exponent notation that rg rejects if the gate had let it through.
+
+`contextValue` is now `int64(math.Min(math.Floor(*input.Context),
+float64(uncappedLines)))`, reusing the existing `Number.MAX_SAFE_INTEGER` constant
+that `truncate.go` already carries for the reference's `uncappedLines`. A value at
+or below 2^53-1 converts to int64 exactly, so the conversion is well defined.
+
+`effectiveLimit` next to it deliberately keeps no clamp: upstream does not clamp it
+either, and the port compares `float64(matchCount) >= effectiveLimit` in float
+space, with the comment explaining that a limit past the int64 range must simply
+never fire instead of overflowing.
+
+Test: `TestGrepToolClampsHugeContextToMaxSafeInteger`

@@ -49,6 +49,35 @@ func TestFindToolFloorsFractionalLimitForFD(t *testing.T) {
 	}
 }
 
+// grep.ts:148-149 clamps the context count with
+// `Math.min(Math.floor(context), Number.MAX_SAFE_INTEGER)` before handing it to
+// rg, because String() must never yield exponent notation. The port floored
+// without the clamp, so a finite context beyond the int64 range converted to the
+// minimum int and reached rg as a negative --context value (D711).
+func TestGrepToolClampsHugeContextToMaxSafeInteger(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX rg test stub")
+	}
+	argsFile := filepath.Join(t.TempDir(), "args")
+	stubDir := t.TempDir()
+	stub := filepath.Join(stubDir, "rg")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" > " + argsFile + "\nexit 1\n"
+	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	dir := t.TempDir()
+	tool := CreateGrepTool(dir)
+	_, _ = tool.Execute(context.Background(), "c", json.RawMessage(`{"pattern":"x","context":9.3e18}`), nil)
+	recorded := string(readFileBytes(t, argsFile))
+	if strings.Contains(recorded, "-9223372036854775808") {
+		t.Fatalf("rg args = %q; a huge context overflowed to the minimum int", recorded)
+	}
+	if !strings.Contains(recorded, "--context 9007199254740991") {
+		t.Fatalf("rg args = %q; want --context clamped to Number.MAX_SAFE_INTEGER", recorded)
+	}
+}
+
 // D244: upstream find.ts trims each line before relativizing it, which breaks a
 // file whose name legitimately begins or ends with a space. The port keeps the
 // whitespace so the returned path stays readable.
