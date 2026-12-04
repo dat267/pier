@@ -73,6 +73,11 @@ var overflowPatterns = []*regexp.Regexp{
 	compileOverflowPattern(`(?i)context[_ ]length[_ ]exceeded`),                                                               // Generic fallback
 	compileOverflowPattern(`(?i)too many tokens`),                                                                             // Generic fallback
 	compileOverflowPattern(`(?i)token limit exceeded`),                                                                        // Generic fallback
+	// OpenCode Go reports its 48 MiB request body cap as HTTP 400. The "Upstream
+	// request failed" prefix also matches the transient
+	// `upstream.?request.?failed` retry pattern, so this must win and compact
+	// instead of resending the same oversized request (#12625, pi v1.8.0 e2e8a4fb2).
+	compileOverflowPattern(`(?i)decoded body exceeds [0-9]+ bytes`),
 	// HTTP 413 means request-size overflow regardless of provider or body text.
 	// Match raw SDK errors and formatProviderError's prefix, not a status
 	// mentioned in the body (upstream v1.4.0 73f8de80b).

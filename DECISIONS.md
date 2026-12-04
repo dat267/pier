@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D778)
+# Deliberate divergences from pi (D1–D779)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -16295,3 +16295,30 @@ unchanged in the rendered document. Replacing `"$$"` with `"$"` at the
 vacuous.
 
 Test: `TestExportHTMLSubstitutesAssetsLiterally`
+
+### D779
+
+**An OpenCode Go request-body limit is a context overflow, not a transient error.**
+
+OpenCode Go rejects a request body over 48 MiB with **HTTP 400**, not 413:
+
+```
+400: {…"message":"Upstream request failed: [invalid_request_error] decoded body exceeds 50331648 bytes (request_id: …)"}
+```
+
+No overflow pattern matched it, and `overflowPatterns` already carries the generic
+transient match `upstream.?request.?failed` for this prefix. So `IsRetryableError`
+classed it retryable and pi resent the same oversized request until the retry
+budget ran out, never running overflow compaction, and every later prompt in the
+session failed the same way (#12625, pi v1.8.0 `e2e8a4fb2`).
+
+`/decoded body exceeds [0-9]+ bytes/i` is now in `overflowPatterns`, next to the
+HTTP-413 entry, because the session checks overflow *before* retryability
+(`coding/agent_session_retry.go:26`, mirroring `agent-session.ts`
+`_isRetryableError`) — so overflow wins over the transient pattern.
+
+Summarization retries are left alone, as upstream leaves them: `retryAssistantCall`
+and the durable harness compaction do not consult overflow, and a summary request
+serialises images as placeholders, so it cannot reach the byte cap.
+
+Test: `TestIsContextOverflowRequestSizeStatus`

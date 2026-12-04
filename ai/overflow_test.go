@@ -252,6 +252,34 @@ func TestIsContextOverflowRequestSizeStatus(t *testing.T) {
 	if IsContextOverflow(bodyless, 1_000_000) {
 		t.Error("bodyless 400 must stay specific to cerebras")
 	}
+
+	// TestIsContextOverflowOpenCodeGoBodySize pins D779. OpenCode Go reports its
+	// 48 MiB request body cap as HTTP 400 with "decoded body exceeds <n> bytes".
+	// No pattern matched, so the error was classed retryable through
+	// `upstream.?request.?failed` and the same oversized request was resent until
+	// the retry budget ran out, never reaching overflow compaction (#12625,
+	// pi v1.8.0 e2e8a4fb2).
+	openCodeGo := `400: {"param":null,"type":"invalid_request_error","code":"invalid_request_error",` +
+		`"message":"Upstream request failed: [invalid_request_error] decoded body exceeds 50331648 bytes ` +
+		`(request_id: gw-ede9672ddf8c-33635dd)"}`
+	message := overflowError(overflowAssistant("opencode-go", StopError), openCodeGo)
+	if !IsContextOverflow(message, 1_000_000) {
+		t.Errorf("expected overflow for OpenCode Go body-size limit: %q", openCodeGo)
+	}
+	// The retry decision is the session's, not the package helper's: it consults
+	// overflow first (coding/agent_session_retry.go IsRetryableError, mirroring
+	// agent-session.ts _isRetryableError), so an overflow message is never retried.
+	// IsRetryableAssistantError alone still matches the transient
+	// `upstream.?request.?failed` pattern, which is why overflow must win.
+	// A byte count without the phrase is unrelated, and the phrase needs digits.
+	for _, text := range []string{
+		`400: {"message":"decoded body is invalid"}`,
+		`400: {"message":"decoded body exceeds the limit"}`,
+	} {
+		if IsContextOverflow(overflowError(overflowAssistant("opencode-go", StopError), text), 1_000_000) {
+			t.Errorf("expected no overflow for %q", text)
+		}
+	}
 }
 
 // Reference: pi v1.4.0 utils/overflow.ts regexes use JS whitespace, dot and
