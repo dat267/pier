@@ -167,7 +167,7 @@ func parseInline(src string, state *inlineState) []Inline {
 		switch c {
 		case '\\':
 			if i+1 < len(src) {
-				if src[i+1] == '\n' {
+				if src[i+1] == '\n' && !onlyWhitespaceFrom(src, i+2) {
 					flush()
 					out = append(out, Inline{Kind: InlineHardBreak})
 					i += 2
@@ -207,7 +207,7 @@ func parseInline(src string, state *inlineState) []Inline {
 			hard := false
 			content := text.String()
 			trimmed := strings.TrimRight(content, " ")
-			if len(content)-len(trimmed) >= 2 {
+			if len(content)-len(trimmed) >= 2 && !onlyWhitespaceFrom(src, i+1) {
 				hard = true
 				text.Reset()
 				text.WriteString(trimmed)
@@ -817,6 +817,18 @@ func parseInlineHTML(src string, i int) (string, int, bool) {
 		return "", 0, false
 	}
 	return tag, i + len(tag), true
+}
+
+// onlyWhitespaceFrom reports whether src[from:] is empty or all JavaScript
+// whitespace. markdown 18.0.11's br rule ends with `(?!\s*$)`, so a break at
+// the end of the input or before a blank line is not a break (D822).
+func onlyWhitespaceFrom(src string, from int) bool {
+	for _, r := range src[from:] {
+		if !isWhitespaceRune(r) {
+			return false
+		}
+	}
+	return true
 }
 
 func isASCIILetter(c byte) bool {

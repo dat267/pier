@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D821)
+# Deliberate divergences from pi (D1–D822)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17641,3 +17641,42 @@ already used for the same token.
 assertion fails with `internal/markdown/block_rest.go` stashed.
 
 Test: `TestHTMLBlockCDATAOpenerIsCaseInsensitive`
+
+### D822
+
+**A hard break needs content after it, not just whitespace.**
+
+Reference: marked 18.0.11 (the pinned renderer pi v1.8.0 packages with), its inline `br`
+rule ends with `(?!\s*$)`:
+
+```js
+br: /^( {2,}|\\)\n(?!\s*$)/
+```
+
+So a trailing backslash or two trailing spaces only break the line when something other than
+whitespace follows. Measured with the reference's configured lexer (`inlineTokens`):
+`"a\\\n"`, `"a\\\n "`, `"a\\\n\n"`, `"a  \n"` and `"a  \n\n"` are all a single `text`
+token, while `"a\\\nx"` is `["text","br","text"]`.
+
+Pier checked neither guard. The backslash branch consumed `\` and `\n` unconditionally, and
+the two-space branch tested only that two spaces preceded the newline, so a break at the end
+of the input became a real `br` and the dropped characters vanished from the text run:
+
+| input | reference | pier before |
+| --- | --- | --- |
+| `a\` + newline | one text | `text`,`br` |
+| `a\` + newline + blank line | one text | `text`,`br`,`text` |
+| `a` + two spaces + newline | one text | `text`,`br` |
+| `a` + two spaces + newline + space | one text | `text`,`br`,`text` |
+| `a\` + newline + `x` | `text`,`br`,`text` | `text`,`br`,`text` |
+
+A `br` where the text still flows on is the visible cost: the renderer draws a line break
+and the backslash is gone, so a message ending in a shell continuation or a Windows path
+gains a blank line the reference does not draw.
+
+`onlyWhitespaceFrom` uses the file's existing JS-whitespace predicate (`isWhitespaceRune`,
+`jsnum.Whitespace`), matching `\s`. `TestInlineHardBreakNeedsFollowingContent` covers ten
+end-of-input shapes and three content-following ones; ten assertions fail with
+`internal/markdown/inline.go` stashed.
+
+Test: `TestInlineHardBreakNeedsFollowingContent`

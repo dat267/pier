@@ -405,3 +405,46 @@ func TestLayoutTableWithPipeFreeHeader(t *testing.T) {
 		t.Fatalf("got %q\nwant %q", got, want)
 	}
 }
+
+// marked 18.0.11's br rule is `^(?: {2,}|\\)\n(?!\s*$)`: a hard break needs
+// something after it that is not only whitespace. pier consumed the backslash
+// or the trailing spaces unconditionally, so a break at the end of the input
+// (or followed by blank lines) became a real break and dropped them from the
+// text run, where the reference keeps one text token (D822).
+func TestInlineHardBreakNeedsFollowingContent(t *testing.T) {
+	for _, testCase := range []struct {
+		src   string
+		types string
+	}{
+		// Nothing but whitespace follows, so these are plain text.
+		{"a\\\n", "text"},
+		{"a\\\n ", "text"},
+		{"a\\\n  ", "text"},
+		{"a\\\n\t", "text"},
+		{"a\\\n\n", "text"},
+		{"a  \n", "text"},
+		{"a  \n ", "text"},
+		{"a  \n", "text"},
+		{"a  \n  ", "text"},
+		{"a  \n\n", "text"},
+		// Content follows, so the break is real.
+		{"a\\\nx", "text,br,text"},
+		{"a  \nx", "text,br,text"},
+		{"a\\\nb", "text,br,text"},
+	} {
+		var names []string
+		for _, in := range ParseInline(testCase.src) {
+			switch in.Kind {
+			case InlineText:
+				names = append(names, "text")
+			case InlineHardBreak:
+				names = append(names, "br")
+			default:
+				names = append(names, "other")
+			}
+		}
+		if got := strings.Join(names, ","); got != testCase.types {
+			t.Errorf("ParseInline(%q) = %s, want %s", testCase.src, got, testCase.types)
+		}
+	}
+}
