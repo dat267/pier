@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D752)
+# Deliberate divergences from pi (D1–D753)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15346,3 +15346,42 @@ opposite of what the catalog contains. Driven against the compiled
 them.
 
 Test: `TestSplitProviderPrefixKeepsTheLongestRawProvider`
+
+### D753
+
+**A streamed SSE event is compared and parsed the way the openai SDK does, with no trim.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `openai/core/streaming.mjs:100` and
+`:105-109`. pi calls `client.chat.completions.create(...)`, so the SDK's own
+`SSEDecoder` is the authority for an openai-completions stream. Its loop is:
+
+```js
+for await (const sse of messages) {
+    if (sse.data === '[DONE]') { receivedCompletionSentinel = true; break; }
+    let data;
+    try { data = JSON.parse(sse.data); }
+    catch { throw new SyntaxError('Error reading response: malformed server-sent event JSON.'); }
+```
+
+Two things follow that the port did not do. `sse.data` is `this.data.join('\n')`
+of the values after at most one leading space is stripped
+(`streaming.mjs:625-636`), so it carries any trailing whitespace the server sent;
+the comparison is exact, and a padded sentinel is *data*, not the end of the
+stream. And a payload `JSON.parse` rejects throws, which
+`normalizeProviderError` turns into `output.errorMessage`, failing the whole
+response.
+
+The port ran both comparisons on `strings.TrimSpace(event.Data)` and handed the
+raw bytes on without validating them. So `data: [DONE] ` (one trailing space)
+ended the stream silently where the SDK errors, and a malformed payload
+mid-stream was skipped by `decodeMembersTolerant` where the SDK throws — a
+provider that sent a truncated event produced a short answer with `stop` and no
+error at all.
+
+`iterateOpenAIChunks` now compares `[DONE]` exactly, still skips a
+whitespace-only event, and returns the SDK's message for a payload `json.Valid`
+rejects. A payload that parses but is not an object (`42`, `"text"`, `true`,
+`null`, `[]`) is still passed through, because `JSON.parse` accepts it and the
+adapter drops it later — the SDK does not throw for those.
+
+Test: `TestOpenAIChunkParserKeepsTheDoneSentinelExact`, `TestOpenAIChunkParserRejectsMalformedJSON`

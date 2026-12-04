@@ -143,3 +143,80 @@ func TestOpenAIChunkParserAcceptsLargeDataLine(t *testing.T) {
 		t.Fatalf("emitted payload length = %d, want %d", len(emitted), len(payload))
 	}
 }
+
+// D753: the openai SDK's streaming loop compares `sse.data === '[DONE]'`
+// (openai/core/streaming.mjs:100) with no trim, and its SSEDecoder strips at
+// most one leading space after `data:` (streaming.mjs:625-636). A sentinel that
+// carries trailing whitespace therefore does NOT end the stream there; it falls
+// into `JSON.parse(sse.data)` and throws
+// `Error reading response: malformed server-sent event JSON`.
+func TestOpenAIChunkParserKeepsTheDoneSentinelExact(t *testing.T) {
+	// The exact sentinel is unchanged.
+	for _, body := range []string{"data: [DONE]\n\n", "data: [DONE]\r\n\r\n"} {
+		called := false
+		if err := iterateOpenAIChunks(context.Background(), strings.NewReader(body), func(json.RawMessage) { called = true }); err != nil {
+			t.Fatalf("%q: %v", body, err)
+		}
+		if called {
+			t.Fatalf("%q: the sentinel was emitted as data", body)
+		}
+	}
+	// A padded sentinel is not the sentinel, so it falls into the JSON parse and
+	// fails the response the way the SDK does.
+	for _, body := range []string{"data: [DONE] \n\n", "data:  [DONE]\n\n", "data: [DONE]\t\n\n"} {
+		err := iterateOpenAIChunks(context.Background(), strings.NewReader(body), func(json.RawMessage) {})
+		if err == nil || err.Error() != "Error reading response: malformed server-sent event JSON." {
+			t.Fatalf("%q: %v; the SDK does not treat it as the sentinel", body, err)
+		}
+	}
+	// A JSON payload's own surrounding whitespace is still not significant to
+	// this function: the SDK passes sse.data to JSON.parse, which tolerates it.
+	var got []string
+	body := "data: {\"a\": 1} \n\n"
+	if err := iterateOpenAIChunks(context.Background(), strings.NewReader(body), func(raw json.RawMessage) {
+		got = append(got, string(raw))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !json.Valid([]byte(got[0])) {
+		t.Fatalf("payload = %q", got)
+	}
+}
+
+// D753: the openai SDK parses each event with JSON.parse inside a try/catch
+// that rethrows `Error reading response: malformed server-sent event JSON.`
+// (openai/core/streaming.mjs:105-109). A malformed payload mid-stream therefore
+// fails the whole response; it is not skipped.
+func TestOpenAIChunkParserRejectsMalformedJSON(t *testing.T) {
+	body := "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: garbage\n\ndata: [DONE]\n\n"
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "text/event-stream")
+		_, _ = writer.Write([]byte(body))
+	}))
+	defer server.Close()
+	model := testOpenAIModel()
+	model.BaseURL = server.URL
+	stream := StreamOpenAICompletions(model, NormalizeContext(Context{}), &OpenAICompletionsOptions{APIKey: "test-key"})
+	message, err := stream.Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message.StopReason != StopError {
+		t.Fatalf("stop reason = %q, want error", message.StopReason)
+	}
+	if message.ErrorMessage == nil || *message.ErrorMessage != "Error reading response: malformed server-sent event JSON." {
+		t.Fatalf("error = %v", message.ErrorMessage)
+	}
+	// A non-object payload still parses, so the SDK skips it rather than throwing.
+	for _, payload := range []string{"42", `"text"`, "true", "null", "[]"} {
+		var got []string
+		if err := iterateOpenAIChunks(context.Background(), strings.NewReader("data: "+payload+"\n\n"), func(raw json.RawMessage) {
+			got = append(got, string(raw))
+		}); err != nil {
+			t.Fatalf("%q: %v", payload, err)
+		}
+		if len(got) != 1 {
+			t.Fatalf("%q emitted %q", payload, got)
+		}
+	}
+}
