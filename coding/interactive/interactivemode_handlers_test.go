@@ -269,6 +269,18 @@ func TestKeyWiringActions(t *testing.T) {
 	if actions["exit"] != 1 {
 		t.Fatalf("actions = %v", actions)
 	}
+	// Reference: pi v1.7.0 (fb0fe823),
+	// modes/interactive/components/custom-editor.ts:128-135 only exits when the
+	// editor is empty; with text it falls through to the editor, where the key
+	// is tui.editor.deleteCharForward. The cursor sits at offset 0 after SetText,
+	// so nothing is to its right and the text is unchanged — the point is that
+	// the app did not exit.
+	editor.SetText("draft")
+	editor.HandleInput("\x04")
+	if actions["exit"] != 1 {
+		t.Fatalf("ctrl+d with text exited: actions = %v", actions)
+	}
+	editor.SetText("")
 	// ctrl+z suspends. Windows leaves app.suspend unbound (there is no SIGTSTP),
 	// so the binding is asserted only where it exists.
 	if runtime.GOOS != "windows" {
