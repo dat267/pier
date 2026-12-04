@@ -175,6 +175,34 @@ func TestEmojiRangeTables(t *testing.T) {
 			t.Errorf("%s has %d ranges; want %d", tc.name, tc.got, tc.want)
 		}
 	}
+	// A digest of the EXPANDED code-point sets, not the range counts: a range can
+	// be widened by one code point and keep both its length and the count, so a
+	// count-only check misses 0x26BF being swallowed by {0x26BD,0x26BE} — measured,
+	// the whole ./tui suite passed with that edit. The sets are exact against ICU
+	// 78.3 (D756 method): 2848/1193/133/1438 code points, 0 extra, 0 missing.
+	for _, tc := range []struct {
+		name   string
+		ranges [][2]rune
+		want   string
+	}{
+		{"extendedPictographicRanges", extendedPictographicRanges, "2f8baec5f73583879efaf9396b064213c660b6d7ec8307ec070e1b305f201175"},
+		{"rgiEmojiRanges", rgiEmojiRanges, "a910402b754227550b4af3f8201eb87d9b962ffc84be36f633e2512b0f4c2b91"},
+		{"modifierBaseRanges", modifierBaseRanges, "74b664840dd04993381442ce2c520afe00f236f11e5d53e3f9967213b23d9f1f"},
+		{"emojiBaseRanges", emojiBaseRanges, "eb4ffdefa4a553eae5ce3eab50ed35b02f5ae438c54abff3a72b51d78f352fad"},
+	} {
+		digest := sha256.New()
+		for _, span := range tc.ranges {
+			for code := span[0]; code <= span[1]; code++ {
+				if code >= 0xD800 && code <= 0xDFFF {
+					continue
+				}
+				digest.Write([]byte{byte(code >> 24), byte(code >> 16), byte(code >> 8), byte(code)})
+			}
+		}
+		if got := fmt.Sprintf("%x", digest.Sum(nil)); got != tc.want {
+			t.Errorf("%s digest = %s; want %s", tc.name, got, tc.want)
+		}
+	}
 	// Sorted, non-overlapping, and non-empty: the shape every lookup assumes.
 	for _, table := range []struct {
 		name   string

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D756)
+# Deliberate divergences from pi (D1–D757)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15473,3 +15473,32 @@ chains — and every one of the 1,614 entries is accepted by
 `\p{RGI_Emoji_ZWJ_Sequence}`. No sequence is missing and none is spurious.
 
 Test: `TestRGIEmojiZWJTable`
+
+### D757
+
+**The four hand-enumerated emoji range tables are pinned by a digest of their expanded code-point sets.**
+
+Reference: pi v1.7.0 (`fb0fe823`) reads all four properties from the Node
+runtime's ICU 78 (Unicode 17.0) — `\p{Extended_Pictographic}`, `\p{RGI_Emoji}`,
+`\p{RGI_Emoji}` again for the skin-tone bases, and `\p{Emoji}`. Go has no
+equivalent property API, so `tui/emojitable.go` carries four hand-written range
+tables (156 / 80 / 41 / 151 ranges) and `isExtendedPictographic` gates whether a
+ZWJ joins, i.e. whether a cluster is one wide cell or several.
+
+`TestEmojiRangeTables` checked each table's **range count**, the sorted and
+non-overlapping shape, and boundary code points at the first range only. A range
+can be widened by one code point and keep both its length and the count:
+measured, editing `{0x26BD, 0x26BE}` to `{0x26BD, 0x26BF}` absorbs U+26BF
+SQUARED KEY, which is not Extended_Pictographic, and the whole `./tui` suite
+passed — the character then renders at the wrong width wherever a ZWJ follows it.
+The test now hashes the expanded code-point set of each table, so any edit to any
+range, anywhere, fails and names the table.
+
+The sets themselves were verified exact against ICU 78.3 rather than assumed, by
+expanding each table and diffing against the real property: 2,848 / 1,193 / 133 /
+1,438 code points, **0 extra and 0 missing** in every table. (The first diff
+reported one extra U+26BF in three tables — that was a stale dump taken while the
+mutation was still in the tree, not a real difference. Re-dumping from the clean
+tree gave zero.)
+
+Test: `TestEmojiRangeTables`
