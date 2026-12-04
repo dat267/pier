@@ -394,3 +394,37 @@ func TestSessionSearchRegexUsesRE2Syntax(t *testing.T) {
 func sessionInfoForSearch(text string) coding.SessionInfo {
 	return coding.SessionInfo{ID: "id", AllMessagesText: text, Cwd: "/tmp"}
 }
+
+// JavaScript's `i` flag without `/u` folds ASCII only, so new RegExp("resume", "i")
+// does not match "re\u017Fume" (U+017F, long s). pier compiled re: patterns with
+// Go's `(?i)`, which applies Unicode simple folding and does match it, so a
+// search for "resume" listed sessions whose text merely contains a long s where
+// the reference keeps the list empty (D824).
+func TestSessionSearchRegexFoldsASCIIOnly(t *testing.T) {
+	parsed := ParseSearchQuery("re:resume")
+	if parsed.Error != "" || parsed.Regex == nil {
+		t.Fatalf("pattern did not compile: %+v", parsed)
+	}
+	for _, text := range []string{"re\u017Fume", "RE\u017FUME"} {
+		if MatchSession(sessionInfoForSearch(text), parsed).Matches {
+			t.Errorf("resume matched %q, which JavaScript's /i does not fold", text)
+		}
+	}
+	// The ASCII spellings still match, so only the extra fold is gone.
+	for _, text := range []string{"resume", "RESUME", "ReSuMe"} {
+		if !MatchSession(sessionInfoForSearch(text), parsed).Matches {
+			t.Errorf("resume stopped matching %q", text)
+		}
+	}
+	// A long s in the pattern stays literal, as it does upstream.
+	longS := ParseSearchQuery("re:re\u017Fume")
+	if longS.Error != "" || longS.Regex == nil {
+		t.Fatalf("long-s pattern did not compile: %+v", longS)
+	}
+	if !MatchSession(sessionInfoForSearch("re\u017Fume"), longS).Matches {
+		t.Error("a literal long s in the pattern must still match itself")
+	}
+	if MatchSession(sessionInfoForSearch("resume"), longS).Matches {
+		t.Error("a literal long s must not match an ASCII s")
+	}
+}

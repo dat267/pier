@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D823)
+# Deliberate divergences from pi (D1–D824)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -3405,8 +3405,9 @@ Reference: pi v1.4.0
 Pier compiles `regexp.Compile("(?i)" + pattern)`: RE2 has no lookaround or
 backreferences, so patterns upstream accepts (`(?=...)`, `\1`) are parse
 errors and therefore select nothing. Patterns both engines support behave the
-same, including case-insensitive leftmost matching and the score
-`UTF-16 index × 0.1`. Everything else in the query language (quoted phrases,
+same, including leftmost matching and the score `UTF-16 index × 0.1`.
+Case-insensitivity does **not** behave the same: that row's `(?i)` folded Unicode
+case, which is the separate defect D824 fixed. Everything else in the query language (quoted phrases,
 unclosed-quote fallback, name filter, relevance ordering) is unchanged; the
 differential corpus of 130 queries over 60 sessions matched upstream, error
 text aside.
@@ -17714,3 +17715,39 @@ hyphen/space/`XXX` separators, dotless i, long s at every `s`) against the real
 `TestCodexRetryClassification` grew both assertions.
 
 Test: `TestCodexRetryClassification`
+
+### D824
+
+**A session-search regex folds ASCII case, not Unicode case.**
+
+Reference: pi v1.8.0 (`867444aa`),
+`packages/coding-agent/src/modes/interactive/components/session-selector-search.ts:119`
+compiles `re:` patterns with `new RegExp(pattern, "i")`. JavaScript's `i` flag without `/u`
+folds ASCII only; Go's `(?i)` applies Unicode simple folding, which maps U+017F (LATIN SMALL
+LETTER LONG S) onto `s` and back. D303 kept `regexp.Compile("(?i)" + pattern)` and recorded
+the *syntax* difference (RE2 has no lookaround or backreferences) while claiming
+case-insensitive matching "behaves the same". It does not:
+
+| pattern | subject | reference | pier before |
+| --- | --- | --- | --- |
+| `re:resume` | `re\u017Fume` | no match | **match** |
+| `re:resume` | `RE\u017FUME` | no match | **match** |
+| `re:re\u017Fume` | `resume` | no match | **match** |
+
+The visible cost is a search that lists sessions whose text merely contains a long s:
+`resume` matched `reſume`, so the filtered list was wrong in the permissive direction, and a
+pattern containing a long s matched plain ASCII text.
+
+`foldASCIIOnly` rewrites the pattern the way D742's `compileOverflowPattern` and
+`buildProviderErrorPattern` do: each ASCII letter becomes a `[sS]` pair and each character
+class body goes through the now-exported `ai.ExpandASCIIFolding`, with escapes copied
+verbatim and an unclosed class passed through so `regexp.Compile` still reports the syntax
+error the reference reports. Non-ASCII literals keep Go's folding, which is correct: JS folds
+`é`/`É` too (`/é/i.test("É")` is `true`), and it does *not* fold `ß`/`SS`.
+
+Verified differentially against node's real `new RegExp(pattern, "i")`: 28 patterns × 37
+subjects, **3 differences before the fix and the same 3 after** — `al\pha` and `[[:alpha:]]`
+are D303's syntax difference, and the third (`é` matching `É`) is genuine parity, so the
+translator introduced none.
+
+Test: `TestSessionSearchRegexFoldsASCIIOnly`

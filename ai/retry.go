@@ -450,7 +450,7 @@ func buildProviderErrorPattern(patterns []string) *regexp.Regexp {
 				}
 				body := pattern[position+1 : position+1+end]
 				builder.WriteByte('[')
-				builder.WriteString(expandASCIIFolding(body))
+				builder.WriteString(ExpandASCIIFolding(body))
 				builder.WriteByte(']')
 				position += end + 1
 			case char == '.' && !inClass:
@@ -468,10 +468,11 @@ func buildProviderErrorPattern(patterns []string) *regexp.Regexp {
 	return regexp.MustCompile(builder.String())
 }
 
-// expandASCIIFolding rewrites a character-class body so that it matches ASCII
+// ExpandASCIIFolding rewrites a character-class body so that it matches ASCII
 // letters in both cases, which is what a JavaScript class under `/i` does.
 // `^a-z0-9` becomes `^a-zA-Z0-9` and `a` becomes `aA`; escapes are left alone.
-func expandASCIIFolding(body string) string {
+// Exported for the session-search regex compiler, which faces the same rule.
+func ExpandASCIIFolding(body string) string {
 	isLower := func(c byte) bool { return c >= 'a' && c <= 'z' }
 	isUpper := func(c byte) bool { return c >= 'A' && c <= 'Z' }
 	isLetter := func(c byte) bool { return isLower(c) || isUpper(c) }
