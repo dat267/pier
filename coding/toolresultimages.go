@@ -132,7 +132,9 @@ func (s *AgentSession) normalizeToolResultContent(content []ai.Content) *agent.A
 	if s.control != nil && s.control.Settings != nil {
 		autoResize = s.control.Settings.GetImageAutoResize()
 	}
-	resizeOptions := imageResizeOptionsFor(s.Model())
+	// As for prompt images, the profile is the routed physical model's under a
+	// virtual selection (D710).
+	resizeOptions := imageResizeOptionsFor(s.limitsModel())
 	normalized, changed := NormalizeToolResultImages(userContent, &NormalizeToolResultImagesOptions{
 		AutoResizeImages: &autoResize,
 		ResizeOptions:    &resizeOptions,

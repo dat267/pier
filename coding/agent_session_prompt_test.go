@@ -1,8 +1,10 @@
 package coding
 
 import (
+	"bytes"
 	ctxpkg "context"
 	"encoding/base64"
+	"image"
 	"os"
 	"path/filepath"
 	"slices"
@@ -479,6 +481,81 @@ func contentTextJoin(content ai.StringOrBlocks) string {
 		}
 	}
 	return strings.Join(parts, "\n")
+}
+
+// Upstream reads the image resize profile from `_limitsModel()`, not the selected
+// model (core/agent-session.ts:771 in _afterToolCall, :2156 in
+// _normalizePromptImages), so under a virtual selection the physical model that
+// produced the latest response supplies `inputLimits.images.resize`. The port
+// passed `s.Model()` to both, and a virtual entry carries no inputLimits, so the
+// routed model's profile was silently ignored and the defaults applied instead: an
+// oversized attachment the physical model would have shrunk went out full size
+// (D710).
+func TestPromptResizeProfileUsesThePhysicalModelForAVirtualSelection(t *testing.T) {
+	runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{
+		Credentials: ai.NewInMemoryCredentialStore(), DisableModelsJSON: true,
+	})
+	if err != nil {
+		t.Fatalf("create runtime: %v", err)
+	}
+	// The runtime resolves the physical model by the response's provider and id,
+	// so the catalog entry is the one the latest response must name.
+	physical := runtime.GetModel("anthropic", "claude-haiku-4-5")
+	if physical == nil {
+		t.Fatal("catalog is missing the physical model")
+	}
+	physical.InputLimits = &ai.ModelInputLimits{Images: &ai.ModelImageLimits{
+		Resize: &ai.ModelImageResize{MaxWidth: 20, MaxHeight: 20},
+	}}
+	virtual := &ai.Model{
+		ID: "router", Name: "Router", API: VirtualModelAPI, Provider: "anthropic",
+		ContextWindow: 1000, MaxTokens: 128,
+	}
+	session, captured := capturePromptSession(t, virtual, nil)
+	session.control.ModelRuntime = runtime
+	if err := runtime.SetRuntimeAPIKey(ctxpkg.Background(), "anthropic", "synthetic-key"); err != nil {
+		t.Fatalf("set key: %v", err)
+	}
+	if err := runtime.RegisterVirtualModel(VirtualModelDefinition{
+		Provider: "anthropic", ID: "router", Name: "Router",
+		Route: func(ModelRouteRequest) (ModelRoute, error) {
+			return ModelRoute{Model: &ai.Model{Provider: physical.Provider, ID: physical.ID}, ThinkingLevel: "off"}, nil
+		},
+	}); err != nil {
+		t.Fatalf("register router: %v", err)
+	}
+	// The latest response came from the physical model.
+	session.Agent.SetMessages([]ai.Message{&ai.AssistantMessage{
+		API: ai.APIAnthropicMessages, Provider: physical.Provider, Model: physical.ID,
+		Timestamp: timeNowMS(), StopReason: ai.StopStop,
+		Content: ai.ContentList{ai.TextContent{Text: "earlier"}},
+		Usage:   ai.Usage{Input: 10, Output: 5, TotalTokens: 15},
+	}})
+
+	original := base64.StdEncoding.EncodeToString(solidPNG(t, 200, 200))
+	if err := session.Prompt(ctxpkg.Background(), "look", &PromptOptions{
+		Images: []ai.ImageContent{{Data: original, MimeType: "image/png"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, imageBlock := firstUserContent(t, *captured)
+	if imageBlock == nil {
+		t.Fatal("the user message carried no image")
+	}
+	if imageBlock.Data == original {
+		t.Fatal("the routed physical model's resize limits were not applied under a virtual selection")
+	}
+	raw, err := base64.StdEncoding.DecodeString(imageBlock.Data)
+	if err != nil {
+		t.Fatalf("normalized image is not base64: %v", err)
+	}
+	config, _, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatalf("decode normalized image: %v", err)
+	}
+	if config.Width > 20 || config.Height > 20 {
+		t.Fatalf("normalized image is %dx%d, want at most 20x20", config.Width, config.Height)
+	}
 }
 
 // firstUserMessage returns the first user message in a transcript.

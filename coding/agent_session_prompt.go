@@ -135,7 +135,10 @@ func (s *AgentSession) normalizePromptImages(images []ai.ImageContent) ([]ai.Ima
 	if s.control.Settings != nil {
 		autoResize = s.control.Settings.GetImageAutoResize()
 	}
-	resizeOptions := imageResizeOptionsFor(s.Model())
+	// The resize profile comes from the model the request actually runs against
+	// (upstream `_limitsModel()`), which under a virtual selection is the physical
+	// model of the latest response (D710).
+	resizeOptions := imageResizeOptionsFor(s.limitsModel())
 	var normalized []ai.ImageContent
 	var hints []string
 	for _, image := range images {

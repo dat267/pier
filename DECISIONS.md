@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D709)
+# Deliberate divergences from pi (D1–D710)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13937,3 +13937,37 @@ difference recorded elsewhere: a virtual model is routed per request, so the
 threshold check happens against the routed model in `prepareVirtualRequest`.
 
 Test: `TestGetContextUsageUsesThePhysicalModelForAVirtualSelection`
+
+### D710
+
+**The image resize profile comes from the model the request runs against.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `core/agent-session.ts:771` (in `_afterToolCall`,
+normalizing tool-result images) and `:2156` (in `_normalizePromptImages`) both read
+
+```ts
+this._limitsModel()?.inputLimits?.images?.resize
+```
+
+`_limitsModel()` (`:705-707`) is the physical model of the latest successful
+response under a virtual selection (D709). A virtual catalog entry has no
+`inputLimits` of its own, so the profile has to come from the routed model.
+
+Pier passed `s.Model()` to `imageResizeOptionsFor` at both sites. Under a virtual
+selection that model carries no `inputLimits`, so `imageResizeOptionsFor` fell
+through to `DefaultImageResizeOptions` and the routed model's tighter profile was
+ignored: a 200x200 attachment the physical model would have shrunk to 20x20 went
+out full size, and the provider could reject the whole conversation.
+
+Both sites now use `limitsModel()`, the helper D709 added. Each keeps its own
+comment because the two paths fire in different places (_afterToolCall versus
+prompt construction).
+
+Probed before and after: with a virtual selection over a physical catalog entry
+whose `resize` is 20x20, `Prompt` with a 200x200 PNG sent the image byte-identical
+unfixed, and at most 20x20 after. The two sites differ only in where they fire
+(_afterToolCall versus prompt construction), and both now call the same
+`limitsModel()`, whose selection rule is pinned by
+`TestGetContextUsageUsesThePhysicalModelForAVirtualSelection`.
+
+Test: `TestPromptResizeProfileUsesThePhysicalModelForAVirtualSelection`
