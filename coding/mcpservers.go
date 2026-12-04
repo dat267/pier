@@ -121,6 +121,14 @@ func McpNamespace(server string) string {
 // parseMcpHTTPURL returns the request URL that WHATWG consumers would use.
 func parseMcpHTTPURL(value string) (*url.URL, string, error) {
 	value = whatwgurl.StripWhitespace(value)
+	// WHATWG decodes a percent-escaped host before validating it, so
+	// `loc%61lhost` is `localhost`. Go's url.Parse refuses any escape in the
+	// authority, which made a legal loopback host unparsable (D707).
+	decoded, ok := whatwgurl.DecodeHostEscapes(value)
+	if !ok {
+		return nil, "", errors.New("not an HTTP URL")
+	}
+	value = decoded
 	parsed, err := url.Parse(value)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return nil, "", errors.New("not an HTTP URL")
@@ -173,8 +181,13 @@ func IsLoopbackRedirectURI(value string) bool {
 }
 
 func isMcpLoopbackHost(host string) bool {
-	host = strings.ToLower(strings.Trim(host, "[]"))
-	return slices.Contains(mcpLoopbackHosts, host)
+	// The reference compares `new URL(value).hostname` against the loopback
+	// list, and WHATWG parsing canonicalizes the host first: `127.1`,
+	// `2130706433`, `0x7f.0.0.1`, `0177.0.0.1` and `127.0.0.01` all become
+	// `127.0.0.1`, and an uncompressed IPv6 literal becomes `[::1]`. Comparing
+	// the raw spelling refused a loopback callback the reference serves (D707).
+	canonical := strings.ToLower(strings.Trim(whatwgurl.CanonicalizeHost(strings.Trim(host, "[]")), "[]"))
+	return slices.Contains(mcpLoopbackHosts, canonical)
 }
 
 // mcpToolPatternRegexp compiles a `*`-pattern into an anchored regexp (upstream

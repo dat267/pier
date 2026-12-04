@@ -256,3 +256,109 @@ func unhex(value byte) int {
 	}
 	return -1
 }
+
+// CanonicalizeHost applies the two host normalizations the parser performs that
+// do not need Unicode data: a legacy IPv4 spelling collapses to dotted quad, and
+// an IPv6 literal is compressed per RFC 5952. The host is lowercased first.
+//
+// A near-miss is significant. WHATWG resolves `127.1`, `2130706433`,
+// `0x7f.0.0.1`, `0177.0.0.1` and `127.0.0.01` all to `127.0.0.1`, and
+// `[0:0:0:0:0:0:0:1]` to `[::1]`, so a caller comparing the host against a fixed
+// list must canonicalize first (D707). A host that is neither form is returned
+// lowercased and otherwise unchanged; IDNA is the caller's business, since the
+// A-label encoder lives above this package.
+func CanonicalizeHost(host string) string {
+	host = strings.ToLower(host)
+	if strings.Contains(host, ":") {
+		address, err := netip.ParseAddr(host)
+		if err != nil || !address.Is6() {
+			return host
+		}
+		if address.Is4In6() {
+			bytes := address.As16()
+			return fmt.Sprintf("::ffff:%x:%x",
+				uint16(bytes[12])<<8|uint16(bytes[13]),
+				uint16(bytes[14])<<8|uint16(bytes[15]))
+		}
+		return address.String()
+	}
+	if ipv4, ok := canonicalizeIPv4(host); ok {
+		return ipv4
+	}
+	return host
+}
+
+// canonicalizeIPv4 ports the parser's IPv4 rules (url/src/host.rs:parse_ipv4): a
+// single integer, hex (`0x`), octal (`0o` or a leading zero) and short forms all
+// resolve, with the last part filling the remaining octets. A non-numeric host,
+// an out-of-range part or more than four parts reports false, leaving the value a
+// domain name.
+func canonicalizeIPv4(host string) (string, bool) {
+	parts := strings.Split(host, ".")
+	if len(parts) > 1 && parts[len(parts)-1] == "" {
+		parts = parts[:len(parts)-1] // one trailing dot is allowed
+	}
+	if len(parts) == 0 || len(parts) > 4 {
+		return "", false
+	}
+	numbers := make([]uint32, 0, len(parts))
+	for _, part := range parts {
+		number, ok := parseIPv4Part(part)
+		if !ok {
+			return "", false
+		}
+		numbers = append(numbers, number)
+	}
+	for _, number := range numbers[:len(numbers)-1] {
+		if number > 255 {
+			return "", false
+		}
+	}
+	last := numbers[len(numbers)-1]
+	if uint64(last) >= uint64(1)<<(8*(5-len(numbers))) {
+		return "", false
+	}
+	var octets [4]byte
+	for index := range 4 {
+		if index < len(numbers)-1 {
+			octets[index] = byte(numbers[index])
+			continue
+		}
+		octets[index] = byte(uint64(last) >> (8 * (3 - index)))
+	}
+	return netip.AddrFrom4(octets).String(), true
+}
+
+// parseIPv4Part reads one IPv4 part in decimal, hex or octal.
+func parseIPv4Part(part string) (uint32, bool) {
+	if part == "" {
+		return 0, false
+	}
+	base := 10
+	switch {
+	case len(part) >= 2 && part[0] == '0' && (part[1] == 'x' || part[1] == 'X'):
+		base, part = 16, part[2:]
+	case len(part) >= 2 && part[0] == '0' && (part[1] == 'o' || part[1] == 'O'):
+		base, part = 8, part[2:]
+	case len(part) >= 2 && part[0] == '0':
+		base, part = 8, part[1:]
+	}
+	if part == "" {
+		return 0, true
+	}
+	var value uint64
+	for _, char := range part {
+		digit := unhex(byte(char))
+		if digit < 0 {
+			return 0, false
+		}
+		if digit >= base {
+			return 0, false
+		}
+		value = value*uint64(base) + uint64(digit)
+		if value > 0xFFFFFFFF {
+			return 0, false
+		}
+	}
+	return uint32(value), true
+}

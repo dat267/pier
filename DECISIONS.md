@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D706)
+# Deliberate divergences from pi (D1–D707)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -13806,3 +13806,49 @@ the same host either way, and `D703`/`D705` cover the cases where normalizing th
 host actually changes which server answers.
 
 Test: `TestNormalizeGitHubDomain`
+
+### D707
+
+**A loopback redirect URI may spell its host any way the parser canonicalizes.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/mcp/src/config.ts:179,230-234`:
+
+```js
+const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+function isLoopbackRedirectUri(value) {
+	if (!URL.canParse(value)) return false;
+	const url = new URL(value);
+	return url.protocol === "http:" && LOOPBACK_HOSTS.includes(url.hostname) && url.search === "" && url.hash === "";
+}
+```
+
+`url.hostname` is the **canonicalized** host, so every spelling WHATWG resolves to
+a loopback address compares equal:
+
+| typed | `new URL(...).hostname` |
+| --- | --- |
+| `127.1`, `2130706433`, `0x7f.0.0.1`, `0177.0.0.1`, `127.0.0.01` | `127.0.0.1` |
+| `[0:0:0:0:0:0:0:1]` | `[::1]` |
+| `loc%61lhost` | `localhost` |
+
+Pier compared Go's raw `Hostname()` against the same list, so all seven were
+refused and the callback the reference serves could not be registered. This is
+the same root cause as D703 (`canonicalMcpServerURL` keyed credentials by an
+unnormalized host) and D704/D705 (an escaped host was unparsable), on the
+`isLoopbackRedirectUri` gate.
+
+`parseMcpHTTPURL` now runs `whatwgurl.DecodeHostEscapes` before parsing (so an
+escaped authority is legal at all), and `isMcpLoopbackHost` runs the new
+`whatwgurl.CanonicalizeHost` — legacy IPv4 spellings and RFC 5952 IPv6
+compression — before the list comparison. `CanonicalizeHost` deliberately stops
+short of IDNA, because the A-label encoder lives in `ai` and `ai` imports
+`whatwgurl`; no loopback spelling needs it.
+
+Not a security loosening: the canonicalized host is what the browser will
+actually connect to, so accepting the canonicalized spelling accepts no host the
+list did not already admit. Probed with the near-misses that must stay refused —
+`127.0.0.2`, `2130706434`, `0x7f.0.0.2`, `[::2]`, `[0:0:0:0:0:0:0:2]`,
+`sub.localhost`, `localhost.`, `localhost.example.com`, `4294967296`,
+`1.2.3.4.5`, and a non-http scheme — and all were still refused.
+
+Test: `TestIsLoopbackRedirectURIHostCase`

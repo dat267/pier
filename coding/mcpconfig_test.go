@@ -318,7 +318,19 @@ func TestValidateMcpProviderAuth(t *testing.T) {
 // The WHATWG hostname is lowercased; Go preserves host case, so a mixed-case
 // loopback host must still count as loopback.
 func TestIsLoopbackRedirectURIHostCase(t *testing.T) {
-	for _, value := range []string{"http://localhost:8080/callback", "http://LOCALHOST:8080/callback", "http://[::1]:8080/callback"} {
+	// The reference compares `new URL(value).hostname` against the loopback
+	// list, and WHATWG parsing canonicalizes the host first: a short, integer,
+	// hex or octal IPv4 spelling becomes 127.0.0.1, an uncompressed IPv6 literal
+	// becomes [::1], and a percent-escape is decoded. All of those are loopback,
+	// so rejecting them refused a callback the reference serves (D707).
+	for _, value := range []string{
+		"http://localhost:8080/callback", "http://LOCALHOST:8080/callback", "http://[::1]:8080/callback",
+		"http://127.0.0.1:8080/callback",
+		"http://127.1:8080/callback", "http://2130706433:8080/callback",
+		"http://0x7f.0.0.1:8080/callback", "http://0177.0.0.1:8080/callback",
+		"http://127.0.0.01:8080/callback", "http://[0:0:0:0:0:0:0:1]:8080/callback",
+		"http://loc%61lhost:8080/callback",
+	} {
 		if !IsLoopbackRedirectURI(value) {
 			t.Errorf("IsLoopbackRedirectURI(%q) = false, want true", value)
 		}
