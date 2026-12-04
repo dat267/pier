@@ -913,7 +913,9 @@ func parseSkillIgnoreRule(line, prefix string) (skillIgnoreRule, bool) {
 	if !strings.Contains(pattern, "/") {
 		regexPattern = `(?:[^/]+/)*` + regexPattern
 	}
-	compiled, err := regexp.Compile(`(?i)^` + regexPattern + `$`)
+	// D826: the `i` flag folds ASCII only, so the pattern spells its case pairs
+	// out instead of using Go's `(?i)`, which also folds U+017F onto "s".
+	compiled, err := regexp.Compile("^" + ai.FoldASCIIOnly(regexPattern) + "$")
 	if err != nil {
 		return skillIgnoreRule{}, false
 	}

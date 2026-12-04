@@ -236,7 +236,7 @@ func ParseSearchQuery(query string) ParsedSearchQuery {
 		// D824: JavaScript's `i` flag without `/u` folds ASCII only, while Go's
 		// `(?i)` applies Unicode simple folding (U+017F onto "s"). Translate the
 		// ASCII letters into case pairs instead, the rule D742 records.
-		compiled, err := regexp.Compile(foldASCIIOnly(pattern))
+		compiled, err := regexp.Compile(ai.FoldASCIIOnly(pattern))
 		if err != nil {
 			return ParsedSearchQuery{Mode: "regex", Error: err.Error()}
 		}
@@ -290,43 +290,6 @@ func ParseSearchQuery(query string) ParsedSearchQuery {
 
 	flush("fuzzy")
 	return ParsedSearchQuery{Mode: "tokens", Tokens: tokens}
-}
-
-// foldASCIIOnly rewrites a JavaScript `/i` pattern so RE2 matches the same
-// spellings: each ASCII letter becomes a `[sS]` pair and each character class
-// body is expanded, leaving escapes, classes and quantifiers alone.
-func foldASCIIOnly(pattern string) string {
-	var out strings.Builder
-	for index := 0; index < len(pattern); index++ {
-		char := pattern[index]
-		switch {
-		case char == '\\' && index+1 < len(pattern):
-			out.WriteByte(char)
-			index++
-			out.WriteByte(pattern[index])
-		case char == '[':
-			// An unclosed class is a syntax error the reference also rejects;
-			// copy the rest verbatim so regexp.Compile reports it.
-			end := strings.IndexByte(pattern[index+1:], ']')
-			if end < 0 {
-				out.WriteString(pattern[index:])
-				return out.String()
-			}
-			body := ai.ExpandASCIIFolding(pattern[index+1 : index+1+end])
-			out.WriteByte('[')
-			out.WriteString(body)
-			out.WriteByte(']')
-			index += end + 1
-		case char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z':
-			out.WriteByte('[')
-			out.WriteByte(char | 32)
-			out.WriteByte(char &^ 32)
-			out.WriteByte(']')
-		default:
-			out.WriteByte(char)
-		}
-	}
-	return out.String()
 }
 
 // MatchSession matches a session against a parsed query. Each field is matched

@@ -280,7 +280,9 @@ const jsWhitespaceClass = `[	\n\v\f\r \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\
 var (
 	themeHexColorPattern = regexp.MustCompile(`(?i)^#([0-9a-f]{3}|[0-9a-f]{6})$`)
 	oklchColorPattern    = regexp.MustCompile(`(?i)^oklch\(` + jsWhitespaceClass + `*(` + colorNumberPattern + `)(%)?` + jsWhitespaceClass + `+(` + colorNumberPattern + `)` + jsWhitespaceClass + `+(` + colorNumberPattern + `)(?:deg)?` + jsWhitespaceClass + `*\)$`)
-	okhslColorPattern    = regexp.MustCompile(`(?i)^okhsl\(` + jsWhitespaceClass + `*(` + colorNumberPattern + `)(?:deg)?` + jsWhitespaceClass + `+(` + colorNumberPattern + `)(%)?` + jsWhitespaceClass + `+(` + colorNumberPattern + `)(%)?` + jsWhitespaceClass + `*\)$`)
+	// D828: the reference's `"i"` flag folds ASCII only, so "okhsl" spells its
+	// case pairs out; Go's `(?i)` would also fold U+017F onto "s".
+	okhslColorPattern = regexp.MustCompile(`^[oO][kK][hH][sS][lL]\(` + jsWhitespaceClass + `*(` + colorNumberPattern + `)(?:deg)?` + jsWhitespaceClass + `+(` + colorNumberPattern + `)(%)?` + jsWhitespaceClass + `+(` + colorNumberPattern + `)(%)?` + jsWhitespaceClass + `*\)$`)
 )
 
 func colorClamp01(value float64) float64 { return math.Min(1, math.Max(0, value)) }

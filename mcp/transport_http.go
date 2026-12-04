@@ -758,7 +758,11 @@ func needsAuthorization(response *http.Response) bool {
 // insufficientScope is the reference's /(?:^|[\s,])error="?insufficient_scope"?/i.
 // JavaScript's \s includes the Unicode space separators; RE2's does not, so the
 // class comes from ai.JSWhitespaceClass (CR-069).
-var insufficientScope = regexp.MustCompile(`(?i)(?:^|[` + ai.JSWhitespaceClass + `,])error="?insufficient_scope"?`)
+// D827: the reference's `/i` folds ASCII only, so the literal spells its case
+// pairs out (D742's rule). Go's `(?i)` also folds U+017F onto "s", which read an
+// unrelated challenge as a step-up request.
+var insufficientScope = regexp.MustCompile(
+	`(?:^|[` + ai.JSWhitespaceClass + `,])[eE][rR][rR][oO][rR]="?[iI][nN][sS][uU][fF][fF][iI][cC][iI][eE][nN][tT]_[sS][cC][oO][pP][eE]"?`)
 
 // isTransientStatus: statuses worth retrying when a stream fails to
 // (re)open.

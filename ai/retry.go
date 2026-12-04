@@ -638,3 +638,50 @@ func IsRetryableAssistantError(message *AssistantMessage) bool {
 	}
 	return retryableProviderErrorPattern.MatchString(errorMessage)
 }
+
+// FoldASCIIOnly rewrites a JavaScript `/i` pattern so RE2 matches the same
+// spellings. Without `/u` JavaScript folds ASCII only, while Go's `(?i)`
+// applies Unicode simple folding (U+017F onto "s"). Each ASCII letter becomes a
+// `[sS]` pair and each character class body goes through ExpandASCIIFolding;
+// escapes are copied verbatim, and an unclosed class is passed through so
+// regexp.Compile still reports the syntax error the reference reports.
+func FoldASCIIOnly(pattern string) string {
+	var out strings.Builder
+	for index := 0; index < len(pattern); index++ {
+		char := pattern[index]
+		switch {
+		case char == '\\' && index+1 < len(pattern):
+			out.WriteByte(char)
+			index++
+			out.WriteByte(pattern[index])
+		case char == '(' && index+2 < len(pattern) && pattern[index+1] == '?' && strings.ContainsRune("smiU", rune(pattern[index+2])):
+			// A RE2 inline flag group such as `(?s:.*)?`: copy it verbatim, or
+			// the `s` would be rewritten into a `[sS]` character class.
+			close := strings.IndexByte(pattern[index:], ':')
+			if close < 0 {
+				out.WriteByte(char)
+				continue
+			}
+			out.WriteString(pattern[index : index+close+1])
+			index += close
+		case char == '[':
+			end := strings.IndexByte(pattern[index+1:], ']')
+			if end < 0 {
+				out.WriteString(pattern[index:])
+				return out.String()
+			}
+			out.WriteByte('[')
+			out.WriteString(ExpandASCIIFolding(pattern[index+1 : index+1+end]))
+			out.WriteByte(']')
+			index += end + 1
+		case char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z':
+			out.WriteByte('[')
+			out.WriteByte(char | 32)
+			out.WriteByte(char &^ 32)
+			out.WriteByte(']')
+		default:
+			out.WriteByte(char)
+		}
+	}
+	return out.String()
+}

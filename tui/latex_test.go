@@ -173,3 +173,26 @@ func TestLatexKeepsAnAstralArgumentWhole(t *testing.T) {
 		}
 	}
 }
+
+// The same rule is `/^(?:if|when|for|otherwise)\b/i`, with no `/u`, so it folds
+// ASCII only: JavaScript does not read `otherwi\u017Fe` (long s) as a condition
+// word. pier used Go's `(?i)`, which does, so such a condition lost the " if "
+// prefix the reference adds (D828).
+func TestLatexCasesConditionFoldsASCIIOnly(t *testing.T) {
+	for _, testCase := range []struct {
+		condition string
+		isWord    bool
+	}{
+		{"Otherwise", true},
+		{"if", true},
+		{"When", true},
+		{"for", true},
+		{"Otherwi\u017Fe", false},
+		{"\u017Fhen", false},
+		{"\u017For", false},
+	} {
+		if got := latexCasesConditionRegex.MatchString(testCase.condition); got != testCase.isWord {
+			t.Errorf("%q = %v, want %v", testCase.condition, got, testCase.isWord)
+		}
+	}
+}

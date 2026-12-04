@@ -292,8 +292,12 @@ func codexResetWaitMinutes(resetsAt float64, nowUnixMillis int64) string {
 	return JSNumberToString(minutes)
 }
 
-// codexUsageLimitPattern matches the usage-limit error codes.
-var codexUsageLimitPattern = regexp.MustCompile(`(?i)usage_limit_reached|usage_not_included|rate_limit_exceeded`)
+// codexUsageLimitPattern matches the usage-limit error codes. D825: the
+// reference's /i folds ASCII only, so the literals spell their case pairs out
+// (D742's rule). Go's (?i) also folds U+017F onto "s", which made an
+// unrecognized code produce the friendly usage-limit message.
+var codexUsageLimitPattern = regexp.MustCompile(
+	`[uU][sS][aA][gG][eE]_[lL][iI][mM][iI][tT]_[rR][eE][aA][cC][hH][eE][dD]|[uU][sS][aA][gG][eE]_[nN][oO][tT]_[iI][nN][cC][lL][uU][dD][eE][dD]|[rR][aA][tT][eE]_[lL][iI][mM][iI][tT]_[eE][xX][cC][eE][eE][dD][eE][dD]`)
 
 // CodexServiceTierMultiplier is the cost multiplier for a service tier.
 func CodexServiceTierMultiplier(model *Model, serviceTier string) float64 {

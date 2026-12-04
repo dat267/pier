@@ -128,3 +128,34 @@ func TestSkillIgnoreMatchesCaseInsensitivelyWithoutFoldingThePattern(t *testing.
 		}
 	}
 }
+
+// node-ignore compiles its rules with JavaScript's `i` flag, which folds ASCII
+// only, so the long s (U+017F) is not an "s" and `[a-z]` does not match it.
+// Measured from the pinned package: ignore().add("s").ignores("\u017F") is
+// false and ignore().add("[a-z]").ignores("\u017F") is false. pier compiled
+// with Go's `(?i)`, which folds it, so a .skillignore rule matched paths the
+// pinned matcher leaves alone (D826).
+func TestSkillIgnoreRulesFoldASCIIOnly(t *testing.T) {
+	for _, testCase := range []struct {
+		pattern, path string
+		ignored       bool
+	}{
+		{"s", "\u017F", false},
+		{"S", "\u017F", false},
+		{"[a-z]", "\u017F", false},
+		{"[A-Z]", "\u017F", false},
+		{"s", "s", true},
+		{"s", "S", true},
+		{"[a-z]", "S", true},
+		{"*", "\u017F", true}, // a wildcard is not a case question
+	} {
+		rule, ok := parseSkillIgnoreRule(testCase.pattern, "")
+		if !ok {
+			t.Errorf("%q: rule dropped", testCase.pattern)
+			continue
+		}
+		if got := skillPathIgnored(testCase.path, false, []skillIgnoreRule{rule}); got != testCase.ignored {
+			t.Errorf("%q on %q = %v, want %v", testCase.pattern, testCase.path, got, testCase.ignored)
+		}
+	}
+}

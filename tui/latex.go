@@ -32,8 +32,10 @@ var (
 	// express two literal backslashes.
 	latexEnvironmentRowRegex  = regexp.MustCompile(`\\\\(?:\[[^\]\n]*\])?`)
 	latexArrayColumnSpecRegex = regexp.MustCompile(`^[` + ai.JSWhitespaceClass + `]*\{[^}]*\}`)
-	latexCasesConditionRegex  = regexp.MustCompile(`(?i)^(?:if|when|for|otherwise)\b`)
-	latexSimpleWordRegex      = regexp.MustCompile(`^[\p{L}\p{N}.]+$`)
+	// D828: the reference's `/i` folds ASCII only, so the words spell their case
+	// pairs out; Go's `(?i)` would also fold U+017F onto "s".
+	latexCasesConditionRegex = regexp.MustCompile(`(?-i)^(?:[iI][fF]|[wW][hH][eE][nN]|[fF][oO][rR]|[oO][tT][hH][eE][rR][wW][iI][sS][eE])\b`)
+	latexSimpleWordRegex     = regexp.MustCompile(`^[\p{L}\p{N}.]+$`)
 	// The fraction denominator test is numeric-only upstream (an alphabetic
 	// denominator gets parentheses).
 	latexSimpleNumericRegex   = regexp.MustCompile(`^[\p{N}.]+$`)

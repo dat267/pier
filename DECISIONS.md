@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D824)
+# Deliberate divergences from pi (D1–D828)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17751,3 +17751,93 @@ are D303's syntax difference, and the third (`é` matching `É`) is genuine pari
 translator introduced none.
 
 Test: `TestSessionSearchRegexFoldsASCIIOnly`
+
+### D825
+
+**The Codex usage-limit code folds ASCII case, not Unicode case.**
+
+Reference: pi v1.8.0 (`867444aa`), `packages/ai/src/api/openai-codex-responses.ts:1632`
+tests the error code with
+`/usage_limit_reached|usage_not_included|rate_limit_exceeded/i`. No `/u`, so it folds ASCII
+only. pier used Go's `(?i)`, which folds U+017F (long s) onto `s`, and
+`ParseCodexErrorResponse` uses the match to build the friendly message:
+
+| code | reference | pier before |
+| --- | --- | --- |
+| `u\u017Fage_limit_reached` | raw message | **"You have hit your ChatGPT usage limit."** |
+| `u\u017Fage_not_included` | raw message | **"You have hit your ChatGPT usage limit."** |
+
+So an unrecognized error code was presented to the user as a usage limit. The third site of
+the D742/D823 class, and the second in this file. The literals now spell their case pairs out;
+sweeping U+0021–U+FFFF at the position of the first `s` gives `[U u]` on both sides.
+
+Test: `TestCodexUsageLimitCodeFoldsASCIIOnly`
+
+### D826
+
+**A `.skillignore` / `.gitignore` rule folds ASCII case, like the pinned node-ignore.**
+
+Reference: pi v1.8.0 (`867444aa`), `packages/coding-agent/src/core/skills.ts` matches paths
+through the `ignore` npm package, whose `i` flag folds ASCII only. Measured from the pinned
+package: `ignore().add("s").ignores("\u017F")` is `false` and
+`ignore().add("[a-z]").ignores("\u017F")` is `false`.
+
+Pier's `parseSkillIgnoreRule` has a comment about not folding the *pattern* (node-ignore
+compares raw characters when deciding whether `-` opens a range) but then compiled with
+Go's `(?i)` anyway, which folds U+017F:
+
+| rule | path | reference | pier before |
+| --- | --- | --- | --- |
+| `s` | `\u017F` | not ignored | **ignored** |
+| `S` | `\u017F` | not ignored | **ignored** |
+| `[a-z]` | `\u017F` | not ignored | **ignored** |
+| `[A-Z]` | `\u017F` | not ignored | **ignored** |
+
+The compile now uses `ai.FoldASCIIOnly`, which both this and D824 share. Note the pattern
+reaches `regexp` only after `globToRegexp`, and that translation emits RE2 inline flag groups
+such as `(?s:.*/)?` for `**/`; `FoldASCIIOnly` copies a `(?…:` group verbatim, because
+rewriting its `s` into a `[sS]` class broke globstar matching — caught by
+`TestSkillsIgnoreDiscoveryMatchesUpstream`, whose golden fixture failed until the group was
+skipped.
+
+Test: `TestSkillIgnoreRulesFoldASCIIOnly`
+
+### D827
+
+**An `insufficient_scope` challenge folds ASCII case.**
+
+Reference: pi v1.8.0 (`867444aa`), `packages/mcp/src/transports/streamable-http.ts`
+`needsAuthorization`: `/(?:^|[\s,])error="?insufficient_scope"?/i`. No `/u`. pier's
+`insufficientScope` used `(?i)`, so a 403 whose `www-authenticate` merely contained a long s
+was read as a step-up authorization request:
+
+| challenge | reference | pier before |
+| --- | --- | --- |
+| `error="in\u017Fufficient_scope"` | not a step-up | **step-up** |
+| `error="insufficient_\u017Fcope"` | not a step-up | **step-up** |
+
+`needsAuthorization` decides whether the MCP client starts the step-up OAuth flow, so an
+unrelated 403 could launch it. Fourth site of the D742/D823 class.
+
+Test: `TestInsufficientScopeFoldsASCIIOnly`
+
+### D828
+
+**Two LaTeX and color literals fold ASCII case.**
+
+Reference: pi v1.8.0 (`867444aa`), both `/i` with no `/u`:
+
+- `packages/tui/src/latex.ts:1404` `const conditionPrefix = /^(?:if|when|for|otherwise)\b/i`
+- `packages/tui/src/colors.ts:95-98` `OKHSL_PATTERN = new RegExp(`^okhsl\\(…`, "i")`
+
+pier compiled both with Go's `(?i)`, which folds U+017F onto `s`:
+
+| input | reference | pier before |
+| --- | --- | --- |
+| `Otherwi\u017Fe` cases condition | not a condition word, so the " if " prefix is added | **treated as a condition** |
+| `okh\u017Fl(250 60% 55%)` | invalid color | **parsed as an okhsl color** |
+
+Fifth and sixth sites of the class. `oklch` and the hex/rgba patterns beside them have no `s`
+in their literals, so pass 428's structural precondition clears them.
+
+Tests: `TestLatexCasesConditionFoldsASCIIOnly`, `TestParseOkhslFoldsASCIIOnly`

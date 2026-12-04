@@ -242,3 +242,18 @@ func TestColorErrorsFormatNumbersLikeJavaScript(t *testing.T) {
 		}
 	}
 }
+
+// colors.ts:96 builds OKHSL_PATTERN with the "i" flag and no "u", so it folds
+// ASCII only: `okh\u017Fl(…)` (long s) is not an okhsl color in JavaScript.
+// pier used Go's `(?i)`, which matched it, so a typo was read as a color where
+// the reference rejects it (D828).
+func TestParseOkhslFoldsASCIIOnly(t *testing.T) {
+	if _, err := ParseColor("okh\u017Fl(250 60% 55%)"); err == nil {
+		t.Error("a long s was read as an okhsl color")
+	}
+	for _, text := range []string{"okhsl(250 60% 55%)", "OKHSL(250 60% 55%)", "OkHsL(250 60% 55%)"} {
+		if _, err := ParseColor(text); err != nil {
+			t.Errorf("ParseColor(%q) = %v, want the ASCII spelling to parse", text, err)
+		}
+	}
+}

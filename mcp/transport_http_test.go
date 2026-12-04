@@ -718,3 +718,33 @@ func TestUnsupportedContentTypeMessageDistinguishesAnEmptyHeader(t *testing.T) {
 		})
 	}
 }
+
+// The same rule is `/i` without `/u`, so it folds ASCII only: a long s
+// (U+017F) is not an "s" and JavaScript does not read `in\u017Fufficient_scope`
+// as a step-up challenge. pier used Go's `(?i)`, which does, so an unrelated
+// 403 whose challenge merely contains a long s started the step-up auth flow
+// (D827).
+func TestInsufficientScopeFoldsASCIIOnly(t *testing.T) {
+	longS := "\u017F"
+	for _, value := range []string{
+		`Bearer error="in` + longS + `ufficient_scope"`,
+		`Bearer error="insufficient_` + longS + `cope"`,
+		`Bearer error="in` + longS + `ufficient_` + longS + `cope"`,
+	} {
+		response := &http.Response{
+			StatusCode: http.StatusForbidden,
+			Header:     http.Header{"Www-Authenticate": []string{value}},
+		}
+		if needsAuthorization(response) {
+			t.Errorf("%q: needsAuthorization = true, want false", value)
+		}
+	}
+	// The ASCII spelling still requests a step-up.
+	response := &http.Response{
+		StatusCode: http.StatusForbidden,
+		Header:     http.Header{"Www-Authenticate": []string{`Bearer error="insufficient_scope"`}},
+	}
+	if !needsAuthorization(response) {
+		t.Error("the ASCII challenge stopped requesting a step-up")
+	}
+}

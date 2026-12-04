@@ -817,3 +817,30 @@ func TestCodexRetryAfterAcceptsJavaScriptNumberForms(t *testing.T) {
 		t.Fatalf("delay = %v, want about 30 minutes", delay)
 	}
 }
+
+// openai-codex-responses.ts:1632 tests the error code with
+// /usage_limit_reached|usage_not_included|rate_limit_exceeded/i, which folds
+// ASCII only, so a long s (U+017F) is not an "s" there. pier used Go's (?i),
+// which folds it, so a code the reference does not recognize produced the
+// friendly usage-limit message instead of the raw one (D825).
+func TestCodexUsageLimitCodeFoldsASCIIOnly(t *testing.T) {
+	// Only a long s where the reference would need an ASCII "s" diverges; the
+	// trailing-s spellings do not match either engine.
+	for _, code := range []string{"u\u017Fage_limit_reached", "u\u017Fage_not_included", "u\u017Fage_limit_reac\u017Fed"} {
+		raw := `{"error":{"code":"` + code + `","message":"raw text"}}`
+		info := ParseCodexErrorResponse(http.StatusBadRequest, "Bad Request", raw)
+		if info.FriendlyMessage != "" {
+			t.Errorf("%q produced the friendly message %q", code, info.FriendlyMessage)
+		}
+		if info.Message != "raw text" {
+			t.Errorf("%q message = %q, want the raw text", code, info.Message)
+		}
+	}
+	// The ASCII spellings keep the friendly message, so only the extra fold is gone.
+	for _, code := range []string{"usage_limit_reached", "USAGE_LIMIT_REACHED", "rate_limit_exceeded", "usage_not_included"} {
+		raw := `{"error":{"code":"` + code + `","message":"raw text"}}`
+		if info := ParseCodexErrorResponse(http.StatusBadRequest, "Bad Request", raw); info.FriendlyMessage == "" {
+			t.Errorf("%q lost the friendly message", code)
+		}
+	}
+}
