@@ -2,8 +2,11 @@ package coding
 
 import (
 	"cmp"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Cases ported from packages/tui/test/terminal-image.test.ts, for the hyperlink half
@@ -169,5 +172,56 @@ func TestDetectTerminalCapabilities(t *testing.T) {
 				t.Fatal("probe should not be trusted")
 			}
 		})
+	}
+}
+
+// D731: the tmux probe gives up after 250 ms, as the reference's execSync
+// timeout does. exec.CommandContext alone does not bound it: the deadline kills
+// the direct child but `Output` keeps reading the pipe until every writer
+// closes it, so a `tmux` wrapper or a child that leaves a process holding
+// stdout held startup for as long as that process lived. Measured 3 s here
+// where Node's execSync throws ETIMEDOUT at 254 ms.
+//
+// Reference: pi v1.7.0 (fb0fe823), packages/tui/src/terminal-image.ts:55-69.
+//
+// Test: TestTmuxForwardsHyperlinksGivesUpAtTheTimeout
+func TestTmuxForwardsHyperlinksGivesUpAtTheTimeout(t *testing.T) {
+	dir := t.TempDir()
+	previousPath, hadPath := os.LookupEnv("PATH")
+	t.Cleanup(func() {
+		if hadPath {
+			os.Setenv("PATH", previousPath)
+		} else {
+			os.Unsetenv("PATH")
+		}
+	})
+	writeStub := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "tmux"), []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.Setenv("PATH", dir+string(os.PathListSeparator)+previousPath)
+
+	// A stub that outlives the budget. The assertion is on the wall clock, so
+	// the sleeper must be long enough that finishing it is unmistakable.
+	writeStub("#!/bin/sh\nsleep 3\necho hyperlinks\n")
+	start := time.Now()
+	if got := TmuxForwardsHyperlinks(); got {
+		t.Fatalf("TmuxForwardsHyperlinks = true for a timed-out probe")
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("probe took %v, want it bounded near 250ms", elapsed)
+	}
+
+	// A stub that exits at once but leaves a child holding stdout: the pipe stays
+	// open, which is the shape CommandContext alone does not bound.
+	writeStub("#!/bin/sh\n(sleep 3; echo late) &\nexit 0\n")
+	start = time.Now()
+	if got := TmuxForwardsHyperlinks(); got {
+		t.Fatalf("TmuxForwardsHyperlinks = true for a backgrounded-output probe")
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("backgrounded probe took %v, want it bounded near 250ms", elapsed)
 	}
 }

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D730)
+# Deliberate divergences from pi (D1–D731)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14566,3 +14566,36 @@ because crashing a context estimate is not a behaviour worth reproducing.
 
 Tests: `TestEstimateMessageTokensCountsAnUnknownAssistantBlock`,
 `TestEstimateMessageTokensDistinguishesAnAbsentArgumentsMember`
+
+### D731
+
+**The tmux capability probe gives up after 250 ms on the clock, not just by
+cancelling the child.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/tui/src/terminal-image.ts:55-69`.
+`probeTmuxHyperlinks` runs `execSync("tmux display-message -p
+'#{client_termfeatures}'", { timeout: 250 })` and catches everything, so the
+answer arrives within roughly a quarter second whatever the child does.
+
+The port used `exec.CommandContext(ctx, ...).Output()` with the same 250 ms
+deadline. That deadline kills the **direct** child, but `Output` returns only
+once the stdout pipe reaches EOF, so any process still holding the write end
+keeps the call alive. Measured with a `tmux` stub on `PATH`:
+
+- `sleep 3` as the direct child: **3.0 s**, not 250 ms.
+- a child that exits at once but leaves `(sleep 3; echo late) &` behind:
+  **3.0 s**.
+- Node's `execSync` with the same stub and the same 250 ms timeout throws
+  `ETIMEDOUT` at **254 ms**.
+
+`TmuxForwardsHyperlinks` is called from `cmd/main.go:679` through
+`DetectTerminalCapabilities`, so this was a startup stall: a wrapper script or a
+tmux build that leaves a helper holding stdout held the CLI for as long as that
+helper lived. A user could only escape it by unsetting `TMUX`.
+
+The probe now runs `Output` on a goroutine and selects on the result against
+`ctx.Done()`, returning "no forwarding" as soon as the deadline passes. The
+reader goroutine is left to finish when the writers close, and it holds no state
+the caller reads, so nothing is leaked or raced.
+
+Tests: `TestTmuxForwardsHyperlinksGivesUpAtTheTimeout`

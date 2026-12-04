@@ -151,11 +151,35 @@ func DetectTerminalCapabilities(env func(string) string, platform string, tmuxFo
 // TmuxForwardsHyperlinks asks the attached tmux client whether it re-emits OSC 8
 // hyperlinks, which is what its client_termfeatures lists. Every failure reports no
 // forwarding, including tmux not being installed.
+//
+// The budget is enforced on the clock, not only by the command's context: a
+// deadline cancels the direct child, but `Output` waits for the stdout pipe to
+// close, and a child that leaves a process holding it keeps the read alive long
+// after the kill (D731). The reference's execSync timeout aborts at 250 ms, so
+// this does too.
 func TmuxForwardsHyperlinks() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), tmuxTermfeaturesTimeoutMS*time.Millisecond)
 	defer cancel()
-	output, err := exec.CommandContext(ctx, "tmux", "display-message", "-p", "#{client_termfeatures}").Output()
-	if err != nil {
+	cmd := exec.CommandContext(ctx, "tmux", "display-message", "-p", "#{client_termfeatures}")
+	type probeResult struct {
+		output []byte
+		err    error
+	}
+	done := make(chan probeResult, 1)
+	go func() {
+		out, err := cmd.Output()
+		done <- probeResult{output: out, err: err}
+	}()
+	var output []byte
+	select {
+	case result := <-done:
+		if result.err != nil {
+			return false
+		}
+		output = result.output
+	case <-ctx.Done():
+		// The reader goroutine may still be blocked on the pipe; it exits when
+		// the process's writers close, and the answer is already settled.
 		return false
 	}
 	for feature := range strings.SplitSeq(string(output), ",") {
