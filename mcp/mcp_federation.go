@@ -34,6 +34,38 @@ type oauthAdapter struct {
 // RefreshAttempts reports how many proactive refreshes this adapter started.
 func (a *oauthAdapter) RefreshAttempts() int32 { return a.refreshAttempts.Load() }
 
+// Settled waits for an in-flight refresh to finish, reporting whether none is
+// running by the deadline.
+//
+// The reference exposes this as McpAuthProvider.settled(), "Resolves when no
+// refresh is running, so shutdown does not drop rotated tokens before they are
+// saved" (packages/mcp/src/oauth/auth-provider.ts:24-26), and its server close()
+// awaits it after closing the client
+// (packages/coding-agent/src/extensions/mcp/runtime.ts:454). A refresh the server
+// already answered may have rotated the refresh token, so exiting before
+// SaveTokens lands would lose the grant.
+func (a *oauthAdapter) Settled(timeout time.Duration) bool {
+	a.mu.Lock()
+	run := a.inFlight
+	a.mu.Unlock()
+	if run == nil {
+		return true
+	}
+	done := make(chan struct{})
+	go func() {
+		run.wg.Wait()
+		close(done)
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
 // mcpRefreshSkewMS refreshes an access token this close to expiring
 // (auth-provider.ts REFRESH_SKEW_MS).
 const mcpRefreshSkewMS = 30_000

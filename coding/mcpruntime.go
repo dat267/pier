@@ -150,6 +150,9 @@ type McpServerConnection struct {
 	onTools         func(*McpServerConnection)
 	onChange        func(*McpServerConnection)
 	authProvider    *oauth.McpOAuthProvider
+	// authAdapter is the AuthProvider handed to the transport, kept so Close can
+	// wait for an in-flight token refresh (D726).
+	authAdapter mcp.AuthProvider
 }
 
 // NewMcpServerConnection builds a connection (upstream constructor).
@@ -277,7 +280,12 @@ func (c *McpServerConnection) mcpAuthProvider() mcp.AuthProvider {
 		}}
 	}
 	if c.authProvider != nil {
-		return mcp.AdaptOAuthProvider(c.authProvider)
+		// Kept on the connection so Close can wait for a refresh whose rotated
+		// tokens still need saving (D726).
+		if c.authAdapter == nil {
+			c.authAdapter = mcp.AdaptOAuthProvider(c.authProvider)
+		}
+		return c.authAdapter
 	}
 	return nil
 }
@@ -678,6 +686,13 @@ func (c *McpServerConnection) Close(ctx context.Context) error {
 	}
 	if opening != nil {
 		<-opening.done
+	}
+	// A refresh the server already answered may have rotated the refresh token;
+	// returning before it is saved would lose the grant, so shutdown waits for
+	// it, as the reference's close() awaits authProvider.settled()
+	// (packages/coding-agent/src/extensions/mcp/runtime.ts:454). D726.
+	if settler, ok := c.authAdapter.(interface{ Settled(time.Duration) bool }); ok && settler != nil {
+		_ = settler.Settled(5 * time.Second)
 	}
 	return nil
 }

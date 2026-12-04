@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -140,5 +141,80 @@ func TestOAuthAdapterTokenRefreshesAnExpiredTokenProactively(t *testing.T) {
 				t.Fatalf("refresh attempts = %d, want %d", attempts, testCase.attempts)
 			}
 		})
+	}
+}
+
+// slowSaveProvider delays SaveTokens so a test can observe whether a shutdown
+// waits for an in-flight refresh.
+type slowSaveProvider struct {
+	*callbackTokensProvider
+	mu       sync.Mutex
+	tokens   *oauth.OAuthTokens
+	release  chan struct{}
+	saved    atomic.Bool
+	started  chan struct{}
+	expireAt int64
+}
+
+func (p *slowSaveProvider) Tokens(context.Context) (*oauth.OAuthTokens, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.tokens, nil
+}
+
+func (p *slowSaveProvider) TokenExpiry(context.Context) (*int64, string, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	expire := p.expireAt
+	return &expire, p.tokens.AccessToken, true
+}
+
+func (p *slowSaveProvider) SaveTokens(_ context.Context, tokens *oauth.OAuthTokens) error {
+	select {
+	case <-p.started:
+	default:
+		close(p.started)
+	}
+	<-p.release
+	p.mu.Lock()
+	p.tokens = tokens
+	p.mu.Unlock()
+	p.saved.Store(true)
+	return nil
+}
+
+// TestOAuthAdapterSettledWaitsForAStoredRefresh covers the reference's
+// McpAuthProvider.settled(): "Resolves when no refresh is running, so shutdown
+// does not drop rotated tokens before they are saved"
+// (packages/mcp/src/oauth/auth-provider.ts:24-26, awaited by
+// packages/coding-agent/src/extensions/mcp/runtime.ts:454 in close()).
+// pi v1.7.0 test "waits for a running refresh to save the new tokens"
+// (packages/coding-agent/test/mcp-oauth-refresh.test.ts:120). D726.
+func TestOAuthAdapterSettledWaitsForAStoredRefresh(t *testing.T) {
+	adapter := AdaptOAuthProvider(newTestProvider("http://127.0.0.1/callback"))
+	settler, ok := adapter.(interface{ Settled(time.Duration) bool })
+	if !ok {
+		t.Fatal("the adapter has no Settled: a shutdown cannot wait for a refresh whose rotated tokens still need saving")
+	}
+	a := adapter.(*oauthAdapter)
+
+	// No refresh running: settled immediately.
+	if !settler.Settled(50 * time.Millisecond) {
+		t.Fatal("Settled blocked with no refresh in flight")
+	}
+
+	// A run that is still saving: Settled must not report done, and must
+	// report done once the run finishes.
+	run := &refreshRun{}
+	run.wg.Add(1)
+	a.mu.Lock()
+	a.inFlight = run
+	a.mu.Unlock()
+	if settler.Settled(50 * time.Millisecond) {
+		t.Fatal("Settled reported done while a refresh was still saving")
+	}
+	run.wg.Done()
+	if !settler.Settled(2 * time.Second) {
+		t.Fatal("Settled did not become done after the refresh finished")
 	}
 }

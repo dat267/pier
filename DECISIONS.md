@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D725)
+# Deliberate divergences from pi (D1–D726)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14394,3 +14394,34 @@ The retired file's rows were honest: re-running the pinned `SelectList`,
 The defect was the missing regeneration path, not the recorded values.
 
 Tests: `TestTruncatedTextAgainstUpstreamGolden`, `TestLoaderAgainstUpstreamGolden`
+
+### D726
+
+**A connection close waits for an in-flight MCP token refresh to save.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/mcp/src/oauth/auth-provider.ts:24-26`
+declares `McpAuthProvider.settled()` — "Resolves when no refresh is running, so
+shutdown does not drop rotated tokens before they are saved" — and
+`packages/coding-agent/src/extensions/mcp/runtime.ts:451-454` awaits it in the
+server's `close()`, after closing the client, with the comment "A refresh the
+server already answered may have rotated the refresh token; exiting before the
+new tokens are saved would lose the grant." The reference's own test names the
+behaviour: `waits for a running refresh to save the new tokens`
+(`packages/coding-agent/test/mcp-oauth-refresh.test.ts:120`).
+
+Pier's adapter had no equivalent, and `McpServerConnection.Close` returned as
+soon as the transport and any connect attempt finished. A refresh is started on
+a goroutine that the connection did not keep a handle on (`runRefreshLocked` and
+`OnUnauthorized` both detach it), so shutdown could exit while `SaveTokens` for a
+rotated grant was still in flight. With a refresh token that rotates on use, that
+loses the grant and the next request has to sign in again.
+
+`oauthAdapter` now exposes `Settled(timeout)`, which waits on the shared
+in-flight `refreshRun` and reports false at the deadline rather than blocking a
+shutdown forever. `McpServerConnection` keeps the adapter it hands the transport
+in `authAdapter` and `Close` waits on it for at most five seconds after closing
+the client and any connect attempt. The five-second bound is pier's own: the
+reference awaits the promise with no deadline, which a shutdown cannot afford.
+
+Tests: `TestOAuthAdapterSettledWaitsForAStoredRefresh`,
+`TestMcpServerConnectionCloseWaitsForATokenRefresh`

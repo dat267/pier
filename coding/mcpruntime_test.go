@@ -573,3 +573,69 @@ func TestMcpConnectRetainsItsResultAfterTransportDrop(t *testing.T) {
 		t.Fatalf("dropped client state = %s, want closed", client.ConnectionState())
 	}
 }
+
+// TestMcpServerConnectionCloseWaitsForATokenRefresh covers the reference's
+// MCP server close(): after closing the client it awaits
+// `authProvider?.settled()` — "A refresh the server already answered may have
+// rotated the refresh token; exiting before the new tokens are saved would lose
+// the grant" (packages/coding-agent/src/extensions/mcp/runtime.ts:451-454).
+// D726.
+func TestMcpServerConnectionCloseWaitsForATokenRefresh(t *testing.T) {
+	connection := NewMcpServerConnection(McpServerConnectionOptions{
+		Entry: McpServerEntry{
+			Name:   "fake",
+			Config: &McpServerConfig{URL: "https://mcp.example.invalid/sse"},
+			Source: "test", Scope: McpScopeExtension,
+		},
+		Cwd:         t.TempDir(),
+		Credentials: NewMemoryMcpOAuthCredentialStore(),
+	})
+	if connection.authProvider == nil {
+		t.Fatal("the connection has no OAuth provider, so the test cannot exercise the auth path")
+	}
+	// A refresh the server already answered is still saving its rotated tokens.
+	release := make(chan struct{})
+	stored := make(chan struct{})
+	connection.authAdapter = blockingSettler{release: release, stored: stored}
+	if connection.mcpAuthProvider() == nil {
+		t.Fatal("the adapter was not kept on the connection")
+	}
+
+	done := make(chan struct{})
+	go func() {
+		_ = connection.Close(context.Background())
+		close(done)
+	}()
+	select {
+	case <-done:
+		t.Fatal("Close returned while a refresh was still saving its rotated tokens")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	<-stored
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Close did not return after the refresh finished")
+	}
+}
+
+// blockingSettler parks Close until the simulated refresh saves its tokens.
+type blockingSettler struct {
+	release chan struct{}
+	stored  chan struct{}
+}
+
+func (b blockingSettler) Token(context.Context) (string, error) { return "", nil }
+func (b blockingSettler) OnUnauthorized(context.Context, mcp.UnauthorizedInfo) error {
+	return nil
+}
+func (b blockingSettler) Settled(timeout time.Duration) bool {
+	select {
+	case <-b.release:
+		close(b.stored)
+		return true
+	case <-time.After(timeout):
+		return false
+	}
+}
