@@ -74,6 +74,16 @@ func ParseFrontmatter(content string) ParsedFrontmatter {
 	topLevelIndent := -1
 	for index := 0; index < len(lines); index++ {
 		rawLine := lines[index]
+		// The reference parses this block with the real `yaml` package, which
+		// rejects a tab used as indentation: "Tabs are not allowed as
+		// indentation". yamlIndentWidth counts only spaces, so without this a
+		// tab-led line looked like a top-level entry and its text was folded into
+		// the previous value (D741).
+		if lineStart := len(rawLine) - len(strings.TrimLeft(rawLine, " \t")); lineStart < len(rawLine) &&
+			strings.ContainsRune(rawLine[:lineStart], '\t') {
+			result.Err = "Tabs are not allowed as indentation"
+			return result
+		}
 		line := strings.TrimSpace(rawLine)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue

@@ -566,3 +566,24 @@ func TestMissingSkillDescriptionStillReportsInvalidName(t *testing.T) {
 		t.Fatalf("skills=%+v diagnostics=%q, want no skill and diagnostics=%q", result.Skills, messages, want)
 	}
 }
+
+// D741: the reference parses the block with the real `yaml` package, which
+// throws "Tabs are not allowed as indentation" (frontmatter.ts, D712's caller
+// contract). The hand-written parser accepted a tab-indented line and folded it
+// into the previous value, so a malformed skill or template loaded instead of
+// being dropped with a warning.
+func TestParseFrontmatterRejectsTabIndentation(t *testing.T) {
+	for _, content := range []string{
+		"---\n\ta: 1\n---\nbody",
+		"---\na:\n\tb: 1\n---\nbody",
+		"---\na: v\n\tb: 1\n---\nbody",
+	} {
+		parsed := ParseFrontmatter(content)
+		if parsed.Err == "" {
+			t.Fatalf("%q: tab indentation was accepted: frontmatter = %v", content, parsed.Frontmatter)
+		}
+		if !strings.Contains(parsed.Err, "Tabs are not allowed") {
+			t.Fatalf("%q: error = %q; want the yaml tab wording", content, parsed.Err)
+		}
+	}
+}

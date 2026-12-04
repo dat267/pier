@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D740)
+# Deliberate divergences from pi (D1–D741)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14864,3 +14864,34 @@ both sides do. A 941-label differential against the reference expression differe
 on **3** before the change and **0** after.
 
 Tests: `TestLinkLabelLowercasesBeforeCollapsingWhitespace`
+
+### D741
+
+**A frontmatter block indented with a tab rejects the file.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `packages/coding-agent/src/utils/frontmatter.ts:32`
+parses the block with the real `yaml` package, which throws
+`Tabs are not allowed as indentation` for a tab used as indentation. Both callers
+(`core/skills.ts`, `core/prompt-templates.ts`) turn that throw into a rejected
+file with a warning, exactly as D712 records for a duplicate key.
+
+The port's hand-written parser counts indentation with `yamlIndentWidth`, which
+only counts spaces, so a tab-led line looked like a **top-level entry at indent
+0** and its text was folded into the previous value:
+
+| block | reference | port before |
+| --- | --- | --- |
+| `\ta: 1` | throws | `{a: "1"}` |
+| `a:\n\tb: 1` | throws | `{a: "b: 1"}` |
+| `a: v\n\tb: 1` | throws | `{a: "v b: 1"}` |
+
+The second row is the visible one: a malformed skill loaded with a garbled
+description instead of being dropped. The loop now reports the reference's
+wording as `Err` when a line's leading whitespace contains a tab, so both callers
+take their existing reject path.
+
+A tab *inside* a value stays legal (`a: x\ty` is `{a: "x\ty"}` on both sides), and
+a tab after the `---` delimiter never reaches the block, because the reference
+slices from offset 4.
+
+Tests: `TestParseFrontmatterRejectsTabIndentation`
