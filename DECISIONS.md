@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D759)
+# Deliberate divergences from pi (D1–D760)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -15582,3 +15582,43 @@ truncation with a `{`1.9`, 1}` row; the reference keeps the raw number
 (`openai-codex.ts:213`), so that row now expects `1.9`.
 
 Test: `TestDeviceCodeIntervalKeepsAFractionalInterval`
+
+### D760
+
+**The Kimi device-code interval keeps its fraction, like every other device flow.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `auth/oauth/kimi-coding.ts:84-94`:
+
+```ts
+const interval = json?.interval;
+...
+intervalSeconds:
+  typeof interval === "number" && Number.isFinite(interval) && interval > 0
+    ? interval
+    : DEFAULT_POLL_INTERVAL_SECONDS,
+```
+
+The value is stored raw, as `intervalSeconds: number` (`:27`), and the shared poll
+loop floors `interval * 1000` (D759). D759 widened five device-authorization
+structs to `float64` and fixed the wire parses in `oauthdevice.go`,
+`oauthgithubcopilot.go`, `oauthmeta.go` and `oauthradius.go` — but the **Kimi**
+parse site kept its truncating local:
+
+```go
+intervalSeconds := KimiCodingDefaultPollInterval   // int
+if interval, ok := body["interval"].(float64); ok && interval > 0 {
+    intervalSeconds = jsnum.ToInt(interval)        // 2.7 -> 2
+}
+...
+IntervalSeconds: float64(intervalSeconds),         // widens a truncation
+```
+
+So the field was `float64` and still always an integer: `interval: 2.7` reached
+the poll loop as `2`, and the loop slept 2000 ms where the reference sleeps
+2700 ms. Every other flow D759 touched was correct; only this one was missed, and
+the `float64(...)` cast made it look converted.
+
+The local is now `float64` and takes the raw value, so the interval is fractional
+end to end and the poll loop floors it exactly as the reference does.
+
+Test: `TestKimiDeviceAuthorizationValidation`

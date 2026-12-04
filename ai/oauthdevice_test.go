@@ -357,6 +357,26 @@ func TestKimiDeviceAuthorizationValidation(t *testing.T) {
 		t.Fatal("a numeric device_code must be rejected")
 	}
 
+	// D760: kimi-coding.ts:91-94 keeps the raw JavaScript number, so a fractional
+	// `interval` survives to the poll loop, which floors interval*1000. D759 widened
+	// this struct's field to float64 but left the truncating local in place, so
+	// `interval: 2.7` still arrived as 2.
+	fractionalServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"device_code":"d","user_code":"u","verification_uri":"https://kimi.example/","verification_uri_complete":"https://kimi.example/?c=1","interval":2.7}`))
+	}))
+	defer fractionalServer.Close()
+	fractional, err := StartKimiDeviceAuthorization(context.Background(), fractionalServer.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fractional.IntervalSeconds != 2.7 {
+		t.Fatalf("interval = %v, want 2.7", fractional.IntervalSeconds)
+	}
+	if got := deviceCodeIntervalDurationFromSeconds(fractional.IntervalSeconds).Milliseconds(); got != 2700 {
+		t.Fatalf("poll interval = %d ms, want 2700", got)
+	}
+
 	// A failing status reports upstream's message.
 	failServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.WriteHeader(http.StatusBadGateway)

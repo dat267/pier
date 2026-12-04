@@ -507,9 +507,11 @@ func StartKimiDeviceAuthorization(ctx context.Context, oauthHost string) (*KimiD
 		encoded, _ := MarshalJSON(body)
 		return nil, fmt.Errorf("Invalid Kimi Code device authorization response: %s", encoded)
 	}
-	intervalSeconds := KimiCodingDefaultPollInterval
+	// kimi-coding.ts:91-94 keeps the raw JavaScript number, so a fractional
+	// interval survives to the poll loop, which floors interval*1000 (D760).
+	intervalSeconds := float64(KimiCodingDefaultPollInterval)
 	if interval, ok := body["interval"].(float64); ok && interval > 0 {
-		intervalSeconds = jsnum.ToInt(interval)
+		intervalSeconds = interval
 	}
 	expiresInSeconds := KimiCodingDeviceTimeoutSecs
 	if expiresIn, ok := body["expires_in"].(float64); ok && expiresIn > 0 {
@@ -518,7 +520,7 @@ func StartKimiDeviceAuthorization(ctx context.Context, oauthHost string) (*KimiD
 	return &KimiDeviceAuthorization{
 		DeviceCode: deviceCode, UserCode: userCode,
 		VerificationURI: trustedVerification, VerificationURIComplete: complete,
-		IntervalSeconds: float64(intervalSeconds), ExpiresInSeconds: expiresInSeconds,
+		IntervalSeconds: intervalSeconds, ExpiresInSeconds: expiresInSeconds,
 	}, nil
 }
 
