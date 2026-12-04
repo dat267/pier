@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D733)
+# Deliberate divergences from pi (D1–D734)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -14676,3 +14676,41 @@ that D731 needed for a child which does not exit. The behaviour is unchanged:
 the reference also returns no path on a timeout, because `result.status` is not 0.
 
 Tests: `TestFindExecutableOnPathGivesUpWhenAGrandchildHoldsStdout`
+
+### D734
+
+**An OAuth scope string is split on JavaScript's `\s`, not on Go's Unicode space
+set.**
+
+Reference: pi v1.7.0 (`fb0fe823`),
+`packages/ai/src/auth/oauth/openai-chatgpt.ts:169`:
+`const scopes = scope.trim().split(/\s+/).filter(Boolean)`. The stored `scopes`
+array and the direct-token-scope gate both come from that split.
+
+The port used `strings.Fields`, which splits on `unicode.IsSpace`. The two
+classes disagree on exactly two code points, in opposite directions, over
+U+0000–U+10FFFF:
+
+| code point | Go `unicode.IsSpace` | JavaScript `\s` |
+| --- | --- | --- |
+| U+0085 (NEL) | separator | **not** a separator |
+| U+FEFF (BOM) | not a separator | **separator** |
+
+Both differences reach the gate, in both directions, measured against the
+reference's own expression:
+
+- `"openid\u0085chatgpt.tokens.use.direct"`: JavaScript sees one token, so the
+  grant is **rejected**; `strings.Fields` split it and the port **accepted**.
+- `"openid\ufeffchatgpt.tokens.use.direct"`: JavaScript sees two tokens and
+  accepts; `strings.Fields` kept the BOM glued, so the port **rejected** a valid
+  grant.
+
+The split also decides the persisted `scopes` entry, so a BOM- or NEL-separated
+grant stored a different array than the reference does. A 22-shape differential
+against `scope.trim().split(/\s+/).filter(Boolean)` differed on **22 of 22**
+before the fix and **0 of 22** after.
+
+The line now uses `ai.JSSplitWhitespace`, the same helper D599 introduced for the
+tool-prompt normalizers, so the class is JavaScript's everywhere.
+
+Tests: `TestOpenAIChatGPTCredentialSplitsScopesOnJavaScriptWhitespace`

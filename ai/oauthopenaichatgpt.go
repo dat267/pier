@@ -316,7 +316,11 @@ func openAIChatGPTCredentialFromToken(token *openAIChatGPTTokenResponse, clientI
 	if !token.HasExpiresInFlag || token.ExpiresIn <= 0 {
 		return nil, errors.New("OpenAI OAuth token response has invalid expires_in")
 	}
-	scopes := strings.Fields(token.Scope)
+	// The reference is `scope.trim().split(/\s+/).filter(Boolean)`, so the class
+	// is JavaScript's `\s`, not Go's Unicode space set: they disagree on U+0085
+	// (a separator to Go, not to JavaScript) and U+FEFF (the reverse), which
+	// changes both the stored `scopes` array and this gate (D734).
+	scopes := JSSplitWhitespace(token.Scope)
 	if !slices.Contains(scopes, OpenAIChatGPTDirectTokenScope) {
 		return nil, fmt.Errorf("OpenAI OAuth grant did not include %s", OpenAIChatGPTDirectTokenScope)
 	}

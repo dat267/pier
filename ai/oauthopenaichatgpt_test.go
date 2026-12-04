@@ -220,3 +220,59 @@ func TestIsAddressInUseErrorRecognizesOnlyAnAddressInUse(t *testing.T) {
 		t.Fatal("a plain error is not an address-in-use failure")
 	}
 }
+
+// D734: the scope string is split on JavaScript's `\s`, not Go's Unicode space
+// set. auth/oauth/openai-chatgpt.ts:169 is
+// `scope.trim().split(/\s+/).filter(Boolean)`, and the two classes disagree on
+// exactly two code points in opposite directions: U+0085 (NEL) is a separator to
+// Go but not to JavaScript, and U+FEFF (BOM) is a separator to JavaScript but
+// not to Go. `strings.Fields` used Go's set, so the stored `scopes` array
+// differed and the direct-token-scope gate could pass a grant the reference
+// rejects or reject one it accepts.
+func TestOpenAIChatGPTCredentialSplitsScopesOnJavaScriptWhitespace(t *testing.T) {
+	expires := float64(3600)
+	for _, testCase := range []struct {
+		name    string
+		scope   string
+		wantErr bool
+		want    []string
+	}{
+		// U+FEFF is a JavaScript separator, so the scope survives and the
+		// grant is accepted. strings.Fields kept it glued to "openid".
+		{"BOM separates", "openid\ufeff" + OpenAIChatGPTDirectTokenScope, false,
+			[]string{"openid", OpenAIChatGPTDirectTokenScope}},
+		// U+0085 is not a JavaScript separator, so the scope is glued to
+		// "openid" and the gate must reject the grant. strings.Fields split it
+		// and accepted.
+		{"NEL does not separate", "openid\u0085" + OpenAIChatGPTDirectTokenScope, true, nil},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			token := &openAIChatGPTTokenResponse{
+				AccessToken: "access", RefreshToken: "refresh",
+				Scope: testCase.scope, ExpiresIn: expires, HasExpiresInFlag: true,
+			}
+			credential, err := openAIChatGPTCredentialFromToken(token, "oaiapp")
+			if testCase.wantErr {
+				if err == nil {
+					t.Fatalf("scope %q must be rejected", testCase.scope)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var scopes []string
+			if err := json.Unmarshal(credential.Extra["scopes"], &scopes); err != nil {
+				t.Fatal(err)
+			}
+			if len(scopes) != len(testCase.want) {
+				t.Fatalf("scopes = %q, want %q", scopes, testCase.want)
+			}
+			for index, scope := range testCase.want {
+				if scopes[index] != scope {
+					t.Fatalf("scopes = %q, want %q", scopes, testCase.want)
+				}
+			}
+		})
+	}
+}
