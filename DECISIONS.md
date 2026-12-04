@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D699)
+# Deliberate divergences from pi (D1–D700)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -11547,14 +11547,16 @@ so a token the reference refuses to read still yielded a ChatGPT account id,
 which is what `OpenAICodexCredentialsFromToken` and `ExtractCodexAccountID`
 require before they proceed.
 
-The payload is now stripped of ASCII whitespace and mapped to the standard
-alphabet as before, then its padding is dropped and re-derived from the data
-length: more than two `=` characters, any non-`=` character after the first one,
-a data length of 1 modulo 4, or padding on a length that needs none rejects the
-token, and every other shape decodes. A 504-case differential against node's
-`atob` + `JSON.parse` now matches exactly, including every truncation of a real
-token, the padding and junk suffixes, embedded whitespace and the base64url
-alphabet.
+The payload is now stripped of ASCII whitespace, then its padding is dropped and
+re-derived from the data length: more than two `=` characters, any non-`=` 
+character after the first one, a data length of 1 modulo 4, or padding on a
+length that needs none rejects the token, and every other shape decodes. A
+504-case differential against node's `atob` + `JSON.parse` now matches exactly,
+including every truncation of a real token, the padding and junk suffixes and
+embedded whitespace. The base64url alphabet was mapped onto the standard one at
+the time, on the belief that `atob` accepted it; D700 corrects that — the
+differential's payloads happened to contain no `-` or `_`, so the claim was
+never exercised.
 
 One shape stays unobservable: a payload that decodes to a JSON non-object (the
 string `"MH"` decodes to `0`) parses upstream and fails the `map[string]any`
@@ -13551,3 +13553,31 @@ already verified character for character against `Buffer.from`.
 
 Test: `TestBedrockRedactedContentDecodesLikeAtob`
 Test: `TestDecodeRgTextDecodesLikeBufferFromBase64`
+
+### D700
+
+**`atob` rejects the base64url alphabet, so the port does too.**
+
+Reference: pi v1.7.0 (`fb0fe823`), `auth/oauth/openai-codex.ts` decodes the JWT
+payload with `atob`. D630 reproduced its padding rules but also mapped the
+base64url `-`/`_` onto `+`/`/`, on the stated belief that forgiving-base64
+"accepts either alphabet". It does not: the WHATWG alphabet is strictly
+`A-Za-z0-9+/` plus `=`, and `atob("AA-A")`, `atob("AA_A")` and
+`atob("eyJhIjoiPz8-PiJ9")` all throw `InvalidCharacterError`. D630's 504-case
+differential did not catch it because none of its payloads encoded to a byte
+that produces `-` or `_`.
+
+The permissiveness was security-relevant: a JWT carried in base64url decoded —
+and `GetOpenAICodexAccountID` returned an account id — where the reference
+refuses to read the token at all. The mapping is removed, so the alphabet is
+enforced by `StdEncoding` and nothing else is normalized. A 21,554-case
+differential against node's `atob` (alphabet/whitespace/padding combinations
+over every length 1-8, plus a random corpus) now matches exactly: 0 mismatches,
+where the same sweep found exactly the 12 inputs containing `-` or `_` before
+the fix.
+
+`DecodeImageBase64` is deliberately unaffected: `Buffer.from(data, "base64")`
+*does* accept the URL-safe alphabet and ignores other characters, so the two
+decoders stay separate (D699).
+
+Test: `TestAtobDecodeRejectsTheURLSafeAlphabet`

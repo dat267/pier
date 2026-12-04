@@ -81,12 +81,14 @@ func decodeJWT(token string) map[string]any {
 // atobDecode decodes base64 the way the reference's atob (WHATWG forgiving-base64)
 // does, reporting false where atob throws.
 //
-// Forgiving-base64 skips ASCII whitespace anywhere in the input, accepts either
-// alphabet and tolerates MISSING padding. It does NOT ignore data after the
-// padding: the padding, when present, must be the last non-whitespace
-// characters, so "QQ==X" is an invalid character. Go's StdEncoding rejects the
-// whitespace and the alternate alphabet instead, so the input is normalized
-// here, and anything after the padding rejects exactly as atob does (D630).
+// Forgiving-base64 skips ASCII whitespace anywhere in the input and tolerates
+// MISSING padding. Its alphabet is strictly A-Za-z0-9+/ plus "=", so the
+// base64url "-" and "_" are invalid characters: atob throws on them, and so
+// does this, even though a JWT may be carried in base64url (D630, D700). It
+// also does NOT ignore data after the padding: the padding, when present, must
+// be the last non-whitespace characters, so "QQ==X" is an invalid character.
+// Go's StdEncoding rejects the whitespace instead, so the input is normalized
+// here, and anything else rejects exactly as atob does.
 func atobDecode(value string) ([]byte, bool) {
 	var stripped strings.Builder
 	stripped.Grow(len(value))
@@ -97,7 +99,7 @@ func atobDecode(value string) ([]byte, bool) {
 		}
 		stripped.WriteByte(value[index])
 	}
-	normalized := strings.NewReplacer("-", "+", "_", "/").Replace(stripped.String())
+	normalized := stripped.String()
 	// Forgiving-base64 tolerates MISSING padding but not wrong padding: the
 	// padding, when present, must be the last characters, at most two of them,
 	// and exactly the count the data length needs. So the padding is dropped and

@@ -81,7 +81,6 @@ func TestGetOpenAICodexAccountID(t *testing.T) {
 // null. Each want was read from node's atob + JSON.parse (D630).
 func TestDecodeJWTMatchesAtobOnPadding(t *testing.T) {
 	standard := base64.StdEncoding.EncodeToString([]byte(`{"a":1}`))
-	urlSafe := base64.RawURLEncoding.EncodeToString([]byte(`{"a":1}`))
 	cases := []struct {
 		name     string
 		payload  string
@@ -91,8 +90,11 @@ func TestDecodeJWTMatchesAtobOnPadding(t *testing.T) {
 	}{
 		{name: "missing padding", payload: strings.TrimRight(standard, "="), wantKey: 1},
 		{name: "full padding", payload: standard, wantKey: 1},
-		{name: "url alphabet, no padding", payload: urlSafe, wantKey: 1},
-		{name: "url alphabet, padded", payload: base64.URLEncoding.EncodeToString([]byte(`{"a":1}`)), wantKey: 1},
+		// The URL-safe alphabet is NOT accepted: atob's alphabet is strictly
+		// A-Za-z0-9+/ plus "=", so "-" and "_" throw (D700). This payload's
+		// base64url form happens to contain neither, so it decodes either way.
+		{name: "base64url form that needs no url-safe char", payload: base64.RawURLEncoding.EncodeToString([]byte(`{"a":1}`)), wantKey: 1},
+		{name: "url alphabet with a dash", payload: base64.RawURLEncoding.EncodeToString([]byte(`{"a":"??>>"}`)), wantNil: true},
 		{name: "space after padding", payload: standard + " ", wantKey: 1},
 		{name: "newline after padding", payload: standard + "\n", wantKey: 1},
 		{name: "one extra equals", payload: standard + "=", wantNil: true},
@@ -582,5 +584,43 @@ func TestOpenAICodexDeviceIntervalUsesNumber(t *testing.T) {
 				t.Fatalf("interval %s = %d, want %d", tc.raw, device.IntervalSeconds, tc.want)
 			}
 		})
+	}
+}
+
+// Reference: pi v1.7.0 (fb0fe823), auth/oauth/openai-codex.ts calls
+// atob(payload). D700: WHATWG forgiving-base64's alphabet is strictly
+// A-Za-z0-9+/ plus "=", so "-" and "_" are invalid characters and atob THROWS
+// on them. The port mapped the base64url alphabet onto the standard one, so a
+// payload the reference refuses to read still decoded, and a 21,554-case
+// differential against node's atob found exactly the 12 inputs containing "-"
+// or "_" where the two disagreed (every other shape matched). D700 records it.
+func TestAtobDecodeRejectsTheURLSafeAlphabet(t *testing.T) {
+	// Real payloads whose base64url form contains a URL-safe character. atob
+	// throws on each, so the account id must not survive.
+	for _, plain := range []string{`{"a":"??>>"}`, `{"a":"~~~"}`, "{\"tag\":\"\u00ff\u00ff\"}"} {
+		urlSafe := base64.RawURLEncoding.EncodeToString([]byte(plain))
+		if !strings.ContainsAny(urlSafe, "-_") {
+			t.Fatalf("fixture %q has no URL-safe character: %q", plain, urlSafe)
+		}
+		if _, ok := atobDecode(urlSafe); ok {
+			t.Fatalf("atobDecode(%q) decoded; atob throws on the URL-safe alphabet", urlSafe)
+		}
+	}
+	// The standard alphabet, including "+" and "/", still decodes.
+	for _, standard := range []string{"AA-A", "AA+A", "AA/A", "AA_A"} {
+		_, wantOK := atobDecode(standard)
+		if strings.ContainsAny(standard, "-_") && wantOK {
+			t.Fatalf("atobDecode(%q) decoded; atob rejects - and _", standard)
+		}
+	}
+	// A token whose JWT payload is URL-safe must not yield an account id. The
+	// account id "acct_>" makes the encoded claim contain "-", so atob throws.
+	claim := `{"https://api.openai.com/auth":{"chatgpt_account_id":"acct_>"}}`
+	urlPayload := base64.RawURLEncoding.EncodeToString([]byte(claim))
+	if !strings.ContainsAny(urlPayload, "-_") {
+		t.Fatalf("this claim has no URL-safe character: %q", urlPayload)
+	}
+	if got := GetOpenAICodexAccountID("h." + urlPayload + ".s"); got != "" {
+		t.Fatalf("URL-safe payload: account id = %q, want empty because atob throws", got)
 	}
 }
