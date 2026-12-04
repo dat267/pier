@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// `pier update` (D175) installs this module's own release asset. Upstream has the
+// `pier update` (D174) installs this module's own release asset. Upstream has the
 // same command, but it runs the package manager and updates its packages and
 // extensions with it (package-manager-cli.ts); extensions and the package manager
 // are out of scope for the port (D41), so the update is the release binary the

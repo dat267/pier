@@ -678,6 +678,8 @@ When stock config is missing, Android boot reads that Termux file or
 `PIER_RESOLV_CONF` and installs `net.Resolver` rotating among its nameservers.
 Node uses platform libc rather than resolv.conf, so upstream needs no equivalent.
 
+Tests: `TestNameserversFromResolvConf`, `TestNameserversFromResolvConfRejectsNonAddresses`
+
 ### D176
 
 **The system prompt omits pi's documentation index.**
