@@ -111,6 +111,28 @@ func TestSettingsErrorTracking(t *testing.T) {
 	}
 }
 
+// settings-manager.ts:382 reads settings.json with JSON.parse, so a number
+// outside float64 range becomes Infinity and the document survives; only the
+// typed member that cannot hold it is dropped. Pier decoded the whole document
+// with encoding/json, which rejects it, so one unknown key holding an
+// out-of-range number discarded every real setting and reported a load error.
+// D844.
+func TestSettingsToleratesOutOfRangeNumbers(t *testing.T) {
+	agentDir, projectDir := settingsDirs(t)
+	globalPath := filepath.Join(agentDir, "settings.json")
+	// "theme" is a real setting; "futureKey" is unknown to this version.
+	writeFileMkdir(t, globalPath, `{"theme":"dark","futureKey":1e400}`)
+
+	manager := NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{})
+	if errors := manager.DrainErrors(); len(errors) != 0 {
+		t.Fatalf("errors = %+v, want none (JSON.parse accepts the document)", errors)
+	}
+	theme := manager.GetTheme()
+	if theme == nil || *theme != "dark" {
+		t.Fatalf("theme = %v, want dark", theme)
+	}
+}
+
 func TestSettingsProjectTrust(t *testing.T) {
 	agentDir, projectDir := settingsDirs(t)
 	writeFileMkdir(t, filepath.Join(agentDir, "settings.json"), `{"theme":"global"}`)

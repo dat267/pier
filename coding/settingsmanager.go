@@ -1054,9 +1054,19 @@ func loadFromStorageWithRejects(storage SettingsStorage, scope SettingsScope, pr
 	if content == nil || *content == "" {
 		return &Settings{}, nil, nil
 	}
-	var raw map[string]any
-	if err := json.Unmarshal([]byte(StripBom(*content)), &raw); err != nil {
-		return nil, nil, err
+	// The reference reads this file with JSON.parse (settings-manager.ts:382),
+	// so a number outside float64 range becomes Infinity and only the member
+	// that cannot hold it is dropped. encoding/json would reject the whole
+	// document and discard every real setting (D844).
+	raw, ok := ai.ParseJavaScriptRecord([]byte(StripBom(*content)))
+	if !ok {
+		// Keep the reference's two distinct failures: malformed JSON versus
+		// valid JSON that is not an object.
+		var probe any
+		if err := json.Unmarshal([]byte(StripBom(*content)), &probe); err != nil {
+			return nil, nil, err
+		}
+		return nil, nil, errors.New("Invalid settings: expected an object")
 	}
 	settings, rejected := migrateSettingsRawWithRejects(raw)
 	return settings, rejected, nil
@@ -1109,7 +1119,10 @@ func MigrateSettingsRaw(settings map[string]any) *Settings {
 // names whose value the typed struct could not hold.
 func migrateSettingsRawWithRejects(settings map[string]any) (*Settings, []string) {
 	settings = migrateSettingsMap(settings)
-	encoded, err := ai.MarshalJSON(settings)
+	// JSON.parse admits ±Infinity in a member the typed settings do not read,
+	// but ai.MarshalJSON cannot encode it; dropping those members keeps every
+	// real setting instead of abandoning the whole document (D844).
+	encoded, err := ai.MarshalJSON(stripNonFiniteNumbers(settings))
 	if err != nil {
 		return &Settings{}, nil
 	}

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D843)
+# Deliberate divergences from pi (D1–D844)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18324,3 +18324,39 @@ The read-write path (`parseAuthStorageData`) already handled this: it gates on
 providers and both keys survive there.
 
 Test: `TestAuthStorageToleratesOutOfRangeNumbers`
+
+### D844
+
+**settings.json is decoded like `JSON.parse`, so one unknown out-of-range number cannot discard every setting**
+
+`settings-manager.ts:382` reads settings.json with `JSON.parse`, so a number
+outside float64 range becomes `Infinity` and the document is kept. The typed
+migration then reads the members it knows and ignores the rest, including a key
+from a newer version.
+
+`loadFromStorageWithRejects` decoded the whole document with `encoding/json`,
+which rejects it with `json: cannot unmarshal number 1e400`. A single unknown
+member therefore discarded **every** real setting:
+
+```json
+{"theme":"dark","futureKey":1e400}
+```
+
+The reference reads `theme: "dark"` and ignores `futureKey`. Pier returned
+`&Settings{}` plus a load error, so the theme, model, queue mode and every other
+preference silently reverted to defaults because an unrecognised key held a
+number no reader looks at.
+
+A second failure sat behind the first. `migrateSettingsRawWithRejects` re-encodes
+the raw map through `ai.MarshalJSON` to reach the typed struct, and
+`encoding/json` cannot marshal `±Infinity`, so even after parsing it returned an
+empty `&Settings{}`. Both now drop non-finite numbers (`stripNonFiniteNumbers`,
+the helper D843 introduced) before the typed decode, and the distinct errors are
+kept: malformed JSON still reports the decoder's text, valid non-object reports
+`Invalid settings: expected an object`.
+
+`coding/mcpconfig.go` already handled this: `readJSONObjectOrdered` sets
+`UseNumber()`, which keeps a number as raw text, so an out-of-range number there
+never reaches a float64.
+
+Test: `TestSettingsToleratesOutOfRangeNumbers`
