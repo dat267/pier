@@ -447,7 +447,10 @@ func StartOpenAICodexCallbackServer(expectedState string) *OpenAICodexCallbackSe
 	mux := http.NewServeMux()
 	mux.HandleFunc("/auth/callback", func(writer http.ResponseWriter, request *http.Request) {
 		writeHTML := func(status int, body string) {
-			writeCallbackPage(writer, status, body)
+			writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+			writer.Header().Set("cache-control", "no-store")
+			writer.WriteHeader(status)
+			_, _ = writer.Write([]byte(body))
 		}
 		query := request.URL.Query()
 		if request.Method != http.MethodGet || request.URL.Path != "/auth/callback" {
