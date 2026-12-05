@@ -289,7 +289,10 @@ func TestOAuthCallbackPortOverride(t *testing.T) {
 // second on the way out (pi v1.8.0 268d21d13, auth/oauth/callback-server.ts).
 //
 // Closing the server right after the login finishes does not cut the callback
-// page off: the response is handed to the kernel before the close.
+// page off: the response is handed to the kernel before the close. The page is
+// read before the server is dropped: Close resets a connection that still has a
+// read outstanding, so reading afterwards raced the teardown and failed with
+// "unexpected EOF" (2 of 3 shuffled -race -count=40 -cpu=1,4 runs).
 func TestShutdownCallbackServerClosesAPreconnectedSocket(t *testing.T) {
 	page := "Signed in. You may now close this page."
 	settled := make(chan struct{})
@@ -326,15 +329,8 @@ func TestShutdownCallbackServerClosesAPreconnectedSocket(t *testing.T) {
 	}
 	<-settled
 
-	// The login is done; closing must not wait on the unused socket.
-	start := time.Now()
-	shutdownCallbackServer(server)
-	elapsed := time.Since(start)
-	if elapsed > 500*time.Millisecond {
-		t.Fatalf("closing took %v with one preconnected socket; it must not wait for it", elapsed)
-	}
-
-	// The browser still gets the whole page.
+	// The browser still gets the whole page. Read it before the teardown: a read
+	// racing Close sees a reset, which is what the flake was.
 	response, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -346,5 +342,13 @@ func TestShutdownCallbackServerClosesAPreconnectedSocket(t *testing.T) {
 	}
 	if string(body) != page {
 		t.Fatalf("callback page = %q, want %q", string(body), page)
+	}
+
+	// The login is done; closing must not wait on the unused socket.
+	start := time.Now()
+	shutdownCallbackServer(server)
+	elapsed := time.Since(start)
+	if elapsed > 500*time.Millisecond {
+		t.Fatalf("closing took %v with one preconnected socket; it must not wait for it", elapsed)
 	}
 }
