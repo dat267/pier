@@ -134,6 +134,8 @@ func highlightWithContinuation(lang *compiledLanguage, code string, ignoreIllega
 		continuations:  map[string]*modeInstance{},
 		ignoreIllegals: ignoreIllegals,
 		jsLines:        nonLFLineEnds(code),
+		// lineStartFrom is -1 until a scan proves no line start remains.
+		regexWS: jsWorkspace{lineStartFrom: -1},
 	}
 	if continuation != nil {
 		h.top = continuation

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D832)
+# Deliberate divergences from pi (D1–D834)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -17975,3 +17975,47 @@ ragged borders (a 1-wide CJK column makes it print a line with no right border
 and a bare `│`); pier keeps those well formed on purpose.
 
 Test: `TestWrapStyledBreaksCJKRunsPerGrapheme`
+
+### D833
+
+**A rule whose required literal run is absent can not match**
+
+`utils.ts`/`core.js` has no such test, so this is a port-side fast path, not a
+parity difference: it rejects only positions where the reference's own walk could
+not have matched either. `internal/highlight/multi.go` `decideAt` settles a
+position with the exact walk and falls back to the anchored submatcher regexp
+when the walk cannot decide. Markdown's reference-link rule
+`\[.+?\]\[.*?\]` needs a `]]`, which ordinary prose does not contain, so its
+`.+?` spent the 512-step `exactBudget` and then the regexp scanned the whole
+remaining text. With one such candidate per `[`, highlighting was quadratic in
+the paragraph length: a 550 KB prose paragraph took **1 m 11 s** where the
+reference took 2.45 s, and 137 KB took 4.2 s against its 183 ms.
+
+`exactProgram` now keeps the longest run of ASCII literal bytes that every match
+must contain, and a position is rejected in one scan when that run does not occur
+at or after it. Only a mandatory element contributes: an optional `@?`, a
+starred element, a folded literal (whose runes `Simplify` upper-cases while it
+matches either case) and a character class all contribute nothing, and runs are
+never joined across elements, because `0[bB]` would otherwise claim `0B` is
+required.
+
+The scan is memoised per rule and per text in `jsWorkspace`, because the
+highlighter re-enters the matcher once per token with the same string.
+
+### D834
+
+**A consumed line-start answer is not searched for again**
+
+`execDispatch` re-found the next line start from the current search position on
+every round, and each highlight re-enters the matcher once per token. A single
+line with no terminator has no line start after position 0, so every call
+rescanned the whole tail: on the same prose that was 17.6 s at 550 KB with D833
+in place. The answer is now carried across the rounds of one call and across the
+per-token re-entry in `jsWorkspace.lineStartFrom`.
+
+Verified against the compiled `pi/node_modules/highlight.js` (10.7.3) by
+differential over 42 real repository files in 15 languages, 82
+resume-shaped cases and 400 randomized cases: **0 diffs**. Prose timing at
+550 KB: **71 s before, 61 ms after**, against the reference's 2.45 s.
+
+Test: `TestMarkdownProseScansStayLinear`

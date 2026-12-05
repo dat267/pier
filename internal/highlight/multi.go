@@ -4,7 +4,17 @@ import (
 	"regexp/syntax"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
+)
+
+// lineStartScannedBytes and undecidedTailBytes count the two scans a highlight
+// must keep linear (D833, D834). Tests read them, production ignores them, and
+// each costs one atomic add per scan rather than one per byte. They are atomic
+// because several highlights run concurrently.
+var (
+	lineStartScannedBytes atomic.Int64
+	undecidedTailBytes    atomic.Int64
 )
 
 // This file ports highlight.js's MultiRegex and ResumableMultiRegex (core.js).
@@ -508,6 +518,7 @@ func (m *multiRegex) execDispatch(s string, lastIndex int, jsLines bool, ws *jsW
 	search := lastIndex
 	rejected := 0
 	candidate := -2
+	lineStart := -2
 	for search <= len(s) {
 		// The next position where some rule can begin: a first byte of the
 		// table, or a line start for a `^` rule, which the table cannot
@@ -517,15 +528,25 @@ func (m *multiRegex) execDispatch(s string, lastIndex int, jsLines bool, ws *jsW
 		if candidate < search && candidate != -1 {
 			candidate = m.indexFirstByte(s, search)
 		}
-		lineStart := -1
-		if m.beginLineRule >= 0 || m.lineStartManuals || m.lineStartRules {
-			lineStart = nextLineStart(s, search, jsLines)
+		// The next line start is kept for the next round for the same reason
+		// the candidate is: it can not move backwards, and rescanning for it
+		// from each new search position made every dispatch call O(tail) once
+		// a stale value had been passed (D834).
+		// -3 marks "known to be absent": once nextLineStart reports no line
+		// start it never can again, so re-asking scanned the whole remaining
+		// text on every round.
+		haveLineStart := lineStart != -3
+		if haveLineStart && lineStart < search {
+			lineStart = m.nextLineStart(s, search, jsLines, ws)
+			if lineStart < 0 {
+				lineStart, haveLineStart = -1, false
+			}
 		}
 		pos := candidate
 		switch {
 		case candidate < 0:
 			pos = lineStart
-		case lineStart >= 0 && lineStart < candidate:
+		case haveLineStart && lineStart >= 0 && lineStart < candidate:
 			pos = lineStart
 		}
 		if pos < 0 {
@@ -586,6 +607,7 @@ func (m *multiRegex) dispatchAt(s string, pos int, jsLines bool, ws *jsWorkspace
 		decided = true
 	}
 	if sub != nil && !decided {
+		undecidedTailBytes.Add(int64(len(s) - pos))
 		if pos == 0 {
 			if loc := sub.matcherRe.findSubmatchWS(s, jsLines, ws); loc != nil {
 				regexMatch = sub.buildMatch(s, 0, loc, jsLines)
@@ -758,9 +780,26 @@ func (m *multiRegex) beginLineMatch(s string, pos int, jsLines bool, ws *jsWorks
 	}
 }
 
+// nextLineStart is nextLineStart with the "no line start remains" answer
+// remembered in ws, which survives the per-token re-entry into the matcher
+// (D834).
+func (m *multiRegex) nextLineStart(s string, from int, jsLines bool, ws *jsWorkspace) int {
+	if ws != nil {
+		if ws.lineStartFrom >= 0 && from >= ws.lineStartFrom {
+			return -1
+		}
+	}
+	at := nextLineStart(s, from, jsLines)
+	if at < 0 && ws != nil && from > ws.lineStartFrom {
+		ws.lineStartFrom = from
+	}
+	return at
+}
+
 // nextLineStart returns the first position at or after from that `^` can match
 // at (0 or just after a line terminator), or -1 when there is none.
 func nextLineStart(s string, from int, jsLines bool) int {
+	lineStartScannedBytes.Add(int64(len(s) - from))
 	if from <= 0 {
 		return 0
 	}
@@ -895,6 +934,14 @@ func (m *multiRegex) execScan(s string, lastIndex int, jsLines bool, ws *jsWorks
 func (m *multiRegex) decideAt(s string, pos int, jsLines bool, ws *jsWorkspace) (found *match, decided bool) {
 	for i, exact := range m.exacts {
 		if exact != nil {
+			// D833: a rule whose required literal run is absent from the rest of
+			// the text can not match here. Rejecting it in one scan is exact,
+			// and it keeps the walk from spending its budget on a `.*?` tail
+			// only for the regexp to scan the whole remainder afterwards; on
+			// markdown prose that turned each `[` into an O(tail) scan.
+			if exact.needSeqRejects(s, pos, ws) {
+				continue
+			}
 			end, result := matchExactAt(exact, s, pos, jsLines, ws)
 			switch result {
 			case exactMatched:

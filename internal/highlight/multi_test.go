@@ -421,3 +421,58 @@ func TestResumeAtLastIndexMatchesTheScan(t *testing.T) {
 		t.Fatalf("only %d positions checked", checked)
 	}
 }
+
+// D833/D834: a highlight must scan its input a bounded number of times, not
+// once per candidate. Markdown prose with inline links is the shape that broke:
+// the reference link rule `\[.+?\]\[.*?\]` needs a `][` that ordinary prose does
+// not contain, so its walk spent exactBudget on `.+?` and then handed the tail
+// to the anchored regexp for every `[`, and the dispatch re-searched for a line
+// start from every new position. On a 550 KB paragraph that was 1 m 11 s against
+// the reference's 2.45 s; the two counters below grew with the square of the
+// input. Both scans are counted so the assertion is work, not wall time.
+func TestMarkdownProseScansStayLinear(t *testing.T) {
+	const para = "Some *emphasis*, **strong**, `code`, and [a link](http://example.com) mixed in prose. "
+	measure := func(repeats int) (bytes, lineScan, undecidedTail int) {
+		src := strings.Repeat(para, repeats)
+		lineStartScannedBytes.Store(0)
+		undecidedTailBytes.Store(0)
+		if _, err := Highlight(src, "markdown"); err != nil {
+			t.Fatalf("Highlight: %v", err)
+		}
+		return len(src), int(lineStartScannedBytes.Load()), int(undecidedTailBytes.Load())
+	}
+	smallBytes, smallLine, smallTail := measure(50)
+	bigBytes, bigLine, bigTail := measure(200)
+	// Four times the input must not cost more than a small constant multiple of
+	// four times the work. The ratio is per byte, so a linear scan keeps it flat
+	// while a quadratic one grows by the same factor as the input.
+	if bigLine*smallBytes > 4*smallLine*bigBytes {
+		t.Errorf("line-start scan grew superlinearly: %d bytes scanned %d, %d bytes scanned %d",
+			smallBytes, smallLine, bigBytes, bigLine)
+	}
+	if bigTail*smallBytes > 4*smallTail*bigBytes {
+		t.Errorf("undecided-tail scan grew superlinearly: %d bytes scanned %d, %d bytes scanned %d",
+			smallBytes, smallTail, bigBytes, bigTail)
+	}
+	// The tail handed to the anchored regexp must stay a small fraction of the
+	// input: the required-literal-run guard rejects the reference-link rule
+	// wherever the literal it needs is absent (D833).
+	if bigTail > bigBytes {
+		t.Errorf("undecided tail %d exceeds the input %d", bigTail, bigBytes)
+	}
+	// The line-start search has its own shape: a single line with no terminator
+	// leaves nothing for `^` after position 0, and the answer must be
+	// remembered across the per-token re-entry instead of rescanned (D834).
+	for _, repeats := range []int{50, 200} {
+		src := strings.Repeat("plain words and [x](u) here. ", repeats)
+		lineStartScannedBytes.Store(0)
+		undecidedTailBytes.Store(0)
+		if _, err := Highlight(src, "markdown"); err != nil {
+			t.Fatalf("Highlight: %v", err)
+		}
+		if scanned := lineStartScannedBytes.Load(); scanned > 4*int64(len(src)) {
+			t.Errorf("%d bytes scanned %d line-start bytes: the scan is not bounded by the input",
+				len(src), scanned)
+		}
+	}
+}

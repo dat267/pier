@@ -83,6 +83,12 @@ type exactNode struct {
 	// match empty has neither: its match may start at a byte no element
 	// consumes.
 	firstKnown bool
+	// needKnown is whether the rule can match only when needSeq occurs in the
+	// text it is tried against, which rejects it in one scan when the sequence
+	// is absent (D833). needSeq is a mandatory run of ASCII literal bytes; the
+	// longest such run is kept because a longer one is rarer in prose.
+	needKnown bool
+	needSeq   string
 }
 
 // exactEnd is the empty continuation list: the end of the rule.
@@ -95,10 +101,17 @@ const exactAltIndexMin = 4
 // or returns nil. The returned program caches the bytes it can begin with, so
 // a rule whose first byte cannot match is rejected without running the walk.
 func exactProgram(re *syntax.Regexp) *exactNode {
+
 	if re == nil || !exactSupported(re) {
 		return nil
 	}
 	node := compileExactNode(re)
+	if run, ok := requiredLastRun(re); ok && len(run) >= 2 {
+		// A run of two or more bytes is worth the scan: one byte occurs in
+		// almost any prose, which would make the test useless (D833).
+		node.needKnown, node.needSeq = true, run
+	}
+
 	if minMatchLen(re) > 0 {
 		node.firstKnown = true
 		var set [256]bool
@@ -368,6 +381,42 @@ func matchExactCaps(re *exactNode, s string, pos int, jsLines bool, ws *jsWorksp
 // consumes a byte, so the test is exact and the walk is skipped.
 func (re *exactNode) firstByteRejects(s string, pos int) bool {
 	return re.firstKnown && !re.firstAll && (pos >= len(s) || !re.firstSet[s[pos]])
+}
+
+// needSeqRejects reports whether the rule can be rejected outright because the
+// literal run every match must contain does not occur at or after pos. It is
+// exact: the walk explores `.+?` looking for that run, so its absence there is a
+// proof of no match, however long the tail is (D833).
+//
+// The caller tries positions in non-decreasing order, and ws remembers how far
+// the run has already been ruled out, so one highlight scans the text once per
+// rule rather than once per candidate: without that, a `[link](url)`-heavy
+// paragraph cost an O(tail) scan for every `[`.
+func (re *exactNode) needSeqRejects(s string, pos int, ws *jsWorkspace) bool {
+	if !re.needKnown || pos >= len(s) {
+		return false
+	}
+	from := pos
+	// The memo is only valid for the text it was computed against: a sub-mode
+	// runs against its own slice, so a recorded "absent from here to the end"
+	// says nothing about a different string.
+	if ws != nil && ws.needSeqFrom != nil && ws.needSeqText == s {
+		if ruled, ok := ws.needSeqFrom[re]; ok && ruled > from {
+			from = ruled
+		}
+	}
+	at := strings.Index(s[from:], re.needSeq)
+	if at >= 0 {
+		return false
+	}
+	if ws != nil {
+		if ws.needSeqFrom == nil || ws.needSeqText != s {
+			ws.needSeqFrom = map[*exactNode]int{}
+			ws.needSeqText = s
+		}
+		ws.needSeqFrom[re] = len(s)
+	}
+	return true
 }
 
 func (w *exactWalk) push(node *exactNode, next int32, loop bool) int32 {
@@ -755,4 +804,64 @@ func modeTreeHasOnEnd(mode *Mode, seen map[*Mode]bool) bool {
 		}
 	}
 	return false
+}
+
+// requiredLastRun returns a run of consecutive ASCII literal bytes that every
+// match of re must contain. Rejecting a text that lacks it is exact, so the
+// choice only affects how often the test succeeds: the longest run is reported
+// because a long one is rarer in prose. An element that may match zero times
+// contributes nothing, and a node with no literal bytes (a character class,
+// `.`) contributes nothing (D833).
+func requiredLastRun(re *syntax.Regexp) (run string, ok bool) {
+	if re == nil {
+		return "", false
+	}
+	switch re.Op {
+	case syntax.OpLiteral:
+		if re.Flags&syntax.FoldCase != 0 {
+			// Simplify upper-cases a folded literal, and it matches either case,
+			// so its spelling is not a required byte run.
+			return "", false
+		}
+		ascii := true
+		for _, r := range re.Rune {
+			if r >= utf8.RuneSelf {
+				ascii = false
+				break
+			}
+		}
+		if !ascii || len(re.Rune) == 0 {
+			return "", false
+		}
+		return string(re.Rune), true
+	case syntax.OpConcat:
+		// Only an element that must participate can contribute a required run.
+		// `0[bB]` has elements "0" and a class (contributes nothing), and
+		// `^\s*@?rem` has an optional `@?`, so joining across elements or
+		// reading through an optional one would claim a sequence is required
+		// when it is not. Runs are therefore never joined across elements.
+		var best string
+		for _, sub := range re.Sub {
+			if sub.Min == 0 && (sub.Op == syntax.OpQuest || sub.Op == syntax.OpStar || sub.Op == syntax.OpRepeat) {
+				continue
+			}
+			if subRun, subOK := requiredLastRun(sub); subOK && len(subRun) > len(best) {
+				best = subRun
+			}
+		}
+		return best, best != ""
+	case syntax.OpCapture:
+		if len(re.Sub) == 0 {
+			return "", false
+		}
+		return requiredLastRun(re.Sub[0])
+	case syntax.OpPlus:
+		return requiredLastRun(re.Sub[0])
+	case syntax.OpRepeat:
+		if re.Min < 1 || len(re.Sub) == 0 {
+			return "", false
+		}
+		return requiredLastRun(re.Sub[0])
+	}
+	return "", false
 }

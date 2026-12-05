@@ -232,6 +232,18 @@ type jsWorkspace struct {
 	best   []int
 	start  []int
 	exact  []exactCont
+	// needSeqFrom records, per rule, how far a required literal run has already
+	// been ruled out, so a highlight scans the tail once per rule rather than
+	// once per candidate (D833).
+	needSeqFrom map[*exactNode]int
+	// needSeqText is the text needSeqFrom was computed against, so an answer
+	// for another slice is never reused.
+	needSeqText string
+	// lineStartFrom is the position from which no line start remains in the
+	// text, or -1 when that is not yet known. The highlighter re-enters the
+	// matcher once per token with the same text, so remembering this turns a
+	// per-token tail scan into one scan per highlight (D834).
+	lineStartFrom int
 }
 
 type jsQueue struct {
