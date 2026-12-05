@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D846)
+# Deliberate divergences from pi (D1–D847)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18429,3 +18429,36 @@ against the pin and is what let the bug look deliberate. D256's cited test
 asserted `StopError`, so it pinned the divergence instead of catching it.
 
 Test: `TestModelsStreamSetupFailureOnCancelReportsAbort`
+
+### D847
+
+**An MCP server URL whose host has a `0o` prefix is a domain name, not an octal address**
+
+WHATWG's `parse_ipv4_number` accepts exactly three bases: decimal, `0x` hex, and
+octal written with a bare leading zero. There is **no** `0o` form. So
+`new URL("https://0o10/")` keeps `0o10` as a domain name, and
+`new URL("https://0o10.0.0.1/")` throws for the same reason.
+
+`parseIPv4Part` accepted a `0o`/`0O` prefix as octal, so `0o10` parsed as the
+number 8 and `normalizeURLHost` returned the bogus address `0.0.0.8`:
+
+| host | reference | pier (before) |
+|---|---|---|
+| `0o10` | `0o10` | `0.0.0.8` |
+| `0O10` | `0o10` | `0.0.0.8` |
+| `1.0o10` | `1.0o10` | `1.0.0.8` |
+
+`canonicalMcpServerURL` feeds `options.ServerURL` (`provider.go:215`), the key
+for the stored MCP OAuth credential, so a server named this way was filed under a
+different host than the reference files it under. Colliding with a real
+`0.0.0.8` server would also hand it another server's tokens.
+
+The prefix case is removed. Verified against Node's own `URL` over 43 hosts that
+parse: legacy decimal (`2130706433`), hex (`0x7f.0.0.1`, `0x7f000001`), octal
+with a leading zero (`0177.0.0.1`, `010`), the `0x`/`0o`/`0b`-prefixed
+non-numbers, trailing-dot and short forms (`127.1`, `127.0.1`), IDNA hosts
+(`é.example.test`, `例子.测试`, `faß.de`) and mixed-case: **0 diffs**. The hosts
+where `new URL` throws are unaffected, because `canonicalMcpServerURL` already
+returns an unparsable value unchanged.
+
+Test: `TestCanonicalMcpServerURLMatchesNewURL`

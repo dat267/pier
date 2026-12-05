@@ -208,6 +208,14 @@ func TestCanonicalMcpServerURLMatchesNewURL(t *testing.T) {
 		{"http://2130706433:8080/mcp", "http://127.0.0.1:8080/mcp"},
 		{"http://0x7f.0.0.1:8080/mcp", "http://127.0.0.1:8080/mcp"},
 		{"http://0177.0.0.1:8080/mcp", "http://127.0.0.1:8080/mcp"},
+		// WHATWG's parse_ipv4_number accepts only decimal, `0x` hex and a
+		// leading-zero octal; there is no `0o` form. `0o10` is therefore a
+		// DOMAIN NAME, not the address 0.0.0.8, and `new URL` keeps it.
+		// parseIPv4Part read the `0o` prefix as octal, so one server spelled
+		// this way keyed the credential store under a bogus address (D847).
+		{"https://0o10/mcp", "https://0o10/mcp"},
+		{"https://0O10/mcp", "https://0o10/mcp"},
+		{"https://1.0o10/mcp", "https://1.0o10/mcp"},
 		{"https://\u00e9.example.test/", "https://xn--9ca.example.test/"},
 		// An IPv6 literal is compressed to RFC 5952 form, so `[0:0:0:0:0:0:0:1]`
 		// and `[::1]` are one server; a mapped address uses hex groups.

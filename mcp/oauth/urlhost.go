@@ -85,8 +85,10 @@ func parseWHATWGIPv4(host string) (string, bool) {
 	return address.String(), true
 }
 
-// parseIPv4Part reads one IPv4 part: decimal, hex (`0x`), or octal (`0o` or a
-// leading zero), as WHATWG's parse_ipv4_number does.
+// parseIPv4Part reads one IPv4 part: decimal, hex (`0x`), or octal (a leading
+// zero), as WHATWG's parse_ipv4_number does. There is no `0o` form in that
+// grammar, so `0o10` is not a number at all and the whole host stays a domain
+// name; reading it as octal 8 keyed the store under a bogus address (D847).
 func parseIPv4Part(part string) (uint32, bool) {
 	if part == "" {
 		return 0, false
@@ -95,8 +97,6 @@ func parseIPv4Part(part string) (uint32, bool) {
 	switch {
 	case len(part) >= 2 && part[0] == '0' && (part[1] == 'x' || part[1] == 'X'):
 		base, part = 16, part[2:]
-	case len(part) >= 2 && part[0] == '0' && (part[1] == 'o' || part[1] == 'O'):
-		base, part = 8, part[2:]
 	case len(part) >= 2 && part[0] == '0':
 		base, part = 8, part[1:]
 	}
