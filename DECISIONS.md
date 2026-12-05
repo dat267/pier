@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D852)
+# Deliberate divergences from pi (D1–D853)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -9359,18 +9359,22 @@ Tests: `TestUnknownContentBlockSurvivesRoundTrip`, `TestContentBlockWithoutTypeI
 
 **The cost breakdown filters and sorts by the numeric cost.**
 
-Reference: pi v1.6.0 (`faac5858`), `packages/coding-agent/src/core/usage-totals.ts`. The breakdown
-entry is declared `{ key: string; cost: number; tokens: number }` (`:57-59`), but the object built
-at `:92-96` assigns `cost: totals.cost`, which is the `UsageCost` RECORD from `:44`, not a number.
-The filter at `:97` is therefore `entry.cost > 0`: an object compared to a number is `NaN > 0`,
-always false, so the condition collapses to `entry.tokens > 0` and a bucket with cost but no tokens
-is dropped. The sort at `:98` is `(a, b) => b.cost - a.cost`, which subtracts two objects, so it is
-`NaN` for every pair and `Array.prototype.sort` leaves the array in insertion order.
+Reference: pi v1.8.0 (`867444aa`), `packages/coding-agent/src/core/usage-totals.ts`. The breakdown
+entry is declared `{ key: string; cost: number; tokens: number }` (`:57-59`) and built at `:92-96`
+from `totals.cost`. `UsageTotals.cost` is declared `number` (`:4-10`) and initialised to `0`
+(`createUsageTotals`, `:12-20`), and `addUsageToTotals` accumulates it with
+`totals.cost += usage.cost.total` (`:22-28`), so it is a plain number. The filter at `:97` is a real
+numeric comparison and the sort at `:98` a real numeric subtraction.
 
-The port compares `totals.Cost > 0` and sorts on `sort.SliceStable` by the numeric total, i.e. what
-both lines intend: a bucket that incurred a cost is shown, and the largest cost comes first. Only
-the ordering and the cost-only case differ; every bucket that has tokens appears on both sides, and
-a tie keeps insertion order, which is what the reference's no-op sort also produces.
+An earlier version of this row claimed `totals.cost` was a `UsageCost` record and that both lines
+were therefore `NaN` no-ops. That was false at the revision it cited as well: at `faac5858` the
+field was already `number` and already `0`-initialised. Probed the compiled
+`getUsageCostBreakdown` over four assistant entries (cost 5/0 tokens, 1/10, 2/10, 2/10): it keeps
+the cost-only bucket and orders `costly, same1, same2, cheap`, byte-identical to
+`rankUsageBreakdown`'s `[{"a/costly",5,0},{"a/same1",2,10},{"a/same2",2,10},{"a/cheap",1,10}]`.
+
+The port matches that directly: `totals.Cost > 0` and `sort.SliceStable` by descending numeric cost,
+with a tie left in insertion order.
 
 Test: `TestUsageCostBreakdownFiltersAndSortsByNumericCost`.
 
@@ -9378,19 +9382,20 @@ Test: `TestUsageCostBreakdownFiltersAndSortsByNumericCost`.
 
 **`/stats` shows a numeric cost, and the footer's cost is a number.**
 
-Reference: pi v1.6.0 (`faac5858`). `SessionStats.cost` is declared `number`
-(`core/agent-session.ts:372`) but `getSessionStats` assigns `cost: usageTotals.cost`
-(`:4411`), the `UsageCost` record. Two consequences in `modes/interactive/interactive-mode.ts:6988-6990`:
-the gate `stats.cost > 0` compares an object, so it is always false and the Cost block never
-renders; and the line inside it, `stats.cost.toFixed(3)`, would throw a `TypeError` if it ever did.
-The footer has the same defect one level down: `components/footer.ts:193-194` gates on
-`if (usageTotals.cost || …)`, which an object always satisfies, then calls
-`usageTotals.cost.toFixed(3)`, which throws.
+Reference: pi v1.8.0 (`867444aa`). `SessionStats.cost` is declared `number`
+(`core/agent-session.ts:372`) and `getSessionStats` assigns `cost: usageTotals.cost` (`:4449`),
+where `usageTotals` is a `createUsageTotals()` result (`:4406`). Its `cost` field is a `number`
+(`usage-totals.ts:4-20`), so `modes/interactive/interactive-mode.ts:7086-7088`'s
+`stats.cost > 0` is a real comparison and `stats.cost.toFixed(3)` a real format call; the footer's
+`if (usageTotals.cost || …)` / `usageTotals.cost.toFixed(3)` (`components/footer.ts:193-194`) works
+the same way.
 
-The port carries `SessionStats.Cost` as a `float64` and formats it with `JSNumberToFixed(…, 3)`, so
-the gate is a real comparison and the formatting is real formatting. This is the same
-declared-number-assigned-a-record mistake as D555, at a different site, and likewise the port does
-what the declaration says rather than reproducing the NaN.
+An earlier version of this row claimed `cost` was the `UsageCost` record, making the gate always
+false and the format throw. That was false at the revision it cited too, for the same reason as
+D555, and the signed numbers here are not the ones that revision had.
+
+The port carries `SessionStats.Cost` as a `float64` and formats it with `JSNumberToFixed(…, 3)`,
+which is the same arithmetic on both sides.
 
 Test: `TestUsageCostBreakdownFiltersAndSortsByNumericCost` pins the breakdown's numeric cost and
 ordering; `TestSessionStatsReportCost` pins the stats value.
@@ -18664,3 +18669,22 @@ corpus of **2,376 pairs** across literals, globstar, braces, `{1..200000}`,
 extglobs, POSIX classes and Unicode `nocase`: also **0 diffs**.
 
 Test: `TestMatchGlobDotNeverCrossesDotOrDotDot`
+
+### D853
+
+**The cost breakdown really does filter and sort by numeric cost**
+
+Reference: pi v1.8.0 (`867444aa`), `packages/coding-agent/src/core/usage-totals.ts`. D555 and D556
+both rested on `UsageTotals.cost` being the `UsageCost` record, which would make
+`getUsageCostBreakdown`'s `entry.cost > 0` filter and `b.cost - a.cost` sort into `NaN` no-ops
+and `/stats`' `stats.cost > 0` gate always false. It is a plain number: declared `cost: number`
+at `:4-10`, initialised `0` at `:12-20`, accumulated with `totals.cost += usage.cost.total` at
+`:22-28`. The field was already a number at the v1.6.0 revision those rows cited, so neither
+premise was ever true.
+
+Probed the compiled `getUsageCostBreakdown` over four assistant entries with costs 5/0 tokens,
+1/10, 2/10 and 2/10: it returns `[{a/costly,5,0},{a/same1,2,10},{a/same2,2,10},{a/cheap,1,10}]`
+— it keeps the cost-only bucket and orders by descending numeric cost, which is exactly what
+`rankUsageBreakdown` produces. No Go code changed; the port was already right.
+
+Test: `TestUsageCostBreakdownFiltersAndSortsByNumericCost`

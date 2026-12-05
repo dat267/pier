@@ -114,8 +114,9 @@ func TestUsageEntriesAreAttributed(t *testing.T) {
 // Total and sorts descending, which is what both lines intend.
 func TestUsageCostBreakdownFiltersAndSortsByNumericCost(t *testing.T) {
 	totalsByKey := map[string]UsageTotals{
-		// Cost only, no tokens: upstream's filter drops this because
-		// object > 0 is false; the port keeps it.
+		// Cost only, no tokens. Both sides keep it: `totals.cost` is a
+		// number (D555), so the filter is a real `cost > 0` and the sort a
+		// real numeric subtraction.
 		"costly": {Cost: 5},
 		// Real work, lower cost: must sort BELOW "costly".
 		"cheap": {Cost: 1, Input: 10},
@@ -127,8 +128,8 @@ func TestUsageCostBreakdownFiltersAndSortsByNumericCost(t *testing.T) {
 	if got[0].Key != "costly" || got[1].Key != "cheap" {
 		t.Fatalf("order = [%s %s], want costly before cheap (descending cost)", got[0].Key, got[1].Key)
 	}
-	// Ties keep insertion order, which is what a stable sort gives and what
-	// Array.prototype.sort would give if it compared numbers.
+	// Ties keep insertion order, which is what a stable sort gives on a real
+	// numeric comparison (D555).
 	same := rankUsageBreakdown([]string{"a", "b", "c"}, map[string]UsageTotals{
 		"a": {Cost: 2}, "b": {Cost: 2}, "c": {Cost: 2},
 	})
