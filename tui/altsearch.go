@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"golang.org/x/text/cases"
@@ -48,6 +49,11 @@ type searchCorpus struct {
 }
 
 var printableASCIIRegex = regexp.MustCompile(`^[\x20-\x7e]*$`)
+
+// foldCompilations counts how many searches had to build the Unicode folding
+// pattern, so a test can assert the ASCII fast path is taken without timing it
+// (D671). A wall-clock assertion here was flaky on a loaded runner.
+var foldCompilations atomic.Int64
 
 // buildSearchCorpus flattens the transcript lines into a searchable string and
 // remembers where each run came from.
@@ -221,6 +227,7 @@ func findFoldIndexes(text string, query string) [][]int {
 		// so offsets stay valid.
 		return literalIndexes(strings.ToLower(text), strings.ToLower(query))
 	}
+	foldCompilations.Add(1)
 	expression := regexp.MustCompile("(?i)" + regexp.QuoteMeta(query))
 	return expression.FindAllStringIndex(text, -1)
 }

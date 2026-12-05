@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 // loadArrowGolden reads a Node-generated golden of "key => value" lines,
@@ -254,21 +253,27 @@ func TestAltScreenSearchASCIIQueryUsesALiteralScan(t *testing.T) {
 		}
 	}
 
-	// Then the mechanism: the ASCII path must not consult a folding regexp. The
-	// folded pattern needed 5.8 ms per keystroke on this 186 KB corpus; a literal
-	// scan needs well under 2 ms.
+	// Then the mechanism: the ASCII path must not build the folding regexp. A
+	// counter, not a wall clock: the timing assertion this replaced failed on a
+	// loaded CI runner, and D671's measurement records the speed on a quiet one.
 	lines := make([]string, 2000)
 	for index := range lines {
 		lines[index] = "rendered transcript words here rendered transcript words here rendered transcript words here"
 	}
 	index := &AltScreenSearchIndex{}
 	index.Search(lines, "w")
-	start := time.Now()
+	before := foldCompilations.Load()
 	for attempt := range 5 {
 		index.Search(lines, "word"+strconv.Itoa(attempt))
 	}
-	if elapsed := time.Since(start) / 5; elapsed > 2*time.Millisecond {
-		t.Fatalf("ASCII keystroke took %v on a 2000-row corpus", elapsed)
+	if compiled := foldCompilations.Load() - before; compiled != 0 {
+		t.Fatalf("an ASCII query built the folding regexp %d times", compiled)
+	}
+	// A non-ASCII query still takes the folding path, so the counter is live.
+	before = foldCompilations.Load()
+	index.Search(lines, "wörd")
+	if compiled := foldCompilations.Load() - before; compiled == 0 {
+		t.Fatal("a non-ASCII query did not take the folding path")
 	}
 }
 

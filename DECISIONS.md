@@ -12830,7 +12830,10 @@ unchanged upstream golden corpus (`tui/testdata/altsearch_golden.txt`, including
 its CJK, emoji, wide-column and grapheme cases) and a 23-pair non-ASCII
 differential against `(?i)` both pass byte for byte.
 
-Test: `TestAltScreenSearchASCIIQueryUsesALiteralScan`.
+Test: `TestAltScreenSearchASCIIQueryUsesALiteralScan`. That test again asserts the
+fast path with `foldCompilations`, a counter, after a wall-clock assertion
+(`< 2 ms`) failed on a loaded CI runner; the measurement above is this row's
+record, so the test checks the mechanism instead of repeating the timing.
 
 ### D672
 
