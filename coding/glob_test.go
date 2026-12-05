@@ -187,6 +187,35 @@ func TestMatchGlobLargeBraceRangeBeyondTheExpansionCap(t *testing.T) {
 	}
 }
 
+// @isaacs/nonrecursive-glob-match 1.1.0 parse-class.js expands a POSIX class
+// through its table: alpha/alnum/word include `\p{Nl}` (a Roman numeral is a
+// letter), and upper/lower are `\p{Lu}`/`\p{Ll}` under the caller's nocase flag
+// rather than always folded. pier omitted Nl and always folded the cased
+// classes, so [[:alpha:]] missed U+2160 and [[:upper:]] matched a lower-case
+// letter with nocase off. D850.
+func TestMatchGlobPosixClassCategories(t *testing.T) {
+	const romanNumeral = "\u2160" // Ⅰ ROMAN NUMERAL ONE, category Nl
+	for _, pattern := range []string{"[[:alpha:]]", "[[:alnum:]]", "[[:word:]]"} {
+		if !MatchGlob(pattern, romanNumeral, false) {
+			t.Errorf("MatchGlob(%q, U+2160) = false, want true (Nl is a letter)", pattern)
+		}
+	}
+	// nocase off: the cased classes stay directional.
+	if MatchGlob("[[:upper:]]", "a", false) {
+		t.Error("[[:upper:]] must not match a lower-case letter with nocase off")
+	}
+	if MatchGlob("[[:lower:]]", "A", false) {
+		t.Error("[[:lower:]] must not match an upper-case letter with nocase off")
+	}
+	// nocase on: minimatch compiles the class case-insensitively.
+	if !MatchGlob("[[:upper:]]", "a", true) {
+		t.Error("[[:upper:]] must match a lower-case letter with nocase on")
+	}
+	if !MatchGlob("[[:lower:]]", "A", true) {
+		t.Error("[[:lower:]] must match an upper-case letter with nocase on")
+	}
+}
+
 func TestMatchGlobBareNegationMatchesEmptySegments(t *testing.T) {
 	cases := []struct {
 		pattern, value string

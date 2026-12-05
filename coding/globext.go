@@ -82,7 +82,7 @@ func globExtTokenize(pattern []rune) []globExtToken {
 			}
 			continue
 		case char == '[':
-			if consumed, _ := matchClass(pattern[i:], 0); consumed > 1 {
+			if consumed, _ := matchClass(pattern[i:], 0, false); consumed > 1 {
 				tokens = append(tokens, globExtToken{kind: globTokItem, item: globExtItem{kind: globExtClass, class: pattern[i : i+consumed]}})
 				i += consumed
 				continue
@@ -267,6 +267,9 @@ type globExtSim struct {
 	dotStart bool
 	// dot: minimatch's `dot: true`, which lifts both dot restrictions.
 	dot bool
+	// nocase: the caller already folded literals to lower case, but a POSIX
+	// class must still know whether minimatch's nocase applies to it.
+	nocase bool
 }
 
 // restricted reports whether a wildcard may not match at index i; inside a
@@ -345,7 +348,7 @@ func (sim globExtSim) step(state *globExtState, char rune, i int, top bool) *glo
 			}
 		case globExtClass:
 			if !sim.restricted(i, top) {
-				if _, ok := matchClass(thread.class, char); ok {
+				if _, ok := matchClass(thread.class, char, sim.nocase); ok {
 					sim.add(next, thread.next, i+1, top)
 				}
 			}
@@ -386,8 +389,8 @@ func globExtSegment(pattern []rune) *globExtNode {
 }
 
 // matchGlobExt runs the compiled segment over a non-empty value.
-func matchGlobExt(start *globExtNode, value []rune, dot bool) bool {
-	sim := globExtSim{dot: dot}
+func matchGlobExt(start *globExtNode, value []rune, dot bool, nocase bool) bool {
+	sim := globExtSim{dot: dot, nocase: nocase}
 	if text := string(value); text == "." || text == ".." {
 		sim.dots = true
 	} else {

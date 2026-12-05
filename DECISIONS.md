@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D849)
+# Deliberate divergences from pi (D1–D850)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18537,3 +18537,45 @@ pass 482 plus the three large-range patterns crossed with 34 values including
 `{-100000..100000}` match too.
 
 Test: `TestMatchGlobLargeBraceRangeBeyondTheExpansionCap`
+
+### D850
+
+**A POSIX class is a Unicode property set, and the cased classes follow `nocase`**
+
+`@isaacs/nonrecursive-glob-match 1.1.0` `parse-class.js` expands each POSIX class
+through its own table: `[:alpha:]` is `\p{L}\p{Nl}`, `[:alnum:]` is
+`\p{L}\p{Nl}\p{Nd}`, `[:word:]` adds `\p{Pc}`, and `[:upper:]`/`[:lower:]` are
+`\p{Lu}`/`\p{Ll}` compiled with the caller's `nocase` flag (`parse-class.js`
+returns `new RegExp(comb, nocase ? "iu" : "u")`).
+
+Pier's `posixClassMatches` used `unicode.IsLetter`, which is `L` only, so a
+Roman numeral (category `Nl`) was not a letter; and it always accepted either
+case for `upper`/`lower`, on the assumption that folding had already happened —
+which is true for literal characters but not for a POSIX class, because the
+class is tested against the already-folded character and cannot tell.
+
+| pattern | value | nocase | reference | pier (before) |
+|---|---|---|---|---|
+| `[[:alpha:]]` | U+2160 Ⅰ (Nl) | off | true | **false** |
+| `[[:alnum:]]` | U+2160 | off | true | **false** |
+| `[[:word:]]` | U+2160 | off | true | **false** |
+| `[[:upper:]]` | `a` | off | false | **true** |
+| `[[:lower:]]` | `A` | off | false | **true** |
+| `[![:alpha:]]` | U+2160 | off | false | **true** |
+
+A negated class owning a Roman numeral inverted wrongly, so a pattern meant to
+exclude letters accepted one.
+
+`alpha`, `alnum` and `word` now include `unicode.Nl`; `upper` and `lower` fold
+only when `nocase` is set, and under `nocase` they still require a cased letter,
+so a Han character or a digit matches neither. `nocase` is threaded through
+`matchSegmentHere` to `matchClass` to `posixClassMatches`, and through
+`matchGlobExt` into `globExtSim` for a class inside an extglob.
+
+Verified against `minimatch` over **2,408 pairs**: 22 patterns (POSIX classes,
+negated variants, classes inside `@()`/`!()`/`*()`, plus the earlier literal,
+globstar, brace and extglob corpus) crossed with 27 values spanning `L`, `Nl`,
+`Nd`, `Pc`, `Zs`, `Cc`, `P`, `S` and `Mn`, in both `nocase` settings — **0
+diffs**.
+
+Test: `TestMatchGlobPosixClassCategories`

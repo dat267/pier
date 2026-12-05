@@ -707,7 +707,7 @@ func matchGlobSegment(pattern, value string, nocase bool, dot bool) bool {
 			}
 		}
 		if start := globExtSegment(p); start != nil {
-			return matchGlobExt(start, s, dot)
+			return matchGlobExt(start, s, dot, nocase)
 		}
 	}
 	// minimatch never matches the "." or ".." path segments with anything but
@@ -734,7 +734,7 @@ func matchGlobSegment(pattern, value string, nocase bool, dot bool) bool {
 			return false
 		}
 	}
-	return matchSegmentHere(p, s)
+	return matchSegmentHere(p, s, nocase)
 }
 
 func toLowerRune(char rune) rune {
@@ -747,7 +747,7 @@ func toLowerRune(char rune) rune {
 // matchSegmentHere matches a single path segment; it never sees a "/". The
 // recursion is memoized on (pattern, value) offsets, so a pattern like
 // "*a*a*...*b" cannot backtrack exponentially.
-func matchSegmentHere(pattern, value []rune) bool {
+func matchSegmentHere(pattern, value []rune, nocase bool) bool {
 	type state struct{ pattern, value int }
 	// 0 is "not computed yet", 1 is false, 2 is true.
 	memo := make(map[state]uint8)
@@ -774,7 +774,7 @@ func matchSegmentHere(pattern, value []rune) bool {
 			result = valueIndex < len(value) && match(patternIndex+1, valueIndex+1)
 		case pattern[patternIndex] == '[':
 			if valueIndex < len(value) {
-				consumed, ok := matchClass(pattern[patternIndex:], value[valueIndex])
+				consumed, ok := matchClass(pattern[patternIndex:], value[valueIndex], nocase)
 				result = ok && match(patternIndex+consumed, valueIndex+1)
 			}
 		case pattern[patternIndex] == '\\':
@@ -800,7 +800,7 @@ func matchSegmentHere(pattern, value []rune) bool {
 
 // matchClass matches one character against a character class, returning the
 // number of pattern runes the class consumed.
-func matchClass(pattern []rune, char rune) (int, bool) {
+func matchClass(pattern []rune, char rune, nocase bool) (int, bool) {
 	index := 1
 	negated := false
 	if index < len(pattern) && (pattern[index] == '!' || pattern[index] == '^') {
@@ -817,7 +817,7 @@ func matchClass(pattern []rune, char rune) (int, bool) {
 		// class rather than for the literal members `[`, `:`, the letters and
 		// `]`. Consume it as one item (D714).
 		if end, isClass := posixClassAt(pattern, index); isClass {
-			if posixClassMatches(pattern[index:end], char) {
+			if posixClassMatches(pattern[index:end], char, nocase) {
 				matched = true
 			}
 			valid = true
@@ -901,21 +901,28 @@ func isPosixClassName(name string) bool {
 // @isaacs/nonrecursive-glob-match parse-class.js: the classes are Unicode
 // property sets, not ASCII ranges. Case folding already happened in the
 // caller, so upper/lower answer like alpha there, as minimatch's nocase does.
-func posixClassMatches(expr []rune, char rune) bool {
+func posixClassMatches(expr []rune, char rune, nocase bool) bool {
 	switch string(expr[2 : len(expr)-2]) {
 	case "alpha":
-		return unicode.IsLetter(char)
+		// \p{L}\p{Nl}: a Roman numeral is a letter here.
+		return unicode.IsLetter(char) || unicode.Is(unicode.Nl, char)
 	case "upper", "lower":
-		// minimatch compiles nocase into a case-insensitive match, so a cased
-		// letter satisfies either class while an uncased one (Han, a digit) does
-		// not: [[:upper:]] matches a and é but not 日.
-		return unicode.IsUpper(char) || unicode.IsLower(char) || unicode.IsTitle(char)
+		// \p{Lu} and \p{Ll}. minimatch compiles nocase into a
+		// case-insensitive RegExp, so only then does either class accept the
+		// other case; an uncased letter (Han, a digit) matches neither.
+		if nocase {
+			return unicode.IsUpper(char) || unicode.IsLower(char) || unicode.IsTitle(char)
+		}
+		if string(expr[2:len(expr)-2]) == "upper" {
+			return unicode.IsUpper(char) || unicode.IsTitle(char)
+		}
+		return unicode.IsLower(char)
 	case "alnum":
-		return unicode.IsLetter(char) || unicode.IsDigit(char)
+		return unicode.IsLetter(char) || unicode.Is(unicode.Nl, char) || unicode.IsDigit(char)
 	case "word":
 		// \p{L}\p{Nl}\p{Nd}\p{Pc}: alnum plus connector punctuation, so `_`
 		// belongs to a word.
-		return unicode.IsLetter(char) || unicode.IsDigit(char) || unicode.Is(unicode.Pc, char)
+		return unicode.IsLetter(char) || unicode.Is(unicode.Nl, char) || unicode.IsDigit(char) || unicode.Is(unicode.Pc, char)
 	case "digit":
 		return unicode.IsDigit(char)
 	case "xdigit":
