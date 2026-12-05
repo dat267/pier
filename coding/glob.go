@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/dat267/pier/ai"
 )
@@ -25,10 +26,11 @@ import (
 // `*mini*` does not match).
 //
 // Extended globs (`!(...)`, `+(...)`, `?(...)`, `@(...)`, `*(...)`) inside a
-// segment run through globext.go. minimatch's POSIX character classes, `\`-escaped separators, and its
-// `matchBase`/`nocase` options beyond ASCII case folding are not implemented;
-// model ids never use them. D262 covers the one remaining difference, in
-// minimatch's escaped-suffix fast path.
+// segment run through globext.go, and POSIX character classes are Unicode
+// property sets (D850). `\`-escaped separators and minimatch's `matchBase`
+// option are not implemented; model ids never use them. `nocase` folds by
+// Unicode simple case mapping, like minimatch's `iu` flag (D851). D262 covers
+// the one remaining difference, in minimatch's escaped-suffix fast path.
 func MatchGlob(pattern, value string, nocase bool) bool {
 	return matchGlob(pattern, value, nocase, false)
 }
@@ -737,9 +739,32 @@ func matchGlobSegment(pattern, value string, nocase bool, dot bool) bool {
 	return matchSegmentHere(p, s, nocase)
 }
 
+// toLowerRune is the reference's per-character fold. minimatch compiles a
+// literal and a class with the `iu` flag, so `nocase` uses Unicode SIMPLE case
+// mapping: a character and its simple lowercase are equal, while a pair that
+// needs full folding (U+0130 onto "i") stays distinct. Mapping only A-Z left
+// every non-ASCII letter case-sensitive (D851).
 func toLowerRune(char rune) rune {
 	if char >= 'A' && char <= 'Z' {
 		return char + ('a' - 'A')
+	}
+	if char < utf8.RuneSelf {
+		return char
+	}
+	// Final sigma folds with both other sigmas under `iu`, so map the three
+	// together instead of relying on ToLower alone (ToLower(Σ)=σ but
+	// ToLower(ς)=ς, which would leave ς/Σ unequal).
+	// U+0130 LATIN CAPITAL LETTER I WITH DOT ABOVE does not fold onto "i"
+	// under `iu` (the full folding produces "i\u0307", which simple case
+	// mapping cannot express), so keep it as itself.
+	if char == '\u0130' {
+		return char
+	}
+	if lower := unicode.ToLower(char); lower != char {
+		return lower
+	}
+	if char == '\u03C2' { // ς GREEK SMALL LETTER FINAL SIGMA
+		return '\u03C3'
 	}
 	return char
 }
@@ -910,13 +935,43 @@ func posixClassMatches(expr []rune, char rune, nocase bool) bool {
 		// \p{Lu} and \p{Ll}. minimatch compiles nocase into a
 		// case-insensitive RegExp, so only then does either class accept the
 		// other case; an uncased letter (Han, a digit) matches neither.
-		if nocase {
-			return unicode.IsUpper(char) || unicode.IsLower(char) || unicode.IsTitle(char)
+		// The class is compiled case-insensitively, so a character belongs when
+		// either it or its simple fold has the class's case. That keeps U+0131
+		// (dotless i, folds to itself) out of upper and U+0130 (folds onto i)
+		// out of lower, which `iu` also does; a Han character or a digit is in
+		// neither class either way.
+		wantsUpper := string(expr[2:len(expr)-2]) == "upper"
+		hasCase := func(candidate rune) bool {
+			if wantsUpper {
+				return unicode.IsUpper(candidate) || unicode.IsTitle(candidate)
+			}
+			return unicode.IsLower(candidate)
 		}
-		if string(expr[2:len(expr)-2]) == "upper" {
-			return unicode.IsUpper(char) || unicode.IsTitle(char)
+		// Under `iu` a class matches when the character has the class's case in
+		// EITHER direction, so `a` is in `\p{Lu}`; the exception is a character
+		// whose fold is not the other case, so U+0131 (folds to itself, though it
+		// uppercases to I) is in neither class.
+		if hasCase(char) {
+			return true
 		}
-		return unicode.IsLower(char)
+		if !nocase {
+			return false
+		}
+		// The caller already folded char to lower case, so test the uppercase
+		// form for the upper class and the fold for the lower one, skipping a
+		// pair that is not a real case pair (U+0131 upper is I, but its fold is
+		// itself, so `iu` keeps it out of \p{Lu}).
+		var other rune
+		if wantsUpper {
+			upper := unicode.ToUpper(char)
+			if toLowerRune(upper) != char {
+				return false
+			}
+			other = upper
+		} else {
+			other = toLowerRune(char)
+		}
+		return other != char && hasCase(other)
 	case "alnum":
 		return unicode.IsLetter(char) || unicode.Is(unicode.Nl, char) || unicode.IsDigit(char)
 	case "word":

@@ -216,6 +216,33 @@ func TestMatchGlobPosixClassCategories(t *testing.T) {
 	}
 }
 
+// minimatch compiles a literal with the `iu` flag (parse-class.js and the
+// matcher's newFoldRe), so `nocase` folds by Unicode simple case mapping, not
+// just ASCII. pier's toLowerRune mapped only A-Z, so every non-ASCII letter
+// stayed case-sensitive even with nocase on — and model-scope resolution is the
+// one caller and always passes nocase true. D851.
+func TestMatchGlobNocaseFoldsUnicodeSimply(t *testing.T) {
+	for _, tc := range []struct{ pattern, value string }{
+		{"É", "é"}, {"é", "É"}, {"Ä", "ä"}, {"Å", "å"},
+		{"Σ", "σ"}, {"ς", "Σ"}, {"Ω", "ω"}, {"Ж", "ж"},
+		{"*é*", "aÉb"}, {"É*", "éx"}, {"*É", "xé"},
+		{"[é]", "É"}, {"{Ä,Ö}", "ä"},
+	} {
+		if !MatchGlob(tc.pattern, tc.value, true) {
+			t.Errorf("MatchGlob(%q, %q, nocase) = false, want true (simple case folding)", tc.pattern, tc.value)
+		}
+	}
+	// The dotted/dotless I pair is NOT a simple case fold: minimatch keeps them
+	// apart, so pier must too.
+	if MatchGlob("İ", "i", true) {
+		t.Error("U+0130 must not fold onto i under nocase")
+	}
+	// And nocase off keeps non-ASCII case-sensitive.
+	if MatchGlob("É", "é", false) {
+		t.Error("nocase off must keep É and é distinct")
+	}
+}
+
 func TestMatchGlobBareNegationMatchesEmptySegments(t *testing.T) {
 	cases := []struct {
 		pattern, value string

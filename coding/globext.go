@@ -6,9 +6,11 @@ import (
 )
 
 // Extended globs (`@(a|b)`, `?(...)`, `+(...)`, `*(...)`, `!(...)`) in one
-// path segment, ported from @isaacs/nonrecursive-glob-match 1.0.3
-// (src/index.ts), which minimatch 11.0.3 uses for every portion that is not a
-// plain literal (pi v1.6.0, faac5858, resolves that version). The pattern
+// path segment, ported from @isaacs/nonrecursive-glob-match 1.1.0
+// (src/index.ts), which the pin's minimatch 11.0.9 uses for every portion that
+// is not a plain literal (pi v1.8.0, 867444aa, resolves those versions). The
+// 1.1.0 additions are parse-class.js, which D850 follows, and numeric-range.js,
+// which D849 follows. The pattern
 // compiles to the same node graph and runs the same thread simulation; the
 // reference's DFA cache, linear fast path and length/affix prechecks only
 // skip work and are left out. Character classes reuse matchClass and case

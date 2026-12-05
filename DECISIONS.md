@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D850)
+# Deliberate divergences from pi (D1–D851)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18579,3 +18579,48 @@ globstar, brace and extglob corpus) crossed with 27 values spanning `L`, `Nl`,
 diffs**.
 
 Test: `TestMatchGlobPosixClassCategories`
+
+### D851
+
+**`nocase` folds by Unicode simple case mapping, not just ASCII**
+
+minimatch compiles a literal and a POSIX class with the `iu` flag
+(`@isaacs/nonrecursive-glob-match` `parse-class.js` returns
+`new RegExp(comb, nocase ? "iu" : "u")`, and its literals go through
+`newFoldRe`), so `nocase` compares by Unicode simple case mapping.
+
+Pier's `toLowerRune` mapped only `A`–`Z`, so with `nocase` on every non-ASCII
+letter stayed case-sensitive:
+
+| pattern | value | reference | pier (before) |
+|---|---|---|---|
+| `É` | `é` | true | **false** |
+| `Σ` | `σ` | true | **false** |
+| `[é]` | `É` | true | **false** |
+| `*é*` | `aÉb` | true | **false** |
+
+This is not a corner: `MatchGlob` has one caller, `coding/modelresolver.go:556`,
+and it always passes `nocase: true`, so a model ID with any non-ASCII letter could
+not be matched regardless of case.
+
+`toLowerRune` now folds every rune by `unicode.ToLower`, with the two pairs
+simple folding does **not** join, both verified against `iu`:
+
+- U+0130 `İ` keeps itself, because `iu` does not equate it with `i` (its full
+  folding is `i` + U+0307, which simple mapping cannot express);
+- U+03C2 `ς` joins `σ`/`Σ`, because `iu` folds the three sigmas together while
+  `ToLower(ς)` is `ς`.
+
+The same rule then had to reach `[[:upper:]]` and `[[:lower:]]`, which the caller
+sees already folded to lower case. Under `nocase` a character belongs when
+either it or its case pair has the class's case, but a pair that is not a real
+folding pair is excluded: U+0131 `ı` uppercases to `I` yet is in neither class,
+because its own fold is itself.
+
+Verified against `minimatch` over **2,812 pairs** (37 patterns × 38 values in
+both `nocase` settings, spanning ASCII, Latin-1, Greek, Cyrillic, Han, the three
+sigmas and both dotted I forms) and **3,600 more** form the case-pair cross
+product of 600 cased runes against each other and against both cased classes:
+**0 diffs** on both.
+
+Test: `TestMatchGlobNocaseFoldsUnicodeSimply`
