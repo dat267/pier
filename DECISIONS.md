@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D855)
+# Deliberate divergences from pi (D1–D856)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18748,3 +18748,25 @@ The same pass found D846's cited test still asserting `StopError`: a cancelled
 auth resolution leaves `StopReason: aborted`, so
 `TestModelRuntimeStreamCancellationReachesOAuthAuthResolution` failed and
 `./coding` was red. It now asserts `StopAborted`, which is what D846 says it does.
+
+### D856
+
+**`items: null` is not a tuple schema**
+
+Reference: pi v1.8.0 (`867444aa`), `packages/ai/src/api/constrained-sampling.ts:89-94`. The `items`
+branch tests `Array.isArray(schema.items)` before recursing, so a JSON `null` is not a tuple and
+falls through to `makeJsonSchemaNodeStrict(null)`, which rejects it as a boolean schema.
+
+The port tested the *decode* instead: `json.Unmarshal(itemsData, &list)` for a `[]json.RawMessage`.
+That succeeds for `null` with no error (`null` decodes to a nil slice), so `{"type":"array","items":null}`
+reported "tuple schemas are unsupported" where the reference reports "boolean schemas are unsupported".
+The difference reaches a model through the error text a provider's strict-mode validation surfaces when a
+tool's parameters carry a null `items`.
+
+The branch now tests the raw token's first byte (`[`), which is `Array.isArray` for a decoded value and
+false for `null`. Probed 22 schemas against the compiled `makeStrictJsonSchema`, comparing both the
+accepting output and the rejection text: **0 diffs**, including `items` as null/object/array/bool/string,
+root `array` with and without `items`, nested booleans, and `anyOf`/`properties`/`required`/
+`additionalProperties` as null, object and string.
+
+Test: `TestStrictSchemaTreatsNullItemsAsABooleanSchema`

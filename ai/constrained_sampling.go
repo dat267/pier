@@ -225,8 +225,11 @@ func makeSchemaNodeStrict(node *orderedJSONFields, check UnsupportedStrictSchema
 	}
 
 	if itemsData, ok := node.raw("items"); ok {
-		var list []json.RawMessage
-		if err := json.Unmarshal(itemsData, &list); err == nil {
+		// upstream tests `Array.isArray(schema.items)`, which is false for a JSON
+		// null as well as for an object. Decoding into []json.RawMessage accepts
+		// null with no error, so testing the decode result read `items: null` as
+		// a tuple array and skipped the boolean-schema rejection for it (D856).
+		if trimmed := bytes.TrimSpace(itemsData); len(trimmed) > 0 && trimmed[0] == '[' {
 			return &strictSchemaError{msg: "tuple schemas are unsupported"}
 		}
 		strict, err := makeStrictSubSchemaValue(itemsData, check)

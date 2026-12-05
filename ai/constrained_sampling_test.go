@@ -185,3 +185,32 @@ func TestStrictSchemaRejectsANonStringRequiredMember(t *testing.T) {
 		t.Fatalf("an empty-string required member was rejected: %v", err)
 	}
 }
+
+// TestStrictSchemaTreatsNullItemsAsABooleanSchema pins the `items` branch:
+// upstream tests `Array.isArray(schema.items)`, so a JSON null is not a tuple and
+// falls through to the boolean-schema rejection. Decoding into []json.RawMessage
+// accepts null with no error, so the port reported the tuple error instead (D856).
+func TestStrictSchemaTreatsNullItemsAsABooleanSchema(t *testing.T) {
+	for _, tc := range []struct{ name, schema, want string }{
+		{"items null", `{"type":"object","properties":{"a":{"type":"array","items":null}}}`, "boolean schemas are unsupported"},
+		{"items array", `{"type":"object","properties":{"a":{"type":"array","items":[{"type":"string"}]}}}`, "tuple schemas are unsupported"},
+		{"items object", `{"type":"object","properties":{"a":{"type":"array","items":{"type":"string"}}}}`, ""},
+		// The reference transforms before checking the root `type`, so a deeper
+		// rejection wins over the root one.
+		{"root array items null", `{"type":"array","items":null}`, "boolean schemas are unsupported"},
+		{"root array", `{"type":"array"}`, "root schema must have type object"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := MakeStrictJSONSchema(json.RawMessage(tc.schema))
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("err = %v, want the array schema accepted", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
