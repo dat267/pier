@@ -161,6 +161,32 @@ func TestMatchGlobAgainstMinimatch(t *testing.T) {
 // literally "" gets minimatch's `this.empty` shortcut, which compares the whole
 // value to "". MatchGlob required the whole value to be "" for the empty body, so
 // "!" wrongly matched "/" (minimatch v11.0.3 Minimatch#make/#split/match).
+// minimatch 11.0.9 does not expand a brace sequence with at least RANGE_MIN
+// (100) values: #expandBraces leaves it in the pattern as marked text
+// (`index.js:1691-1711`) and the Matcher tests it numerically, so every value in
+// the range matches. Pier expanded every sequence and stopped at the 100,000
+// expansion cap, so `{1..200000}` silently matched nothing past 100000. D849.
+func TestMatchGlobLargeBraceRangeBeyondTheExpansionCap(t *testing.T) {
+	for _, value := range []string{"1", "99999", "100000", "100001", "150000", "200000"} {
+		if !MatchGlob("{1..200000}", value, false) {
+			t.Errorf("MatchGlob(%q, %q) = false, want true (the reference tests the range, not an expansion)", "{1..200000}", value)
+		}
+	}
+	// Outside the range is still rejected.
+	for _, value := range []string{"0", "200001", "000150000"} {
+		if MatchGlob("{1..200000}", value, false) {
+			t.Errorf("MatchGlob(%q, %q) = true, want false", "{1..200000}", value)
+		}
+	}
+	// A descending large range and a negative one behave the same way.
+	if !MatchGlob("{200000..1}", "150000", false) {
+		t.Error("descending range must match 150000")
+	}
+	if !MatchGlob("{-100000..100000}", "-50000", false) {
+		t.Error("negative range must match -50000")
+	}
+}
+
 func TestMatchGlobBareNegationMatchesEmptySegments(t *testing.T) {
 	cases := []struct {
 		pattern, value string

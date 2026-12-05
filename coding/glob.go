@@ -84,7 +84,128 @@ func matchGlobBody(pattern, value string, nocase bool, emptyRow bool, dot bool) 
 			return true
 		}
 	}
-	return false
+	// A numeric sequence too large to expand still has to match its whole
+	// range: minimatch leaves any sequence with RANGE_MIN (100) or more values in
+	// the pattern as marked text and tests it numerically, so `{1..200000}`
+	// matches 150000. Expansion stops at globBraceExpansionMax, which made every
+	// value past the cap unreachable (D849).
+	return matchDeferredBraceRanges(pattern, valueSegments, nocase, dot)
+}
+
+// matchDeferredBraceRanges matches a pattern whose numeric brace sequences are
+// too large to expand, testing each through its bounds instead.
+func matchDeferredBraceRanges(pattern string, valueSegments []string, nocase bool, dot bool) bool {
+	patternSegments := canonicalGlobPattern(pattern)
+	if len(patternSegments) != len(valueSegments) {
+		return false
+	}
+	for index, segment := range patternSegments {
+		matched, handled := matchDeferredSegmentRange(segment, valueSegments[index], nocase)
+		if !handled {
+			return false
+		}
+		if !matched {
+			return false
+		}
+	}
+	return true
+}
+
+// matchDeferredSegmentRange tests one path segment holding exactly one numeric
+// brace sequence too large to expand. handled is false when the segment is not
+// of that shape, so the caller keeps the expansion's answer.
+func matchDeferredSegmentRange(segment, value string, nocase bool) (matched bool, handled bool) {
+	open := strings.IndexByte(segment, '{')
+	if open < 0 {
+		return false, false
+	}
+	closeAt := strings.IndexByte(segment[open:], '}')
+	if closeAt < 0 {
+		return false, false
+	}
+	closeAt += open
+	body := segment[open+1 : closeAt]
+	isAlpha, isSequence := braceSequenceKind(body)
+	if !isSequence || isAlpha {
+		return false, false
+	}
+	if braceSequenceCount(body) <= globBraceExpansionMax {
+		// Expansion already answered this one exactly.
+		return false, false
+	}
+	prefix, suffix := segment[:open], segment[closeAt+1:]
+	if len(value) < len(prefix)+len(suffix) {
+		return false, true
+	}
+	if !matchGlobSegment(prefix, value[:len(prefix)], nocase, false) {
+		return false, true
+	}
+	if !matchGlobSegment(suffix, value[len(value)-len(suffix):], nocase, false) {
+		return false, true
+	}
+	text := value[len(prefix) : len(value)-len(suffix)]
+	return braceSequenceContains(body, text), true
+}
+
+// braceSequenceCount is how many values a numeric sequence body produces,
+// saturating so a huge range cannot overflow.
+func braceSequenceCount(body string) int {
+	parts := strings.Split(body, "..")
+	if len(parts) < 2 {
+		return 0
+	}
+	from := braceNumericValue(parts[0])
+	to := braceNumericValue(parts[1])
+	step := float64(1)
+	if len(parts) == 3 {
+		step = math.Max(math.Abs(braceNumericValue(parts[2])), 1)
+	}
+	if math.IsInf(from, 0) || math.IsInf(to, 0) {
+		return globBraceExpansionMax + 1
+	}
+	count := math.Floor(math.Abs(to-from)/step) + 1
+	if math.IsNaN(count) || count > float64(globBraceExpansionMax) {
+		return globBraceExpansionMax + 1
+	}
+	return int(count)
+}
+
+// braceSequenceContains reports whether text is one of the sequence's values,
+// honouring padding the way expandBraceSequence does.
+func braceSequenceContains(body, text string) bool {
+	parts := strings.Split(body, "..")
+	if len(parts) < 2 {
+		return false
+	}
+	from := braceNumericValue(parts[0])
+	to := braceNumericValue(parts[1])
+	step := float64(1)
+	if len(parts) == 3 {
+		step = math.Max(math.Abs(braceNumericValue(parts[2])), 1)
+	}
+	reverse := to < from
+	if reverse {
+		step = -step
+	}
+	width := max(len(parts[0]), len(parts[1]))
+	padded := slices.ContainsFunc(parts, globPaddedSequenceRegex.MatchString)
+	value, err := strconv.ParseFloat(text, 64)
+	if err != nil {
+		return false
+	}
+	// The value must be one of the produced spellings, so a padded sequence
+	// rejects an unpadded number and vice versa.
+	expected := ai.JSNumberToString(value)
+	if padded {
+		expected = padBraceNumber(value, width)
+	}
+	if expected != text {
+		return false
+	}
+	if reverse {
+		return value <= from && value >= to && math.Mod(from-value, -step) == 0
+	}
+	return value >= from && value <= to && math.Mod(value-from, step) == 0
 }
 
 const (

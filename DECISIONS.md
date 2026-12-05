@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D848)
+# Deliberate divergences from pi (D1–D849)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18499,3 +18499,41 @@ It also fails closed, the same accepted strictness gap D-row 13209 records for
 `WebURL`.
 
 Test: `TestCanonicalMcpServerURLMatchesNewURL`
+
+### D849
+
+**A numeric brace range too large to expand is tested numerically, so the whole range matches**
+
+`minimatch 11.0.9` does not expand a brace sequence with at least `RANGE_MIN`
+(`100`) values. `#expandBraces` (`index.js:1691-1711`) rewrites such a range into
+marked text and `new Matcher(..., { rangeMark })` tests it numerically, so
+`{1..200000}` matches every value in the range without materialising it.
+
+Pier expanded every sequence and stopped at `globBraceExpansionMax` (100,000),
+so the tail of a large range was silently unreachable:
+
+| pattern | value | reference | pier (before) |
+|---|---|---|---|
+| `{1..200000}` | `99999` | true | true |
+| `{1..200000}` | `100000` | true | true |
+| `{1..200000}` | `100001` | true | **false** |
+| `{1..200000}` | `150000` | true | **false** |
+| `{1..200000}` | `200000` | true | **false** |
+
+A model-scope pattern or a file glob written this way matched a prefix of itself
+and nothing beyond, with no error.
+
+`matchGlobBody` now falls back to `matchDeferredBraceRanges` when expansion did
+not match: a pattern segment holding exactly one numeric sequence whose
+`braceSequenceCount` exceeds the cap is matched by splitting the value into
+prefix, number and suffix, requiring the produced spelling to equal the input
+(so a padded `{001..100000}` still rejects `5`) and checking the value lies on
+the sequence's step lattice. Ranges within the cap keep the expansion's exact
+answer, so no existing behaviour moves.
+
+Verified against `minimatch` over **1,408 pairs**: the 1,189-pair corpus from
+pass 482 plus the three large-range patterns crossed with 34 values including
+`150000` and `-50000` — **0 diffs**. A descending `{200000..1}` and a negative
+`{-100000..100000}` match too.
+
+Test: `TestMatchGlobLargeBraceRangeBeyondTheExpansionCap`
