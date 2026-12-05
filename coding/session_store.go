@@ -1037,8 +1037,24 @@ func entryTypeFast(line string) (string, bool) {
 // the two rules are turned off here. That can only admit lines that failed
 // before; input that already decoded is unchanged.
 func decodeSessionLine(data []byte, v any) error {
-	if err := jsonv2.Unmarshal(data, v,
-		jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true)); err != nil {
+	err := jsonv2.Unmarshal(data, v,
+		jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true))
+	if err == nil {
+		return nil
+	}
+	// JSON.parse keeps a number outside float64 range as ±Infinity
+	// (session-manager.ts:619), but a typed int64 field cannot hold it and the
+	// whole line would otherwise be dropped. Saturate those numbers and retry,
+	// so the entry survives with the port's positive-total rule (D368, D845).
+	// Only a line that already failed pays for the retry, so the hot path is
+	// untouched.
+	if saturated, ok := saturateSessionLineNumbers(data); ok {
+		if retryErr := jsonv2.Unmarshal(saturated, v,
+			jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true)); retryErr == nil {
+			return nil
+		}
+	}
+	if err != nil {
 		// A timestamp is only ever fed to new Date(...) in the reference, so a
 		// number or null is a valid stamp there (new Date(1) is a real 1970
 		// value). The typed field is a Go string, which json refuses; retry with
@@ -1052,6 +1068,76 @@ func decodeSessionLine(data []byte, v any) error {
 			jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true))
 	}
 	return nil
+}
+
+// saturateSessionLineNumbers rewrites every ±Infinity number in a session line
+// to the largest int64 it can represent, which is what the typed fields hold
+// afterwards. A line with none is returned byte for byte, so the fast path and
+// the retained raw bytes are unchanged.
+//
+// Reference: pi v1.8.0 867444aa core/session-manager.ts:619 keeps any line
+// JSON.parse accepts; the reference reads tokensBefore/usage as plain numbers
+// and never rejects an entry over them.
+func saturateSessionLineNumbers(data []byte) ([]byte, bool) {
+	value, ok := ai.ParseJavaScriptRecord(data)
+	if !ok || value == nil || !containsNonFiniteNumber(value) {
+		return nil, false
+	}
+	encoded, err := ai.MarshalJSON(saturateNonFiniteNumbers(value))
+	if err != nil {
+		return nil, false
+	}
+	return encoded, true
+}
+
+func containsNonFiniteNumber(value any) bool {
+	switch typed := value.(type) {
+	case float64:
+		return math.IsInf(typed, 0) || math.IsNaN(typed)
+	case map[string]any:
+		for _, member := range typed {
+			if containsNonFiniteNumber(member) {
+				return true
+			}
+		}
+	case []any:
+		for _, member := range typed {
+			if containsNonFiniteNumber(member) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// saturateNonFiniteNumbers replaces each ±Infinity with the int64 bound it
+// exceeds. JSON.parse has no way to represent the difference, and the reference
+// stores whatever Number it produced.
+func saturateNonFiniteNumbers(value any) any {
+	switch typed := value.(type) {
+	case float64:
+		if math.IsInf(typed, 1) {
+			return json.Number("9223372036854775807")
+		}
+		if math.IsInf(typed, -1) {
+			return json.Number("-9223372036854775808")
+		}
+		return typed
+	case map[string]any:
+		out := make(map[string]any, len(typed))
+		for key, member := range typed {
+			out[key] = saturateNonFiniteNumbers(member)
+		}
+		return out
+	case []any:
+		out := make([]any, len(typed))
+		for index, member := range typed {
+			out[index] = saturateNonFiniteNumbers(member)
+		}
+		return out
+	default:
+		return value
+	}
 }
 
 // coerceSessionTimestamp replaces a top-level "timestamp" member whose value is

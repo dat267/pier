@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D844)
+# Deliberate divergences from pi (D1–D845)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18360,3 +18360,38 @@ kept: malformed JSON still reports the decoder's text, valid non-object reports
 never reaches a float64.
 
 Test: `TestSettingsToleratesOutOfRangeNumbers`
+
+### D845
+
+**A session line is decoded like `JSON.parse`, so an out-of-range number cannot drop the entry**
+
+`session-manager.ts:619` `parseSessionEntryLine` keeps any line `JSON.parse`
+accepts, and `JSON.parse` turns a number outside float64 range into `Infinity`.
+The reference reads `tokensBefore` and usage totals as plain JavaScript numbers,
+so it never rejects an entry over one.
+
+Pier decoded each JSONL line into typed fields (`tokensBefore int64`,
+`Usage *ai.Usage`), so a line holding `1e400` failed with `json: cannot unmarshal
+JSON number 1e400 into Go int64` and was **dropped from the loaded session**:
+
+```json
+{"type":"compaction","id":"a","tokensBefore":1e400,"summary":"keep me"}
+```
+
+The reference keeps that entry, including its `summary`. Pier lost the whole
+compaction record, so a resumed session silently missed its summary.
+
+`decodeSessionLine` now retries a failed decode with every non-finite number
+saturated to the int64 bound it exceeds (`MaxInt64` for `+Infinity`, `MinInt64`
+for `-Infinity`), matching the port's positive-total rule (D368). The retry only
+runs for a line that already failed, so the measured hot path is untouched:
+`BenchmarkOpenSessionLazy` at history=5000 was 23.8–24.2 ms with the change and
+24.0–24.1 ms without, three runs each.
+
+The retained raw line keeps the original `1e400` spelling, because saturation
+feeds only the typed decode. That matters for round-tripping: a re-export writes
+back the bytes the reference would have kept, and `setRawJSONMember` on such a
+line was probed to return `{"...","tokensBefore":1e400,"summary":"x"}`, so editing
+one member preserves the unknown-range value in another.
+
+Test: `TestSessionEntryToleratesOutOfRangeNumber`

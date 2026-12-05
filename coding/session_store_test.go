@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +22,36 @@ import (
 
 // TestCustomEntryDataField pins the field name: the custom entry payload
 // serializes as `data` (upstream CustomEntry.data), not `details`.
+// session-manager.ts:619 parseSessionEntryLine keeps any line JSON.parse
+// accepts, and JSON.parse turns a number outside float64 range into Infinity.
+// Pier decoded each line into typed fields, so a compaction entry carrying
+// "tokensBefore": 1e400 failed to decode and was dropped from the loaded
+// session, losing its summary with it. D845.
+func TestSessionEntryToleratesOutOfRangeNumber(t *testing.T) {
+	line := `{"type":"compaction","id":"a","tokensBefore":1e400,"summary":"keep me"}`
+	entry, err := UnmarshalFileEntry(line)
+	if err != nil {
+		t.Fatalf("UnmarshalFileEntry: %v", err)
+	}
+	if entry.Entry == nil {
+		t.Fatal("entry was dropped; JSON.parse keeps it")
+	}
+	if entry.Entry.Type != "compaction" || entry.Entry.Summary != "keep me" {
+		t.Fatalf("entry = %+v", entry.Entry)
+	}
+	// Infinity saturates to the largest int64, the port's rule for a positive
+	// total it cannot represent (D368).
+	if entry.Entry.TokensBefore != math.MaxInt64 {
+		t.Fatalf("TokensBefore = %d, want %d", entry.Entry.TokensBefore, int64(math.MaxInt64))
+	}
+	// A non-finite usage total must not abort the line either.
+	usageLine := `{"type":"message","id":"b","message":{"role":"user","content":"hi"},"usage":{"input":1e400}}`
+	usageEntry, err := UnmarshalFileEntry(usageLine)
+	if err != nil || usageEntry.Entry == nil {
+		t.Fatalf("usage line dropped: %v", err)
+	}
+}
+
 func TestCustomEntryDataField(t *testing.T) {
 	manager := NewSessionManager("/tmp/proj", &SessionManagerOptions{Persist: new(false)})
 	payload := json.RawMessage(`{"hello":"world"}`)
