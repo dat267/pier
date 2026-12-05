@@ -403,7 +403,10 @@ func parsePiMessagesEvent(raw string) (*PiMessagesEvent, error) {
 		data.WriteString(value)
 		found = true
 	}
-	joined := strings.TrimSpace(data.String())
+	// pi-messages.ts:305 uses JavaScript's String.prototype.trim, which strips
+	// U+FEFF and keeps U+0085; strings.TrimSpace is the other way round in both
+	// cases (D836).
+	joined := JSTrim(data.String())
 	if joined == "" || joined == "[DONE]" {
 		return nil, nil
 	}

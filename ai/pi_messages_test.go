@@ -638,3 +638,31 @@ func TestPiMessagesJoinsMultiLineDataFields(t *testing.T) {
 		t.Fatalf("deltas = %v, want [a]", deltas)
 	}
 }
+
+// pi-messages.ts:305 trims the joined data with JavaScript's `String.prototype
+// .trim`. strings.TrimSpace is a different set: it keeps U+FEFF, which JS
+// strips, and strips U+0085, which JS keeps. A BOM before the JSON therefore
+// failed to parse here, and a NEL-only block was accepted as an empty event
+// where the reference parses it and drops it (D836).
+func TestParsePiMessagesEventTrimsLikeJavaScript(t *testing.T) {
+	// JS trims the BOM, so the payload parses.
+	event, err := parsePiMessagesEvent("data: \uFEFF{\"type\":\"start\"}")
+	if err != nil {
+		t.Fatalf("BOM-prefixed data: err = %v, want a parsed event", err)
+	}
+	if event == nil || event.Type != "start" {
+		t.Fatalf("BOM-prefixed data: event = %+v, want type start", event)
+	}
+	// JS trims the BOM off a lone one, leaving an empty payload: no event, no error.
+	if event, err := parsePiMessagesEvent("data: \uFEFF"); err != nil || event != nil {
+		t.Fatalf("BOM-only data: event = %+v err = %v, want no event and no error", event, err)
+	}
+	// JS does NOT trim U+0085, so the payload is "\u0085" and JSON.parse fails.
+	if _, err := parsePiMessagesEvent("data: \u0085"); err == nil {
+		t.Fatal("NEL-only data: want a JSON error, matching the reference")
+	}
+	// The same for a trailing NEL after a valid object.
+	if _, err := parsePiMessagesEvent("data: {\"type\":\"start\"}\u0085"); err == nil {
+		t.Fatal("trailing NEL: want a JSON error, matching the reference")
+	}
+}

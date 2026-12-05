@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D835)
+# Deliberate divergences from pi (D1–D836)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18043,3 +18043,32 @@ exceed the int32 range.
 2^63-1: **0 diffs** in the wheel decision, its direction and the stored button.
 
 Test: `TestWheelEventTruncatesButtonToInt32`
+
+### D836
+
+**A pi-messages SSE payload is trimmed like JavaScript**
+
+`pi-messages.ts:305` trims the joined `data` with `String.prototype.trim` before
+`JSON.parse`. `ai/pi_messages.go` used `strings.TrimSpace`, whose set differs
+from JavaScript's on exactly two code points and in opposite directions: it
+keeps U+FEFF, which JavaScript strips, and strips U+0085, which JavaScript
+keeps. Both divergences were live on the wire:
+
+- `data: \uFEFF{"type":"start"}` failed with `invalid character '\ufeff'`, so a
+  BOM before the payload aborted the stream where the reference parses it, and a
+  BOM-only block errored where the reference yields no event.
+- `data: \u0085` and `data: {"type":"start"}\u0085` were accepted, so a NEL the
+  reference rejects with a JSON error silently produced an event or an empty
+  block.
+
+The trim now goes through `ai.JSTrim`. Verified against the compiled reference
+`pi/packages/ai/dist/utils/sse.js` `SseDecoder` plus its `data.trim()` over 16
+SSE cases (BOM and NEL before, after and alone, NBSP, vertical tab, CRLF split
+mid-sequence, a chunk boundary inside `data:`, multi-line data, `[DONE]`):
+**7 diffs before, 0 after**.
+
+The block-level `strings.TrimSpace` guards in `readPiMessagesEvents` are
+pier-only structure, not this rule: the reference's `SseDecoder.flush` already
+drops a block with no data, and the guarded cases match the reference.
+
+Test: `TestParsePiMessagesEventTrimsLikeJavaScript`
