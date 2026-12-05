@@ -11889,9 +11889,14 @@ login, and Anthropic, which tracked no settlement at all, settled a second time
 with whatever code the second callback carried. Radius also omitted
 `cache-control: no-store`.
 
-Both now check the method and the settled flag in the reference's order and send
-the same header. Radius's ordering was already right; it only lacked the method
-guard and the header.
+Both now check the method and refuse to settle twice, and send the same header.
+Radius follows the reference's order exactly: the state check answers 400 before
+the `claimed || settled` check answers 409. Anthropic checks the settled flag
+*before* the state, so a callback that both names a wrong state and arrives after
+settlement answers 409 where the reference answers 400. That ordering is
+browser-only: the login has already settled either way, both orders answer 400
+before any settlement, and no code reads the status. Recorded here rather than
+changed so the difference is not mistaken for the reference's order again.
 
 One deliberate difference stands, kept from the earlier normalisation in
 `7d42a2fd`: the ChatGPT page writes the shared "Signed in to OpenAI. You may now
