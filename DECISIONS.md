@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D847)
+# Deliberate divergences from pi (D1–D848)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18460,5 +18460,42 @@ non-numbers, trailing-dot and short forms (`127.1`, `127.0.1`), IDNA hosts
 (`é.example.test`, `例子.测试`, `faß.de`) and mixed-case: **0 diffs**. The hosts
 where `new URL` throws are unaffected, because `canonicalMcpServerURL` already
 returns an unparsable value unchanged.
+
+Test: `TestCanonicalMcpServerURLMatchesNewURL`
+
+### D848
+
+**A default port is recognized by value, so `:0443` on https is the same server as `:443`**
+
+WHATWG parses a port's digits before comparing it to the scheme default, so
+`new URL("https://e.test:0443/").href` is `https://e.test/`. Go's `url.Parse`
+keeps the text, so `Port()` returns `"0443"`, which never equals `"443"`.
+
+`canonicalMcpServerURL` and `whatwgSerialize` both compared the port **string**
+against the default, so a zero-padded default port survived into the stored MCP
+OAuth credential key:
+
+| server | reference (`String(new URL(...))`) | pier (before) |
+|---|---|---|
+| `https://e.test:443/mcp` | `https://e.test/mcp` | `https://e.test/mcp` |
+| `https://e.test:0443/mcp` | `https://e.test/mcp` | `https://e.test:0443/mcp` |
+| `http://e.test:080/mcp` | `http://e.test/mcp` | `http://e.test:080/mcp` |
+
+The two spellings are one server to the reference and were two to pier, so a
+server written with a padded port kept separate tokens from the same server
+written without one.
+
+Both sites now share `isDefaultPort`, which compares the parsed number. Verified
+against Node's own `URL` over 23 URLs covering `http`/`https`/`ws`/`wss`/`ftp`
+defaults, non-default ports, a trailing empty port (`https://e.test:/`), a
+non-special scheme (`custom://e.test:99/`), upper-case scheme and host, and the
+query/fragment forms: **0 diffs** after the fix.
+
+The one remaining difference in that set, an EMPTY fragment (`https://e.test/#`
+kept by the reference, dropped by pier), is not fixable and is not this row's
+concern: Go's `url.URL` cannot distinguish `#` from no fragment at all, since
+`Fragment` is `""` in both cases and only `ForceQuery` exists for the query half.
+It also fails closed, the same accepted strictness gap D-row 13209 records for
+`WebURL`.
 
 Test: `TestCanonicalMcpServerURLMatchesNewURL`

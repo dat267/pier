@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dat267/pier/internal/whatwgurl"
@@ -72,15 +73,15 @@ func whatwgSerialize(value *url.URL) string {
 	// keeps the port it was given.
 	switch scheme := strings.ToLower(serialized.Scheme); scheme {
 	case "http", "ws":
-		if serialized.Port() == "80" {
+		if isDefaultPort(&serialized, "80") {
 			serialized.Host = serialized.Hostname()
 		}
 	case "https", "wss":
-		if serialized.Port() == "443" {
+		if isDefaultPort(&serialized, "443") {
 			serialized.Host = serialized.Hostname()
 		}
 	case "ftp":
-		if serialized.Port() == "21" {
+		if isDefaultPort(&serialized, "21") {
 			serialized.Host = serialized.Hostname()
 		}
 	}
@@ -88,6 +89,26 @@ func whatwgSerialize(value *url.URL) string {
 		serialized.Path = "/"
 	}
 	return serialized.String()
+}
+
+// isDefaultPort reports whether url's port is the given one, comparing the
+// NUMBER rather than the spelling. WHATWG parses the port's digits, so
+// `:0443` is port 443 and `new URL` drops it; Go keeps the text, so a string
+// comparison let the zero-padded form survive into the credential key (D848).
+func isDefaultPort(url *url.URL, want string) bool {
+	port := url.Port()
+	if port == "" {
+		return false
+	}
+	number, err := strconv.Atoi(port)
+	if err != nil {
+		return false
+	}
+	defaultNumber, err := strconv.Atoi(want)
+	if err != nil {
+		return false
+	}
+	return number == defaultNumber
 }
 
 // normalizeDotSegments applies the WHATWG path normalization `new URL`

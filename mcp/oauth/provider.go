@@ -192,7 +192,10 @@ func canonicalMcpServerURL(raw string) string {
 	}
 	hostname := normalizeURLHost(parsed.Hostname())
 	port := parsed.Port()
-	if (parsed.Scheme == "http" && port == "80") || (parsed.Scheme == "https" && port == "443") {
+	// The port is compared by value: WHATWG parses the digits, so `:0443` on
+	// https is the default port and `new URL` drops it (D848).
+	if (parsed.Scheme == "http" && isDefaultPort(parsed, "80")) ||
+		(parsed.Scheme == "https" && isDefaultPort(parsed, "443")) {
 		port = ""
 	}
 	if port != "" {

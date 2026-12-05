@@ -208,6 +208,13 @@ func TestCanonicalMcpServerURLMatchesNewURL(t *testing.T) {
 		{"http://2130706433:8080/mcp", "http://127.0.0.1:8080/mcp"},
 		{"http://0x7f.0.0.1:8080/mcp", "http://127.0.0.1:8080/mcp"},
 		{"http://0177.0.0.1:8080/mcp", "http://127.0.0.1:8080/mcp"},
+		// A zero-padded default port is the same port to WHATWG: `new URL`
+		// parses the digits, sees 443, and drops it. Go keeps the spelling, so
+		// Port() never equals "443" and the port survived into the credential
+		// key (D848).
+		{"https://example.test:0443/mcp", "https://example.test/mcp"},
+		{"https://example.test:00443/mcp", "https://example.test/mcp"},
+		{"http://example.test:080/mcp", "http://example.test/mcp"},
 		// WHATWG's parse_ipv4_number accepts only decimal, `0x` hex and a
 		// leading-zero octal; there is no `0o` form. `0o10` is therefore a
 		// DOMAIN NAME, not the address 0.0.0.8, and `new URL` keeps it.
