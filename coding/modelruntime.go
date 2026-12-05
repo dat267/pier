@@ -1231,11 +1231,11 @@ func (r *ModelRuntime) Refresh(ctx context.Context, options *ModelsRefreshCallOp
 		}
 	} else {
 		// Availability errors are recorded by the latest pass; refreshed
-		// models remain usable.
-		func() {
-			defer func() { _ = recover() }()
-			r.queueAvailabilityRefresh(ctx)
-		}()
+		// models remain usable. The reference wraps this in try/catch, but
+		// queueAvailabilityRefresh returns no error and nothing on its path
+		// panics, so there is nothing for a recover to catch
+		// (d2f82913, pass 425).
+		r.queueAvailabilityRefresh(ctx)
 	}
 	return ai.ModelsRefreshResult{Aborted: result.Aborted || ctx.Err() != nil, Errors: errors}, nil
 }
