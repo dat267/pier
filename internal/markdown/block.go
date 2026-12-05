@@ -8,6 +8,15 @@ import (
 
 // Lex parses src into top-level blocks with their inline content resolved.
 // It is the full (non-incremental) entry point.
+//
+// src must already be normalised the way the render path does it
+// (tui/markdown.go normalizeMarkdownSource): CRLF and a lone CR become "\n" and
+// a tab becomes three spaces, which is marked's own `Lexer.lex` preprocessing
+// (`src.replace(/\r\n|\r/g, "\n")`, marked 18.0.11 carriageReturn). Lex does
+// not do it, because blocks carry byte offsets into src and rewriting the text
+// would invalidate them. An un-normalised document does not fail loudly: a CRLF
+// `Title\r\n=====\r\n` reaches setextLevel as `=====\r`, which is not an
+// underline, so the heading silently becomes part of the paragraph.
 func Lex(src string) []*Block {
 	blocks, _ := LexDefinitions(src, 0, nil)
 	return blocks
