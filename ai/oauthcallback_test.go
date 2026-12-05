@@ -352,3 +352,36 @@ func TestShutdownCallbackServerClosesAPreconnectedSocket(t *testing.T) {
 		t.Fatalf("closing took %v with one preconnected socket; it must not wait for it", elapsed)
 	}
 }
+
+// TestWriteCallbackPageFlushesBeforeReturning pins D857. The callback handlers
+// write a page and then settle the login, and settling stops the server:
+// OpenRouter's finish spawns stopListening, whose Close drops every connection.
+// net/http buffers a handler's body, so a page that has not been flushed is lost
+// and the browser gets "EOF" instead of the denial page (CI failed with
+// `Get "…/denied?error=access_denied…": EOF`). The window is too narrow to race
+// reliably on a quiet machine, so this pins the invariant instead: the writer
+// must have been flushed by the time the page writer returns.
+func TestWriteCallbackPageFlushesBeforeReturning(t *testing.T) {
+	recorder := &flushRecordingRecorder{ResponseRecorder: httptest.NewRecorder()}
+	writeCallbackPage(recorder, http.StatusBadRequest, "<p>denied</p>")
+	if !recorder.flushed {
+		t.Fatal("writeCallbackPage did not flush; a settle before the server flushes would drop the page")
+	}
+	if got := recorder.Body.String(); got != "<p>denied</p>" {
+		t.Fatalf("body = %q", got)
+	}
+	if got := recorder.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("cache-control = %q, want no-store", got)
+	}
+}
+
+// flushRecordingRecorder records whether Flush was called.
+type flushRecordingRecorder struct {
+	*httptest.ResponseRecorder
+	flushed bool
+}
+
+func (r *flushRecordingRecorder) Flush() {
+	r.flushed = true
+	r.ResponseRecorder.Flush()
+}

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D857)
+# Deliberate divergences from pi (D1–D858)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18797,3 +18797,17 @@ called once the copy is done. Reference: pi v1.8.0 `tools/fd.ts`, which resolves
 on the child's `close` after its stdout has ended.
 
 Test: `TestAutocompleteFDTerminatesAFdQueryWithDoubleDash`
+
+### D858
+
+**A callback page is flushed before its login settles, so the stop that follows cannot truncate it**
+
+D787 chose `Close` over `Shutdown` for the loopback OAuth callback servers, because a preconnected socket made `Shutdown` run out its whole deadline. `Close` is prompt, and its comment claimed the page was safe because "the handler has already written the response". It had written into net/http's buffered writer, not to the socket.
+
+Each handler writes the page and then settles the login. Settling stops the server, and OpenRouter's `finish` does it from a goroutine (`go callback.stopListening()`), so the close could land while the handler was still inside its write. The browser then got `EOF` instead of the denial page: CI failed `TestOpenRouterCallbackServerErrors` and `TestOpenRouterCallbackSettlesWithoutWaitingForShutdown` with `Get ".../denied?error=access_denied...": EOF`.
+
+`writeCallbackPage` now renders a callback page and flushes before returning, so the bytes reach the kernel while the handler still owns the connection. The OpenRouter and Anthropic handlers call it. `Close` stays, because `Shutdown` first would reintroduce D787's one-second stall on a preconnected socket, pinned by `TestShutdownCallbackServerClosesAPreconnectedSocket`.
+
+The race is too narrow to reproduce on a quiet machine (0 of 300 runs locally), so the test pins the invariant rather than the timing.
+
+Test: `TestWriteCallbackPageFlushesBeforeReturning`

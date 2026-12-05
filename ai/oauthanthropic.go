@@ -211,10 +211,7 @@ func StartOAuthCallbackServer(expectedState string, port int) (*OAuthCallbackSer
 	mux.HandleFunc(anthropicCallbackPath, func(writer http.ResponseWriter, request *http.Request) {
 		query := request.URL.Query()
 		writeHTML := func(status int, body string) {
-			writer.Header().Set("Content-Type", "text/html; charset=utf-8")
-			writer.Header().Set("cache-control", "no-store")
-			writer.WriteHeader(status)
-			_, _ = writer.Write([]byte(body))
+			writeCallbackPage(writer, status, body)
 		}
 		// callback-server.ts answers 404 for any non-GET before it reads the
 		// query, then rejects a repeated callback with 409 before looking at

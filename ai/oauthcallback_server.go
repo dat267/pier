@@ -103,6 +103,21 @@ func (o *oauthCallbackOutcome[T]) LastError() error {
 	return o.lastErr
 }
 
+// writeCallbackPage renders a callback page and flushes it before returning. The
+// handlers write a page and then settle the login, and settling stops the
+// server: OpenRouter's finish spawns stopListening, whose Close drops every
+// connection. net/http buffers a handler's body, so a page that had not been
+// flushed was lost and the browser got "EOF" instead of the denial page (D857).
+func writeCallbackPage(writer http.ResponseWriter, status int, body string) {
+	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+	writer.Header().Set("cache-control", "no-store")
+	writer.WriteHeader(status)
+	_, _ = writer.Write([]byte(body))
+	if flusher, ok := writer.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
 // shutdownCallbackServer stops a callback server, when one was started,
 // allowing in-flight responses a second to finish and then dropping whatever is
 // left.

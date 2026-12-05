@@ -250,10 +250,7 @@ func StartOpenRouterCallbackServer(ctx context.Context, callbackPath, verifier s
 	mux := http.NewServeMux()
 	mux.HandleFunc(callbackPath, func(writer http.ResponseWriter, request *http.Request) {
 		sendHTML := func(status int, html string) {
-			writer.Header().Set("content-type", "text/html; charset=utf-8")
-			writer.Header().Set("cache-control", "no-store")
-			writer.WriteHeader(status)
-			_, _ = writer.Write([]byte(html))
+			writeCallbackPage(writer, status, html)
 		}
 		if request.Method != http.MethodGet {
 			sendHTML(http.StatusNotFound, OAuthErrorHTML("OAuth callback route not found.", ""))
