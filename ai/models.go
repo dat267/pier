@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/dat267/pier/internal/jsnum"
 )
@@ -474,9 +475,16 @@ func saturateModelNumbers(data []byte) ([]byte, bool) {
 		}
 		value := raw
 		if slices.Contains(modelNumberFields, key) {
-			if number, ok := new(big.Float).SetString(string(raw)); ok {
+			// D837: the reference stores every limit as a JavaScript number, so
+			// any numeric spelling JSON admits is a loadable model there. The
+			// standard int64 decoder rejects a fraction, a negative zero and an
+			// exponent form, so the text is rewritten whenever an int64 cannot
+			// read it back unchanged. Parse with a wide mantissa: SetString's
+			// default 64-bit mantissa rounds -9223372036854775808.5 to exactly
+			// MinInt64 and hides the fraction.
+			if number, _, parseErr := big.ParseFloat(string(raw), 10, 200, big.ToNearestEven); parseErr == nil {
 				asFloat, _ := number.Float64()
-				if math.IsInf(asFloat, 1) || number.IsInt() && !fitsInt64(number) {
+				if needsSaturation(raw, number, asFloat) {
 					clamped := strconv.FormatInt(jsnum.ToInt64(asFloat), 10)
 					value = json.RawMessage(clamped)
 					changed = true
@@ -631,4 +639,17 @@ func directJSONObjectKeys(data []byte) []string {
 		}
 	}
 	return jsnum.ObjectKeyOrder(keys)
+}
+
+// needsSaturation reports whether a catalog number's text must be rewritten for
+// the int64 decoder. The reference keeps these as float64, so a value only has
+// to survive as the nearest int64 (D837).
+func needsSaturation(raw json.RawMessage, number *big.Float, asFloat float64) bool {
+	if math.IsInf(asFloat, 0) {
+		return true
+	}
+	// A fraction or an exponent spelling (`1e18`, `-0.0`) never decodes as an
+	// int, even when the value is integral and in range. This also covers a
+	// signed zero, whose only such spellings carry a `.` or an exponent.
+	return strings.ContainsAny(string(raw), ".eE") || !fitsInt64(number)
 }

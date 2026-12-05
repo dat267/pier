@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D836)
+# Deliberate divergences from pi (D1–D837)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18072,3 +18072,40 @@ pier-only structure, not this rule: the reference's `SseDecoder.flush` already
 drops a block with no data, and the guarded cases match the reference.
 
 Test: `TestParsePiMessagesEventTrimsLikeJavaScript`
+
+### D837
+
+**Any numeric spelling a JavaScript number admits loads as a catalog limit**
+
+Reference: pi v1.8.0 (`867444aa`), `packages/ai/src/types.ts:904` declares
+`contextWindow: number`. `Model` stores that limit and nine others as `int64`,
+and the standard decoder rejects any text an int64 cannot read, failing the
+whole model entry. `saturateModelNumbers` exists so a value JavaScript can hold
+still loads; its condition tested `math.IsInf(x, 1) || number.IsInt() &&
+!fitsInt64(number)`, which missed three shapes:
+
+- a **fraction** outside the range (`-9223372036854775808.5`): it is not an
+  integer, so `IsInt` was false and nothing was clamped, yet JavaScript stores
+  the value and `jsnum.ToInt64` clamps it to MinInt64;
+- a **negative infinity** (`-1e400`): only the positive sign was tested;
+- an **integral value written with an exponent or a decimal point** (`1e18`,
+  `-0.0`): in range, so `fitsInt64` passed, but the int64 decoder still refuses
+  the spelling.
+
+Each failed the whole `Model` decode with `cannot unmarshal number ... of type
+int64`, so a catalog holding one such limit was unloadable where the reference
+loads it. `saturateModelNumbers` now parses with a 200-bit mantissa
+(`big.Float.SetString`'s default 64-bit mantissa rounds
+`-9223372036854775808.5` to exactly MinInt64 and hides the fraction) and
+rewrites the text when it is infinite, carries a `.` or an exponent, or does not
+fit int64.
+
+Verified over 29 spellings (integers, `MinInt64`/`MaxInt64` and their
+neighbours, fractions, exponents, signed zero, `1e±300`, `1e±400`, `1e-400`):
+**0 failures**. Comparing the decoded values against JavaScript's
+float64-then-clamp over the same set gave **1 diff**, `9007199254740993`, where
+the port keeps the exact int64 and a float64 rounds to `...992` — that is D313's
+documented precision behaviour and is untouched here, because only text the
+int64 decoder rejects is rewritten.
+
+Test: `TestModelToleratesOversizedCatalogLimits`

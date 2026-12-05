@@ -254,6 +254,19 @@ func TestModelToleratesOversizedCatalogLimits(t *testing.T) {
 		// fitsInt64 check on the rounded value accepts it while the raw text is
 		// still out of range and the standard decoder rejects the whole entry.
 		{"one below min", "-9223372036854775809", math.MinInt64},
+		// D837: the reference stores every catalog limit as a JavaScript number,
+		// so a fractional one outside int64 is a loadable model. The saturation
+		// tested `number.IsInt()` before asking whether it fit, so a fractional
+		// value was never clamped, and the sign test was `IsInf(x, 1)` alone, so
+		// a negative infinity was not either; both failed the whole entry.
+		{"fraction above max", "9223372036854775808.5", math.MaxInt64},
+		{"fraction below min", "-9223372036854775808.5", math.MinInt64},
+		{"negative infinity", "-1e400", math.MinInt64},
+		// An integral value written with an exponent or a signed zero never
+		// decodes as an int either, so both failed the entry while the reference
+		// reads a plain number.
+		{"exponent form", "1e18", 1000000000000000000},
+		{"negative zero", "-0.0", 0},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			var model Model
