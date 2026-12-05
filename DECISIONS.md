@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D837)
+# Deliberate divergences from pi (D1–D838)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18109,3 +18109,36 @@ documented precision behaviour and is untouched here, because only text the
 int64 decoder rejects is rewritten.
 
 Test: `TestModelToleratesOversizedCatalogLimits`
+
+### D838
+
+**A base MIME type is trimmed like JavaScript before it is matched**
+
+`packages/coding-agent/src/utils/image-process.ts:30` computes
+`mimeType.split(";")[0]?.trim().toLowerCase()`. `coding/fileprocessor.go` used
+`strings.TrimSpace`, whose set differs from `String.prototype.trim` on exactly
+two code points, in opposite directions: it keeps U+FEFF, which JavaScript
+strips, and strips U+0085, which JavaScript keeps.
+
+The BOM direction is reachable and destructive. `toolresultimages.go` and
+`tools_fs.go` pass a MIME type through to `ProcessImage` unchanged, so a tool
+result or read result carrying `\uFEFFimage/png` reached `baseMimeType`, matched
+no supported type, and the image was omitted with
+`[Image omitted: could not be converted to a supported inline image format.]`
+where the reference inlines it at full quality. A 4x4 PNG reproduced this:
+`ProcessImage(data, "\uFEFFimage/png", nil)` returned `OK=false` before the fix
+and `OK=true` with `image/png` after.
+
+The NEL direction went the other way: `image/png\u0085` was accepted here as
+`image/png` and is rejected upstream, because JavaScript keeps the NEL inside the
+string.
+
+`baseMimeType` now uses `ai.JSTrim` and `ai.JSLower`. Verified against the
+reference's own `split(";")[0].trim().toLowerCase()` plus its
+`normalizeSupportedImageMimeType` switch over 384 cases (eight MIME bases times
+leading/trailing U+FEFF, U+0085, NBSP, vertical tab, U+001C, space, and four
+parameter tails): **0 diffs**. `ai.JSLower` was also checked against
+`toLowerCase()` on the cases where Go's `strings.ToLower` differs (Turkish
+dotted capital I, capital sharp s, final sigma, titlecase digraph): all match.
+
+Test: `TestBaseMimeTypeTrimsLikeJavaScript`

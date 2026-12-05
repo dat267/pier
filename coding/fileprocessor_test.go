@@ -312,3 +312,38 @@ func TestProcessImageOmitsBMPWithResizeOnOrOff(t *testing.T) {
 		}
 	}
 }
+
+// image-process.ts:30 computes the base MIME type as
+// `mimeType.split(";")[0]?.trim().toLowerCase()`, and JavaScript's
+// String.prototype.trim strips U+FEFF. strings.TrimSpace keeps it, so a MIME
+// type carrying a byte-order mark — which a tool result supplies verbatim —
+// matched no supported type and the image was dropped as "could not be
+// converted" where the reference inlines it (D838). The port also strips
+// U+0085, which JS keeps, so a NEL-separated type it rejected upstream.
+func TestBaseMimeTypeTrimsLikeJavaScript(t *testing.T) {
+	for _, testCase := range []struct {
+		mimeType string
+		want     string
+	}{
+		{"image/png", "image/png"},
+		{"image/png; charset=x", "image/png"},
+		{"IMAGE/PNG", "image/png"},
+		// JS strips the BOM, so both of these resolve to a supported type.
+		{"\uFEFFimage/png", "image/png"},
+		{"image/png;\uFEFFcharset=x", "image/png"},
+		// JS keeps U+0085, so the type does not resolve upstream either.
+		{"image/png\u0085", "image/png\u0085"},
+	} {
+		if got := baseMimeType(testCase.mimeType); got != testCase.want {
+			t.Errorf("baseMimeType(%q) = %q, want %q", testCase.mimeType, got, testCase.want)
+		}
+	}
+	// A BOM-prefixed MIME type must still select the pass-through path, not the
+	// unresolvable one that omits the image.
+	if got := normalizeSupportedImageMimeType("\uFEFFimage/png"); got != "image/png" {
+		t.Errorf("normalizeSupportedImageMimeType(BOM image/png) = %q, want image/png", got)
+	}
+	if got := normalizeSupportedImageMimeType("image/png\u0085"); got != "" {
+		t.Errorf("normalizeSupportedImageMimeType(NEL image/png) = %q, want no match", got)
+	}
+}

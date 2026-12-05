@@ -148,7 +148,9 @@ func baseMimeType(mimeType string) string {
 	if index := strings.Index(mimeType, ";"); index != -1 {
 		mimeType = mimeType[:index]
 	}
-	return strings.ToLower(strings.TrimSpace(mimeType))
+	// image-process.ts:30 uses String.prototype.trim, which strips U+FEFF and
+	// keeps U+0085; strings.TrimSpace is the other way round in both (D838).
+	return ai.JSLower(ai.JSTrim(mimeType))
 }
 
 func normalizeSupportedImageMimeType(mimeType string) string {
