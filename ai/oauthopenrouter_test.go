@@ -563,3 +563,38 @@ func TestOpenRouterCallbackServerExchangesConcurrentCallbacksOnce(t *testing.T) 
 		}
 	})
 }
+
+// encoding/json rejects a whole document holding a JSON number outside float64
+// range, where JSON.parse keeps Infinity and the reference only rejects the
+// member it reads (auth/oauth/openrouter.ts:81-86 catches the parse error,
+// :101 reads `body.key`). A member the port never reads must not turn a
+// successful key exchange into "invalid JSON" (D840).
+func TestOpenRouterExchangeToleratesOutOfRangeNumbers(t *testing.T) {
+	// A field neither side reads, out of range: the key still arrives.
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"key":"sk-or-permanent","x_quota":1e400}`))
+	}))
+	defer server.Close()
+	withOpenRouterTokenURL(t, server.URL, func() {
+		credential, err := ExchangeOpenRouterAuthorizationCode(context.Background(), "c", "v")
+		if err != nil {
+			t.Fatalf("an out-of-range field the port never reads discarded the key: %v", err)
+		}
+		if credential.Access != "sk-or-permanent" {
+			t.Fatalf("access = %q, want the key", credential.Access)
+		}
+	})
+	// A genuinely malformed document is still rejected.
+	badServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`not json`))
+	}))
+	defer badServer.Close()
+	withOpenRouterTokenURL(t, badServer.URL, func() {
+		if _, err := ExchangeOpenRouterAuthorizationCode(context.Background(), "c", "v"); err == nil ||
+			err.Error() != "OpenRouter OAuth returned invalid JSON" {
+			t.Fatalf("err = %v, want the invalid-JSON error", err)
+		}
+	})
+}

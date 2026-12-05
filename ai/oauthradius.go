@@ -100,7 +100,14 @@ func LoadRadiusOAuthDiscovery(ctx context.Context, gateway string) (*RadiusOAuth
 	}
 	var parsed map[string]any
 	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return nil, fmt.Errorf("Invalid Radius OAuth config from %s", gateway)
+		// The reference reads `await response.json()`, so a number outside
+		// float64 range that `authorizationEndpoint` never touches is not a
+		// reason to reject the discovery document (D840).
+		record, ok := parseJavaScriptRecord(raw)
+		if !ok {
+			return nil, fmt.Errorf("Invalid Radius OAuth config from %s", gateway)
+		}
+		parsed = record
 	}
 	// The endpoint is opened with the platform URL handler, so only an
 	// http(s) URL is trusted (pi v1.5.0 radius.ts trustedHttpUrl).

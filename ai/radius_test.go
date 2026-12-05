@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -192,6 +193,47 @@ func TestLoadRadiusGatewayConfig(t *testing.T) {
 	if _, err := LoadRadiusGatewayConfig(context.Background(), badServer.URL, ""); err == nil ||
 		!strings.Contains(err.Error(), "Invalid Radius config from") {
 		t.Fatalf("err = %v", err)
+	}
+
+	// A number outside float64 range makes encoding/json reject the whole
+	// document, where the reference's `response.json()` keeps an Infinity that
+	// `sanitizeRadiusGatewayConfig` never reads (providers/radius-config.ts:184).
+	// The catalogue must survive; the previous code reported it as invalid JSON.
+	// D840.
+	rangeServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"baseUrl":"https://gw","x_quota":1e400,"models":[{"id":"m","name":"M","reasoning":false,"input":["text"],"cost":{"input":1,"output":1},"contextWindow":1,"maxTokens":1}]}`))
+	}))
+	defer rangeServer.Close()
+	config, err = LoadRadiusGatewayConfig(context.Background(), rangeServer.URL, "")
+	if err != nil {
+		t.Fatalf("an out-of-range field the port never reads discarded the catalogue: %v", err)
+	}
+	if config.BaseURL != "https://gw" || len(config.Models) != 1 {
+		t.Fatalf("config = %+v", config)
+	}
+	// A field the port DOES read keeps the entry: the reference stores
+	// `Infinity` and `jsnum.ToInt64` saturates it (D332), which is why this is
+	// a saturation and not a dropped model.
+	entryServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"baseUrl":"https://gw","models":[{"id":"m","name":"M","reasoning":false,"input":["text"],"cost":{"input":1,"output":1},"contextWindow":1e400,"maxTokens":1}]}`))
+	}))
+	defer entryServer.Close()
+	config, err = LoadRadiusGatewayConfig(context.Background(), entryServer.URL, "")
+	if err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if len(config.Models) != 1 || config.Models[0].ContextWindow != math.MaxInt64 {
+		t.Fatalf("models = %+v, want one entry with a saturated contextWindow", config.Models)
+	}
+	// A stored credential's config takes the same decoder.
+	credential := &OAuthCredential{Extra: map[string]json.RawMessage{
+		RadiusCredentialConfigKey: json.RawMessage(`{"baseUrl":"https://stored","x_quota":1e400,"models":[{"id":"m","name":"M","reasoning":false,"input":["text"],"cost":{"input":1,"output":1},"contextWindow":1,"maxTokens":1}]}`),
+	}}
+	stored := GetRadiusCredentialConfig(credential)
+	if stored == nil || stored.BaseURL != "https://stored" || len(stored.Models) != 1 {
+		t.Fatalf("stored config = %+v, want the gateway config", stored)
 	}
 }
 
@@ -410,6 +452,21 @@ func TestRadiusOAuthDiscoveryAndToken(t *testing.T) {
 	discovery, err := LoadRadiusOAuthDiscovery(context.Background(), server.URL)
 	if err != nil || discovery.AuthorizationEndpoint != "https://gw.example/oauth/authorize" {
 		t.Fatalf("discovery = %+v err = %v", discovery, err)
+	}
+
+	// A member the port never reads, outside float64 range, must not reject the
+	// discovery document: the reference reads `await response.json()` (D840).
+	rangeServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"authorizationEndpoint":"https://gw.example/oauth/authorize","x_quota":1e400}`))
+	}))
+	defer rangeServer.Close()
+	discovery, err = LoadRadiusOAuthDiscovery(context.Background(), rangeServer.URL)
+	if err != nil {
+		t.Fatalf("an out-of-range field the port never reads rejected the discovery: %v", err)
+	}
+	if discovery.AuthorizationEndpoint != "https://gw.example/oauth/authorize" {
+		t.Fatalf("discovery = %+v", discovery)
 	}
 
 	credential, err := RequestRadiusOAuthToken(context.Background(), server.URL, map[string]string{

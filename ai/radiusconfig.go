@@ -160,7 +160,14 @@ func GetRadiusCredentialConfig(credential *OAuthCredential) *RadiusGatewayConfig
 	}
 	var parsed map[string]any
 	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return nil
+		// The stored credential's config may carry a number outside float64
+		// range that sanitizeRadiusGatewayConfig never reads, which
+		// encoding/json rejects document-wide (D840).
+		record, ok := parseJavaScriptRecord(raw)
+		if !ok {
+			return nil
+		}
+		parsed = record
 	}
 	return sanitizeRadiusGatewayConfig(parsed)
 }
@@ -233,7 +240,15 @@ func LoadRadiusGatewayConfig(ctx context.Context, gateway, apiKey string) (*Radi
 	}
 	var parsed map[string]any
 	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return nil, fmt.Errorf("Invalid Radius config from %s", gateway)
+		// encoding/json rejects a document holding a number outside float64
+		// range, where the reference's `response.json()` keeps an Infinity that
+		// sanitizeRadiusGatewayConfig never reads. One unread member must not
+		// discard the whole catalogue (D840).
+		record, ok := parseJavaScriptRecord(raw)
+		if !ok {
+			return nil, fmt.Errorf("Invalid Radius config from %s", gateway)
+		}
+		parsed = record
 	}
 	config := sanitizeRadiusGatewayConfig(parsed)
 	if config == nil {

@@ -164,6 +164,12 @@ func ExchangeOpenRouterAuthorizationCode(ctx context.Context, code, verifier str
 		if record, isRecord := parsed.(map[string]any); isRecord {
 			payload = record
 		}
+	} else if record, isRecord := parseJavaScriptRecord(raw); isRecord {
+		// encoding/json rejects a document holding a number outside float64
+		// range, where JSON.parse keeps an Infinity that `openRouterErrorDetail`
+		// never reads; a member the port never reads must not discard a key the
+		// server has just issued (D840).
+		payload = record
 	} else if ok {
 		return nil, errors.New("OpenRouter OAuth returned invalid JSON")
 	}

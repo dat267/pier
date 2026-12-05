@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D839)
+# Deliberate divergences from pi (D1–D840)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18177,3 +18177,38 @@ member decodes to the same value, including `1e308`, `-0`, `1e-400`,
 `9007199254740993` and a duplicated key.
 
 Test: `TestOAuthResponseToleratesOutOfRangeNumbers`
+
+### D840
+
+**An OAuth response body is decoded like `JSON.parse` in every remaining caller, not just the two D839 fixed**
+
+D839 found that `encoding/json` rejects a whole document holding a JSON number
+outside float64 range, while `JSON.parse` keeps `Infinity` and the reference
+rejects only the member it reads. It fixed `oauthPostForm` and `metaDo`. A sweep
+for the same shape found four more, each of which discarded a live credential or
+catalogue over a member it never reads:
+
+| caller | document | failure before |
+|---|---|---|
+| `ExchangeOpenRouterAuthorizationCode` (`ai/oauthopenrouter.go`) | key exchange | `OpenRouter OAuth returned invalid JSON`, key discarded (`auth/oauth/openrouter.ts:81-86`) |
+| `LoadRadiusGatewayConfig` (`ai/radiusconfig.go`) | gateway catalogue | `Invalid Radius config from …` (`providers/radius-config.ts:184`) |
+| `GetRadiusCredentialConfig` (`ai/radiusconfig.go`) | the same catalogue, from a stored credential's `Extra` | config dropped silently |
+| `LoadRadiusOAuthDiscovery` (`ai/oauthradius.go`) | discovery document | `Invalid Radius OAuth config from …` (`auth/oauth/radius.ts:54`) |
+
+Each now falls back to `parseJavaScriptRecord` when `encoding/json` refuses the
+document, so the member becomes the ±`Infinity` JavaScript would produce and the
+reader ignores it exactly as the reference does; a document that is not one JSON
+object is still rejected with the same message.
+
+Two things were *not* changed, because the reference does not reject them either:
+`radiusGatewayModelFromMap` keeps a model whose `contextWindow` is `Infinity` and
+`jsnum.ToInt64` saturates it to MaxInt64 (D332), and a typed stream event ignores
+unknown members entirely, so the SSE decoders never had this problem.
+
+Verified per caller with a stub server, each half falsifying independently (the
+regression assertions reproduce `OpenRouter OAuth returned invalid JSON`,
+`Invalid Radius config from …`, `stored config = <nil>` and
+`Invalid Radius OAuth config from …` against the unfixed tree); `./ai` green.
+
+Tests: `TestOpenRouterExchangeToleratesOutOfRangeNumbers`,
+`TestLoadRadiusGatewayConfig`, `TestRadiusOAuthDiscoveryAndToken`
