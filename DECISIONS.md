@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D841)
+# Deliberate divergences from pi (D1–D842)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18253,3 +18253,35 @@ Two gates deliberately keep their looser check, because their reference does:
 exactly as upstream accepts it.
 
 Test: `TestMetaDeviceAuthorizationRejectsInfiniteNumbers`
+
+### D842
+
+**A Swift string component scores 1 for relevance, not 0**
+
+`highlight.js` `languages/swift.js:502-523` defines `ESCAPED_CHARACTER`,
+`ESCAPED_NEWLINE` and `INTERPOLATION` as plain object literals with **no**
+`relevance` key, so `core.js` `compileRelevance` gives each the default 1. Every
+other shared submode in that grammar is explicit about its score.
+
+`internal/highlight/lang_swift.go` wrapped all three in `Zero()`, which compiles
+`relevance` to 0 instead of leaving it unset. Every Swift string holding an
+escape therefore scored one less than the reference:
+
+| Swift source | reference | pier (before) |
+|---|---|---|
+| `let s = "a \0 b"` | 3 | 2 |
+| `let s = "a \\0 b"` | 3 | 2 |
+| `let s = "a \t b"` | 3 | 2 |
+| `let s = "a \(b) c"` | 3 | 3 (INTERPOLATION was already right) |
+
+The rendered HTML was identical in every case; only the score was low, so Swift
+lost auto-detection ties it should win against the surrounding prose.
+
+The three builders now return a plain `&Mode` with no relevance set, and
+`compileMode`'s existing `else cmode.relevance = 1` supplies the default.
+Verified against the reference's own `highlight()` over nine inputs (plain
+string, `\0`, `\\0`, `\t`, interpolation, an escaped newline, `\\n`, a
+multiline string and a raw-delimited `#"a \#" b"#`): **0 diffs** on both
+`relevance` and rendered HTML.
+
+Test: `TestSwiftStringComponentRelevance`

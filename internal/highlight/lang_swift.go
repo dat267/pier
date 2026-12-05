@@ -164,17 +164,20 @@ func Swift() *Language {
 		},
 	})
 
+	// The reference leaves relevance unset on these three string components
+	// (swift.js:502-523), so compileRelevance gives each the default 1; Zero()
+	// would compile them to 0 and cost every escaped string a point (D842).
 	escapedCharacter := func(rd string) *Mode {
-		return Zero(Mode{
+		return &Mode{
 			ClassName: "subst",
 			Variants: []*Mode{
 				{ClassName: "subst", Match: `\\` + rd + `[0\\tnr"']`},
 				{ClassName: "subst", Match: `\\` + rd + `u\{[0-9a-fA-F]{1,8}\}`},
 			},
-		})
+		}
 	}
 	escapedNewline := func(rd string) *Mode {
-		return Zero(Mode{ClassName: "subst", Match: `\\` + rd + `[\t ]*(?:\r\n|\r|\n)`})
+		return &Mode{ClassName: "subst", Match: `\\` + rd + `[\t ]*(?:\r\n|\r|\n)`}
 	}
 	// The interpolation mode is built per raw delimiter; its contains are filled
 	// in after the submode list exists (the reference's post-processing loop).

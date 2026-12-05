@@ -898,3 +898,31 @@ func TestCountCapturingGroupsMatchesCountMatchGroups(t *testing.T) {
 		}
 	}
 }
+
+// swift.js leaves relevance unset on ESCAPED_CHARACTER, ESCAPED_NEWLINE and
+// INTERPOLATION (languages/swift.js:502-523), so core.js compileRelevance gives
+// each the default 1. internal/highlight/lang_swift.go wraps all three in Zero(),
+// which compiles to 0, so every Swift string holding an escape scored one less
+// than the reference and Swift lost auto-detection ties it should win. D842.
+func TestSwiftStringComponentRelevance(t *testing.T) {
+	cases := []struct {
+		name, code string
+		want       int
+	}{
+		{"plain string", `let s = "abc"`, 2},
+		{"escaped character", `let s = "a \0 b"`, 3},
+		{"doubled backslash", `let s = "a \\0 b"`, 3},
+		{"escaped tab", `let s = "a \t b"`, 3},
+		{"interpolation", `let s = "a \(b) c"`, 3},
+		{"escaped newline", "let s = \"a \\\n b\"", 2},
+	}
+	for _, tc := range cases {
+		result, err := HighlightWith(tc.code, "swift", false)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if result.Relevance != tc.want {
+			t.Errorf("%s: relevance = %d, want %d (the reference scores each string component 1)", tc.name, result.Relevance, tc.want)
+		}
+	}
+}
