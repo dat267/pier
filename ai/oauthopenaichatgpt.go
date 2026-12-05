@@ -166,12 +166,7 @@ func StartOpenAIChatGPTCallbackServer(expectedState string) (*OpenAIChatGPTCallb
 		return nil, err
 	}
 	mux := http.NewServeMux()
-	writeCallbackHTML := func(writer http.ResponseWriter, status int, body string) {
-		writer.Header().Set("Content-Type", "text/html; charset=utf-8")
-		writer.Header().Set("cache-control", "no-store")
-		writer.WriteHeader(status)
-		_, _ = writer.Write([]byte(body))
-	}
+	writeCallbackHTML := writeCallbackPage
 	// openai-chatgpt.ts runs one handler for every request on this port and
 	// answers any path but CALLBACK_PATH with its rendered 404 page. A ServeMux
 	// pattern alone would let Go answer an unknown path instead, so "/" takes

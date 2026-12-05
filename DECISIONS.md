@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D856)
+# Deliberate divergences from pi (D1–D857)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18770,3 +18770,33 @@ root `array` with and without `items`, nested booleans, and `anyOf`/`properties`
 `additionalProperties` as null, object and string.
 
 Test: `TestStrictSchemaTreatsNullItemsAsABooleanSchema`
+
+### D857
+
+**A callback page is flushed before its login settles, so the shutdown that follows cannot truncate it**
+
+D787 chose `Close` over `Shutdown` for the loopback OAuth callback servers,
+because a preconnected socket makes `Shutdown` run out its whole deadline. `Close`
+is prompt, and its comment claimed the page was safe because "the handler has
+already written the response". That was wrong: it has *written* into net/http's
+buffered writer, not to the socket.
+
+The handlers write the page and then settle the wait
+(`oauthopenaicodex.go:482`, `oauthopenaichatgpt.go:200`). Settling releases the
+waiter, whose `Close` calls `shutdownCallbackServer` -> `Close()` on the same
+server, which drops the connection with the body still in the buffer. The browser
+then gets `unexpected EOF` instead of "Signed in. You may now close this page."
+
+Measured on this test with the flush removed, `-race -count=3 -cpu=1,4`: the page
+was truncated on 86, 96 and 99 of 500 iterations. It did not reproduce under
+`-count=60` without `-race`, which is why a passing local run proved nothing and
+why the failure surfaced only in CI.
+
+`writeCallbackPage` now renders every callback page and flushes it before
+returning, so the bytes reach the kernel while the handler is still running. The
+three helpers that duplicated the write (`oauthopenaicodex.go`,
+`oauthopenaichatgpt.go` and the test) call it. `Close` stays: `Shutdown` first
+would reintroduce D787's one-second stall on a preconnected socket, pinned by
+`TestShutdownCallbackServerClosesAPreconnectedSocket`, which still passes.
+
+Test: `TestShutdownCallbackServerKeepsThePageASettleReleases`

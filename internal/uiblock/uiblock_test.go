@@ -192,6 +192,8 @@ func TestBareBlockingGoroutinesAreAllowlisted(t *testing.T) {
 		"transport_stdio.go (*github.com/dat267/pier/mcp.StdioTransport).pumpStdout":                                                   "the stdio transport's stdout pump, the connection's only reader",
 		"transport_stdio.go (*github.com/dat267/pier/mcp.StdioTransport).watchExit":                                                    "the stdio transport's exit watcher, which ends the connection when the server exits",
 		"transport_stdio.go github.com/dat267/pier/mcp.installExitHook$1":                                                              "the process exit hook's goroutine, which runs when the process exits",
+		"autocompleteprovider.go github.com/dat267/pier/tui.walkDirectoryWithFd$1":                                                     "the fd walk's pipe copy: the caller waits on it after Wait, so it ends before walkDirectoryWithFd returns (D829)",
+		"autocompleteprovider.go github.com/dat267/pier/tui.walkDirectoryWithFd$2":                                                     "the fd walk's Wait: the caller selects on it and then waits on the copy, so both are joined before the walk returns (D829)",
 	}
 	used := map[string]bool{}
 	for _, f := range findings {

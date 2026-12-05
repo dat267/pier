@@ -4,13 +4,16 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -346,5 +349,68 @@ func TestShutdownCallbackServerClosesAPreconnectedSocket(t *testing.T) {
 	}
 	if string(body) != page {
 		t.Fatalf("callback page = %q, want %q", string(body), page)
+	}
+}
+
+// TestShutdownCallbackServerKeepsThePageASettleReleases pins D857: the callback
+// handler writes the page and then settles the wait, and the settle releases the
+// waiter that calls shutdownCallbackServer. Close alone (D787) dropped the
+// connection with the page still in net/http's buffered writer, so the browser
+// got "unexpected EOF" instead of the page: 86 to 99 of 500 runs under -cpu=1
+// -race. writeCallbackPage flushes before the handler settles (D857).
+func TestShutdownCallbackServerKeepsThePageASettleReleases(t *testing.T) {
+	page := "Signed in. You may now close this page."
+	for iteration := range 200 {
+		settled := make(chan struct{})
+		var once sync.Once
+		mux := http.NewServeMux()
+		mux.HandleFunc("/callback", func(writer http.ResponseWriter, request *http.Request) {
+			// The production path: every callback handler renders through this.
+			writeCallbackPage(writer, http.StatusOK, page)
+			once.Do(func() { close(settled) })
+		})
+		server := newOAuthCallbackHTTPServer(mux)
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() { _ = server.Serve(listener) }()
+
+		// The browser's spare connection, which Close must still drop promptly.
+		spare, err := net.Dial("tcp", listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn, err := net.Dial("tcp", listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fmt.Fprintf(conn, "GET /callback?code=c&state=s HTTP/1.1\r\nHost: localhost\r\n\r\n"); err != nil {
+			t.Fatal(err)
+		}
+		<-settled
+		// A busy runner preempts the handler here for free; yield to make the
+		// window deterministic instead of hoping for it.
+		runtime.Gosched()
+		start := time.Now()
+		shutdownCallbackServer(server)
+		if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+			t.Fatalf("iteration %d: closing took %v with a preconnected socket", iteration, elapsed)
+		}
+
+		response, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err == nil {
+			var body []byte
+			body, err = io.ReadAll(response.Body)
+			_ = response.Body.Close()
+			if err == nil && string(body) != page {
+				err = fmt.Errorf("page = %q, want %q", body, page)
+			}
+		}
+		_ = spare.Close()
+		_ = conn.Close()
+		if err != nil {
+			t.Fatalf("iteration %d: %v", iteration, err)
+		}
 	}
 }
