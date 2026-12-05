@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D845)
+# Deliberate divergences from pi (D1–D846)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -2406,11 +2406,14 @@ The port normalizes it at three boundaries, all wrapping-aware
   before starting it. A tool's own failure keeps its message even when the run is
   canceled around it.
 - Lazy stream setup: a setup failure caused by the request context is reported
-  with `Request was aborted` while keeping upstream's `error` stop reason
-  (`api/lazy.ts` `createSetupErrorMessage` hardcodes `stopReason: "error"`).
-  Upstream shows the DOMException text there ("This operation was aborted"); the
-  port uses its canonical abort text so one cancellation reads the same wherever
-  it lands.
+  with `Request was aborted` **and** the `aborted` stop reason. (This row used to
+  claim `api/lazy.ts` "hardcodes `stopReason: \"error\"`"; that was false against
+  the pin, where `createSetupErrorMessage` takes `stopReason: "error" | "aborted"`
+  and `:84` passes `signal?.aborted ? "aborted" : "error"`. The port kept the error
+  reason, so a cancel during setup rendered `Error: Request was aborted` where the
+  reference renders `Operation aborted`; D846 fixed it.) Upstream shows the
+  DOMException text there ("This operation was aborted"); the port uses its
+  canonical abort text so one cancellation reads the same wherever it lands.
 - Provider error normalization and run failure: `NormalizeProviderError` and
   `handleRunFailure` map any wrapping context error to `Request was aborted`, so
   the openai-completions/google/bedrock/responses/codex fail paths and the
@@ -2419,8 +2422,8 @@ The port normalizes it at three boundaries, all wrapping-aware
 
 Tests: `TestCanceledToolCallReportsOperationAborted`,
 `TestToolFailureKeepsItsMessageWhileTheRunIsCanceled`,
-`TestModelsStreamSetupFailureOnCancelReportsAbort`,
-`TestModelRuntimeStreamCancellationReachesOAuthAuthResolution`,
+`TestModelsStreamSetupFailureOnCancelReportsAbort` (now asserting
+`StopAborted`), `TestModelRuntimeStreamCancellationReachesOAuthAuthResolution`,
 `TestNormalizeProviderErrorReportsCanceledRequestsAsAborts` and
 `TestHandleRunFailureMapsCanceledContextToAbortMessage`.
 
@@ -18395,3 +18398,34 @@ line was probed to return `{"...","tokensBefore":1e400,"summary":"x"}`, so editi
 one member preserves the unknown-range value in another.
 
 Test: `TestSessionEntryToleratesOutOfRangeNumber`
+
+### D846
+
+**A setup cancelled by the request context stops the stream as `aborted`, not `error`**
+
+`api/lazy.ts:83-84` picks the reason before it builds the message:
+`const reason = signal?.aborted ? "aborted" : "error"`, then passes it to
+`createSetupErrorMessage(model, error, startedAt, reason)`, which writes it to
+`stopReason` and to the event's `reason`.
+
+Pier's `lazyStream` overwrote only `ErrorMessage` and always pushed
+`Reason: StopError`, so a cancel that landed during auth resolution reported an
+**error**. The transcript branches on that field
+(`assistant-message.ts:251` against `runEndNotice`): the reference renders
+`Operation aborted`, pier rendered `Error: Request was aborted`. The auto-retry
+path also keys on `stopReason === "error"` (`agent-session.ts:2105`, pier's
+`agent_session_retry.go:193`), so a cancelled setup was retryable as if it were a
+provider failure.
+
+`createSetupErrorMessage` now takes the stop reason and `lazyStream` derives it
+the reference's way. A setup failure unrelated to the context still reports
+`StopError` with the provider's own text, verified both branches directly:
+`plain: reason="error" err=provider exploded`, `cancel: reason="aborted"
+err=Request was aborted`.
+
+This row also corrects D256, whose parenthetical claimed
+`createSetupErrorMessage` "hardcodes `stopReason: \"error\"`". That was false
+against the pin and is what let the bug look deliberate. D256's cited test
+asserted `StopError`, so it pinned the divergence instead of catching it.
+
+Test: `TestModelsStreamSetupFailureOnCancelReportsAbort`

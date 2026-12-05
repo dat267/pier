@@ -406,12 +406,21 @@ func lazyStream(ctx context.Context, model *Model, setup func() (eventSource, er
 	go func() {
 		inner, err := setup()
 		if err != nil {
-			message := createSetupErrorMessage(model, err, startedAt)
-			if ctxErr(ctx) != nil && isContextError(err) {
-				aborted := RequestAbortedMessage
-				message.ErrorMessage = &aborted
+			// api/lazy.ts:83-84 picks the stop reason from `signal?.aborted`
+			// before building the message, so a cancel during setup is an abort,
+			// not an error: the transcript then renders "Operation aborted"
+			// instead of "Error: Request was aborted" (D846).
+			reason := StopError
+			aborted := ctxErr(ctx) != nil && isContextError(err)
+			if aborted {
+				reason = StopAborted
 			}
-			outer.Push(AssistantMessageEvent{Type: EventError, Reason: StopError, Error: message})
+			message := createSetupErrorMessage(model, err, startedAt, reason)
+			if aborted {
+				abortText := RequestAbortedMessage
+				message.ErrorMessage = &abortText
+			}
+			outer.Push(AssistantMessageEvent{Type: EventError, Reason: reason, Error: message})
 			outer.End(&message)
 			return
 		}
@@ -456,14 +465,14 @@ func ErrorStreamForModel(model *Model, code string, message string) *AssistantMe
 	})
 }
 
-func createSetupErrorMessage(model *Model, err error, timestamp int64) *AssistantMessage {
+func createSetupErrorMessage(model *Model, err error, timestamp int64, stopReason string) *AssistantMessage {
 	msg := err.Error()
 	return &AssistantMessage{
 		API:          model.API,
 		Provider:     model.Provider,
 		Model:        model.ID,
 		Usage:        Usage{Cost: UsageCost{}},
-		StopReason:   StopError,
+		StopReason:   stopReason,
 		ErrorMessage: &msg,
 		Timestamp:    timestamp,
 	}

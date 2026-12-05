@@ -146,9 +146,13 @@ func TestModelsStreamSetupFailureOnCancelReportsAbort(t *testing.T) {
 	message, _ := models.Stream(model, Context{}, &ModelsStreamOptions{
 		Ctx: ctx,
 	}).Result(context.Background())
-	if message.StopReason != StopError || message.ErrorMessage == nil ||
+	// api/lazy.ts:84 passes `signal?.aborted ? "aborted" : "error"` as the stop
+	// reason, so a setup cancelled by the request context reports StopAborted.
+	// StopError here made the transcript render "Error: Request was aborted"
+	// where the reference renders "Operation aborted" (D846).
+	if message.StopReason != StopAborted || message.ErrorMessage == nil ||
 		*message.ErrorMessage != RequestAbortedMessage {
-		t.Fatalf("message = %+v; want %q", message, RequestAbortedMessage)
+		t.Fatalf("message = %+v; want StopAborted with %q", message, RequestAbortedMessage)
 	}
 }
 
