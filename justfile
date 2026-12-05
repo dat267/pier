@@ -244,7 +244,16 @@ goldens:
 	checked=0
 	failed=0
 	notcovered=""
+	# Fixtures whose reference implementation changed shape and is not ported yet.
+	# Their committed golden was generated from an older pin, so it cannot
+	# regenerate; name the gap instead of failing every run or hand-editing it.
+	# Removing the entry is the last step of the port (see TODO.md).
+	unported="ai/testdata/openrouter-images/generate.mjs"
 	while IFS= read -r gen; do
+		if [[ " $unported " == *" $gen "* ]]; then
+			notcovered+="$(dirname "$gen"):unported "
+			continue
+		fi
 		golden="$(dirname "$gen")/golden.json"
 		if [[ ! -f "$golden" ]]; then
 			# A generator whose fixture has another name (fixtures.json,

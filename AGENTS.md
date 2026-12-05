@@ -171,7 +171,11 @@ value-shaped loops on the UI thread.
   `just goldens` runs every generator with no arguments: one whose fixture is
   named `golden.json` is compared on stdout, one named otherwise is run and
   must leave the tree unchanged, and one that cannot run offline is named as
-  uncovered. A `scripts/gen_*.mjs` whose output is a committed Go source rather
+  uncovered. A fixture whose reference implementation changed shape before the
+  port caught up is named the same way, from the `unported` list in the recipe,
+  so the gap is visible instead of failing every run: `openrouter-images` is the
+  only entry, and removing it is the last step of that port (`TODO.md`).
+  A `scripts/gen_*.mjs` whose output is a committed Go source rather
   than a testdata fixture is compared the same way, so a hand-edited table
   (`ai/bedrock_wire_schema.go`, `internal/highlight/lang_order.go`) fails the gate.
   `scripts/gen_wordbreak.py` writes `tui/wordbreak_table.go` from a Unicode 17.0.0
