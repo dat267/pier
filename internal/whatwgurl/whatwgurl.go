@@ -334,6 +334,13 @@ func canonicalizeIPv4(host string) (string, bool) {
 }
 
 // parseIPv4Part reads one IPv4 part in decimal, hex or octal.
+//
+// WHATWG's parse_ipv4_number accepts exactly three bases: decimal, `0x` hex, and
+// octal written with a bare leading zero. There is no `0o` form, so
+// `new URL("https://0o177.0.0.1/")` throws and the host stays a domain name
+// (D847). Reading `0o` as octal made `0o177.0.0.1` canonicalize to 127.0.0.1,
+// which is loopback, so `secureEndpoint` sent OAuth credentials over plain HTTP
+// to a host the reference cannot parse at all (D855).
 func parseIPv4Part(part string) (uint32, bool) {
 	if part == "" {
 		return 0, false
@@ -342,8 +349,6 @@ func parseIPv4Part(part string) (uint32, bool) {
 	switch {
 	case len(part) >= 2 && part[0] == '0' && (part[1] == 'x' || part[1] == 'X'):
 		base, part = 16, part[2:]
-	case len(part) >= 2 && part[0] == '0' && (part[1] == 'o' || part[1] == 'O'):
-		base, part = 8, part[2:]
 	case len(part) >= 2 && part[0] == '0':
 		base, part = 8, part[1:]
 	}

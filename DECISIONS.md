@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D854)
+# Deliberate divergences from pi (D1–D855)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -2423,7 +2423,8 @@ The port normalizes it at three boundaries, all wrapping-aware
 Tests: `TestCanceledToolCallReportsOperationAborted`,
 `TestToolFailureKeepsItsMessageWhileTheRunIsCanceled`,
 `TestModelsStreamSetupFailureOnCancelReportsAbort` (now asserting
-`StopAborted`), `TestModelRuntimeStreamCancellationReachesOAuthAuthResolution`,
+`StopAborted`), `TestModelRuntimeStreamCancellationReachesOAuthAuthResolution` (which
+kept asserting `StopError` and left `./coding` red until D855 corrected it),
 `TestNormalizeProviderErrorReportsCanceledRequestsAsAborts` and
 `TestHandleRunFailureMapsCanceledContextToAbortMessage`.
 
@@ -18716,3 +18717,34 @@ a nested array, a non-array object and a bare string all report "no list"; `[]`,
 duplicates keep their reference meaning. 0 diffs.
 
 Test: `TestGitHubCopilotGatesClassifiersOnTheirOwnList`
+
+### D855
+
+**A `0o` host is not an octal address, in the shared parser too**
+
+Reference: pi v1.8.0 (`867444aa`), WHATWG `parse_ipv4_number` as url/src/host.rs implements it. The
+grammar has exactly three bases: decimal, `0x` hex, and octal written with a bare leading zero.
+There is no `0o` form, so `new URL("https://0o177.0.0.1/")` throws `ERR_INVALID_URL` and the host is
+never a number.
+
+D847 removed the `0o` branch from `mcp/oauth/urlhost.go`'s own `parseIPv4Part`. The shared
+`internal/whatwgurl` parser kept it, and `internal/whatwgurl.CanonicalizeHost` is what the loopback
+checks compare against: `coding/mcpservers.go:189` (`isMcpLoopbackHost`) and `mcp/oauth/flow.go:130`
+(`loopback`, used by `secureEndpoint`). Reading `0o` as octal made `0o177.0.0.1` canonicalize to
+`127.0.0.1`, which is on the loopback list, so `secureEndpoint` returned
+`http://0o177.0.0.1/token` unchanged and the OAuth client sent the client secret and the token
+request over plain HTTP to a host the reference refuses to parse at all. `0o0177.0.0.1` was admitted
+the same way; `0o127.0.0.1` became `87.0.0.1`, a different server than the one named.
+
+The branch is removed, so both parsers now accept the same three bases. Verified against Node's own
+`URL` over 35 host shapes that reach these checks (decimal, bare-zero octal, `0x`, `0o`, `0b`,
+trailing dot, short forms, `4294967296`, `255.255.255.255`, `000`, plain domains): **0 diffs**,
+skipping the shapes where the reference throws, which both callers never see because they reject an
+unparsable URL first.
+
+Test: `TestSecureEndpointLoopbackIsCaseInsensitive`
+
+The same pass found D846's cited test still asserting `StopError`: a cancelled
+auth resolution leaves `StopReason: aborted`, so
+`TestModelRuntimeStreamCancellationReachesOAuthAuthResolution` failed and
+`./coding` was red. It now asserts `StopAborted`, which is what D846 says it does.

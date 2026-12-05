@@ -282,8 +282,10 @@ func TestModelRuntimeStreamCancellationReachesOAuthAuthResolution(t *testing.T) 
 		Ctx: ctx,
 	}).Result(ctxpkg.Background())
 	// A cancel during auth resolution is the abort it is, not a provider
-	// failure: upstream's applyAuth throws the abort reason (D256).
-	if message.StopReason != ai.StopError || message.ErrorMessage == nil ||
+	// failure: upstream's applyAuth throws the abort reason, and the setup
+	// error derives reason "aborted" before writing it (D846). Asserting
+	// StopError here pinned the pre-D846 behaviour and left the package red.
+	if message.StopReason != ai.StopAborted || message.ErrorMessage == nil ||
 		*message.ErrorMessage != ai.RequestAbortedMessage {
 		t.Fatalf("message = %+v; want the canonical abort text", message)
 	}

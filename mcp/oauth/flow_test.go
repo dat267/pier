@@ -98,6 +98,13 @@ func TestSecureEndpointLoopbackIsCaseInsensitive(t *testing.T) {
 		"http://example.com/x", "http://127.0.0.2/x", "http://2130706434/x", "http://0x7f.0.0.2/x",
 		"http://[::2]/x", "http://[0:0:0:0:0:0:0:2]/x", "http://sub.localhost/x", "http://localhost./x",
 		"http://localhost.example.com/x", "http://4294967296/x",
+		// D855: a `0o` prefix is not an octal IPv4 part. WHATWG's
+		// parse_ipv4_number accepts decimal, `0x` hex and bare-leading-zero
+		// octal only, so it throws on the whole host and the reference never
+		// reaches this check; CanonicalizeHost read `0o177.0.0.1` as
+		// 127.0.0.1 and admitted plain HTTP to a host the parser rejects.
+		"http://0o177.0.0.1/x", "http://0O177.0.0.1/x", "http://0o127.0.0.1/x",
+		"http://0o10.0.0.1/x", "http://0o17777777777/x",
 	} {
 		if _, err := secureEndpoint(value); err == nil {
 			t.Errorf("secureEndpoint(%q) accepted a non-loopback HTTP URL", value)
