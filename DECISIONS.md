@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D840)
+# Deliberate divergences from pi (D1–D841)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18212,3 +18212,39 @@ regression assertions reproduce `OpenRouter OAuth returned invalid JSON`,
 
 Tests: `TestOpenRouterExchangeToleratesOutOfRangeNumbers`,
 `TestLoadRadiusGatewayConfig`, `TestRadiusOAuthDiscoveryAndToken`
+
+### D841
+
+**A device-flow number is read as a finite positive value, so an out-of-range JSON number cannot become an interval or a lifetime**
+
+`auth/oauth/meta.ts:58-60`, `xai.ts:41-43,113,124,136` and
+`kimi-coding.ts:92,96,112` gate every `interval`/`expires_in` on
+`typeof value === "number" && Number.isFinite(value) && value > 0`. The port
+tested only the `> 0` half.
+
+That was invisible until D839/D840, which made an out-of-range JSON number latch
+to `±Infinity` in every OAuth body instead of failing the document. `Infinity > 0`
+is true, so the gates then admitted it:
+
+- Meta: `interval: 1e400` reached `AuthEvent.IntervalSeconds` as `+Inf`;
+- xAI: `interval: 1e400` reached the poller the same way;
+- every `expires_in: 1e400` became `jsnum.ToInt(+Inf) = MaxInt64`.
+
+An infinite interval is not cosmetic: `PollOAuthDeviceCodeFlow` sleeps for
+`min(remaining, interval)` scaled from it, and `deviceCodeIntervalDurationFromSeconds`
+turns it into the maximum timer, so the loop polls with no wait at all. Probed the
+poller with `interval = +Inf` and a cancelled context: three polls back to back
+with no sleep.
+
+`oauthFinitePositive` now carries the whole reference predicate and the six gates
+that mirror a `positiveNumber` call site use it. Verified against the reference's
+own `positiveNumber` over 12 raw values (`1e400`, `-1e400`, `5`, `0`, `-1`,
+`1e-400`, `600`, `0.5`, `1e308`, `null`, `"5"`, `true`): **0 diffs**, so a
+finite value is read exactly as before and an infinite one is now ignored.
+
+Two gates deliberately keep their looser check, because their reference does:
+`auth/oauth/github-copilot.ts:243,336` and `auth/oauth/radius.ts:212,225` test
+`typeof value === "number"` only, so an out-of-range value stays accepted there
+exactly as upstream accepts it.
+
+Test: `TestMetaDeviceAuthorizationRejectsInfiniteNumbers`

@@ -177,3 +177,45 @@ func TestMetaOAuthFallsBackFromInvalidCompleteVerificationURI(t *testing.T) {
 		}
 	})
 }
+
+// An out-of-range JSON number latches to Infinity in the body
+// (parseJavaScriptRecord, D839/D840), so a `> 0` gate admits it where the
+// reference's positiveNumber also requires Number.isFinite
+// (auth/oauth/meta.ts:58-60). An infinite interval makes the poll loop sleep
+// for zero time, so it spins without waiting. D841.
+func TestMetaDeviceAuthorizationRejectsInfiniteNumbers(t *testing.T) {
+	fastDeviceCodeFlows(t)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"device_code":"device","user_code":"CODE","verification_uri":"https://meta.example/device","interval":1e400,"expires_in":1e400}`))
+	}))
+	defer server.Close()
+
+	withMetaURLs(t, server.URL, func() {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		var device AuthEvent
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_, _ = MetaOAuth().Login(&AuthInteraction{
+				Ctx: ctx,
+				Notify: func(event AuthEvent) {
+					if event.Type == AuthEventDeviceCode {
+						device = event
+						cancel()
+					}
+				},
+			})
+		}()
+		<-done
+		// The reference reports neither field: positiveNumber returns
+		// undefined for Infinity, so the poller uses its own defaults.
+		if device.IntervalSeconds != 0 {
+			t.Fatalf("interval = %v, want the default (an infinite interval spins the poll loop)", device.IntervalSeconds)
+		}
+		if device.ExpiresSeconds != 0 {
+			t.Fatalf("expires = %d, want the default", device.ExpiresSeconds)
+		}
+	})
+}

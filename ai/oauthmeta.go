@@ -164,11 +164,14 @@ func metaStartDeviceAuthorization(ctx context.Context) (*metaDeviceAuthorization
 		return nil, fmt.Errorf("Invalid Meta device authorization response: %s", metaParsedBodyJSON(parsedBody))
 	}
 	device := &metaDeviceAuthorization{DeviceCode: deviceCode, UserCode: userCode, VerificationURI: verificationURI}
-	if interval, ok := body["interval"].(float64); ok && interval > 0 {
-		device.IntervalSeconds = &interval
+	// positiveNumber requires Number.isFinite as well as `> 0`, so an
+	// out-of-range JSON number (which latches to Infinity, D839) is ignored
+	// rather than read as an interval or a lifetime (D841).
+	if interval, ok := oauthFinitePositive(body["interval"]); ok {
+		device.IntervalSeconds = interval
 	}
-	if expires, ok := body["expires_in"].(float64); ok && expires > 0 {
-		seconds := jsnum.ToInt(expires)
+	if expires, ok := oauthFinitePositive(body["expires_in"]); ok {
+		seconds := jsnum.ToInt(*expires)
 		device.ExpiresInSeconds = &seconds
 	}
 	return device, nil
@@ -199,8 +202,8 @@ func metaPollForIdentityToken(ctx context.Context, device *metaDeviceAuthorizati
 				return OAuthDeviceCodePollResult[string]{Status: "pending"}, nil
 			case "slow_down":
 				result := OAuthDeviceCodePollResult[string]{Status: "slow_down"}
-				if interval, ok := body["interval"].(float64); ok && interval > 0 {
-					result.IntervalSeconds = &interval
+				if interval, ok := oauthFinitePositive(body["interval"]); ok {
+					result.IntervalSeconds = interval
 				}
 				return result, nil
 			case "access_denied":
