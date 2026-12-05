@@ -122,6 +122,13 @@ func oauthPostForm(ctx context.Context, requestURL string, fields map[string]str
 // Number.isFinite check. Only numbers are tolerated, so a genuinely malformed
 // document is still rejected by the caller. ok is false for anything that is not
 // exactly one JSON object.
+// ParseJavaScriptRecord is parseJavaScriptRecord for callers outside this
+// package that decode a persisted file with the reference's JSON.parse, so an
+// out-of-range number cannot discard the whole document (D843).
+func ParseJavaScriptRecord(raw []byte) (map[string]any, bool) {
+	return parseJavaScriptRecord(raw)
+}
+
 func parseJavaScriptRecord(raw []byte) (map[string]any, bool) {
 	value, err := decodeOrderedJSON(raw)
 	if err != nil || value.Object == nil {

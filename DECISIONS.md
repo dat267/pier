@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D842)
+# Deliberate divergences from pi (D1–D843)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18285,3 +18285,42 @@ multiline string and a raw-delimited `#"a \#" b"#`): **0 diffs** on both
 `relevance` and rendered HTML.
 
 Test: `TestSwiftStringComponentRelevance`
+
+### D843
+
+**auth.json is decoded like `JSON.parse`, so one provider's out-of-range number cannot discard every credential**
+
+`auth-storage.ts:213` reads the file with `JSON.parse`, which turns a number
+outside float64 range (`1e400`) into `Infinity` and keeps the document. The
+validator at `:226-253` then rejects **only** a provider whose own fields are
+invalid, and a stray extra field is not one of them.
+
+`ReadOnlyAuthStorage.load` decoded with `encoding/json`, which rejects the whole
+document with `json: cannot unmarshal number 1e400`. One provider carrying an
+unrelated out-of-range number therefore made **every** stored credential
+unreadable:
+
+```json
+{"p":{"type":"api_key","key":"sk-live","quota":1e400},
+ "q":{"type":"api_key","key":"sk-other","env":{"A":"b"}}}
+```
+
+The reference reads both keys; pier returned `Failed to read auth.json: json:
+cannot unmarshal number 1e400 into Go struct field .p.quota of type float64` and
+an empty store, so a live API key was lost because a different provider's record
+held a number no reader looks at.
+
+`load` now decodes through the existing ordered `JSON.parse` reader
+(`ai.ParseJavaScriptRecord`, the same fallback D839/D840 use) and keeps the two
+distinct errors: malformed JSON still reports `Failed to read auth.json:`, while
+valid JSON that is not an object still reports `Invalid auth.json: expected an
+object`. The `encoding/json` re-encode of each credential now drops non-finite
+numbers first, because `encoding/json` cannot marshal `±Infinity` while
+`JSON.parse` admits it; every field `ai.Credential` actually reads is already
+finite-checked by the validator, so nothing kept is lost.
+
+The read-write path (`parseAuthStorageData`) already handled this: it gates on
+`json.Valid`, which accepts `1e400`, and decodes per provider. Verified both
+providers and both keys survive there.
+
+Test: `TestAuthStorageToleratesOutOfRangeNumbers`

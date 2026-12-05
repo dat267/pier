@@ -432,12 +432,18 @@ func (s *ReadOnlyAuthStorage) load() (authStorageData, error) {
 		return nil, fmt.Errorf("Failed to read auth.json: %v", err)
 	}
 
-	var parsed any
-	if err := json.Unmarshal([]byte(StripBom(string(raw))), &parsed); err != nil {
-		return nil, fmt.Errorf("Failed to read auth.json: %v", err)
-	}
-	object, ok := parsed.(map[string]any)
+	// The reference reads this file with JSON.parse (auth-storage.ts:213), so a
+	// number outside float64 range becomes Infinity and only the provider whose
+	// own fields fail validation is rejected. encoding/json would reject the
+	// whole document and discard every stored credential (D843).
+	object, ok := ai.ParseJavaScriptRecord([]byte(StripBom(string(raw))))
 	if !ok {
+		// Distinguish malformed JSON from valid JSON that is not an object, so
+		// the error messages keep matching the reference.
+		var probe any
+		if err := json.Unmarshal([]byte(StripBom(string(raw))), &probe); err != nil {
+			return nil, fmt.Errorf("Failed to read auth.json: %v", err)
+		}
 		return nil, errors.New("Invalid auth.json: expected an object")
 	}
 
@@ -474,7 +480,11 @@ func (s *ReadOnlyAuthStorage) load() (authStorageData, error) {
 		if !valid {
 			return nil, fmt.Errorf("Invalid auth.json credential for provider \"%s\"", providerID)
 		}
-		encoded, err := json.Marshal(credential)
+		// A non-finite number can only survive validation in a field
+		// ai.Credential does not read (every field it does read is finite-checked
+		// above), so dropping it before the round-trip loses nothing the struct
+		// keeps and lets encoding/json encode the rest (D843).
+		encoded, err := json.Marshal(stripNonFiniteNumbers(credential))
 		if err != nil {
 			return nil, err
 		}
@@ -486,6 +496,36 @@ func (s *ReadOnlyAuthStorage) load() (authStorageData, error) {
 	}
 	s.data = &data
 	return data, nil
+}
+
+// stripNonFiniteNumbers returns a copy of value with every ±Infinity or NaN
+// number removed, recursing through objects and arrays. JSON.parse admits those
+// numbers, but encoding/json refuses to marshal them.
+func stripNonFiniteNumbers(value any) any {
+	switch typed := value.(type) {
+	case float64:
+		if !isFinite(typed) {
+			return nil
+		}
+		return typed
+	case map[string]any:
+		out := make(map[string]any, len(typed))
+		for key, member := range typed {
+			if number, ok := member.(float64); ok && !isFinite(number) {
+				continue
+			}
+			out[key] = stripNonFiniteNumbers(member)
+		}
+		return out
+	case []any:
+		out := make([]any, len(typed))
+		for index, member := range typed {
+			out[index] = stripNonFiniteNumbers(member)
+		}
+		return out
+	default:
+		return value
+	}
 }
 
 func isFinite(value float64) bool {

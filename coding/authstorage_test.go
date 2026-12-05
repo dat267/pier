@@ -346,6 +346,46 @@ func TestReadOnlyAuthStorageValidation(t *testing.T) {
 	}
 }
 
+// auth-storage.ts:213 reads auth.json with JSON.parse, so a number outside
+// float64 range (1e400) becomes Infinity and only the provider whose own fields
+// are invalid is rejected. Pier decoded with encoding/json, which rejects the
+// whole document, so one provider's stray out-of-range number discarded every
+// stored credential, including live API keys. D843.
+func TestAuthStorageToleratesOutOfRangeNumbers(t *testing.T) {
+	dir := t.TempDir()
+	authPath := filepath.Join(dir, "auth.json")
+	ctx := ctxpkg.Background()
+
+	// An unrelated field carries a number JSON.parse keeps as Infinity. The
+	// reference validates only type/key/env, so both providers stay readable.
+	writeAuthFile(t, authPath, `{"p":{"type":"api_key","key":"sk-live","quota":1e400},`+
+		`"q":{"type":"api_key","key":"sk-other","env":{"A":"b"}}}`)
+	store := NewReadOnlyAuthStorage(authPath)
+	entries, err := store.List(ctx)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("entries = %d, want 2", len(entries))
+	}
+	credential, err := store.Read(ctx, "p")
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if credential == nil || credential.APIKey == nil || credential.APIKey.Key != "sk-live" {
+		t.Fatalf("credential = %+v, want the live key", credential)
+	}
+
+	// An out-of-range "expires" is still Infinity, and the reference's
+	// Number.isFinite gate rejects just that provider, not the document.
+	writeAuthFile(t, authPath, `{"bad":{"type":"oauth","access":"a","refresh":"r","expires":1e400},`+
+		`"good":{"type":"api_key","key":"sk-good"}}`)
+	if _, err := NewReadOnlyAuthStorage(authPath).List(ctx); err == nil ||
+		err.Error() != `Invalid auth.json credential for provider "bad"` {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func TestReadStoredCredential(t *testing.T) {
 	dir := t.TempDir()
 	authPath := filepath.Join(dir, "auth.json")
