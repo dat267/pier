@@ -1360,9 +1360,29 @@ func (s *AltScreen) handleMouseEventLocked(raw sgrMouseEvent) {
 // events with (upstream performance.now()).
 func nowMilliseconds() float64 { return float64(time.Now().UnixNano()) / 1e6 }
 
+// sgrButton parses an SGR mouse button the way the reference's bitwise
+// operators do. Number.parseInt yields a float64, and every JavaScript `&`
+// converts its operand with ToInt32: modulo 2^32, then signed. Reading the bits
+// off a 64-bit int keeps low bits that float64 has already lost above 2^53 and
+// that ToInt32 then drops, so a button above 2^53 can look like a wheel report
+// to a 64-bit `&` while `& 64` is 0 upstream (D835).
+func sgrButton(field string) int {
+	value, err := strconv.ParseFloat(field, 64)
+	if err != nil || value != value || value > 1e19 || value < -1e19 {
+		// The regexp admits digits only, so a parse failure is unreachable; a
+		// magnitude past 1e19 has lost enough low bits that ToInt32 is 0 there.
+		return 0
+	}
+	wrapped := value - float64(int64(value/4294967296))*4294967296
+	if wrapped < 0 {
+		wrapped += 4294967296
+	}
+	return int(int32(uint32(wrapped)))
+}
+
 func (s *AltScreen) parseWheelEvent(data string) (altWheelEvent, bool) {
 	if match := wheelSgrRegex.FindStringSubmatch(data); match != nil {
-		button := atoiSafe(match[1])
+		button := sgrButton(match[1])
 		if button&64 == 0 {
 			return altWheelEvent{}, false
 		}
@@ -1421,7 +1441,7 @@ func parseSgrMouseEvent(data string) (sgrMouseEvent, bool) {
 		return sgrMouseEvent{}, false
 	}
 	return sgrMouseEvent{
-		Button:  atoiSafe(match[1]),
+		Button:  sgrButton(match[1]),
 		X:       atoiSafe(match[2]) - 1,
 		Y:       atoiSafe(match[3]) - 1,
 		Release: match[4] == "m",

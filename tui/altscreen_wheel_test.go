@@ -80,3 +80,32 @@ func TestAltScreenRuntimeWheelScrollLines(t *testing.T) {
 		}
 	}
 }
+
+// tui-alt-screen.ts's wheel regex reads the button with Number.parseInt, and
+// every `&` on it is JavaScript's 32-bit bitwise operator, so a button above the
+// int32 range is truncated before the test. `4611686018427387968` is 2^62+64:
+// its low 32 bits are 64, which `& 64` sees as zero, so the reference treats the
+// report as a mouse press. The port's atoiSafe keeps the full 64-bit value, where
+// `& 64` is non-zero and `& 3` is zero, so it scrolled the viewport on a report
+// the reference never scrolls on (D835).
+func TestWheelEventTruncatesButtonToInt32(t *testing.T) {
+	screen := &AltScreen{}
+	for _, testCase := range []struct {
+		seq     string
+		wheel   bool
+		isWheel int64
+	}{
+		// 2^62+64 and 2^62+65: JS low bits 64 and 65, so `& 64` is 0 for both.
+		{"\x1b[<4611686018427387968;5;5M", false, 4611686018427387968},
+		{"\x1b[<4611686018427387969;5;5M", false, 4611686018427387969},
+		// 2^62+65<<32 keeps 64 in the low bits: JS scrolls, so the port must too.
+		{"\x1b[<64;5;5M", true, 64},
+		{"\x1b[<65;5;5M", true, 65},
+	} {
+		_, got := screen.parseWheelEvent(testCase.seq)
+		if got != testCase.wheel {
+			t.Errorf("parseWheelEvent(%q) = %v, want %v (low 32 bits of %d must decide, as JS's & does)",
+				testCase.seq, got, testCase.wheel, testCase.isWheel)
+		}
+	}
+}

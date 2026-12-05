@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D834)
+# Deliberate divergences from pi (D1–D835)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18019,3 +18019,27 @@ resume-shaped cases and 400 randomized cases: **0 diffs**. Prose timing at
 550 KB: **71 s before, 61 ms after**, against the reference's 2.45 s.
 
 Test: `TestMarkdownProseScansStayLinear`
+
+### D835
+
+**An SGR mouse button is read through JavaScript's ToInt32**
+
+`tui-alt-screen.ts:988-1000` parses the button with `Number.parseInt` and tests
+its bits with `& 64`, `& 3` and `& 8`. A JavaScript `&` converts its operand with
+ToInt32: the value is taken modulo 2^32 and read as a signed integer. The port
+parsed with `strconv.Atoi` and tested the bits on the full 64-bit int, which
+keeps bits ToInt32 drops, and for a value above 2^53 the float64 that
+`Number.parseInt` returns has already lost the low bits ToInt32 would keep.
+
+`\x1b[<4611686018427387968;5;5M` is 2^62+64. JavaScript's ToInt32 is 0, so
+`& 64` is 0 and the report is a mouse press; the port read `& 64 == 64` and
+`& 3 == 0`, so it scrolled the viewport a notch up. `2^62+65` scrolled down.
+The legacy `\x1b[M` report is immune: its button is one byte minus 32 and cannot
+exceed the int32 range.
+
+`sgrButton` now reproduces ToInt32 exactly (parse as float64, wrap modulo
+2^32, sign). Verified against the reference over 320 buttons: every value
+0-199, and every value within ±8 of 2^20, 2^31, 2^32, 2^40, 2^52, 2^62 and
+2^63-1: **0 diffs** in the wheel decision, its direction and the stored button.
+
+Test: `TestWheelEventTruncatesButtonToInt32`
