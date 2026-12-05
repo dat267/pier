@@ -498,4 +498,19 @@ func TestGitHubCopilotGatesClassifiersOnTheirOwnList(t *testing.T) {
 	if got := provider.FilterAllModels(all, nil); len(got) != len(all) {
 		t.Fatalf("filtered without a credential = %d, want %d", len(got), len(all))
 	}
+
+	// D854: a list holding a JSON null is not a list of ids: upstream's
+	// `ids.every((id) => typeof id === "string")` fails for the whole array, so
+	// accountModelIds reports "no list" and neither type is filtered. Go's
+	// `[]string` decode turns a null into "" and reports no error, which
+	// narrowed the picker to nothing instead (D854).
+	nullInList := json.RawMessage(`["claude-fable-5",null]`)
+	got = provider.FilterAllModels(all, credential(map[string]json.RawMessage{"availableModelIds": nullInList}))
+	if len(got) != len(all) {
+		t.Fatalf("filtered on a null member = %d, want all %d unfiltered", len(got), len(all))
+	}
+	got = provider.FilterModels(all, credential(map[string]json.RawMessage{"availableModelIds": nullInList}))
+	if len(got) != len(all) {
+		t.Fatalf("chat filter on a null member = %d, want all %d unfiltered", len(got), len(all))
+	}
 }

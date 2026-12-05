@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D853)
+# Deliberate divergences from pi (D1–D854)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18688,3 +18688,31 @@ Probed the compiled `getUsageCostBreakdown` over four assistant entries with cos
 `rankUsageBreakdown` produces. No Go code changed; the port was already right.
 
 Test: `TestUsageCostBreakdownFiltersAndSortsByNumericCost`
+
+### D854
+
+**A Copilot model list with a `null` member is no list at all**
+
+Reference: pi v1.8.0 (`867444aa`), `packages/ai/src/providers/github-copilot.ts:31-40`. `accountModelIds`
+requires every member to be a string before it builds a set:
+
+```js
+const ids = credential[key];
+if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) return undefined;
+return new Set(ids);
+```
+
+`undefined` means "no filter": `FilterModels` returns every model and `FilterAllModels` leaves that
+type alone (`!available || available.has(model.id)`). The port decoded the stored JSON straight into
+`[]string`, and `encoding/json` turns a JSON `null` member into `""` with no error (the same
+`typeof`-versus-Go-zero-value class as D621/D624/D626/D629), so `["claude-fable-5",null]` produced a
+set holding `""` and applied it. A stale or hand-edited list narrowed the Copilot picker from 35
+models to 3 instead of leaving every model visible.
+
+`copilotCredentialModelIDs` now decodes into `[]json.RawMessage` and requires each member to be a
+JSON string, returning nil for the whole list otherwise, which is what `every(typeof === "string")`
+does. Probed 11 shapes against the real predicate: a number, a bool, a `null`, an all-`null` list,
+a nested array, a non-array object and a bare string all report "no list"; `[]`, `[""]` and
+duplicates keep their reference meaning. 0 diffs.
+
+Test: `TestGitHubCopilotGatesClassifiersOnTheirOwnList`

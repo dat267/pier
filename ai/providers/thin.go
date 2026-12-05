@@ -530,9 +530,22 @@ func copilotCredentialModelIDs(credential *ai.Credential, key string) map[string
 	if !ok {
 		return nil
 	}
-	var ids []string
-	if err := jsonUnmarshalLenient(raw, &ids); err != nil {
+	// Every member must be a JSON string, as upstream's
+	// `ids.every((id) => typeof id === "string")` requires: one `null` or number
+	// fails the whole array and means "no filter". Decoding straight into
+	// []string accepted a null as "" and applied a filter the reference does not
+	// (D854).
+	var members []json.RawMessage
+	if err := jsonUnmarshalLenient(raw, &members); err != nil {
 		return nil
+	}
+	ids := make([]string, 0, len(members))
+	for _, member := range members {
+		var id string
+		if len(member) == 0 || member[0] != '"' || json.Unmarshal(member, &id) != nil {
+			return nil
+		}
+		ids = append(ids, id)
 	}
 	available := make(map[string]bool, len(ids))
 	for _, id := range ids {
