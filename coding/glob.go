@@ -620,12 +620,17 @@ func globSegments(path string) []string {
 // single-segment glob.
 func matchSegmentList(pattern, value []string, nocase bool, dot bool) bool {
 	// dotFreeFrom[index] reports that no segment from index on starts with a
-	// dot, which a globstar will not enter. With dot enabled every position is
-	// free, so a globstar crosses dot segments too.
+	// dot, which a globstar will not enter. With dot enabled a leading dot is
+	// free, so a globstar crosses an ordinary dotfile or dot directory — but
+	// "." and ".." are never free in any mode: minimatch's `dot: true` lifts the
+	// rule for a dotfile, not for the relative segments, which no wildcard
+	// matches (D852).
 	dotFreeFrom := make([]bool, len(value)+1)
 	dotFreeFrom[len(value)] = true
 	for index := len(value) - 1; index >= 0; index-- {
-		dotFreeFrom[index] = dotFreeFrom[index+1] && (dot || !isDotSegment(value[index]))
+		segment := value[index]
+		isRelative := segment == "." || segment == ".."
+		dotFreeFrom[index] = dotFreeFrom[index+1] && !isRelative && (dot || !isDotSegment(segment))
 	}
 
 	type state struct{ pattern, value int }
@@ -664,7 +669,7 @@ func matchSegmentList(pattern, value []string, nocase bool, dot bool) bool {
 			// "a/**/b" match "a/b".
 			if match(patternIndex+1, valueIndex) {
 				result = true
-			} else if valueIndex < len(value) && (dot || !isDotSegment(value[valueIndex])) {
+			} else if valueIndex < len(value) && globstarMayEnter(value[valueIndex], dot) {
 				result = match(patternIndex, valueIndex+1)
 			}
 		default:
@@ -680,6 +685,15 @@ func matchSegmentList(pattern, value []string, nocase bool, dot bool) bool {
 		return result
 	}
 	return match(0, 0)
+}
+
+// globstarMayEnter reports whether a globstar may step onto a segment. With dot
+// enabled an ordinary dotfile is enterable; "." and ".." never are (D852).
+func globstarMayEnter(segment string, dot bool) bool {
+	if segment == "." || segment == ".." {
+		return false
+	}
+	return dot || !isDotSegment(segment)
 }
 
 // isDotSegment reports a path segment minimatch's globstar will not consume.
@@ -730,10 +744,14 @@ func matchGlobSegment(pattern, value string, nocase bool, dot bool) bool {
 	// The dotfile rule: a wildcard at the start of a segment does not match a
 	// leading "." (a literal dot in the pattern still does). minimatch's
 	// `dot: true` lifts it for the whole match.
-	if !dot && len(s) > 0 && s[0] == '.' && len(p) > 0 {
+	if len(s) > 0 && (s[0] == '.' || value == "." || value == "..") && len(p) > 0 {
 		switch p[0] {
 		case '*', '?', '[':
-			return false
+			// "." and ".." are barred in every mode; an ordinary dotfile is
+			// barred only while dot is off (D852).
+			if !dot || value == "." || value == ".." {
+				return false
+			}
 		}
 	}
 	return matchSegmentHere(p, s, nocase)

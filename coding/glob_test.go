@@ -243,6 +243,33 @@ func TestMatchGlobNocaseFoldsUnicodeSimply(t *testing.T) {
 	}
 }
 
+// minimatch's `dot: true` lifts the leading-dot rule for an ordinary dotfile
+// (`.a`, `.git`) but NOT for the "." and ".." segments, which never match a
+// wildcard or a globstar in any mode. pier's MatchGlobDot threaded `dot` into the
+// globstar too, so `**` crossed "." and ".." and `a/**` matched `a/./b`. D852.
+func TestMatchGlobDotNeverCrossesDotOrDotDot(t *testing.T) {
+	for _, pattern := range []string{"**", "**/**", "**/*", "*/**", "a/**", "a/**/b"} {
+		for _, value := range []string{".", "..", "./a", "a/./b", "a/../b", "a/.", "a/.."} {
+			if MatchGlobDot(pattern, value, false) {
+				t.Errorf("MatchGlobDot(%q, %q) = true, want false (. and .. never match)", pattern, value)
+			}
+		}
+	}
+	// dot: true still reaches an ordinary dotfile, which is its whole purpose.
+	for _, tc := range []struct{ pattern, value string }{
+		{"**", ".a"}, {"**", "a/.b"}, {"*", ".a"}, {"a/**", "a/.b"},
+		{"**/*", ".a/b"}, {"[.]a", ".a"}, {"?.a", "x.a"},
+	} {
+		if !MatchGlobDot(tc.pattern, tc.value, false) {
+			t.Errorf("MatchGlobDot(%q, %q) = false, want true (dot reachable)", tc.pattern, tc.value)
+		}
+	}
+	// And dot: false still refuses an ordinary dotfile under a globstar.
+	if MatchGlob("**", ".a", false) {
+		t.Error("MatchGlob must refuse .a under ** (dot off)")
+	}
+}
+
 func TestMatchGlobBareNegationMatchesEmptySegments(t *testing.T) {
 	cases := []struct {
 		pattern, value string

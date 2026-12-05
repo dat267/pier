@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D851)
+# Deliberate divergences from pi (D1–D852)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18624,3 +18624,43 @@ product of 600 cased runes against each other and against both cased classes:
 **0 diffs** on both.
 
 Test: `TestMatchGlobNocaseFoldsUnicodeSimply`
+
+### D852
+
+**`dot: true` reaches an ordinary dotfile but never the "." or ".." segments**
+
+minimatch's `dot` option lifts the rule that a wildcard may not match a leading
+dot, so with `dot: true` the globstar and `*`/`?`/a class all reach `.a` and
+`.git`. It does **not** lift anything for `.` and `..`: those are the relative
+segments every globber refuses, in any mode.
+
+Pier threaded `dot` through the globstar's free-segment table, the globstar's
+step check and the segment wildcard's leading-dot rule without that exception, so
+`MatchGlobDot` crossed them:
+
+| pattern | value | dot | reference | pier (before) |
+|---|---|---|---|---|
+| `**` | `.` | on | false | **true** |
+| `**` | `..` | on | false | **true** |
+| `**` | `./a` | on | false | **true** |
+| `**` | `a/./b` | on | false | **true** |
+| `a/**` | `a/../b` | on | false | **true** |
+| `**/*` | `a/./b` | on | false | **true** |
+
+This is the `find` tool's matcher (`findWindowsPathMatcher` builds minimatch with
+`dot: true`), so a Windows `find --glob` over a tree containing a `.` or `..`
+path matched entries the reference skips.
+
+Three places now share the rule: `dotFreeFrom` marks a `.`/`..` segment
+unreachable before consulting `dot`, `globstarMayEnter` is the globstar's single
+step predicate, and `matchGlobSegment` keeps `.`/`..` blocked when it lifts the
+leading-dot rule for `dot`.
+
+Verified against `minimatch` over **1,508 pairs** (29 patterns × 26 values in
+both `dot` settings, covering `**`, `**/a`, `a/**/b`, `**/**`, `**//b`, `***`,
+`**/.*`, `.*`, `**/.a` against `.`, `..`, `./a`, `a/./b`, `a/../b`, `a/.`, `a/..`,
+`.a`, `.a/.b` and the ordinary paths) — **0 diffs** — and re-ran the pass-485
+corpus of **2,376 pairs** across literals, globstar, braces, `{1..200000}`,
+extglobs, POSIX classes and Unicode `nocase`: also **0 diffs**.
+
+Test: `TestMatchGlobDotNeverCrossesDotOrDotDot`
