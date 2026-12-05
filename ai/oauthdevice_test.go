@@ -566,3 +566,59 @@ func TestDeviceCodeIntervalKeepsAFractionalInterval(t *testing.T) {
 		}
 	}
 }
+
+// A JSON number outside float64 range (`1e400`) makes `encoding/json` reject the
+// whole document, where JavaScript's `JSON.parse` yields `Infinity`/`-Infinity`
+// and the reference only rejects the field it reads (`JSON.parse` then
+// `Number.isFinite`, auth/oauth/xai.ts:41-48). A field the port never reads must
+// therefore not discard a token response. D839.
+func TestOAuthResponseToleratesOutOfRangeNumbers(t *testing.T) {
+	// A field neither flow reads, out of range: the document still parses, and
+	// the access/refresh token it carries is kept.
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"access_token":"a","refresh_token":"r","expires_in":3600,"x_quota":1e400}`))
+	}))
+	defer server.Close()
+	response, err := oauthPostForm(context.Background(), server.URL, map[string]string{}, true,
+		func(status int) string { return "unexpected" })
+	if err != nil {
+		t.Fatalf("an out-of-range field the port never reads discarded the response: %v", err)
+	}
+	if response.Body["access_token"] != "a" || response.Body["refresh_token"] != "r" {
+		t.Fatalf("body = %v, want the access and refresh token", response.Body)
+	}
+	// The field a flow does read still fails, and names the field rather than
+	// reporting the whole document as invalid JSON.
+	server2 := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"device_code":"d","user_code":"u","verification_uri":"https://x.ai/device","expires_in":1e400}`))
+	}))
+	defer server2.Close()
+	response, err = oauthPostForm(context.Background(), server2.URL, map[string]string{}, true,
+		func(status int) string { return "unexpected" })
+	if err != nil {
+		t.Fatalf("posting a device-code document with an out-of-range expires_in: %v", err)
+	}
+	if _, err := parseXaiDeviceCode(response.Body); err == nil || !strings.Contains(err.Error(), "expires_in") {
+		t.Fatalf("err = %v, want an expires_in field error", err)
+	}
+	// The Meta flow reads `access_token` from the same shape, so it must keep
+	// the token too.
+	server3 := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"access_token":"tok","x_quota":1e400}`))
+	}))
+	defer server3.Close()
+	request, err := http.NewRequest(http.MethodGet, server3.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body, _, err := metaDo(context.Background(), request)
+	if err != nil {
+		t.Fatalf("meta response: %v", err)
+	}
+	if body["access_token"] != "tok" {
+		t.Fatalf("meta body = %v, want the access token", body)
+	}
+}

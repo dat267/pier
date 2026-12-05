@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D838)
+# Deliberate divergences from pi (D1–D839)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18142,3 +18142,38 @@ parameter tails): **0 diffs**. `ai.JSLower` was also checked against
 dotted capital I, capital sharp s, final sigma, titlecase digraph): all match.
 
 Test: `TestBaseMimeTypeTrimsLikeJavaScript`
+
+### D839
+
+**An OAuth response body is decoded like `JSON.parse`, so an out-of-range number cannot discard it**
+
+`encoding/json` rejects an entire document that holds a JSON number outside
+float64 range (`{"expires_in":1e400}`), while JavaScript's `JSON.parse` returns
+`Infinity`/`-Infinity` for that member and the reference rejects it only where it
+reads it (`Number.isFinite`, `auth/oauth/xai.ts:41-48`). The OAuth form helpers
+silently substituted `{}` on any unmarshal error, so a member the port never
+reads could discard a response:
+
+- `oauthPostForm` reported `unexpected` ("invalid JSON") for a token response
+  carrying `x_quota: 1e400`, throwing away the access and refresh token the
+  server had just issued. Reproduced against a stub server: with the extra member
+  the post failed and `xaiCredentialsFromTokenResponse` never ran; without it the
+  credential was built.
+- `metaDo` had the same shape, so the Meta flow, which reads `access_token`
+  (`auth/oauth/meta.ts:112`), lost a live token the same way.
+
+Both now fall back to `parseJavaScriptRecord`, which decodes through the ordered
+`JSON.parse` reader the tool-argument port already had: a member past float64
+range becomes the ±`Infinity` JavaScript would produce, so every reader's own
+finiteness check reports the field instead of the document. `oauthPositiveNumber`
+gained the reference's `Number.isFinite` guard, which that value now needs. A
+genuinely malformed document (an unterminated object, trailing data, a bare
+array or scalar) is still rejected, and a finite value is unchanged.
+
+Verified against `JSON.parse` over 26 documents: the accept/reject split is
+identical (18 objects accepted, 8 rejected: array, null, string, number,
+truncated object, trailing data, `tru`, trailing comma), and every accepted
+member decodes to the same value, including `1e308`, `-0`, `1e-400`,
+`9007199254740993` and a duplicated key.
+
+Test: `TestOAuthResponseToleratesOutOfRangeNumbers`

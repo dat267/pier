@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -100,6 +101,12 @@ func oauthPostForm(ctx context.Context, requestURL string, fields map[string]str
 		if record, ok := parsed.(map[string]any); ok {
 			body = record
 		}
+	} else if tolerant, ok := parseJavaScriptRecord(raw); ok {
+		// A number outside float64 range (`1e400`) makes encoding/json reject
+		// the whole document, where JSON.parse yields Infinity and the model
+		// only rejects the field it reads. A field this port never reads must
+		// not discard the response (D839).
+		body = tolerant
 	} else if failOnInvalidJSON || ok {
 		if ctx != nil && ctx.Err() != nil {
 			return oauthHTTPResponse{}, errLoginCancelled
@@ -107,6 +114,56 @@ func oauthPostForm(ctx context.Context, requestURL string, fields map[string]str
 		return oauthHTTPResponse{}, errors.New(invalidJSONMessage(response.StatusCode))
 	}
 	return oauthHTTPResponse{OK: ok, Status: response.StatusCode, Body: body, Text: string(raw)}, nil
+}
+
+// parseJavaScriptRecord decodes one JSON object the way JSON.parse does when
+// encoding/json refuses it: a number outside float64 range becomes ±Infinity,
+// which JSON.parse admits and every reader then rejects through its own
+// Number.isFinite check. Only numbers are tolerated, so a genuinely malformed
+// document is still rejected by the caller. ok is false for anything that is not
+// exactly one JSON object.
+func parseJavaScriptRecord(raw []byte) (map[string]any, bool) {
+	value, err := decodeOrderedJSON(raw)
+	if err != nil || value.Object == nil {
+		return nil, false
+	}
+	record := make(map[string]any, len(value.Object.values))
+	for key, member := range value.Object.values {
+		record[key] = jsAnyValue(member)
+	}
+	return record, true
+}
+
+// jsAnyValue converts a decoded value into the shape encoding/json produces, so
+// every existing reader keeps working: a number becomes the float64 JSON.parse
+// would have produced (an out-of-range one its ±Infinity), and a nested object
+// its own map.
+func jsAnyValue(value *schemaValue) any {
+	switch {
+	case value == nil:
+		return nil
+	case value.IsNumber:
+		// decodeOrderedToken keeps an out-of-range number as the ±Infinity
+		// JSON.parse produces, so the value is already the JavaScript one.
+		return value.Number
+	case value.IsString:
+		return value.String
+	case value.IsBool:
+		return value.Bool
+	case value.IsArray:
+		array := make([]any, 0, len(value.Array))
+		for _, element := range value.Array {
+			array = append(array, jsAnyValue(element))
+		}
+		return array
+	case value.Object != nil:
+		mapped := make(map[string]any, len(value.Object.values))
+		for key, member := range value.Object.values {
+			mapped[key] = jsAnyValue(member)
+		}
+		return mapped
+	}
+	return nil
 }
 
 // ─── xAI ─────────────────────────────────────────────────────────────────────
@@ -131,7 +188,10 @@ func oauthRequiredString(body map[string]any, field string) (string, error) {
 
 func oauthPositiveNumber(body map[string]any, field string) (float64, error) {
 	value, ok := body[field].(float64)
-	if !ok || value <= 0 {
+	// Number.isFinite: an out-of-range JSON number parses to ±Infinity, which
+	// the reference rejects as a field error rather than reading as a lifetime
+	// or an interval (D839).
+	if !ok || math.IsNaN(value) || math.IsInf(value, 0) || value <= 0 {
 		return 0, fmt.Errorf("Invalid xAI OAuth response field: %s", field)
 	}
 	return value, nil

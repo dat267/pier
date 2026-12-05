@@ -106,6 +106,12 @@ func metaDo(loginCtx context.Context, request *http.Request) (int, map[string]an
 		if record, ok := parsed.(map[string]any); ok {
 			body = record
 		}
+	} else if record, ok := parseJavaScriptRecord(raw); ok {
+		// encoding/json rejects a document holding a number outside float64
+		// range, where JSON.parse keeps an Infinity the reader then ignores; a
+		// field this port never reads must not discard a live access token
+		// (D839). The raw view follows, so a printed error shows the body too.
+		body, parsed = record, record
 	}
 	return response.StatusCode, body, parsed, nil
 }
