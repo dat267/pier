@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D856)
+# Deliberate divergences from pi (D1–D857)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -18773,3 +18773,27 @@ root `array` with and without `items`, nested booleans, and `anyOf`/`properties`
 `additionalProperties` as null, object and string.
 
 Test: `TestStrictSchemaTreatsNullItemsAsABooleanSchema`
+
+### D857
+
+**An `fd` walk drains its output before it reaps the child**
+
+D829 made `walkDirectoryWithFd` hold the stdout read end with `StdoutPipe` so an
+aborted walk could close it and end both the copy and the `Wait`. The rewrite
+started the `io.Copy` and the `command.Wait` as peers and selected on `Wait`, so
+`Wait` ran while the copy was still reading. `os/exec` documents exactly this:
+"`Cmd.Wait` will close the pipe after seeing the command exit ... It is thus
+incorrect to call `Wait` before all reads from the pipe have completed."
+
+The visible result was an empty listing. The double-dash fd test failed with `results = []; want the ./ prefix stripped`, and every one
+`@`-completion against a real `fd` whose output had not been drained could do the
+same: the check runs between keystrokes, so a small result usually won, and CI's
+1-CPU run lost reliably (5 of 5 `-race -count=30 -cpu=1` runs locally, 0 of 150
+after the fix).
+
+The copy now completes first, with `ctx.Done()` still closing the read end to
+unblock a descendant that holds the write end open (D829's case), and `Wait` is
+called once the copy is done. Reference: pi v1.8.0 `tools/fd.ts`, which resolves
+on the child's `close` after its stdout has ended.
+
+Test: `TestAutocompleteFDTerminatesAFdQueryWithDoubleDash`

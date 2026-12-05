@@ -281,19 +281,20 @@ func walkDirectoryWithFd(ctx context.Context, baseDir string, fdPath string, que
 		defer close(copied)
 		_, _ = io.Copy(&stdout, stdoutPipe)
 	}()
-	waited := make(chan struct{})
-	go func() {
-		_ = command.Wait()
-		close(waited)
-	}()
+	// The copy must finish before Wait: Wait closes the StdoutPipe, so calling it
+	// first truncated the output still in the pipe (os/exec documents "it is
+	// incorrect to call Wait before all reads from the pipe have completed").
+	// That surfaced as an empty result from a stub fd, and it truncated any real
+	// walk whose listing had not been drained yet.
 	select {
-	case <-waited:
+	case <-copied:
 	case <-ctx.Done():
-		// Closing the read end unblocks the copy so both goroutines finish.
+		// A descendant may hold the write end open, so the copy cannot end on its
+		// own; closing the read end unblocks it (D829).
 		_ = stdoutPipe.Close()
-		<-waited
+		<-copied
 	}
-	<-copied
+	_ = command.Wait()
 	if ctx.Err() != nil {
 		return nil
 	}
