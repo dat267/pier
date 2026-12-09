@@ -738,3 +738,54 @@ func TestAgentEndStopsOrphanedFramesButKeepsABackgroundedOne(t *testing.T) {
 		t.Fatal("the displaced frame is no longer tracked, so live updates and its notice reach nothing")
 	}
 }
+
+// TestBackgroundCallFinishedEventClosesTheFrame covers the desync D859 records:
+// the editor divider counts running calls from the registry, which drops the
+// count the moment the process exits, while the frame waited for the finish
+// notice. During a run that notice is steered to the next turn boundary, so the
+// divider said "0 background" while the frame still ticked. The session now
+// emits background_call_finished when the call's Wait returns, and the frame
+// finalizes then: one paint, "Took", no further animation.
+func TestBackgroundCallFinishedEventClosesTheFrame(t *testing.T) {
+	newRendererTestTheme(t)
+	transcript := NewTranscriptRenderer(&tui.Container{}, nil, nil, nil, nil)
+	dispatcher := NewEventDispatcher(transcript, nil, nil, nil, nil, nil, nil)
+	component := NewToolExecutionComponent("bash", "c9", map[string]any{}, ToolExecutionOptions{},
+		WithBuiltInRenderers("bash", nil), nil, "/tmp")
+	component.MarkExecutionStarted()
+	dispatcher.pendingTools["c9"] = component
+
+	// The handle arrives as a status and the frame stays live.
+	details := json.RawMessage(`{"backgroundHandle":"bg-9","toolCallId":"c9","toolName":"bash","outputPath":"/tmp/x.log"}`)
+	dispatcher.handleToolExecutionEnd(&coding.SessionEvent{Agent: &agent.AgentEvent{
+		Type: agent.ToolExecutionEnd, ToolCallID: "c9", ToolName: "bash",
+		Result: agent.AgentToolResult{Content: []ai.Content{ai.TextContent{Text: "moved"}}, Details: details},
+	}})
+	if _, ok := dispatcher.pendingTools["c9"]; !ok {
+		t.Fatal("the frame was released before the call finished")
+	}
+
+	// The call's process exits: the divider count drops now, so the frame must
+	// stop now too, without waiting for the notice that reaches the transcript.
+	dispatcher.HandleEvent(&coding.SessionEvent{Type: coding.SessionBackgroundCallFinished, ID: "bg-9"})
+	if _, ok := dispatcher.pendingTools["c9"]; ok {
+		t.Fatal("the finished event left the frame pending; the divider and frame disagree")
+	}
+	if component.isPartial {
+		t.Fatal("the frame stayed partial after the call finished")
+	}
+	if need, _ := component.AnimationFrame(time.Now()); need {
+		t.Fatal("the finalized frame still asked for animation frames")
+	}
+	rendered := strings.Join(component.Render(80), "\n")
+	if !strings.Contains(rendered, "Took") {
+		t.Fatalf("frame does not show a final duration:\n%s", rendered)
+	}
+
+	// The notice that arrives later must not revive or re-release the frame.
+	notice := agent.CompletionNotice(agent.ToolCallHandle{ID: "bg-9", ToolCallID: "c9", ToolName: "bash"},
+		agent.AgentToolResult{Content: []ai.Content{ai.TextContent{Text: "done"}}})
+	if dispatcher.closeBackgroundFrameFromNotice(notice) {
+		t.Fatal("the notice finalized a frame the finished event already closed")
+	}
+}

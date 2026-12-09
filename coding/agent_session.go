@@ -143,6 +143,9 @@ const (
 	SessionSummarizationRetryAttemptStart SessionEventType = "summarization_retry_attempt_start"
 	SessionSummarizationRetryFinished     SessionEventType = "summarization_retry_finished"
 	SessionAgentSettled                   SessionEventType = "agent_settled"
+	// SessionBackgroundCallFinished reports a displaced call whose process
+	// exited, before its finish notice reaches the transcript (D859).
+	SessionBackgroundCallFinished SessionEventType = "background_call_finished"
 )
 
 // SessionEvent extends the core agent events with session-level payloads.
@@ -183,6 +186,8 @@ type SessionEvent struct {
 	Entry *SessionEntry
 	// summarization_retry_attempt_start
 	Source string // "branchSummary" | "compaction"
+	// background_call_finished: the handle name and whether the call failed
+	IsError bool
 }
 
 // SessionEventListener receives session events.
@@ -1274,7 +1279,13 @@ func (s *AgentSession) watchBackgroundCall(handle agent.ToolCallHandle) {
 		return
 	}
 	go func() {
-		s.deliverBackgroundNotice(agent.CompletionNotice(handle, handle.Wait()))
+		result := handle.Wait()
+		// The registry dropped the call when the process exited, so the editor
+		// divider has already stopped counting it. Report the exit now, or the
+		// frame keeps ticking until the notice reaches the transcript at a run's
+		// next turn boundary (D859).
+		s.emit(&SessionEvent{Type: SessionBackgroundCallFinished, ID: handle.ID, IsError: result.IsError})
+		s.deliverBackgroundNotice(agent.CompletionNotice(handle, result))
 	}()
 }
 

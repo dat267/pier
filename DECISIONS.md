@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D858)
+# Deliberate divergences from pi (D1–D859)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -6783,3 +6783,13 @@ D787's `Close` could cut a page still sitting in net/http's buffer.
 (`TestShutdownCallbackServerClosesAPreconnectedSocket`).
 
 Test: `TestWriteCallbackPageFlushesBeforeReturning`
+
+### D859
+
+**A finished background call stops its frame at the same paint the divider stops counting it**
+
+The editor's lower divider counts running background calls straight from the registry, which drops a call the moment its process exits. The transcript frame had no such source: it waited for the finish notice (`closeBackgroundFrameFromNotice`), and during a run that notice is steered to the next turn boundary. So for as long as the run kept going, the divider read zero while the frame still ticked `Elapsed`.
+
+The session now emits `background_call_finished` as the handle stops waiting, before it delivers the notice, and the dispatcher finalizes the pending frame from that event. Both paths share `finalizeBackgroundFrame`, so the notice still covers a call whose event the host never saw, and arranges nothing once the event has closed the frame. The frame reads `Took <duration>` with no further animation, in the same paint as the count.
+
+Tests: `TestBackgroundCallEmitsFinishedWhenItsWaitReturns`, `TestBackgroundCallFinishedEventClosesTheFrame`

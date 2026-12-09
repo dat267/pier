@@ -232,6 +232,14 @@ func (d *EventDispatcher) HandleEvent(event *coding.SessionEvent) {
 			d.Footer.Invalidate()
 		}
 
+	case coding.SessionBackgroundCallFinished:
+		// The call's process exited, so the divider has stopped counting it.
+		// Finalize its frame in the same paint instead of waiting for the finish
+		// notice, which a run steers to its next turn boundary (D859).
+		if d.finalizeBackgroundFrame(event.ID, event.IsError) {
+			d.requestRender()
+		}
+
 	case coding.SessionMessageStart:
 		// A displaced call ends as a *message*, not as a tool_execution_end, so
 		// its notice is what finalizes the frame it names (D538). Without this the
@@ -806,6 +814,15 @@ func (d *EventDispatcher) closeBackgroundFrameFromNotice(message ai.Message) boo
 	if handleID == "" {
 		return false
 	}
+	return d.finalizeBackgroundFrame(handleID, failed)
+}
+
+// finalizeBackgroundFrame closes the pending frame a handle names, reporting
+// whether one matched. The exit event and the finish notice both call it: the
+// event fires when the process exits (a run steers the notice to its next turn
+// boundary, so the frame used to tick on after the divider stopped counting the
+// call, D859), and the notice covers a call whose event the host never saw.
+func (d *EventDispatcher) finalizeBackgroundFrame(handleID string, failed bool) bool {
 	for callID, component := range d.pendingTools {
 		if component == nil || component.backgroundHandle != handleID {
 			continue

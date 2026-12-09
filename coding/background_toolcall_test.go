@@ -257,3 +257,51 @@ func TestBackgroundRealShellCallStreamsToFile(t *testing.T) {
 	final, _ := os.ReadFile(path)
 	t.Fatalf("the finished output never reached the file:\n%s", final)
 }
+
+// TestBackgroundCallEmitsFinishedWhenItsWaitReturns covers the desync D859
+// records. The registry drops the call (and the editor divider's count) the
+// moment the process exits, but the transcript only learns of it from the finish
+// notice, which a run steers to its next turn boundary. The session therefore
+// emits background_call_finished as the handle stops waiting, so the frame
+// finalizes at the same paint as the divider count.
+func TestBackgroundCallEmitsFinishedWhenItsWaitReturns(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "test-key")
+	manager, dir := newTestSession(t)
+	session, err := NewAgentSession(&SessionConfig{
+		Cwd: dir, Sessions: manager, StreamFn: stubStreamFn, ConvertToLlm: ConvertToLlm,
+		Model: &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 100000},
+		Tools: []agent.AgentTool{testTool("read")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Dispose()
+
+	events := make(chan *SessionEvent, 16)
+	session.Subscribe(func(event *SessionEvent) {
+		if event != nil && event.Type == SessionBackgroundCallFinished {
+			events <- event
+		}
+	})
+
+	failed := false
+	finished := make(chan struct{})
+	handle := agent.ToolCallHandle{
+		ID: "bg-1", ToolCallID: "c1", ToolName: "bash", OutputPath: "/tmp/out.log",
+		Wait: func() agent.AgentToolResult {
+			<-finished
+			return agent.AgentToolResult{Content: []ai.Content{ai.TextContent{Text: "the slow output"}}, IsError: failed}
+		},
+	}
+	session.watchBackgroundCall(handle)
+	close(finished)
+
+	select {
+	case event := <-events:
+		if event.ID != "bg-1" {
+			t.Fatalf("event names handle %q, want bg-1", event.ID)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the call finished but the session emitted no background_call_finished")
+	}
+}
