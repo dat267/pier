@@ -676,7 +676,15 @@ func newSelectorWiring(app *App) *SelectorWiring {
 				app.defaultEditor.SetText(text)
 			}
 		},
-		FlushCompactionQueue: func() { app.queue.FlushCompactionQueue(context.Background(), false) },
+		FlushCompactionQueue: func() {
+			if queued := app.queue.FlushCompactionQueueOnLoop(false); len(queued) > 0 {
+				startWork := app.events.StartWork
+				startWork(func(ctx context.Context) error {
+					app.queue.SendCompactionQueue(ctx, queued, false)
+					return nil
+				})
+			}
+		},
 		// Forking from a message (the tree/user-message selector) goes through the
 		// runtime fork, which /clone shares.
 		RuntimeFork: app.forkAtEntryAsync,

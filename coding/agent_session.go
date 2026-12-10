@@ -1011,6 +1011,20 @@ func (s *AgentSession) enqueue(message ai.Message, followUp bool) {
 	}
 }
 
+// QueueWhileRunning is the queueing half of Prompt: it expands skill commands
+// and prompt templates, then hands the message to the active run's steering or
+// follow-up queue under the same run lock, and reports whether a run took it.
+// Prompt cannot serve a caller on the UI loop, because with no run active it
+// starts one and blocks for it. The host uses this instead when it releases
+// messages queued during compaction: the enqueue must happen before the agent
+// loop polls steering for the next boundary, or the message waits for the next
+// run (D860). A nil-safe idle answer lets the caller start a run itself.
+func (s *AgentSession) QueueWhileRunning(text string, followUp bool) bool {
+	expanded := s.expandSkillCommand(text)
+	expanded = ExpandPromptTemplate(expanded, s.PromptTemplates())
+	return s.queueWhileRunActive(queuedUserMessage(expanded, nil), followUp)
+}
+
 // queueWhileRunActive queues the message for the active run and reports true,
 // or reports false without queueing when no run is active, so the caller
 // starts one. D438: the check and the queueing are one step under the

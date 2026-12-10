@@ -30,6 +30,9 @@ type QueueSession interface {
 	Prompt(ctx context.Context, text string, options *coding.PromptOptions) error
 	Steer(message ai.Message)
 	FollowUp(message ai.Message)
+	// QueueWhileRunning queues text into an active run and reports whether one
+	// took it, without starting a run (D860).
+	QueueWhileRunning(text string, followUp bool) bool
 	Abort(ctx context.Context)
 	AbortAsync()
 	CycleThinkingLevel(options coding.ModelMutationOptions) (ai.ThinkingLevel, bool)
@@ -289,10 +292,22 @@ func (c *QueueController) queueForCompaction(text string, mode string) {
 // (always false: extension mechanics are out of scope, D41).
 func (c *QueueController) IsExtensionCommand(text string) bool { return false }
 
-// FlushCompactionQueue sends the queued messages after compaction, taking and
-// sending them on the caller's goroutine.
-func (c *QueueController) FlushCompactionQueue(ctx context.Context, willRetry bool) {
-	c.SendCompactionQueue(ctx, c.TakeCompactionQueue(), willRetry)
+// FlushCompactionQueueOnLoop releases the compaction queue on the UI loop, which
+// owns it, and reports the messages that still need a run of their own. A run
+// that is still active takes them here, so the enqueue happens before the agent
+// loop polls steering for the next boundary; handing every send to a work
+// goroutine landed after that poll, and the message then waited for the next run
+// the way a follow-up does (D860). The caller sends a non-empty result off the
+// loop, since a prompt with no run active blocks for the run it starts.
+func (c *QueueController) FlushCompactionQueueOnLoop(willRetry bool) []CompactionQueuedMessage {
+	queued := c.TakeCompactionQueue()
+	if len(queued) == 0 {
+		return nil
+	}
+	if c.QueueIntoRun(queued) {
+		return nil
+	}
+	return c.TakeCompactionQueue()
 }
 
 // TakeCompactionQueue empties the compaction queue and refreshes the pending
@@ -315,6 +330,29 @@ func (c *QueueController) onLoop(update func()) {
 		return
 	}
 	update()
+}
+
+// QueueIntoRun queues taken compaction messages into a run that is still
+// active, on the caller's goroutine (the UI loop), and reports whether it did.
+// The event handler takes the queue on the loop inside compaction_end, so this
+// enqueue lands before the agent loop polls steering for the next boundary; the
+// work-goroutine path landed after that poll, and the message then waited for
+// the next run, the way a follow-up does (D860). A message no run took is put
+// back for the caller to send with a prompt of its own, and a run that ended
+// mid-loop leaves only the untaken tail behind.
+func (c *QueueController) QueueIntoRun(queued []CompactionQueuedMessage) bool {
+	taken := 0
+	for _, message := range queued {
+		if !c.Session.QueueWhileRunning(message.Text, message.Mode == "followUp") {
+			break
+		}
+		taken++
+	}
+	if taken < len(queued) {
+		c.compactionQueuedMessages = append(append([]CompactionQueuedMessage{}, queued[taken:]...), c.compactionQueuedMessages...)
+	}
+	c.UpdatePendingMessagesDisplay()
+	return taken == len(queued)
 }
 
 // SendCompactionQueue sends messages TakeCompactionQueue took (port of the

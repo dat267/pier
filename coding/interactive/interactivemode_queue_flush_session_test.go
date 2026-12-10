@@ -43,7 +43,7 @@ func TestCompactionQueueFlushDeliversEveryQueuedMessage(t *testing.T) {
 	controller.QueueCompactionMessage("first", "followUp")
 	controller.QueueCompactionMessage("second", "followUp")
 	controller.QueueCompactionMessage("third", "steer")
-	controller.FlushCompactionQueue(context.Background(), false)
+	controller.SendCompactionQueue(context.Background(), controller.TakeCompactionQueue(), false)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

@@ -70,6 +70,20 @@ func (s *queueTestSession) FollowUp(message ai.Message) {
 		s.followed = append(s.followed, user.Content.Text)
 	}
 }
+
+// QueueWhileRunning mirrors the session's queue-if-active half of Prompt: it
+// takes the message only while a run is active.
+func (s *queueTestSession) QueueWhileRunning(text string, followUp bool) bool {
+	if !s.streaming {
+		return false
+	}
+	if followUp {
+		s.followed = append(s.followed, text)
+		return true
+	}
+	s.steered = append(s.steered, text)
+	return true
+}
 func (s *queueTestSession) Abort(context.Context) { s.abortCalls++ }
 func (s *queueTestSession) AbortAsync()           { s.abortCalls++ }
 func (s *queueTestSession) CycleThinkingLevel(coding.ModelMutationOptions) (ai.ThinkingLevel, bool) {
@@ -185,7 +199,7 @@ func TestQueueFlush(t *testing.T) {
 	controller, session, _ := newQueueTestController(t)
 
 	// Empty queue: no-op.
-	controller.FlushCompactionQueue(context.Background(), false)
+	controller.SendCompactionQueue(context.Background(), controller.TakeCompactionQueue(), false)
 	if len(session.prompted) != 0 {
 		t.Fatalf("prompted = %v", session.prompted)
 	}
@@ -193,7 +207,7 @@ func TestQueueFlush(t *testing.T) {
 	// willRetry queues everything through steer/followUp.
 	controller.QueueCompactionMessage("steer me", "steer")
 	controller.QueueCompactionMessage("follow me", "followUp")
-	controller.FlushCompactionQueue(context.Background(), true)
+	controller.SendCompactionQueue(context.Background(), controller.TakeCompactionQueue(), true)
 	if len(session.steered) != 1 || session.steered[0] != "steer me" {
 		t.Fatalf("steered = %v", session.steered)
 	}
@@ -204,7 +218,7 @@ func TestQueueFlush(t *testing.T) {
 	// The first non-extension message is prompted; the rest are queued.
 	controller.QueueCompactionMessage("prompt me", "steer")
 	controller.QueueCompactionMessage("then follow", "followUp")
-	controller.FlushCompactionQueue(context.Background(), false)
+	controller.SendCompactionQueue(context.Background(), controller.TakeCompactionQueue(), false)
 	if len(session.prompted) != 1 || session.prompted[0] != "prompt me" {
 		t.Fatalf("prompted = %v", session.prompted)
 	}
@@ -217,7 +231,7 @@ func TestQueueFlush(t *testing.T) {
 	errorsShown := []string{}
 	controller.ShowError = func(message string) { errorsShown = append(errorsShown, message) }
 	controller.QueueCompactionMessage("failing", "steer")
-	controller.FlushCompactionQueue(context.Background(), false)
+	controller.SendCompactionQueue(context.Background(), controller.TakeCompactionQueue(), false)
 	if len(errorsShown) != 1 || !strings.Contains(errorsShown[0], "Failed to send queued message: boom") {
 		t.Fatalf("errors = %v", errorsShown)
 	}
@@ -531,5 +545,54 @@ func TestQueuedLoopRunHidesTheNote(t *testing.T) {
 	controller.RestoreQueuedMessagesToEditor(false, "", false)
 	if got := controller.Editor.GetText(); got != "check the deploy" {
 		t.Fatalf("restored %q into the editor", got)
+	}
+}
+
+// TestFlushCompactionQueueOnLoopQueuesIntoTheActiveRun covers the report that a
+// steering message typed during auto-compaction reached the model only after the
+// turn ended. compaction_end is handled on the UI loop, and the release used to
+// hand every send to a work goroutine: the enqueue then landed after the agent
+// loop had already polled steering for that boundary, so the message waited for
+// the next run the way a follow-up does. The loop-side release queues into the
+// run that is still active, and leaves nothing for the work goroutine (D860).
+func TestFlushCompactionQueueOnLoopQueuesIntoTheActiveRun(t *testing.T) {
+	controller, session, _ := newQueueTestController(t)
+	session.streaming = true
+
+	controller.queueForCompaction("steer this", "steer")
+	controller.queueForCompaction("follow this", "followUp")
+
+	if remaining := controller.FlushCompactionQueueOnLoop(false); len(remaining) != 0 {
+		t.Fatalf("an active run left %d messages for a work goroutine", len(remaining))
+	}
+	if len(session.steered) != 1 || session.steered[0] != "steer this" {
+		t.Fatalf("steered = %v, want the steering message", session.steered)
+	}
+	if len(session.followed) != 1 || session.followed[0] != "follow this" {
+		t.Fatalf("followed = %v, want the follow-up", session.followed)
+	}
+	if len(session.prompted) != 0 {
+		t.Fatalf("prompted = %v; an active run must not be prompted anew", session.prompted)
+	}
+	if len(controller.CompactionQueuedMessages()) != 0 {
+		t.Fatal("the compaction queue still holds messages a run took")
+	}
+}
+
+// TestFlushCompactionQueueOnLoopLeavesAnIdleSessionToTheCaller pins the other
+// half: with no run active nothing can take the messages, so they come back for
+// the caller to send through a prompt of its own rather than being dropped.
+func TestFlushCompactionQueueOnLoopLeavesAnIdleSessionToTheCaller(t *testing.T) {
+	controller, session, _ := newQueueTestController(t)
+	session.streaming = false
+	controller.queueForCompaction("later", "steer")
+
+	remaining := controller.FlushCompactionQueueOnLoop(false)
+	if len(remaining) != 1 || remaining[0].Text != "later" {
+		t.Fatalf("remaining = %v, want the message back for the caller", remaining)
+	}
+	if len(session.steered) != 0 || len(session.prompted) != 0 {
+		t.Fatalf("steered = %v prompted = %v; an idle session must not take the message on the loop",
+			session.steered, session.prompted)
 	}
 }

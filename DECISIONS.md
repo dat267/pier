@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D859)
+# Deliberate divergences from pi (D1–D860)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -6793,3 +6793,15 @@ The editor's lower divider counts running background calls straight from the reg
 The session now emits `background_call_finished` as the handle stops waiting, before it delivers the notice, and the dispatcher finalizes the pending frame from that event. Both paths share `finalizeBackgroundFrame`, so the notice still covers a call whose event the host never saw, and arranges nothing once the event has closed the frame. The frame reads `Took <duration>` with no further animation, in the same paint as the count.
 
 Tests: `TestBackgroundCallEmitsFinishedWhenItsWaitReturns`, `TestBackgroundCallFinishedEventClosesTheFrame`
+
+### D860
+
+**A message queued during auto-compaction reaches the run's next boundary, not the run after it**
+
+`compaction_end` is handled on the UI loop, which owns `compactionQueuedMessages`. The release handed every send to `StartWork`, because `Prompt` blocks when no run is active, and on the work goroutine the enqueue landed after the agent loop had already polled steering for the boundary that compaction had just prepared. A message typed during auto-compaction therefore waited for the following run, which reads like the Alt+Enter follow-up.
+
+`QueueWhileRunning` is the queueing half of `Prompt`: it expands skill commands and templates, then hands the message to the run's steering or follow-up queue under the same run lock `Prompt` uses, and reports whether a run took it. `FlushCompactionQueueOnLoop` takes the queue on the loop and calls it, so a still-active run takes the messages before that poll; it returns the rest, and only then does the host start work. The selector-navigation flush uses the same seam.
+
+Compaction that runs while the session is idle is unchanged: nothing can take the message there, so it comes back and a prompt starts the run.
+
+Test: `TestQueueWhileRunningQueuesSteeringIntoAnActiveRun`, `TestQueueWhileRunningReportsNoActiveRun`, `TestFlushCompactionQueueOnLoopQueuesIntoTheActiveRun`, `TestFlushCompactionQueueOnLoopLeavesAnIdleSessionToTheCaller`

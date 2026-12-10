@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -576,4 +577,101 @@ func lastUserMessage(messages []ai.Message) *ai.UserMessage {
 		}
 	}
 	return nil
+}
+
+// TestQueueWhileRunningQueuesSteeringIntoAnActiveRun covers the report that a
+// message typed while auto-compaction ran reached the model only after the turn
+// ended. The flush that releases the compaction queue posts its send to a work
+// goroutine, so the enqueue lost the race to the agent loop's steering poll for
+// the very boundary the message was queued for, and the leftover steering started
+// a run of its own. QueueWhileRunning does the queueing half of Prompt under the
+// run lock, so the UI loop can call it before that poll (D860).
+func TestQueueWhileRunningQueuesSteeringIntoAnActiveRun(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "test-key")
+	manager, dir := newTestSession(t)
+
+	release := make(chan struct{})
+	streaming := make(chan struct{}, 1)
+	var first sync.Once
+	requests := make(chan []ai.Message, 4)
+	StreamFn := func(model *ai.Model, context ai.TranscriptContext, options *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+		select {
+		case requests <- append([]ai.Message{}, context.Messages...):
+		default:
+		}
+		stream := ai.NewAssistantMessageEventStream()
+		go func() {
+			// Hold the first turn open so the session has an active run to queue
+			// into, the way a run does while auto-compaction is preparing it. Later
+			// turns (the steering and follow-up ones) pass straight through: a
+			// second send on this buffered channel would block the run they belong
+			// to and the test would wait for a prompt that never returns.
+			first.Do(func() {
+				streaming <- struct{}{}
+				<-release
+			})
+			stream.Push(ai.AssistantMessageEvent{Type: ai.EventDone, Reason: ai.StopStop, Message: &ai.AssistantMessage{
+				API: model.API, Provider: model.Provider, Model: model.ID, StopReason: ai.StopStop,
+				Content: ai.ContentList{ai.TextContent{Text: "ack"}},
+			}})
+		}()
+		return stream
+	}
+	session, err := NewAgentSession(&SessionConfig{
+		Cwd: dir, Sessions: manager, StreamFn: StreamFn, ConvertToLlm: ConvertToLlm,
+		Model: &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 100000},
+		Tools: []agent.AgentTool{testTool("read")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Dispose()
+
+	prompted := make(chan error, 1)
+	go func() { prompted <- session.Prompt(ctxpkg.Background(), "start", nil) }()
+	<-streaming
+
+	if !session.QueueWhileRunning("steer now", false) {
+		close(release)
+		t.Fatal("QueueWhileRunning reported no active run while one was streaming")
+	}
+	if got := session.GetSteeringMessages(); len(got) != 1 || got[0] != "steer now" {
+		close(release)
+		t.Fatalf("steering queue = %v, want the queued message", got)
+	}
+	if session.QueueWhileRunning("after", true) != true {
+		close(release)
+		t.Fatal("QueueWhileRunning refused a follow-up while the run was active")
+	}
+	close(release)
+	if err := <-prompted; err != nil {
+		t.Fatalf("prompt: %v", err)
+	}
+	select {
+	case messages := <-requests:
+		_ = messages
+	default:
+	}
+}
+
+// TestQueueWhileRunningReportsNoActiveRun pins the other half: an idle session
+// takes nothing, so its caller starts a run instead of dropping the message.
+func TestQueueWhileRunningReportsNoActiveRun(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "test-key")
+	manager, dir := newTestSession(t)
+	session, err := NewAgentSession(&SessionConfig{
+		Cwd: dir, Sessions: manager, StreamFn: stubStreamFn, ConvertToLlm: ConvertToLlm,
+		Model: &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 100000},
+		Tools: []agent.AgentTool{testTool("read")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Dispose()
+	if session.QueueWhileRunning("too early", false) {
+		t.Fatal("an idle session reported that a run took the message")
+	}
+	if got := session.GetSteeringMessages(); len(got) != 0 {
+		t.Fatalf("steering queue = %v, want it untouched", got)
+	}
 }

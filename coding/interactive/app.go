@@ -598,7 +598,9 @@ func NewApp(options AppOptions) *App {
 	app.events.Display = app.display
 	app.events.TerminalProgress = func(active bool) { terminal.SetProgress(active) }
 	app.events.FlushCompactionQueue = func(willRetry bool) {
-		queued := app.queue.TakeCompactionQueue()
+		// The loop decides whether a run takes the messages; only an idle session
+		// needs the send off the loop, because its prompt then starts a run (D860).
+		queued := app.queue.FlushCompactionQueueOnLoop(willRetry)
 		if len(queued) == 0 {
 			return
 		}

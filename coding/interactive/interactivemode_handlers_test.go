@@ -31,6 +31,9 @@ type handlerTestSession struct {
 
 func (s *handlerTestSession) Steer(ai.Message)    {}
 func (s *handlerTestSession) FollowUp(ai.Message) {}
+func (s *handlerTestSession) QueueWhileRunning(string, bool) bool {
+	return false
+}
 func (s *handlerTestSession) Abort(context.Context) {
 	s.abortCalls++
 	s.abortWaits++

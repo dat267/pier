@@ -317,7 +317,7 @@ func TestCompactionQueueFailureDoesNotDuplicateQueuedMessages(t *testing.T) {
 	controller.QueueCompactionMessage("first", "followUp")
 	controller.QueueCompactionMessage("second", "followUp")
 	session.promptErr = errors.New("boom")
-	controller.FlushCompactionQueue(context.Background(), false)
+	controller.SendCompactionQueue(context.Background(), controller.TakeCompactionQueue(), false)
 
 	_, followUp := controller.GetAllQueuedMessages()
 	occurrences := 0
