@@ -1548,7 +1548,7 @@ func BedrockAPIKeyAuth() *ApiKeyAuth {
 				if perr != nil {
 					return nil, perr
 				}
-				return &ApiKeyCredential{Key: key}, nil
+				return NewApiKeyCredential(key), nil
 			}
 			// Every AWS method, and an unknown one before it fails, sees the
 			// credential notice first, as upstream notifies before branching.

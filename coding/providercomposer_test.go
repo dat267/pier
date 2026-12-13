@@ -1,6 +1,7 @@
 package coding
 
 import (
+	ctxpkg "context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -802,5 +803,39 @@ func TestModelFromJSONKeepsImageOutputCost(t *testing.T) {
 	}
 	if plain.Cost.ImageOutput != nil {
 		t.Fatalf("imageOutput = %v, want nil", plain.Cost.ImageOutput)
+	}
+}
+
+// D545 in the composed api-key login: the reference's default login returns
+// `{ type: "api_key", key: await interaction.prompt(...) }`, so an empty entry
+// still persists `"key": ""` (models.ts composeApiKeyAuth).
+//
+// Reference: pi v1.10.0 (23b38e60d) models.ts.
+func TestComposedAPIKeyLoginKeepsAnEmptyKeyMember(t *testing.T) {
+	auth := composeAPIKeyAuth("p", nil, nil)
+	if auth == nil || auth.Login == nil {
+		t.Fatal("the composed api-key auth has no login")
+	}
+	credential, err := auth.Login(&ai.AuthInteraction{
+		Ctx:    ctxpkg.Background(),
+		Prompt: func(ai.AuthPrompt) (string, error) { return "", nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := ai.MarshalJSON(&ai.Credential{Type: ai.CredentialAPIKey, APIKey: credential})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &members); err != nil {
+		t.Fatal(err)
+	}
+	key, ok := members["key"]
+	if !ok {
+		t.Fatalf("stored credential dropped the key member: %s", encoded)
+	}
+	if string(key) != `""` {
+		t.Fatalf("key = %s, want an empty string", key)
 	}
 }

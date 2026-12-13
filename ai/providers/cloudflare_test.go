@@ -426,3 +426,36 @@ func TestCloudflareAuthResolvesACompleteCredentialDespiteAnAbort(t *testing.T) {
 		})
 	}
 }
+
+// D545 in the AI gateway login: the reference's login returns
+// `{type:"api_key", key, env}` from the prompted values, so an empty key still
+// persists `"key":""`. The Workers AI login marks the member present; the AI
+// gateway login built the credential without the flag, so a login that submitted
+// an empty key dropped it.
+//
+// Reference: pi v1.10.0 (23b38e60d) providers/cloudflare-auth.ts
+// cloudflareAIGatewayAuth login.
+func TestCloudflareAIGatewayLoginKeepsAnEmptyKeyMember(t *testing.T) {
+	credential, err := CloudflareAIGatewayAuth().Login(&ai.AuthInteraction{
+		Ctx:    context.Background(),
+		Prompt: func(ai.AuthPrompt) (string, error) { return "", nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := ai.MarshalJSON(&ai.Credential{Type: ai.CredentialAPIKey, APIKey: credential})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &members); err != nil {
+		t.Fatal(err)
+	}
+	key, ok := members["key"]
+	if !ok {
+		t.Fatalf("stored credential dropped the key member: %s", encoded)
+	}
+	if string(key) != `""` {
+		t.Fatalf("key = %s, want an empty string", key)
+	}
+}

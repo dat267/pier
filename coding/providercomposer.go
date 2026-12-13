@@ -623,7 +623,7 @@ func composeAPIKeyAuth(providerID string, base *ai.Provider, config *ModelsJSONP
 			if err != nil {
 				return nil, err
 			}
-			return &ai.ApiKeyCredential{Key: key}, nil
+			return ai.NewApiKeyCredential(key), nil
 		}
 	}
 

@@ -126,7 +126,9 @@ func CloudflareWorkersAIAuth() *ai.ApiKeyAuth {
 			if err != nil {
 				return nil, err
 			}
-			return &ai.ApiKeyCredential{Key: key, Env: ai.ProviderEnv{CloudflareAccountIDEnv: accountID}, KeyPresent: true}, nil
+			credential := ai.NewApiKeyCredential(key)
+			credential.Env = ai.ProviderEnv{CloudflareAccountIDEnv: accountID}
+			return credential, nil
 		},
 		Resolve: cloudflareResolver(CloudflareAuthWorkersAI),
 	}
@@ -150,9 +152,11 @@ func CloudflareAIGatewayAuth() *ai.ApiKeyAuth {
 			if err != nil {
 				return nil, err
 			}
-			return &ai.ApiKeyCredential{Key: key, Env: ai.ProviderEnv{
+			credential := ai.NewApiKeyCredential(key)
+			credential.Env = ai.ProviderEnv{
 				CloudflareAccountIDEnv: accountID, CloudflareGatewayIDEnv: gatewayID,
-			}}, nil
+			}
+			return credential, nil
 		},
 		Resolve: cloudflareResolver(CloudflareAuthAIGateway),
 	}

@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"slices"
@@ -670,5 +671,40 @@ func TestBedrockMessageStartRequiresAssistantRole(t *testing.T) {
 	var blocks []*bedrockBlock
 	if err := applyBedrockConverseEvent("messageStart", []byte(`{"role":"assistant"}`), &Model{}, output, stream, &blocks); err != nil {
 		t.Fatalf("assistant role: %v", err)
+	}
+}
+
+// D545 in the Bedrock bearer-token login: the reference returns
+// `{type:"api_key", key}` from the prompted token, so an empty token still
+// persists `"key":""`.
+//
+// Reference: pi v1.10.0 (23b38e60d) providers/amazon-bedrock.ts login.
+func TestBedrockBearerTokenLoginKeepsAnEmptyKeyMember(t *testing.T) {
+	credential, err := BedrockAPIKeyAuth().Login(&AuthInteraction{
+		Ctx: context.Background(),
+		Prompt: func(prompt AuthPrompt) (string, error) {
+			if prompt.Type == AuthPromptSelect {
+				return "bearer-token", nil
+			}
+			return "", nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := MarshalJSON(&Credential{Type: CredentialAPIKey, APIKey: credential})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(encoded, &members); err != nil {
+		t.Fatal(err)
+	}
+	key, ok := members["key"]
+	if !ok {
+		t.Fatalf("stored credential dropped the key member: %s", encoded)
+	}
+	if string(key) != `""` {
+		t.Fatalf("key = %s, want an empty string", key)
 	}
 }
