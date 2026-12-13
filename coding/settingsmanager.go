@@ -108,6 +108,12 @@ type SettingsCompactionOverride struct {
 	reserveTokensNull    bool
 	keepRecentTokensNull bool
 	entryNull            bool
+	// entryText, reserveTokensText and keepRecentTokensText hold the raw JSON of
+	// a member the field cannot store, so the getter can name it in the
+	// invalid-setting error and a save writes it back unchanged.
+	entryText            string
+	reserveTokensText    string
+	keepRecentTokensText string
 }
 
 // UnmarshalJSON keeps explicit null distinct from omission for validated token settings.
@@ -121,16 +127,15 @@ func (override *SettingsCompactionOverride) UnmarshalJSON(data []byte) error {
 		return errors.New("invalid compaction model override")
 	}
 	var parsed SettingsCompactionOverride
-	// A token count is a JSON number; 1e6 must not be dropped.
 	if raw, ok := fields["reserveTokens"]; ok {
 		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 			parsed.reserveTokensNull = true
 		} else if value, ok := decodeSettingsTokenCount(raw); ok {
 			parsed.ReserveTokens = &value
-		} else if isJSONNumber(raw) {
-			// Present but unusable, like an explicit null: the getter must report
-			// the invalid value rather than fall back to the default.
-			parsed.reserveTokensNull = true
+		} else {
+			// Present but unusable: the getter must report the value rather than
+			// fall back to the default (settings-manager.ts getCompactionTokenSetting).
+			parsed.reserveTokensText = string(bytes.TrimSpace(raw))
 		}
 	}
 	if raw, ok := fields["keepRecentTokens"]; ok {
@@ -138,8 +143,8 @@ func (override *SettingsCompactionOverride) UnmarshalJSON(data []byte) error {
 			parsed.keepRecentTokensNull = true
 		} else if value, ok := decodeSettingsTokenCount(raw); ok {
 			parsed.KeepRecentTokens = &value
-		} else if isJSONNumber(raw) {
-			parsed.keepRecentTokensNull = true
+		} else {
+			parsed.keepRecentTokensText = string(bytes.TrimSpace(raw))
 		}
 	}
 	*override = parsed
@@ -147,27 +152,34 @@ func (override *SettingsCompactionOverride) UnmarshalJSON(data []byte) error {
 }
 
 func (override SettingsCompactionOverride) MarshalJSON() ([]byte, error) {
+	if override.entryText != "" {
+		return []byte(override.entryText), nil
+	}
 	if override.entryNull {
 		return []byte("null"), nil
 	}
 	var builder strings.Builder
 	builder.WriteByte('{')
 	first := true
-	if override.reserveTokensNull || override.ReserveTokens != nil {
-		value := any(override.ReserveTokens)
-		if override.reserveTokensNull {
+	for _, field := range []struct {
+		name  string
+		text  string
+		value *int64
+		null  bool
+	}{
+		{"reserveTokens", override.reserveTokensText, override.ReserveTokens, override.reserveTokensNull},
+		{"keepRecentTokens", override.keepRecentTokensText, override.KeepRecentTokens, override.keepRecentTokensNull},
+	} {
+		value := any(field.value)
+		if field.null {
 			value = nil
 		}
-		if err := appendSettingsJSONField(&builder, &first, "reserveTokens", value, override.reserveTokensNull); err != nil {
-			return nil, err
+		if field.text != "" {
+			value = json.RawMessage(field.text)
+		} else if !field.null && field.value == nil {
+			continue
 		}
-	}
-	if override.keepRecentTokensNull || override.KeepRecentTokens != nil {
-		value := any(override.KeepRecentTokens)
-		if override.keepRecentTokensNull {
-			value = nil
-		}
-		if err := appendSettingsJSONField(&builder, &first, "keepRecentTokens", value, override.keepRecentTokensNull); err != nil {
+		if err := appendSettingsJSONField(&builder, &first, field.name, value, field.null); err != nil {
 			return nil, err
 		}
 	}
@@ -188,9 +200,10 @@ type SettingsCompaction struct {
 	// modelOverridesOrder is the member's file key order, so a save writes the
 	// keys as JSON.stringify would instead of Go's sorted map order (D717).
 	modelOverridesOrder []string
-	// reserveTokensText and keepRecentTokensText hold a numeric value the field
-	// cannot store (a fraction or an out-of-range number) so the getter can name
-	// it in the invalid-setting error, as the reference does.
+	// reserveTokensText and keepRecentTokensText hold the raw JSON of a value the
+	// field cannot store (a fraction, a string, an object) so the getter can name
+	// it in the invalid-setting error, as the reference does, and a save writes it
+	// back unchanged.
 	reserveTokensText    string
 	keepRecentTokensText string
 }
@@ -238,6 +251,18 @@ func jsonNumberText(raw []byte) (string, bool) {
 	return ai.JSNumberToString(number), true
 }
 
+// jsSettingsText renders a raw JSON member the way the reference interpolates
+// it into an invalid-setting error: String(value) is a string as itself, a
+// number through JSNumberToString, an array as its items joined by commas and an
+// object as "[object Object]".
+func jsSettingsText(raw string) string {
+	var value any
+	if err := json.Unmarshal([]byte(raw), &value); err != nil {
+		return raw
+	}
+	return ai.JSValueToString(value)
+}
+
 func (settings *SettingsCompaction) UnmarshalJSON(data []byte) error {
 	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
 		*settings = SettingsCompaction{}
@@ -268,8 +293,8 @@ func (settings *SettingsCompaction) UnmarshalJSON(data []byte) error {
 			parsed.reserveTokensNull = true
 		} else if value, ok := decodeSettingsTokenCount(raw); ok {
 			parsed.ReserveTokens = &value
-		} else if text, ok := jsonNumberText(raw); ok {
-			parsed.reserveTokensText = text
+		} else {
+			parsed.reserveTokensText = string(bytes.TrimSpace(raw))
 		}
 	}
 	if raw, ok := fields["keepRecentTokens"]; ok {
@@ -277,17 +302,26 @@ func (settings *SettingsCompaction) UnmarshalJSON(data []byte) error {
 			parsed.keepRecentTokensNull = true
 		} else if value, ok := decodeSettingsTokenCount(raw); ok {
 			parsed.KeepRecentTokens = &value
-		} else if text, ok := jsonNumberText(raw); ok {
-			parsed.keepRecentTokensText = text
+		} else {
+			parsed.keepRecentTokensText = string(bytes.TrimSpace(raw))
 		}
 	}
 	if raw, ok := fields["modelOverrides"]; ok {
 		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 			parsed.modelOverridesNull = true
 		} else {
-			var values map[string]SettingsCompactionOverride
-			if json.Unmarshal(raw, &values) == nil {
-				parsed.ModelOverrides = values
+			var entries map[string]json.RawMessage
+			if json.Unmarshal(raw, &entries) == nil {
+				// Decode entry by entry: an entry that is not an object must not
+				// discard its siblings, and the getter reports it.
+				parsed.ModelOverrides = make(map[string]SettingsCompactionOverride, len(entries))
+				for key, entryRaw := range entries {
+					var entry SettingsCompactionOverride
+					if json.Unmarshal(entryRaw, &entry) != nil {
+						entry = SettingsCompactionOverride{entryText: string(bytes.TrimSpace(entryRaw))}
+					}
+					parsed.ModelOverrides[key] = entry
+				}
 				// Record the file's order: JSON.stringify writes a plain object
 				// with array-index keys first, then its own order, and a save
 				// round-trips this member (D717).
@@ -2411,7 +2445,7 @@ func (m *SettingsManager) compactionTokenSetting(field string, model *ai.Model) 
 	if compaction != nil {
 		if field == "reserveTokens" {
 			if compaction.reserveTokensText != "" {
-				return 0, fmt.Errorf("Invalid compaction.%s setting: %s. Expected a non-negative safe integer.", field, compaction.reserveTokensText)
+				return 0, fmt.Errorf("Invalid compaction.%s setting: %s. Expected a non-negative safe integer.", field, jsSettingsText(compaction.reserveTokensText))
 			}
 			if compaction.reserveTokensNull {
 				return 0, fmt.Errorf("Invalid compaction.%s setting: null. Expected a non-negative safe integer.", field)
@@ -2419,7 +2453,7 @@ func (m *SettingsManager) compactionTokenSetting(field string, model *ai.Model) 
 			ordinary = compaction.ReserveTokens
 		} else {
 			if compaction.keepRecentTokensText != "" {
-				return 0, fmt.Errorf("Invalid compaction.%s setting: %s. Expected a non-negative safe integer.", field, compaction.keepRecentTokensText)
+				return 0, fmt.Errorf("Invalid compaction.%s setting: %s. Expected a non-negative safe integer.", field, jsSettingsText(compaction.keepRecentTokensText))
 			}
 			if compaction.keepRecentTokensNull {
 				return 0, fmt.Errorf("Invalid compaction.%s setting: null. Expected a non-negative safe integer.", field)
@@ -2435,15 +2469,24 @@ func (m *SettingsManager) compactionTokenSetting(field string, model *ai.Model) 
 	if model != nil && compaction != nil && compaction.ModelOverrides != nil {
 		modelKey := model.Provider + "/" + model.ID
 		if entry, ok := compaction.ModelOverrides[modelKey]; ok {
+			if entry.entryText != "" {
+				return 0, fmt.Errorf("Invalid compaction.modelOverrides[\"%s\"] setting: %s. Expected an object.", modelKey, jsSettingsText(entry.entryText))
+			}
 			if entry.entryNull {
 				return 0, fmt.Errorf("Invalid compaction.modelOverrides[\"%s\"] setting: null. Expected an object.", modelKey)
 			}
 			if field == "reserveTokens" {
+				if entry.reserveTokensText != "" {
+					return 0, fmt.Errorf("Invalid compaction.modelOverrides[\"%s\"].%s setting: %s. Expected a non-negative safe integer.", modelKey, field, jsSettingsText(entry.reserveTokensText))
+				}
 				if entry.reserveTokensNull {
 					return 0, fmt.Errorf("Invalid compaction.modelOverrides[\"%s\"].%s setting: null. Expected a non-negative safe integer.", modelKey, field)
 				}
 				override = entry.ReserveTokens
 			} else {
+				if entry.keepRecentTokensText != "" {
+					return 0, fmt.Errorf("Invalid compaction.modelOverrides[\"%s\"].%s setting: %s. Expected a non-negative safe integer.", modelKey, field, jsSettingsText(entry.keepRecentTokensText))
+				}
 				if entry.keepRecentTokensNull {
 					return 0, fmt.Errorf("Invalid compaction.modelOverrides[\"%s\"].%s setting: null. Expected a non-negative safe integer.", modelKey, field)
 				}

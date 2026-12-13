@@ -858,6 +858,10 @@ func TestCompactionTokenCountAcceptsJSONNumbers(t *testing.T) {
 		{"1e19", 0, "Invalid compaction.reserveTokens setting: 10000000000000000000. Expected a non-negative safe integer."},
 		{"9007199254740993", 0, "Invalid compaction.reserveTokens setting: 9007199254740992. Expected a non-negative safe integer."},
 		{"null", 0, "Invalid compaction.reserveTokens setting: null. Expected a non-negative safe integer."},
+		{"\"8192\"", 0, "Invalid compaction.reserveTokens setting: 8192. Expected a non-negative safe integer."},
+		{"true", 0, "Invalid compaction.reserveTokens setting: true. Expected a non-negative safe integer."},
+		{"[1,2]", 0, "Invalid compaction.reserveTokens setting: 1,2. Expected a non-negative safe integer."},
+		{"{}", 0, "Invalid compaction.reserveTokens setting: [object Object]. Expected a non-negative safe integer."},
 	} {
 		var settings Settings
 		decodeSettingsTolerantWithRejects([]byte(`{"compaction":{"reserveTokens":`+testCase.member+`}}`), &settings)
@@ -871,6 +875,54 @@ func TestCompactionTokenCountAcceptsJSONNumbers(t *testing.T) {
 		}
 		if err == nil || err.Error() != testCase.err {
 			t.Errorf("reserveTokens %s: err = %v, want %q", testCase.member, err, testCase.err)
+		}
+	}
+}
+
+// TestCompactionModelOverrideReportsItsInvalidValue covers the per-model form.
+// The reference's getCompactionTokenSetting throws for every member that is not
+// a safe integer, naming it with String(value) (settings-manager.ts v1.10.0
+// 23b38e60d). The port treated an unusable override number as null, so the error
+// named "null" instead of the value, and dropped a non-number member and a
+// non-object entry entirely, so those settings silently fell back to the
+// default instead of being reported.
+func TestCompactionModelOverrideReportsItsInvalidValue(t *testing.T) {
+	model := &ai.Model{Provider: "p", ID: "m"}
+	for _, testCase := range []struct {
+		compaction string
+		err        string
+		keepRecent bool
+	}{
+		{`{"reserveTokens":1000.9}`, `Invalid compaction.modelOverrides["p/m"].reserveTokens setting: 1000.9. Expected a non-negative safe integer.`, false},
+		{`{"keepRecentTokens":"5"}`, `Invalid compaction.modelOverrides["p/m"].keepRecentTokens setting: 5. Expected a non-negative safe integer.`, true},
+		{`{"reserveTokens":null}`, `Invalid compaction.modelOverrides["p/m"].reserveTokens setting: null. Expected a non-negative safe integer.`, false},
+	} {
+		var settings Settings
+		decodeSettingsTolerantWithRejects([]byte(`{"compaction":{"modelOverrides":{"p/m":`+testCase.compaction+`}}}`), &settings)
+		manager := NewInMemorySettingsManager(&settings, SettingsManagerCreateOptions{})
+		getter := manager.GetCompactionReserveTokens
+		if testCase.keepRecent {
+			getter = manager.GetCompactionKeepRecentTokens
+		}
+		_, err := getter(model)
+		if err == nil || err.Error() != testCase.err {
+			t.Errorf("compaction %s: err = %v, want %q", testCase.compaction, err, testCase.err)
+		}
+	}
+	for _, testCase := range []struct {
+		entry string
+		err   string
+	}{
+		{`5`, `Invalid compaction.modelOverrides["p/m"] setting: 5. Expected an object.`},
+		{`"x"`, `Invalid compaction.modelOverrides["p/m"] setting: x. Expected an object.`},
+		{`[]`, `Invalid compaction.modelOverrides["p/m"] setting: . Expected an object.`},
+	} {
+		var settings Settings
+		decodeSettingsTolerantWithRejects([]byte(`{"compaction":{"modelOverrides":{"p/m":`+testCase.entry+`}}}`), &settings)
+		manager := NewInMemorySettingsManager(&settings, SettingsManagerCreateOptions{})
+		_, err := manager.GetCompactionReserveTokens(model)
+		if err == nil || err.Error() != testCase.err {
+			t.Errorf("entry %s: err = %v, want %q", testCase.entry, err, testCase.err)
 		}
 	}
 }
