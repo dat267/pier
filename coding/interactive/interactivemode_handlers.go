@@ -857,8 +857,6 @@ func newSubmitWiring(app *App) *SubmitWiring {
 				// would leave a mid-run /compact inert until the turn finished
 				// on its own.
 				app.commands.ClearCompactionStatus()
-				// As with `!`, resolve the session on the loop: the worker must
-				// compact the session the command was submitted for.
 				// As with `!`, resolve the command session on the loop: the
 				// worker must compact the session the command was submitted
 				// for, and bindSessionManager rewrites the wiring on a switch.
