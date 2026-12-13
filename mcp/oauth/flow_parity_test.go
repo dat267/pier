@@ -128,6 +128,66 @@ func TestOAuthRegistrationRequestMatchesUpstream(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d flow.ts:215,259,181 fetch and open a `URL`, so every
+// request and the authorization URL carry the WHATWG serialization: the host is
+// lowercased and normalized and the scheme's default port dropped. The port built
+// them from `url.URL.String()`, so a document spelling such as
+// `HTTPS://AUTH.EXAMPLE:443` reached the wire, and the browser, unchanged.
+func TestOAuthFlowURLsUseTheWHATWGSerialization(t *testing.T) {
+	metadata := &AuthorizationServerMetadata{
+		TokenEndpoint:          "HTTPS://AUTH.EXAMPLE:443/token",
+		RegistrationEndpoint:   ptrTo("HTTPS://AUTH.EXAMPLE:443/register"),
+		AuthorizationEndpoint:  "HTTPS://AUTH.EXAMPLE:443/authorize",
+		ResponseTypesSupported: []string{"code"},
+	}
+	t.Run("token", func(t *testing.T) {
+		var requests []flowRequest
+		fetch := capturingFetch(t, &requests, `{"access_token":"at","token_type":"Bearer"}`)
+		if _, err := ExchangeAuthorizationCode(context.Background(), "https://auth.example", ExchangeOptions{
+			TokenRequestOptions: TokenRequestOptions{
+				Metadata:          metadata,
+				ClientInformation: &OAuthClientInformationFull{OAuthClientInformation: OAuthClientInformation{ClientID: "cid"}},
+				Fetch:             fetch,
+			},
+			Code: "c", CodeVerifier: "v", RedirectURL: "http://127.0.0.1/cb",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if len(requests) != 1 || requests[0].URL != "https://auth.example/token" {
+			t.Fatalf("token request URL = %v, want https://auth.example/token", requests)
+		}
+	})
+	t.Run("registration", func(t *testing.T) {
+		var requests []flowRequest
+		fetch := capturingFetch(t, &requests, `{"client_id":"cid"}`)
+		if _, err := RegisterClient(context.Background(), "https://auth.example", RegisterClientOptions{
+			Metadata:       metadata,
+			ClientMetadata: OAuthClientMetadata{RedirectURIs: []string{"http://127.0.0.1/cb"}},
+			Fetch:          fetch,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if len(requests) != 1 || requests[0].URL != "https://auth.example/register" {
+			t.Fatalf("registration request URL = %v, want https://auth.example/register", requests)
+		}
+	})
+	t.Run("authorization", func(t *testing.T) {
+		draft, err := StartAuthorization("https://auth.example", StartAuthorizationOptions{
+			Metadata:          metadata,
+			ClientInformation: &OAuthClientInformation{ClientID: "cid"},
+			RedirectURL:       "http://127.0.0.1/cb",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(draft.AuthorizationURL, "https://auth.example/authorize?") {
+			t.Errorf("authorization URL = %q, want the https://auth.example/authorize prefix", draft.AuthorizationURL)
+		}
+	})
+}
+
+func ptrTo(value string) *string { return &value }
+
 var challengePattern = regexp.MustCompile(`code_challenge=[^&]+`)
 
 // TestOAuthAuthorizationURLMatchesUpstream pins the authorization query's

@@ -109,6 +109,18 @@ func whatwgSerialize(value *url.URL) string {
 	return serialized.String()
 }
 
+// whatwgSerializeString serializes a URL string the way `new URL(value).href`
+// does, so a request built from a configured spelling goes out the way the
+// reference's `fetch(url)` sends it. An unparseable string is returned unchanged,
+// leaving the caller's own error path in charge.
+func whatwgSerializeString(value string) string {
+	parsed, err := parseWHATWGURL(value)
+	if err != nil {
+		return value
+	}
+	return whatwgSerialize(parsed)
+}
+
 // isDefaultPort reports whether url's port is the given one, comparing the
 // NUMBER rather than the spelling. WHATWG parses the port's digits, so
 // `:0443` is port 443 and `new URL` drops it; Go keeps the text, so a string

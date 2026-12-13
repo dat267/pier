@@ -394,7 +394,10 @@ func StartAuthorization(authorizationServerURL string, options StartAuthorizatio
 		query.Set("resource", *options.Resource)
 	}
 	parsed.RawQuery = query.Encode()
-	return &AuthorizationDraft{AuthorizationURL: parsed.String(), CodeVerifier: verifier}, nil
+	// The caller opens the result with the platform URL handler, and flow.ts
+	// holds a `URL` object, so the string is its WHATWG serialization: the host
+	// lowercased and normalized and the scheme's default port dropped.
+	return &AuthorizationDraft{AuthorizationURL: whatwgSerialize(parsed), CodeVerifier: verifier}, nil
 }
 
 // StartAuthorizationOptions are the startAuthorization inputs.
@@ -448,7 +451,7 @@ func tokenRequest(ctx context.Context, authorizationServerURL string, options To
 		params.Set("resource", *options.Resource)
 	}
 	if options.AddClientAuthentication != nil {
-		if err := options.AddClientAuthentication(headers, params, tokenURL.String(), options.Metadata); err != nil {
+		if err := options.AddClientAuthentication(headers, params, whatwgSerialize(tokenURL), options.Metadata); err != nil {
 			return nil, err
 		}
 	} else {
@@ -460,7 +463,7 @@ func tokenRequest(ctx context.Context, authorizationServerURL string, options To
 			return nil, err
 		}
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL.String(), strings.NewReader(params.Encode()))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, whatwgSerialize(tokenURL), strings.NewReader(params.Encode()))
 	if err != nil {
 		return nil, err
 	}
@@ -570,7 +573,7 @@ func RegisterClient(ctx context.Context, authorizationServerURL string, options 
 	if err != nil {
 		return nil, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(string(enc)))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, whatwgSerializeString(endpoint), strings.NewReader(string(enc)))
 	if err != nil {
 		return nil, err
 	}
