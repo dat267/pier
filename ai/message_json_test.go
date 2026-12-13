@@ -558,3 +558,49 @@ func TestContentListMarshalsANilSlotAsNull(t *testing.T) {
 		t.Fatalf("round trip changed the bytes:\n got %s\nwant %s", again, whole)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) core/session-manager.ts:439-452 and
+// test/suite/lax-message-content.test.ts. Session files are parsed without
+// validation, so a hand-edited or older file can carry a null or missing
+// content member; every message role normalizes it to an empty array, not to
+// nil, because the value reaches rendering and compaction before any encoder
+// rewrites it.
+func TestUnmarshalMessageNormalizesNullContentForEveryRole(t *testing.T) {
+	assistant := `{"role":"assistant","content":null,"api":"openai-completions","provider":"openai",` +
+		`"model":"m","usage":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,` +
+		`"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0}},"stopReason":"stop","timestamp":1}`
+	toolResult := `{"role":"toolResult","toolCallId":"call_1","toolName":"web_search","isError":false,"timestamp":1}`
+
+	for _, tc := range []struct {
+		name string
+		raw  string
+	}{
+		{"assistant null content", assistant},
+		{"assistant missing content", strings.Replace(assistant, `"content":null,`, "", 1)},
+		{"toolResult missing content", toolResult},
+		{"toolResult null content", strings.Replace(toolResult, `"toolName":"web_search",`, `"toolName":"web_search","content":null,`, 1)},
+	} {
+		message, err := UnmarshalMessage(json.RawMessage(tc.raw))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		var (
+			count   int
+			nilList bool
+		)
+		switch typed := message.(type) {
+		case *AssistantMessage:
+			count, nilList = len(typed.Content), typed.Content == nil
+		case *ToolResultMessage:
+			count, nilList = len(typed.Content), typed.Content == nil
+		default:
+			t.Fatalf("%s: unexpected type %T", tc.name, message)
+		}
+		if nilList {
+			t.Errorf("%s: content is nil, want an empty array", tc.name)
+		}
+		if count != 0 {
+			t.Errorf("%s: content has %d blocks, want empty", tc.name, count)
+		}
+	}
+}

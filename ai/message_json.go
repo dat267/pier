@@ -419,7 +419,8 @@ func (p *jsonContentPresent) UnmarshalJSON(data []byte) error {
 }
 
 // UnmarshalMessage decodes one message by its role discriminator. Missing/null
-// content is normalized as in sessionEntryToContextMessages/transformMessages.
+// content is normalized for every role as in sessionEntryToContextMessages: a
+// system message gets empty text, the others an empty block list.
 func UnmarshalMessage(data json.RawMessage) (Message, error) {
 	var probe struct {
 		Role    Role               `json:"role"`
@@ -452,11 +453,17 @@ func UnmarshalMessage(data json.RawMessage) (Message, error) {
 		if err := json.Unmarshal(data, &m); err != nil {
 			return nil, err
 		}
+		if !probe.Content {
+			m.Content = ContentList{}
+		}
 		return &m, nil
 	case RoleToolResult:
 		var m ToolResultMessage
 		if err := json.Unmarshal(data, &m); err != nil {
 			return nil, err
+		}
+		if !probe.Content {
+			m.Content = UserContentList{}
 		}
 		return &m, nil
 	default:
