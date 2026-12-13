@@ -830,3 +830,31 @@ func TestStreamableHTTPStopsTheResponseStreamOnCancel(t *testing.T) {
 	case <-time.After(250 * time.Millisecond):
 	}
 }
+
+// pi v1.10.0 23b38e60d transports/streamable-http.ts stores `new URL(options.url)`
+// and fetches that URL, so every request carries the WHATWG serialization: the
+// host lowercased and normalized and the scheme's default port dropped. The port
+// built requests from `url.Parse(options.URL).String()`, keeping the configured
+// spelling in the Host header.
+func TestStreamableHTTPRequestsTheWHATWGSerialization(t *testing.T) {
+	var requested []string
+	fetch := func(_ context.Context, request *http.Request) (*http.Response, error) {
+		requested = append(requested, request.URL.String())
+		return &http.Response{StatusCode: http.StatusAccepted, Body: io.NopCloser(strings.NewReader(""))}, nil
+	}
+	transport := NewStreamableHttpTransport(StreamableHttpTransportOptions{
+		URL:   "HTTPS://MCP.EXAMPLE:443/mcp",
+		Fetch: fetch,
+	})
+	if err := transport.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = transport.Close(context.Background()) }()
+	notification := &protocol.JsonRpcNotification{JSONRPC: protocol.JSONRPCVersion, Method: "notifications/initialized"}
+	if err := transport.Send(context.Background(), notification); err != nil {
+		t.Fatal(err)
+	}
+	if len(requested) != 1 || requested[0] != "https://mcp.example/mcp" {
+		t.Fatalf("requested URLs = %v, want [https://mcp.example/mcp]", requested)
+	}
+}

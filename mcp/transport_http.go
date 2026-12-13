@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dat267/pier/internal/jsnum"
+	"github.com/dat267/pier/internal/whatwgurl"
 
 	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/internal/boundedio"
@@ -295,7 +296,9 @@ type StreamableHttpTransport struct {
 	transportEvents
 	options   StreamableHttpTransportOptions
 	parsedURL *url.URL
-	client    *http.Client
+	// requestURL is the WHATWG serialization requests are built from.
+	requestURL string
+	client     *http.Client
 
 	mu      sync.Mutex
 	stopCtx context.Context
@@ -317,13 +320,22 @@ type StreamableHttpTransport struct {
 func NewStreamableHttpTransport(options StreamableHttpTransportOptions) *StreamableHttpTransport {
 	parsed, err := url.Parse(options.URL)
 	stopCtx, stop := context.WithCancel(context.Background())
+	requestURL := ""
+	if err == nil {
+		// streamable-http.ts holds `new URL(options.url)` and fetches it, so every
+		// request carries the WHATWG serialization: the host lowercased and the
+		// scheme's default port dropped. Keeping Go's parse result sent the
+		// configured spelling in the Host header.
+		requestURL = whatwgurl.Serialize(parsed)
+	}
 	t := &StreamableHttpTransport{
-		options:   options,
-		parsedURL: parsed,
-		urlErr:    err,
-		client:    &http.Client{CheckRedirect: checkHttpRedirect},
-		stopCtx:   stopCtx,
-		stop:      stop,
+		options:    options,
+		parsedURL:  parsed,
+		requestURL: requestURL,
+		urlErr:     err,
+		client:     &http.Client{CheckRedirect: checkHttpRedirect},
+		stopCtx:    stopCtx,
+		stop:       stop,
 	}
 	return t
 }
@@ -518,7 +530,7 @@ func (t *StreamableHttpTransport) Close(ctx context.Context) error {
 		// Reuse the token of the last request: asking the auth provider here may refresh over
 		// the network before the session DELETE, delaying a close for no benefit (#10565).
 		headers, _ := t.lastRequestHeaders()
-		request, buildErr := http.NewRequestWithContext(deleteCtx, http.MethodDelete, t.parsedURL.String(), nil)
+		request, buildErr := http.NewRequestWithContext(deleteCtx, http.MethodDelete, t.requestURL, nil)
 		if buildErr == nil {
 			for key, value := range headers {
 				request.Header.Set(key, value)
@@ -555,7 +567,7 @@ func (t *StreamableHttpTransport) authorizedFetch(ctx context.Context, method st
 		if body != nil {
 			reader = bytes.NewReader(body)
 		}
-		request, err := http.NewRequestWithContext(ctx, method, t.parsedURL.String(), reader)
+		request, err := http.NewRequestWithContext(ctx, method, t.requestURL, reader)
 		if err != nil {
 			return nil, err
 		}
@@ -573,7 +585,7 @@ func (t *StreamableHttpTransport) authorizedFetch(ctx context.Context, method st
 		if attempt > 0 || t.options.AuthProvider == nil || !needsAuthorization(response) {
 			return response, nil
 		}
-		info := UnauthorizedInfo{Response: response, ServerURL: t.parsedURL.String(), Fetch: t.doFetch, Token: token}
+		info := UnauthorizedInfo{Response: response, ServerURL: t.requestURL, Fetch: t.doFetch, Token: token}
 		err = func() error {
 			defer discardBody(response)
 			return t.options.AuthProvider.OnUnauthorized(t.stopCtx, info)
