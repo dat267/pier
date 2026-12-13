@@ -448,20 +448,20 @@ func (t *StdioTransport) Close(ctx context.Context) error {
 	select {
 	case <-t.exitCh:
 	case <-killTimer.C:
-		killProcessTree(pid, syscall.SIGKILL)
+		t.killTree(pid, syscall.SIGKILL)
 		<-t.exitCh
 	case <-graceTimer.C:
-		killProcessTree(pid, syscall.SIGTERM)
+		t.killTree(pid, syscall.SIGTERM)
 		select {
 		case <-t.exitCh:
 		case <-killTimer.C:
-			killProcessTree(pid, syscall.SIGKILL)
+			t.killTree(pid, syscall.SIGKILL)
 			<-t.exitCh
 		}
 	}
 	// Children of the server that ignored stdin closing would otherwise
 	// outlive it.
-	killProcessTree(pid, syscall.SIGTERM)
+	t.killTree(pid, syscall.SIGTERM)
 	unregisterLiveProcessGroup(pid)
 	t.mu.Lock()
 	t.child = nil
@@ -510,6 +510,35 @@ func (t *StdioTransport) closeStdin() error {
 // killProcessTree); the group kill keeps wrappers like npx or uvx from
 // leaving the server behind, and the direct kill is the fallback for a
 // process that was never made a group leader.
+// killTree is killProcessTree for this transport: on Windows a server that
+// already exited may have left its pid to another process, and taskkill /T
+// would kill that process's tree, so the kill is skipped there (upstream
+// killProcessTree's `exitCode !== null` check, pi v1.10.0 06034b155). POSIX
+// still signals the group, which can outlive its leader.
+func (t *StdioTransport) killTree(pid int, sig syscall.Signal) {
+	if !shouldKillTreeAfterExit(processGroupsSupported, t.exited()) {
+		return
+	}
+	killProcessTree(pid, sig)
+}
+
+// shouldKillTreeAfterExit reports whether a kill may still target pid: always
+// on POSIX, and on Windows only while the server has not exited. It is split
+// out so the Windows half is pinned by a test on any platform.
+func shouldKillTreeAfterExit(processGroups bool, serverExited bool) bool {
+	return processGroups || !serverExited
+}
+
+// exited reports whether the server process has exited.
+func (t *StdioTransport) exited() bool {
+	select {
+	case <-t.exitCh:
+		return true
+	default:
+		return false
+	}
+}
+
 func killProcessTree(pid int, sig syscall.Signal) {
 	if pid <= 0 {
 		return

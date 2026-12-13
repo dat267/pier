@@ -1017,3 +1017,29 @@ func TestStubbornFixtureMatchesReferenceBytes(t *testing.T) {
 		})
 	}
 }
+
+// pi v1.10.0 06034b155 (packages/mcp/src/transports/stdio.ts killProcessTree):
+// Windows may have given an exited server's pid to another process, so a kill
+// through it is skipped once the server exited; POSIX signals the group, which
+// outlives its leader.
+func TestKillTreeSkipsAReapedWindowsServer(t *testing.T) {
+	cases := []struct {
+		name          string
+		processGroups bool
+		exited        bool
+		want          bool
+	}{
+		{name: "posix-live", processGroups: true, exited: false, want: true},
+		{name: "posix-exited", processGroups: true, exited: true, want: true},
+		{name: "windows-live", processGroups: false, exited: false, want: true},
+		{name: "windows-exited", processGroups: false, exited: true, want: false},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			if got := shouldKillTreeAfterExit(testCase.processGroups, testCase.exited); got != testCase.want {
+				t.Fatalf("shouldKillTreeAfterExit(%v, %v) = %v, want %v",
+					testCase.processGroups, testCase.exited, got, testCase.want)
+			}
+		})
+	}
+}
