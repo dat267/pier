@@ -1028,11 +1028,10 @@ func (m *SessionManager) AppendContextEdit(targetID string, replacement json.Raw
 	role := ""
 	editable := target.Type == "custom_message"
 	if target.Type == "message" {
-		var probe struct {
-			Role string `json:"role"`
-		}
-		_ = json.Unmarshal(target.Message, &probe)
-		role = probe.Role
+		// A lazily loaded shell keeps no message bytes, so the role comes from
+		// the scanned shell (D488); without that, a resumed large session could
+		// not edit any message.
+		role = entryRole(target, m.payloads)
 		editable = role == ai.RoleUser || role == ai.RoleAssistant || role == ai.RoleToolResult
 	}
 	if !editable {

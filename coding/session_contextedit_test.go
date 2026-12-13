@@ -2,6 +2,8 @@ package coding
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -263,5 +265,36 @@ func TestContextEditPreservesCustomMessageMemberOrder(t *testing.T) {
 	want := `{"role":"custom","customType":"note","content":"after","display":true,"details":{"z":1,"a":2},"timestamp":1}`
 	if err != nil || string(got) != want {
 		t.Fatalf("message=%s err=%v want=%s", got, err, want)
+	}
+}
+
+// pi v1.10.0 23b38e60d (core/session-manager.ts appendContextEdit): a message
+// loaded lazily from a session file still accepts a context edit; its role
+// comes from the index shell's scanned role, not from the payload the shell
+// does not keep (D488).
+func TestAppendContextEditOnALazilyLoadedMessage(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "2026-01-01T00-00-00-000Z_s1.jsonl")
+	lines := []string{
+		`{"type":"session","version":3,"id":"s1","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/tmp"}`,
+		`{"type":"message","id":"m1","parentId":null,"timestamp":"2026-01-01T00:00:01.000Z","message":{"role":"user","content":"hi"}}`,
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager, err := OpenSession(path, dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+	manager.mu.Lock()
+	canonical := manager.byID["m1"]
+	lazy := canonical != nil && canonical.lazy
+	manager.mu.Unlock()
+	if !lazy {
+		t.Fatalf("canonical entry = %+v, want a lazily loaded shell", canonical)
+	}
+	if _, err := manager.AppendContextEdit("m1", json.RawMessage("null")); err != nil {
+		t.Fatalf("context edit on a lazily loaded message: %v", err)
 	}
 }

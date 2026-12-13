@@ -185,6 +185,21 @@ func decodeEntryRole(entry *SessionEntry) string {
 	return header.Role
 }
 
+// entryRole returns a message entry's JSON role: from the scanned index shell
+// when the loader recorded it, else from the retained bytes, hydrating a lazy
+// entry whose role the scanner could not take at face value.
+func entryRole(entry *SessionEntry, payloads *payloadReader) string {
+	if entry.roleKnown {
+		return entry.role
+	}
+	if len(entry.Message) == 0 && entry.lazy && payloads != nil {
+		if hydrated, err := payloads.hydrateCopy(entry); err == nil {
+			entry = &hydrated
+		}
+	}
+	return decodeEntryRole(entry)
+}
+
 // EntryMessages returns an entry's original messages, before context edits.
 // Like pi's sessionEntryToContextMessages, replay keeps the persisted message
 // identity. Borrowed messages are read-only, as with Projection. Only canonical
