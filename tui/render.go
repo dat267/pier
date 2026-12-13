@@ -918,17 +918,22 @@ var focusedFakeCursorPattern = regexp.MustCompile(`(?s)(\x1b_pi:c\x07)\x1b_pi:fc
 func (t *Renderer) resolveFakeCursors(lines []string) []string {
 	resolved := make([]string, len(lines))
 	for i, line := range lines {
-		if !strings.Contains(line, FakeCursorStart) {
-			resolved[i] = line
-			continue
-		}
-		if t.ShowHardwareCursor {
-			line = focusedFakeCursorPattern.ReplaceAllString(line, "$1$2")
-		}
-		line = strings.ReplaceAll(line, FakeCursorStart, "\x1b[7m")
-		resolved[i] = strings.ReplaceAll(line, FakeCursorEnd, "\x1b[27m")
+		resolved[i] = t.resolveFakeCursor(line)
 	}
 	return resolved
+}
+
+// resolveFakeCursor resolves the fake cursor markers of one line; see
+// resolveFakeCursors (pi v1.10.0 c4c99adbc tui.ts).
+func (t *Renderer) resolveFakeCursor(line string) string {
+	if !strings.Contains(line, FakeCursorStart) {
+		return line
+	}
+	if t.ShowHardwareCursor {
+		line = focusedFakeCursorPattern.ReplaceAllString(line, "$1$2")
+	}
+	line = strings.ReplaceAll(line, FakeCursorStart, "\x1b[7m")
+	return strings.ReplaceAll(line, FakeCursorEnd, "\x1b[27m")
 }
 
 // CompositeOverlays composites all overlays into content lines (sorted by
@@ -1044,14 +1049,24 @@ func sortOverlaysByFocusOrder(entries []*overlayEntry) {
 // on a line whose marker was already consumed.
 func (t *Renderer) ApplyLineResets(lines []string) []string {
 	for i, line := range lines {
+		// Pier suppresses clipboard and title controls on every line, image
+		// lines included (see the OSC 52/title D-rows).
 		line = stripUnsafeOSC(line)
-		if !IsImageLine(line) {
-			lines[i] = NormalizeTerminalOutput(strings.ReplaceAll(line, CursorMarker, "")) + segmentReset
-		} else {
+		if IsImageLine(line) {
 			lines[i] = line
+			continue
 		}
+		lines[i] = t.prepareTextLine(line) + segmentReset
 	}
 	return lines
+}
+
+// prepareTextLine makes a text line ready for the terminal except for the
+// trailing segmentReset: it drops stale cursor markers and normalizes tabs and
+// control bytes. A line with nothing to change comes back unchanged
+// (pi v1.10.0 c4c99adbc tui.ts prepareTextLine).
+func (t *Renderer) prepareTextLine(line string) string {
+	return NormalizeTerminalOutput(strings.ReplaceAll(line, CursorMarker, ""))
 }
 
 // stripUnsafeOSC removes clipboard and title OSC operations while preserving

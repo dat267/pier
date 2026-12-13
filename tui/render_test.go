@@ -839,3 +839,50 @@ func TestCompositeOverlaysHidesImagesUnderneath(t *testing.T) {
 		t.Fatalf("row 0 = %q, want the image restored", restored[0])
 	}
 }
+
+// pi v1.10.0 c4c99adbc (packages/tui/src/tui.ts resolveFakeCursor and
+// prepareTextLine): one line's fake-cursor resolution and text preparation are
+// available on their own, and applyLineResets is the preparation plus the
+// trailing segment reset.
+func TestPrepareTextLineAndResolveFakeCursor(t *testing.T) {
+	renderer := NewRenderer(&fakeTerminal{width: 20, height: 6})
+	line := "before" + CursorMarker + "text" + FakeCursorStart + "focused" + FakeCursorEnd
+
+	prepared := renderer.prepareTextLine(line)
+	if strings.Contains(prepared, CursorMarker) {
+		t.Fatalf("prepareTextLine kept the cursor marker: %q", prepared)
+	}
+	// The fake-cursor markers are resolveFakeCursor's input, not text.
+	if !strings.Contains(prepared, FakeCursorStart) || !strings.Contains(prepared, "focused") {
+		t.Fatalf("prepareTextLine dropped content: %q", prepared)
+	}
+	if plain := "unchanged"; renderer.prepareTextLine(plain) != plain {
+		t.Fatalf("prepareTextLine changed a plain line: %q", renderer.prepareTextLine(plain))
+	}
+
+	// The bulk path is the per-line path.
+	resolved := renderer.resolveFakeCursors([]string{line})[0]
+	if want := renderer.resolveFakeCursor(line); resolved != want {
+		t.Fatalf("bulk = %q, want %q", resolved, want)
+	}
+	if !strings.Contains(resolved, "\x1b[7mfocused\x1b[27m") {
+		t.Fatalf("resolution = %q", resolved)
+	}
+
+	// With the hardware cursor on, the focused pattern drops the inner markers.
+	focusedLine := CursorMarker + FakeCursorStart + "focused" + FakeCursorEnd
+	renderer.ShowHardwareCursor = true
+	focused := renderer.resolveFakeCursor(focusedLine)
+	if strings.Contains(focused, FakeCursorStart) || !strings.Contains(focused, "focused") {
+		t.Fatalf("focused resolution = %q", focused)
+	}
+
+	// applyLineResets is the preparation plus the reset, for text lines only.
+	resets := renderer.ApplyLineResets([]string{line, "\x1b_Gimage"})
+	if resets[0] != renderer.prepareTextLine(line)+segmentReset {
+		t.Fatalf("applyLineResets = %q", resets[0])
+	}
+	if resets[1] != "\x1b_Gimage" {
+		t.Fatalf("image line = %q", resets[1])
+	}
+}
