@@ -177,3 +177,49 @@ func TestRadiusCallbackServerAcceptsOnlyGet(t *testing.T) {
 		t.Fatalf("exchanges = %d, want 1", exchanges)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) auth/oauth/callback-server.ts builds the
+// denial page as `oauthErrorHtml(`${providerName} authorization failed.`,
+// description)` — the sentence names the provider and the provider's
+// error_description goes to the details block. The Radius handler passed the
+// description as the message and dropped the sentence.
+func TestRadiusCallbackServerDenialPageNamesTheProvider(t *testing.T) {
+	useFreeOAuthCallbackPort(t)
+	server := StartRadiusCallbackServer(context.Background(), "state", nil)
+	defer server.Close()
+	if server.unavailable {
+		t.Skip("the callback port could not be bound")
+	}
+	response, err := http.Get(radiusRedirectURI() + "?error=access_denied&error_description=User%20refused&state=state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", response.StatusCode)
+	}
+	page := string(body)
+	if !strings.Contains(page, "Radius authorization failed.") {
+		t.Fatalf("page dropped the provider sentence: %q", page)
+	}
+	if !strings.Contains(page, "User refused") {
+		t.Fatalf("page dropped the description: %q", page)
+	}
+	if strings.Contains(page, "<p>User refused</p>") {
+		t.Fatalf("description rendered as the message instead of the details: %q", page)
+	}
+	// The shared handler words the state page "State mismatch." as well.
+	mismatch, err := http.Get(radiusRedirectURI() + "?code=the-code&state=other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mismatchBody, _ := io.ReadAll(mismatch.Body)
+	_ = mismatch.Body.Close()
+	if mismatch.StatusCode != http.StatusBadRequest || !strings.Contains(string(mismatchBody), "State mismatch.") {
+		t.Fatalf("state page = %d %q", mismatch.StatusCode, mismatchBody)
+	}
+	if strings.Contains(string(mismatchBody), "OAuth state mismatch.") {
+		t.Fatalf("state page kept the port's own wording: %q", mismatchBody)
+	}
+}

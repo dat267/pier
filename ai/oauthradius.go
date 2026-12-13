@@ -261,7 +261,7 @@ func StartRadiusCallbackServer(ctx context.Context, expectedState string, comple
 			return
 		}
 		if query.Get("state") != expectedState {
-			sendPage(http.StatusBadRequest, OAuthErrorHTML("OAuth state mismatch.", ""))
+			sendPage(http.StatusBadRequest, OAuthErrorHTML("State mismatch.", ""))
 			return
 		}
 		// A repeated or concurrent callback must not run the code exchange
@@ -272,7 +272,9 @@ func StartRadiusCallbackServer(ctx context.Context, expectedState string, comple
 		}
 		if oauthError := query.Get("error"); oauthError != "" {
 			description := cmp.Or(query.Get("error_description"), oauthError)
-			sendPage(http.StatusBadRequest, OAuthErrorHTML(description, ""))
+			// The shared handler's denial page names the provider and puts the
+			// description in the details block (callback-server.ts).
+			sendPage(http.StatusBadRequest, OAuthErrorHTML("Radius authorization failed.", description))
 			callback.finish("")
 			return
 		}
