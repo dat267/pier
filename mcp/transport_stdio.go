@@ -244,6 +244,13 @@ func (t *StdioTransport) pumpStdout(pipe io.ReadCloser) {
 // drops the process group from the live set, and finalizes the close path.
 func (t *StdioTransport) watchExit(cmd *exec.Cmd, pid int) {
 	_ = cmd.Wait()
+	// Windows may reuse an exited server's pid, and taskkill /T reaches nothing
+	// through it, so the live set drops it at exit there. On POSIX the group
+	// outlives its leader and stays registered until its pipes close (upstream
+	// v1.10.0 06034b155).
+	if !processGroupsSupported {
+		unregisterLiveProcessGroup(pid)
+	}
 	// Publish process exit before waiting for readers, since a reader callback
 	// may synchronously call Close. The close event itself follows pipe EOF.
 	close(t.exitCh)
@@ -513,10 +520,11 @@ func killProcessTree(pid int, sig syscall.Signal) {
 	_ = killProcess(pid, sig)
 }
 
-// Live process groups, killed if the host exits without closing them
-// (upstream liveProcessGroups + installExitHook). Upstream runs the hook on
-// process exit; a Go library cannot hook os.Exit, so the hook watches the
-// terminating signals, kills the groups, and re-raises (D182).
+// Live servers, killed if the host exits without closing them (upstream
+// liveServers + installExitHook): process groups on POSIX, pids on Windows.
+// Upstream runs the hook on process exit; a Go library cannot hook os.Exit, so
+// the hook watches the terminating signals, kills the servers, and re-raises
+// (D182).
 var (
 	liveProcessGroupsMu sync.Mutex
 	liveProcessGroups   = map[int]bool{}
@@ -559,10 +567,12 @@ func installExitHook() {
 
 func killLiveProcessGroups() {
 	liveProcessGroupsMu.Lock()
-	defer liveProcessGroupsMu.Unlock()
+	pids := make([]int, 0, len(liveProcessGroups))
 	for pid := range liveProcessGroups {
-		_ = killProcessGroup(pid, syscall.SIGTERM)
+		pids = append(pids, pid)
 	}
+	liveProcessGroupsMu.Unlock()
+	killServersAtExit(pids)
 }
 
 // decodeUTF8 matches Buffer.toString("utf8"), preserving a BOM and replacing

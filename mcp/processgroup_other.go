@@ -39,3 +39,11 @@ func killProcess(pid int, sig syscall.Signal) error {
 func raiseSelf(sig syscall.Signal) error {
 	return syscall.Kill(os.Getpid(), sig)
 }
+
+// killServersAtExit signals the live servers' process groups when the host
+// exits without closing them (upstream killLiveServers, POSIX half).
+func killServersAtExit(pids []int) {
+	for _, pid := range pids {
+		_ = killProcessGroup(pid, syscall.SIGTERM)
+	}
+}
