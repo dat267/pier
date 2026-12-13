@@ -49,7 +49,7 @@ func ResolveGoogleThinkingLevel(model *Model, level ThinkingLevel) (ResolvedGoog
 }
 
 var (
-	googleThinkingLevelPattern = regexp.MustCompile(`gemini-(?:3(?:\.\d+)?-(?:pro|flash)|(?:[4-9]|[1-9]\d))`)
+	googleThinkingLevelPattern = regexp.MustCompile(`gemini-3(?:\.\d+)?-(?:pro|flash)`)
 	gemmaThinkingPattern       = regexp.MustCompile(`gemma-?4`)
 	geminiMajorVersionPattern  = regexp.MustCompile(`gemini(?:-live)?-(\d+)`)
 )
@@ -60,10 +60,17 @@ func UsesGoogleThinkingLevel(model *Model) bool {
 	// JavaScript's toLowerCase, so a U+0130 in a model id does not fold onto the
 	// ASCII patterns below (D750).
 	id := JSLower(model.ID)
-	return googleThinkingLevelPattern.MatchString(id) ||
+	if googleThinkingLevelPattern.MatchString(id) ||
 		id == "gemini-flash-latest" ||
 		id == "gemini-flash-lite-latest" ||
-		gemmaThinkingPattern.MatchString(id)
+		gemmaThinkingPattern.MatchString(id) {
+		return true
+	}
+	// Gemini 4 and later, through getGeminiMajorVersion so the `-live-` segment
+	// and a host prefix are read the way the reference reads them (#10890,
+	// #12321).
+	major, matched := getGeminiMajorVersion(id)
+	return matched && major >= 4
 }
 
 // ToGoogleThinkingLevel maps a resolved level to the API enum.

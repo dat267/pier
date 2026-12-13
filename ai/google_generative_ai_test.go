@@ -38,6 +38,25 @@ func TestGoogleThinkingLevelHelpers(t *testing.T) {
 	if UsesGoogleThinkingLevel(testGoogleModel()) {
 		t.Fatal("2.5-flash uses budgets, not levels")
 	}
+	// Reference: pi v1.10.0 (23b38e60d) api/google-shared.ts usesGoogleThinkingLevel
+	// asks getGeminiMajorVersion, whose pattern admits a `-live-` segment
+	// (`/gemini(?:-live)?-(\d+)/`), so a live model at major 4 or later uses the
+	// discrete level control too. The port's own pattern required the digits right
+	// after "gemini-", so a live Gemini 4 fell back to the token budget.
+	for _, id := range []string{
+		"gemini-live-4-flash",
+		"randomprefix-gemini-live-4-argon",
+		"gemini-10-pro",
+	} {
+		if !UsesGoogleThinkingLevel(&Model{ID: id}) {
+			t.Fatalf("%s should use thinking levels", id)
+		}
+	}
+	for _, id := range []string{"gemini-live-2.5-flash", "gemini-live-3.1-flash", "gemini", "gpt-4"} {
+		if UsesGoogleThinkingLevel(&Model{ID: id}) {
+			t.Fatalf("%s should use budgets", id)
+		}
+	}
 
 	// thinkingLevelMap resolution, lowercased.
 	model := &Model{ID: "gemini-3-pro", Provider: "google", Reasoning: true,
