@@ -291,3 +291,39 @@ func TestCallbackPagePlainText(t *testing.T) {
 		})
 	}
 }
+
+// pi v1.10.0 packages/mcp/src/oauth/callback.ts handle (22444492a): a request
+// target URL.canParse refuses answers 400 instead of throwing out of the
+// handler. Go's HTTP server rejects the same target before handle runs, so the
+// 400 and its body come from net/http (D861); the status line is the parity
+// the upstream test pins.
+func TestCallbackServerAnswers400ToARequestTargetThatIsNoURL(t *testing.T) {
+	server, err := ListenCallbackServer(context.Background(), OAuthCallbackServerOptions{Port: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = server.Close(context.Background()) }()
+	parsed, err := url.Parse(server.RedirectURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := net.Dial("tcp", parsed.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(conn, "GET http://[ HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	response, err := io.ReadAll(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, rest, _ := strings.Cut(string(response), "\r\n")
+	if status != "HTTP/1.1 400 Bad Request" {
+		t.Fatalf("status = %q; response = %q", status, rest)
+	}
+}

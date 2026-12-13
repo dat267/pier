@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D860)
+# Deliberate divergences from pi (D1–D861)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -6805,3 +6805,16 @@ Tests: `TestBackgroundCallEmitsFinishedWhenItsWaitReturns`, `TestBackgroundCallF
 Compaction that runs while the session is idle is unchanged: nothing can take the message there, so it comes back and a prompt starts the run.
 
 Test: `TestQueueWhileRunningQueuesSteeringIntoAnActiveRun`, `TestQueueWhileRunningReportsNoActiveRun`, `TestFlushCompactionQueueOnLoopQueuesIntoTheActiveRun`, `TestFlushCompactionQueueOnLoopLeavesAnIdleSessionToTheCaller`
+
+### D861
+
+**A callback request target net/http refuses is answered by Go's own 400, with Go's body**
+
+`handle` is never entered for a target `url.Parse` rejects: `net/http` refuses
+the request line first and writes its own `HTTP/1.1 400 Bad Request`. The wire
+status matches the reference's `URL.canParse` guard (`22444492a`), but the body
+is Go's `400 Bad Request` instead of the page's `Bad request` message. Making
+the handler emit the reference body would need a listener that parses request
+lines itself, which is a larger surface than this guard is worth.
+
+Test: `TestCallbackServerAnswers400ToARequestTargetThatIsNoURL`
