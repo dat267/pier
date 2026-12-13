@@ -211,6 +211,29 @@ func TestOverlayStackReconcileHandsFocusBackWhenInvisible(t *testing.T) {
 	}
 }
 
+// TestOverlayStackReconcileBlockedByNonComparableKeepsFocus pins the blocked
+// comparison against a component whose dynamic type cannot be compared with ==.
+// The reference compares with !==, which is total (pi v1.10.0 23b38e60d
+// packages/tui/src/tui.ts TuiBase.handleInput: `restoreState.blockedBy !==
+// this.focusedComponent`); every other comparison of two components in the
+// stack already goes through sameComponent, because the transcript focuses and
+// blocks with slice-backed values (D674).
+func TestOverlayStackReconcileBlockedByNonComparableKeepsFocus(t *testing.T) {
+	stack, host, _ := newTestOverlayStack()
+	overlay := mountedFocusComponent(host, "overlay")
+	stack.Push(overlay, nil)
+	stack.SetFocus(overlay)
+
+	blocker := nonComparableComponent{"blocker"}
+	stack.SetFocus(blocker)
+
+	// A raw interface comparison panics here ("comparing uncomparable type").
+	stack.ReconcileFocus()
+	if !sameComponent(stack.Focused(), blocker) {
+		t.Fatalf("focus = %v, want the component that took it", stack.Focused())
+	}
+}
+
 // TestOverlayStackHidingTheFocusedOverlayHandsFocusBack covers the visibility
 // flag path (as opposed to removal): hiding re-focuses, showing again re-focuses
 // it and bumps its focus order.

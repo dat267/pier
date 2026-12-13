@@ -272,7 +272,7 @@ func (s *overlayStack) ReconcileFocus() {
 	case "eligible":
 		s.setFocus(overlay.component, "clear")
 	case "blocked":
-		if blockedBy != s.focus {
+		if !sameComponent(blockedBy, s.focus) {
 			if resumeTo {
 				s.setFocus(overlay.component, "clear")
 			} else {
