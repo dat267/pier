@@ -111,6 +111,10 @@ func (c *ExtensionSelectorComponent) updateList() {
 func (c *ExtensionSelectorComponent) HandleInput(keyData string) {
 	kb := tui.GetKeybindings()
 	switch {
+	// Upstream calls an optional onToggleToolsExpanded hook on this key. Only the
+	// extension dialog supplies one (interactive-mode.ts showExtensionSelector),
+	// and extension dialogs are out of scope (D185), so the key is swallowed
+	// exactly as upstream swallows it when no hook is supplied.
 	case kb.Matches(keyData, "app.tools.expand"):
 	case kb.Matches(keyData, "tui.select.up") || keyData == "k":
 		if c.selectedIndex > 0 {
