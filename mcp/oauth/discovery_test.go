@@ -124,8 +124,8 @@ func TestSelectResourceNormalizesOrigin(t *testing.T) {
 	}
 }
 
-// A whitespace-only challenge must not panic on the scheme index (upstream's
-// trimStart().split(/\s+/, 1)[0] yields "").
+// SelectResource compares URL.pathname without decoding it, so an escaped
+// separator keeps a child path from inheriting its parent's resource.
 func TestSelectResourceDoesNotDecodeEscapedPathSeparators(t *testing.T) {
 	metadata := &OAuthProtectedResourceMetadata{Resource: "https://example.com/mcp"}
 	if _, err := SelectResource("https://example.com/mcp%2Fadmin", metadata); err == nil {
@@ -133,6 +133,8 @@ func TestSelectResourceDoesNotDecodeEscapedPathSeparators(t *testing.T) {
 	}
 }
 
+// A whitespace-only challenge must not panic on the scheme index (upstream's
+// trimStart().split(/\s+/, 1)[0] yields "").
 func TestParseWwwAuthenticateWhitespaceOnly(t *testing.T) {
 	if got := ParseWwwAuthenticate("   \t  "); got != (OAuthChallenge{}) {
 		t.Fatalf("ParseWwwAuthenticate(whitespace) = %+v, want empty", got)
