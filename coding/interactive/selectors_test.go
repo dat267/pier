@@ -5,6 +5,7 @@ import (
 	"os"
 	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -293,3 +294,24 @@ type sliceBackedValue []string
 
 func (s sliceBackedValue) Render(int) []string { return s }
 func (sliceBackedValue) Invalidate()           {}
+
+// custom-message.ts applies the output padding to its box on every rebuild
+// (`this.box.setPaddingX(this.outputPad)`), so a custom message follows the
+// outputPad setting like the assistant, user and tool components do
+// (pi v1.10.0 23b38e60d modes/interactive/components/custom-message.ts).
+func TestCustomMessageAppliesOutputPad(t *testing.T) {
+	InitTheme("dark", false)
+	leftMargin := func(pad int) int {
+		component := NewCustomMessageComponent(CustomMessagePayload{CustomType: "goal", Text: "hello"}, nil, nil, pad)
+		for _, line := range normalizeRender(component.Render(60)) {
+			if index := strings.Index(line, "hello"); index >= 0 {
+				return index
+			}
+		}
+		t.Fatal("the message body did not render")
+		return -1
+	}
+	if base, wider := leftMargin(1), leftMargin(3); wider-base != 2 {
+		t.Fatalf("pad 1 -> %d, pad 3 -> %d: two pad steps moved the text %d columns, want 2", base, wider, wider-base)
+	}
+}

@@ -663,6 +663,9 @@ func (c *CustomMessageComponent) rebuild() {
 
 	c.Container.AddChild(c.box)
 	c.box.Clear()
+	// The output padding follows the setting on every rebuild, as the assistant,
+	// user and tool components do (custom-message.ts setPaddingX).
+	c.box.SetPaddingX(c.outputPad)
 
 	// customType comes from an extension's sendMessage call and is persisted in
 	// the session file, so it is session text like the body below: render it as
