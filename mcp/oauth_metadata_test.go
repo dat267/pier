@@ -111,12 +111,30 @@ func (p *testProvider) DiscoveryState(context.Context) (*oauth.OAuthDiscoverySta
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("content-type", "application/json")
 	if status != 0 {
 		w.WriteHeader(status)
 	}
-	w.Header().Set("content-type", "application/json")
 	enc, _ := json.Marshal(payload)
 	_, _ = w.Write(enc)
+}
+
+// pi v1.10.0 23b38e60d packages/mcp/test/oauth.test.ts:132 sets
+// `{"content-type": "application/json"}` together with the 201, and :164 with
+// the 400. writeJSON set the header after WriteHeader, so every fixture response
+// carrying a status went out with Go's sniffed type instead (JSON sniffs as
+// text/plain) and a content-type check in the port had nothing to fail against.
+func TestWriteJSONKeepsTheContentTypeWithAStatus(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	writeJSON(recorder, http.StatusCreated, map[string]any{"client_id": "c"})
+	// Result reads the header snapshot WriteHeader took, which is what the
+	// client sees; the recorder's live map would hide the ordering bug.
+	if got := recorder.Result().Header.Get("content-type"); got != "application/json" {
+		t.Fatalf("content-type = %q, want application/json", got)
+	}
+	if got := recorder.Body.String(); got != `{"client_id":"c"}` {
+		t.Fatalf("body = %q", got)
+	}
 }
 
 // oauthFixtureServer is the /mcp endpoint that demands a bearer token.
