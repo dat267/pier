@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -610,5 +611,68 @@ func TestParseOpenAIReasoningDetailNormalizesSignatureOnly(t *testing.T) {
 		if parseOpenAIReasoningDetail(json.RawMessage(raw)) != nil {
 			t.Errorf("%s must not normalize", raw)
 		}
+	}
+}
+
+// Reference: pi v1.10.0 (23b38e60d) api/openai-completions-reasoning.ts
+// decodeThinkingSignature accepts a `{field?, reasoning_opaque}` object, and
+// resolveReasoningReplay replays it as reasoning_opaque next to the reasoning
+// field's text, or alone when it arrived without text (upstream #12505,
+// openai-completions.ts). The port decoded only the field and details kinds, so
+// a stored opaque signature was replayed as no reasoning at all.
+func TestConvertOpenAICompletionsMessagesReplaysReasoningOpaque(t *testing.T) {
+	model := testOpenAIModel()
+	model.Provider = "github-copilot"
+	compat := DetectOpenAICompletionsCompat(model)
+
+	// Text and opaque together: both are replayed.
+	opaqueWithText := new(`{"field":"reasoning_text","reasoning_opaque":"opaque-state"}`)
+	messages := []Message{&AssistantMessage{
+		Content: ContentList{
+			ThinkingContent{Thinking: "think", ThinkingSignature: opaqueWithText},
+			TextContent{Text: "answer"},
+		},
+		API: APIOpenAICompletions, Provider: "github-copilot", Model: "gpt-5",
+		StopReason: StopStop, Timestamp: 1,
+	}}
+	params := ConvertOpenAICompletionsMessages(model, TranscriptContext{Messages: messages}, compat, nil)
+	if len(params) != 1 {
+		t.Fatalf("params = %+v", params)
+	}
+	assistant := params[0]
+	if assistant.ReasoningText == nil || *assistant.ReasoningText != "think" {
+		t.Fatalf("reasoning_text = %v", assistant.ReasoningText)
+	}
+	if assistant.ReasoningOpaque == nil || *assistant.ReasoningOpaque != "opaque-state" {
+		t.Fatalf("reasoning_opaque = %v", assistant.ReasoningOpaque)
+	}
+	encoded, err := MarshalJSON(assistant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), `"reasoning_opaque":"opaque-state"`) {
+		t.Fatalf("wire = %s", encoded)
+	}
+
+	// Opaque without text: replayed alone, with no reasoning field.
+	opaqueOnly := new(`{"reasoning_opaque":"only-state"}`)
+	messages = []Message{&AssistantMessage{
+		Content: ContentList{
+			ThinkingContent{Thinking: "", ThinkingSignature: opaqueOnly},
+			TextContent{Text: "answer"},
+		},
+		API: APIOpenAICompletions, Provider: "github-copilot", Model: "gpt-5",
+		StopReason: StopStop, Timestamp: 1,
+	}}
+	params = ConvertOpenAICompletionsMessages(model, TranscriptContext{Messages: messages}, compat, nil)
+	if len(params) != 1 {
+		t.Fatalf("params = %+v", params)
+	}
+	assistant = params[0]
+	if assistant.ReasoningOpaque == nil || *assistant.ReasoningOpaque != "only-state" {
+		t.Fatalf("reasoning_opaque = %v", assistant.ReasoningOpaque)
+	}
+	if assistant.ReasoningText != nil || assistant.ReasoningContent != nil || assistant.Reasoning != nil {
+		t.Fatalf("unexpected reasoning field: %s", mustMarshalJSON(assistant))
 	}
 }

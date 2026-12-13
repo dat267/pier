@@ -245,6 +245,8 @@ type openaiChunkDelta struct {
 	Extra openaiChunkDeltaExtra `json:"-"`
 	// reasoning_details (OpenRouter).
 	ReasoningDetails []json.RawMessage `json:"reasoning_details,omitempty"`
+	// reasoning_opaque (GitHub Copilot).
+	ReasoningOpaque *string `json:"reasoning_opaque"`
 }
 
 // UnmarshalJSON captures unknown delta fields for the reasoning-field scan.
@@ -253,6 +255,7 @@ func (d *openaiChunkDelta) UnmarshalJSON(data []byte) error {
 		Content          *string               `json:"content"`
 		ToolCalls        []openaiToolCallDelta `json:"tool_calls"`
 		ReasoningDetails []json.RawMessage     `json:"reasoning_details,omitempty"`
+		ReasoningOpaque  *string               `json:"reasoning_opaque"`
 		ReasoningContent *string               `json:"reasoning_content"`
 		Reasoning        *string               `json:"reasoning"`
 		ReasoningText    *string               `json:"reasoning_text"`
@@ -264,6 +267,7 @@ func (d *openaiChunkDelta) UnmarshalJSON(data []byte) error {
 	d.Content = w.Content
 	d.ToolCalls = w.ToolCalls
 	d.ReasoningDetails = w.ReasoningDetails
+	d.ReasoningOpaque = w.ReasoningOpaque
 	d.Extra = openaiChunkDeltaExtra{
 		ReasoningContent: w.ReasoningContent,
 		Reasoning:        w.Reasoning,
@@ -310,13 +314,21 @@ func StreamOpenAICompletions(model *Model, context TranscriptContext, options *O
 			Timestamp: time.Now().UnixMilli(),
 		}
 
-		// reasoning_details are replay metadata, not user-visible stream
-		// deltas; serialize into the thinking signature when finalized.
+		// reasoning_details and reasoning_opaque are replay metadata, not
+		// user-visible stream deltas; serialize once into the thinking signature
+		// when the block is finalized.
 		var streamedReasoningDetails []json.RawMessage
-		applyStreamedReasoningDetails := func(block *ThinkingContent) {
+		var streamedReasoningField string
+		// Copilot sends one opaque value per reasoning segment; like its VS Code
+		// client, the latest one is replayed with the concatenated text.
+		var streamedReasoningOpaque string
+		applyStreamedReplayData := func(block *ThinkingContent) {
 			if streamedReasoningDetails != nil {
 				enc, _ := MarshalJSON(streamedReasoningDetails)
 				sig := string(enc)
+				block.ThinkingSignature = &sig
+			} else if streamedReasoningOpaque != "" {
+				sig := encodeOpaqueThinkingSignature(streamedReasoningField, streamedReasoningOpaque)
 				block.ThinkingSignature = &sig
 			}
 		}
@@ -324,7 +336,7 @@ func StreamOpenAICompletions(model *Model, context TranscriptContext, options *O
 		fail := func(err error) {
 			for i, block := range output.Content {
 				if t, ok := block.(ThinkingContent); ok {
-					applyStreamedReasoningDetails(&t)
+					applyStreamedReplayData(&t)
 					output.Content[i] = t
 				}
 				if tc, ok := block.(ToolCall); ok {
@@ -473,7 +485,7 @@ func StreamOpenAICompletions(model *Model, context TranscriptContext, options *O
 			case TextContent:
 				stream.Push(AssistantMessageEvent{Type: EventTextEnd, ContentIndex: index, Content: block.Text, Partial: output})
 			case ThinkingContent:
-				applyStreamedReasoningDetails(&block)
+				applyStreamedReplayData(&block)
 				output.Content[index] = block
 				stream.Push(AssistantMessageEvent{Type: EventThinkingEnd, ContentIndex: index, Content: block.Thinking, Partial: output})
 			case ToolCall:
@@ -686,6 +698,7 @@ func StreamOpenAICompletions(model *Model, context TranscriptContext, options *O
 				if model.Provider == "opencode-go" && foundReasoningField == "reasoning" {
 					signature = "reasoning_content"
 				}
+				streamedReasoningField = signature
 				index := ensureThinkingBlock(signature)
 				if tc, ok := output.Content[index].(ThinkingContent); ok {
 					if thinkingBuffer == nil {
@@ -697,6 +710,11 @@ func StreamOpenAICompletions(model *Model, context TranscriptContext, options *O
 					output.Content[index] = tc
 				}
 				stream.Push(AssistantMessageEvent{Type: EventThinkingDelta, ContentIndex: index, Delta: reasoningDelta, Partial: output})
+			}
+
+			if delta.ReasoningOpaque != nil && *delta.ReasoningOpaque != "" {
+				ensureThinkingBlock("")
+				streamedReasoningOpaque = *delta.ReasoningOpaque
 			}
 
 			for _, detail := range delta.ReasoningDetails {

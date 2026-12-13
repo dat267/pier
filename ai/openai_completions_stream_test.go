@@ -641,3 +641,52 @@ func TestFlagOpenRouterEmptyStopLowercasesLikeJS(t *testing.T) {
 		})
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) api/openai-completions.ts keeps the latest
+// `reasoning_opaque` delta in memory and, when the thinking block is finalized,
+// stores it next to the reasoning field in the block's signature as
+// `{"field":"reasoning_text","reasoning_opaque":"..."}` (upstream #12505,
+// commits ede8bdca0 and openai-completions-reasoning.ts encodeThinkingSignature).
+// The port read neither the delta nor the signature, so the opaque state was
+// dropped and a later request replayed the reasoning text without it.
+func TestStreamOpenAICompletionsStoresReasoningOpaqueInTheSignature(t *testing.T) {
+	chunks := []string{
+		`{"choices":[{"index":0,"delta":{"reasoning_text":"think"}}]}`,
+		`{"choices":[{"index":0,"delta":{"reasoning_opaque":"opaque-state"}}]}`,
+		`{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"bash","arguments":"{}"}}]}}]}`,
+		`{"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+		`[DONE]`,
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, chunk := range chunks {
+			_, _ = w.Write([]byte("data: " + chunk + "\n\n"))
+		}
+	}))
+	defer server.Close()
+
+	model := testOpenAIModel()
+	model.Provider = "github-copilot"
+	model.BaseURL = server.URL
+	stream := StreamOpenAICompletions(model, NormalizeContext(Context{
+		Messages: []Message{&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1}},
+	}), &OpenAICompletionsOptions{APIKey: "k"})
+	message, err := stream.Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var thinking *ThinkingContent
+	for _, block := range message.Content {
+		if value, ok := block.(ThinkingContent); ok {
+			copy := value
+			thinking = &copy
+		}
+	}
+	if thinking == nil || thinking.Thinking != "think" {
+		t.Fatalf("thinking = %+v", thinking)
+	}
+	want := `{"field":"reasoning_text","reasoning_opaque":"opaque-state"}`
+	if thinking.ThinkingSignature == nil || *thinking.ThinkingSignature != want {
+		t.Fatalf("signature = %v; want %s", thinking.ThinkingSignature, want)
+	}
+}

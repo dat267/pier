@@ -236,6 +236,9 @@ type OpenAIMessage struct {
 	Reasoning        *string           `json:"reasoning,omitempty"`
 	ReasoningText    *string           `json:"reasoning_text,omitempty"`
 	ReasoningDetails []json.RawMessage `json:"reasoning_details,omitempty"`
+	// ReasoningOpaque is GitHub Copilot's opaque reasoning state, replayed next
+	// to the reasoning text it arrived with (upstream #12505).
+	ReasoningOpaque *string `json:"reasoning_opaque,omitempty"`
 }
 
 // OpenAIContentPart is a text or image content part.
