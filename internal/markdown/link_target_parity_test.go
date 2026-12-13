@@ -57,6 +57,12 @@ func TestInlineLinkTargetRejectsUnquotedTitle(t *testing.T) {
 		"[a](<b>c)",
 		"[t](u\nv)",
 		"[t](u \"a\"b\")",
+		// The title group needs its separator: with an angle destination and
+		// none, the href backtracks to the bare class, which then fails
+		// Tokenizer.link's start/end-angle-bracket check, so marked emits text
+		// (pi v1.10.0 23b38e60d marked 18.0.11 `link` rule).
+		"[t](<u>\"v\")",
+		"[t](<u>'v')",
 	} {
 		got := ParseInline(input)
 		for _, in := range got {

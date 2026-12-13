@@ -717,8 +717,16 @@ func splitLinkTarget(target string) (dest, title string, ok bool) {
 	if len(dest) >= 2 && dest[0] == '<' && dest[len(dest)-1] == '>' {
 		dest = dest[1 : len(dest)-1]
 	}
-	rest = skipLinkTitleSeparator(rest)
+	var separated bool
+	rest, separated = skipLinkTitleSeparator(rest)
 	if rest != "" {
+		// The title group starts with that separator, so an angle destination
+		// followed straight by a quote is no link: marked's href backtracks to
+		// the bare class, which no longer ends in '>', and Tokenizer.link
+		// returns undefined (`[t](<u>"v")` stays text).
+		if !separated {
+			return "", "", false
+		}
 		if title, rest, ok = splitLinkTitle(rest); !ok {
 			return "", "", false
 		}
@@ -753,8 +761,9 @@ func angleLinkDestination(s string) (dest, rest string, ok bool) {
 }
 
 // skipLinkTitleSeparator consumes marked's `(?:[ \t]+(?:\n[ \t]*)?|\n[ \t]*)`:
-// spaces or tabs, then at most one newline with its indentation.
-func skipLinkTitleSeparator(s string) string {
+// spaces or tabs, then at most one newline with its indentation. It reports
+// whether anything was consumed, because a title may not follow without it.
+func skipLinkTitleSeparator(s string) (string, bool) {
 	index := 0
 	for index < len(s) && (s[index] == ' ' || s[index] == '\t') {
 		index++
@@ -765,7 +774,7 @@ func skipLinkTitleSeparator(s string) string {
 			index++
 		}
 	}
-	return s[index:]
+	return s[index:], index > 0
 }
 
 // splitLinkTitle reads a title in marked's three forms: "x", 'x' or (x).
