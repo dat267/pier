@@ -239,6 +239,32 @@ func TestDiscoverProtectedResourceMetadataRequestsTheWHATWGSerialization(t *test
 	}
 }
 
+// pi v1.10.0 23b38e60d discovery.ts:161 calls discoverProtectedResourceMetadata
+// without a protocolVersion, so that document is always requested with
+// LATEST_PROTOCOL_VERSION even when the caller asked for an older one; only the
+// authorization-server candidates take the caller's version. DiscoverOAuthServerInfo
+// forwarded the caller's version to both.
+func TestDiscoverOAuthServerInfoKeepsTheLatestResourceMetadataVersion(t *testing.T) {
+	var resourceVersion string
+	fetch := func(_ context.Context, request *http.Request) (*http.Response, error) {
+		if strings.Contains(request.URL.Path, "oauth-protected-resource") {
+			resourceVersion = request.Header.Get("MCP-Protocol-Version")
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(
+				`{"resource":"https://a.example/m"}`))}, nil
+		}
+		return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader(""))}, nil
+	}
+	if _, err := DiscoverOAuthServerInfo(context.Background(), "https://a.example/mcp", DiscoveryOptions{
+		Fetch:           fetch,
+		ProtocolVersion: "2025-06-18",
+	}); err != nil {
+		t.Fatalf("DiscoverOAuthServerInfo = %v", err)
+	}
+	if resourceVersion != LatestProtocolVersion {
+		t.Errorf("resource metadata MCP-Protocol-Version = %q, want %q", resourceVersion, LatestProtocolVersion)
+	}
+}
+
 // TestDiscoverOAuthServerInfoSerializesTheOriginFallback pins D765.
 // discovery.ts:190 falls back to `String(new URL("/", serverUrl))`, which is the
 // WHATWG serialization: the host is lowercased, the scheme's default port is

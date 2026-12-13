@@ -373,7 +373,10 @@ func DiscoverOAuthServerInfo(ctx context.Context, serverURL string, options Disc
 	resource, err := DiscoverProtectedResourceMetadata(ctx, serverURL, DiscoveryOptions{
 		ResourceMetadataURL: options.ResourceMetadataURL,
 		Fetch:               fetch,
-		ProtocolVersion:     options.ProtocolVersion,
+		// discovery.ts:161 does not forward the caller's protocolVersion, so the
+		// resource document is always requested with the latest one; only the
+		// authorization-server candidates take the caller's version.
+		ProtocolVersion: LatestProtocolVersion,
 	})
 	if err == nil {
 		resourceMetadata = resource
