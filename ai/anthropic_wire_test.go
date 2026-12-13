@@ -1,7 +1,9 @@
 package ai
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -817,6 +819,144 @@ func TestGetBetaFeaturesTrimsLikeJSTrim(t *testing.T) {
 				&AnthropicOptions{Headers: ProviderHeaders{"anthropic-beta": &value}})
 			if !slices.Equal(got, testCase.want) {
 				t.Fatalf("GetBetaFeatures(%q) = %q, want %q", testCase.header, got, testCase.want)
+			}
+		})
+	}
+}
+
+// pi v1.10.0 4377bdf8c (api/anthropic-messages.ts claudeCodeToolNames): with an
+// OAuth token, the tool list and past tool calls go out under Claude Code's
+// names unless the request or the provider settings turn it off, and the
+// Claude Code identity line stays either way.
+func TestAnthropicClaudeCodeToolNames(t *testing.T) {
+	model := testAnthropicModel()
+	transcript := func() TranscriptContext {
+		return NormalizeContext(Context{
+			Tools: []Tool{{Name: "read", Description: "Read a file", Parameters: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}}}`)}},
+			Messages: []Message{
+				&UserMessage{Content: StringOrBlocks{Text: "Read a.txt"}, Timestamp: 1},
+				&AssistantMessage{
+					Content: ContentList{ToolCall{ID: "toolu_1", Name: "read", Arguments: json.RawMessage(`{"path":"a.txt"}`)}},
+					API:     APIAnthropicMessages, Provider: "anthropic", Model: model.ID,
+					StopReason: StopToolUse, Timestamp: 2,
+				},
+				&ToolResultMessage{
+					ToolCallID: "toolu_1", ToolName: "read", Timestamp: 3,
+					Content: UserContentList{TextContent{Text: "hello"}},
+				},
+			},
+		})
+	}
+	sent := func(t *testing.T, params *AnthropicMessageCreateParams) (tools, calls []string) {
+		t.Helper()
+		for _, tool := range params.Tools {
+			tools = append(tools, tool.Name)
+		}
+		for _, message := range params.Messages {
+			var blocks []AnthropicContentBlock
+			if err := json.Unmarshal(message.Content, &blocks); err != nil {
+				continue
+			}
+			for _, block := range blocks {
+				if block.Type == "tool_use" {
+					calls = append(calls, block.Name)
+				}
+			}
+		}
+		return tools, calls
+	}
+	identity := func(t *testing.T, params *AnthropicMessageCreateParams) bool {
+		t.Helper()
+		var system []AnthropicContentBlock
+		if err := json.Unmarshal(params.System, &system); err != nil {
+			t.Fatalf("system = %s: %v", params.System, err)
+		}
+		for _, block := range system {
+			if block.Text == "You are Claude Code, Anthropic's official CLI for Claude." {
+				return true
+			}
+		}
+		return false
+	}
+
+	for _, test := range []struct {
+		name    string
+		isOAuth bool
+		option  *bool
+		want    string
+	}{
+		{"oauth default renames", true, nil, "Read"},
+		{"oauth request keeps names", true, new(false), "read"},
+		{"oauth request renames explicitly", true, new(true), "Read"},
+		{"api key never renames", false, new(true), "read"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			params, err := BuildAnthropicParams(model, transcript(), test.isOAuth, &AnthropicOptions{ClaudeCodeToolNames: test.option})
+			if err != nil {
+				t.Fatal(err)
+			}
+			tools, calls := sent(t, params)
+			if !slices.Equal(tools, []string{test.want}) || !slices.Equal(calls, []string{test.want}) {
+				t.Fatalf("tools = %v, past calls = %v, want %q for both", tools, calls, test.want)
+			}
+			if test.isOAuth && !identity(t, params) {
+				t.Fatal("the Claude Code identity line is missing")
+			}
+		})
+	}
+
+	// Provider-level settings (upstream anthropicMessagesStreams) reach the
+	// request as the same flag.
+	success := []string{
+		"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"model\":\"claude-opus-4-5\",\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\n",
+		"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n",
+		"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+	}
+	for _, test := range []struct {
+		name     string
+		settings AnthropicMessagesSettings
+		want     string
+	}{
+		{"provider defaults to renaming", AnthropicMessagesSettings{}, "Read"},
+		{"provider keeps names", AnthropicMessagesSettings{ClaudeCodeToolNames: new(false)}, "read"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var captured []byte
+			server := sseServer(t, success, func(_ *http.Request, body []byte) { captured = body })
+			defer server.Close()
+			streamModel := testAnthropicModel()
+			streamModel.BaseURL = server.URL
+			message, err := AnthropicMessagesStreams(test.settings).
+				Stream(streamModel, transcript(), &StreamOptions{APIKey: "sk-ant-oat-test"}).Result(context.Background())
+			if err != nil || message.StopReason != StopStop {
+				t.Fatalf("message = %+v; err = %v", message, err)
+			}
+			var payload struct {
+				Tools    []struct{ Name string } `json:"tools"`
+				Messages []struct {
+					Content json.RawMessage `json:"content"`
+				} `json:"messages"`
+			}
+			if err := json.Unmarshal(captured, &payload); err != nil {
+				t.Fatalf("request body: %v", err)
+			}
+			if len(payload.Tools) != 1 || payload.Tools[0].Name != test.want {
+				t.Fatalf("tools = %+v, want %q", payload.Tools, test.want)
+			}
+			calls := []string{}
+			for _, m := range payload.Messages {
+				var blocks []struct{ Type, Name string }
+				if err := json.Unmarshal(m.Content, &blocks); err != nil {
+					continue
+				}
+				for _, block := range blocks {
+					if block.Type == "tool_use" {
+						calls = append(calls, block.Name)
+					}
+				}
+			}
+			if !slices.Equal(calls, []string{test.want}) {
+				t.Fatalf("past calls = %v, want %q", calls, test.want)
 			}
 		})
 	}

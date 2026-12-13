@@ -48,6 +48,21 @@ type AnthropicOptions struct {
 	ToolChoice json.RawMessage
 	// Client is a pre-built client hook (unused in the Go port until the
 	// HTTP layer lands; reserved for SDK-compatible injection).
+	// ClaudeCodeToolNames sends tools under Claude Code's names (`read` as
+	// `Read`) when the request carries an OAuth token, and maps the reply's
+	// tool calls back. Default: true. The Claude Code identity line and OAuth
+	// headers are unaffected (pi v1.10.0 4377bdf8c).
+	ClaudeCodeToolNames *bool
+}
+
+// anthropicClaudeCodeToolNames reports whether a request renames tools to
+// Claude Code's: only with an OAuth token, and unless the request turns it off
+// (pi v1.10.0 4377bdf8c).
+func anthropicClaudeCodeToolNames(isOAuthToken bool, options *AnthropicOptions) bool {
+	if !isOAuthToken {
+		return false
+	}
+	return options == nil || options.ClaudeCodeToolNames == nil || *options.ClaudeCodeToolNames
 }
 
 // AnthropicCacheControl is Anthropic's cache_control marker.
@@ -928,6 +943,7 @@ func buildAnthropicParams(model *Model, context TranscriptContext, isOAuthToken 
 	if options == nil {
 		options = &AnthropicOptions{}
 	}
+	claudeCodeToolNames := anthropicClaudeCodeToolNames(isOAuthToken, options)
 	_, cacheControl := GetCacheControl(model, options.CacheRetention, options.Env)
 	compat := GetAnthropicCompat(model)
 	initialSystemMessage := GetInitialSystemMessage(context.Messages)
@@ -968,10 +984,10 @@ func buildAnthropicParams(model *Model, context TranscriptContext, isOAuthToken 
 	var convertToolDefinitions func([]Tool) ([]AnthropicTool, error)
 	if nativeToolChanges {
 		convertToolDefinitions = func(tools []Tool) ([]AnthropicTool, error) {
-			return ConvertAnthropicTools(tools, isOAuthToken, compat.SupportsEagerToolInputStreaming, compat.SupportsStrictTools, nil)
+			return ConvertAnthropicTools(tools, claudeCodeToolNames, compat.SupportsEagerToolInputStreaming, compat.SupportsStrictTools, nil)
 		}
 	}
-	converted, err := ConvertAnthropicMessages(conversationMessages, isOAuthToken, cacheControl, compat.AllowEmptySignature, managedProvider, convertToolDefinitions)
+	converted, err := ConvertAnthropicMessages(conversationMessages, claudeCodeToolNames, cacheControl, compat.AllowEmptySignature, managedProvider, convertToolDefinitions)
 	if err != nil {
 		return nil, err
 	}
@@ -1036,7 +1052,7 @@ func buildAnthropicParams(model *Model, context TranscriptContext, isOAuthToken 
 		// followed by the placeholder. The list never changes afterwards: later
 		// tools are defined by value in tool_addition blocks and withdrawn by
 		// tool_removal, so the cached prefix survives every tool change.
-		initial, err := ConvertAnthropicTools(initialTools, isOAuthToken, compat.SupportsEagerToolInputStreaming, compat.SupportsStrictTools, toolCacheControl)
+		initial, err := ConvertAnthropicTools(initialTools, claudeCodeToolNames, compat.SupportsEagerToolInputStreaming, compat.SupportsStrictTools, toolCacheControl)
 		if err != nil {
 			return nil, err
 		}
@@ -1045,7 +1061,7 @@ func buildAnthropicParams(model *Model, context TranscriptContext, isOAuthToken 
 	} else {
 		tools := GetCurrentTools(context.Messages)
 		if len(tools) > 0 {
-			converted, err := ConvertAnthropicTools(tools, isOAuthToken, compat.SupportsEagerToolInputStreaming, compat.SupportsStrictTools, toolCacheControl)
+			converted, err := ConvertAnthropicTools(tools, claudeCodeToolNames, compat.SupportsEagerToolInputStreaming, compat.SupportsStrictTools, toolCacheControl)
 			if err != nil {
 				return nil, err
 			}

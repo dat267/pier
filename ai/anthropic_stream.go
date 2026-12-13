@@ -528,6 +528,7 @@ func StreamAnthropic(model *Model, context TranscriptContext, options *Anthropic
 			return
 		}
 		isOAuth := IsOAuthAnthropicToken(options.APIKey)
+		claudeCodeToolNames := anthropicClaudeCodeToolNames(isOAuth, options)
 		// Session whose requests may use threads; empty when threads don't apply.
 		// Sessions where the endpoint rejected threads ("off") still send the
 		// threads beta, which the resend that turned them off was accepted with;
@@ -756,7 +757,7 @@ func StreamAnthropic(model *Model, context TranscriptContext, options *Anthropic
 					stream.Push(AssistantMessageEvent{Type: EventThinkingStart, ContentIndex: len(output.Content) - 1, Partial: output})
 				case "tool_use":
 					name := cb.Name
-					if isOAuth {
+					if claudeCodeToolNames {
 						name = fromClaudeCodeName(name, currentTools)
 					}
 					input := cb.Input
@@ -872,7 +873,7 @@ func StreamAnthropic(model *Model, context TranscriptContext, options *Anthropic
 			return
 		}
 		if thread != nil {
-			recordAnthropicThreadReply(model, thread, output, isOAuth, compat.AllowEmptySignature)
+			recordAnthropicThreadReply(model, thread, output, claudeCodeToolNames, compat.AllowEmptySignature)
 		}
 		if len(inputTransformations) > 0 {
 			details := anthropicInputTransformationDetails(inputTransformations)
@@ -984,6 +985,37 @@ func isAnthropicStrictToolLimitError(err error) bool {
 // StreamAnthropicSimple maps simple reasoning levels onto the anthropic
 // options (port of streamSimple).
 func StreamAnthropicSimple(model *Model, context TranscriptContext, options *SimpleStreamOptions) *AssistantMessageEventStream {
+	return streamAnthropicSimpleWith(model, context, AnthropicMessagesSettings{}, options)
+}
+
+// AnthropicMessagesSettings apply to every request of AnthropicMessagesStreams;
+// a request's own options win (upstream AnthropicMessagesSettings).
+type AnthropicMessagesSettings struct {
+	// ClaudeCodeToolNames: see AnthropicOptions.ClaudeCodeToolNames.
+	ClaudeCodeToolNames *bool
+}
+
+// AnthropicMessagesStreams is the anthropic-messages API with settings applied
+// to every request; a request's own options win (upstream
+// anthropicMessagesStreams). It is the provider-level form of
+// AnthropicOptions.ClaudeCodeToolNames.
+func AnthropicMessagesStreams(settings AnthropicMessagesSettings) ProviderStreams {
+	return funcStreams{
+		stream: func(model *Model, context TranscriptContext, options *StreamOptions) *AssistantMessageEventStream {
+			return StreamAnthropic(model, context, &AnthropicOptions{
+				StreamOptions:       derefStreamOptionsValue(options),
+				ClaudeCodeToolNames: settings.ClaudeCodeToolNames,
+			})
+		},
+		streamSimple: func(model *Model, context TranscriptContext, options *SimpleStreamOptions) *AssistantMessageEventStream {
+			return streamAnthropicSimpleWith(model, context, settings, options)
+		},
+	}
+}
+
+// streamAnthropicSimpleWith is StreamAnthropicSimple with provider settings
+// applied under the request's own options (upstream streamSimpleWith).
+func streamAnthropicSimpleWith(model *Model, context TranscriptContext, settings AnthropicMessagesSettings, options *SimpleStreamOptions) *AssistantMessageEventStream {
 	if options == nil {
 		options = &SimpleStreamOptions{}
 	}
@@ -997,7 +1029,10 @@ func StreamAnthropicSimple(model *Model, context TranscriptContext, options *Sim
 		return stream
 	}
 
-	base := AnthropicOptions{StreamOptions: withSimpleMaxTokens(model, context, options.StreamOptions)}
+	base := AnthropicOptions{
+		StreamOptions:       withSimpleMaxTokens(model, context, options.StreamOptions),
+		ClaudeCodeToolNames: settings.ClaudeCodeToolNames,
+	}
 	if options.ToolChoice != nil {
 		base.ToolChoice = mustMarshalJSON(*options.ToolChoice)
 	}
