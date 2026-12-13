@@ -537,3 +537,40 @@ func checkDecisionsStateInput(t *testing.T, state json.RawMessage, want string) 
 		t.Fatalf("result = %+v", result)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) api/json-request.ts postJsonRequest reports
+// every response to `options.onResponse` before reading the body, "so a body
+// that fails to arrive still reports its status", and retryProviderRequest runs
+// that report inside each attempt. api/openai-decisions.ts therefore reports a
+// failed attempt too. The port reported only a successful, fully read response,
+// so a caller logging provider failures saw nothing from a classifier.
+func TestOpenAIDecisionsReportsAFailedResponseToOnResponse(t *testing.T) {
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"boom"}`))
+	}))
+	defer server.Close()
+
+	model := &Model{ID: "classifier", API: APIOpenAIDecisions, Provider: "openai", BaseURL: server.URL + "/v1",
+		Type: "classifier", Input: []string{"text"}}
+	var responses []ProviderResponse
+	result := (OpenAIDecisions{}).Classify(model, ClassifierContext{
+		State: json.RawMessage(`{}`), Questions: []ClassifierQuestion{{Name: "approved", Type: "bool"}},
+	}, &ClassifierOptions{
+		APIKey:     "secret",
+		MaxRetries: new(0),
+		OnResponse: func(response ProviderResponse, _ *Model) { responses = append(responses, response) },
+	})
+	if result.StopReason != ClassifierStopError {
+		t.Fatalf("result = %+v", result)
+	}
+	if calls != 1 {
+		t.Fatalf("server calls = %d; want 1", calls)
+	}
+	if len(responses) != 1 || responses[0].Status != http.StatusInternalServerError {
+		t.Fatalf("onResponse = %+v; want one 500 report", responses)
+	}
+}

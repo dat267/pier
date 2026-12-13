@@ -109,7 +109,8 @@ func (OpenAIDecisions) Classify(model *Model, classifierContext ClassifierContex
 			Status: response.StatusCode, Headers: headers,
 			Message: fmt.Sprintf("%s returned %d", openAIDecisionsLabel, response.StatusCode), Body: string(body),
 		}
-	}, &ProviderRetryOptions{MaxRetries: &maxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs})
+	}, &ProviderRetryOptions{MaxRetries: &maxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs,
+		OnErrorResponse: errorResponseReporter(options.OnResponse, model)})
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			return classifierFail(result, err, options)

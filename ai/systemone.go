@@ -141,7 +141,8 @@ func classifySystemOne(transport systemOneTransport, model *Model, classifierCon
 			Status: response.StatusCode, Headers: response.Header.Clone(),
 			Message: fmt.Sprintf("%s returned %d", transport.label, response.StatusCode), Body: string(responseBody),
 		}
-	}, &ProviderRetryOptions{MaxRetries: &maxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs})
+	}, &ProviderRetryOptions{MaxRetries: &maxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs,
+		OnErrorResponse: errorResponseReporter(options.OnResponse, model)})
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			return classifierFail(result, err, options)
