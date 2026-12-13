@@ -383,7 +383,8 @@ func TestSubmitBashAndQueues(t *testing.T) {
 		bashCalls = append(bashCalls, command+suffix)
 		return nil
 	}
-	submit.ShowWarning = func(message string) {}
+	warnings := []string{}
+	submit.ShowWarning = func(message string) { warnings = append(warnings, message) }
 	submit.RequestRender = func() {}
 
 	// Bash commands (normal and excluded).
@@ -393,12 +394,18 @@ func TestSubmitBashAndQueues(t *testing.T) {
 		t.Fatalf("bash calls = %v", bashCalls)
 	}
 
-	// A running bash command warns and restores the text.
+	// A running bash command warns and restores the text. The warning names the
+	// key bound to app.interrupt (interactive-mode.ts keyText("app.interrupt")),
+	// so a user who rebinds the interrupt key reads the key they actually press.
 	session.bashRunning = true
 	editor.SetText("")
 	submit.HandleSubmit(context.Background(), "!pwd")
 	if editor.GetText() != "!pwd" || len(bashCalls) != 2 {
 		t.Fatalf("editor = %q, bash calls = %v", editor.GetText(), bashCalls)
+	}
+	wantWarning := "A bash command is already running. Press " + KeyText("app.interrupt") + " to cancel it first."
+	if len(warnings) != 1 || warnings[0] != wantWarning {
+		t.Fatalf("warnings = %v, want %q", warnings, wantWarning)
 	}
 	session.bashRunning = false
 

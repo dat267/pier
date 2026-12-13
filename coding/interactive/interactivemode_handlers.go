@@ -490,7 +490,9 @@ func (w *SubmitWiring) HandleSubmit(ctx context.Context, text string) {
 		if command != "" {
 			if w.Session != nil && w.Session.IsBashRunning() {
 				if w.ShowWarning != nil {
-					w.ShowWarning("A bash command is already running. Press Esc to cancel it first.")
+					// Upstream interpolates keyText("app.interrupt"), so a rebound
+					// interrupt key is the one the warning names.
+					w.ShowWarning("A bash command is already running. Press " + KeyText("app.interrupt") + " to cancel it first.")
 				}
 				if editor != nil {
 					editor.SetText(text)
