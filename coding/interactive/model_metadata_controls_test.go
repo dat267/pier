@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/dat267/pier/ai"
+	"github.com/dat267/pier/coding"
 )
 
 // D342: pi f9a26365 components/{model-selector,scoped-models-selector}.ts
@@ -13,7 +14,7 @@ import (
 // fields, without changing the identity passed to a selection callback.
 func TestScopedModelSelectorCatalogFieldsCannotEmitTerminalControls(t *testing.T) {
 	newRendererTestTheme(t)
-	model := &ai.Model{ID: "m" + unsafeClearScreen + "odel", Name: "Friendly" + unsafeClipboard + " Name", Provider: "p" + unsafeCursorHome + "rovider"}
+	model := &ai.Model{ID: "m" + unsafeClearScreen + "odel", Name: "Friendly" + unsafeClipboard + " Name", Provider: "p" + unsafeCursorHome + "rovider", Label: new("label" + unsafeClearScreen + "text")}
 	for _, available := range []bool{true, false} {
 		config := ModelsConfig{AllModels: []*ai.Model{model}}
 		if !available {
@@ -50,7 +51,7 @@ func TestFooterCatalogIDCannotEmitTerminalControls(t *testing.T) {
 
 func TestModelSelectorCatalogFieldsCannotEmitTerminalControls(t *testing.T) {
 	newRendererTestTheme(t)
-	model := &ai.Model{ID: "m" + unsafeClearScreen + "odel", Name: "Friendly" + unsafeClipboard + " Name", Provider: "p" + unsafeCursorHome + "rovider"}
+	model := &ai.Model{ID: "m" + unsafeClearScreen + "odel", Name: "Friendly" + unsafeClipboard + " Name", Provider: "p" + unsafeCursorHome + "rovider", Label: new("label" + unsafeClearScreen + "text")}
 	var selected *ai.Model
 	selector := NewModelSelectorComponent(nil, func(func()) {}, nil, &fakeModelRuntime{models: []*ai.Model{model}}, nil,
 		func(value *ai.Model) { selected = value }, nil, "", nil, nil)
@@ -116,5 +117,35 @@ func TestScopedModelsSelectorKeepsTheToggledRowSelected(t *testing.T) {
 	}
 	if after := searched.filteredItems[searched.selectedIndex].fullID; after != picked {
 		t.Fatalf("selected %q after toggling %q under a query", after, picked)
+	}
+}
+
+// pi v1.10.0 93b64ba7f (components/scoped-models-selector.ts): scoped rows
+// show a model's label, and the rank penalty orders close search matches.
+func TestScopedModelSelectorLabelsAndRankPenalty(t *testing.T) {
+	newRendererTestTheme(t)
+	number := func(value int) *int { return &value }
+	note := func(value string) *string { return &value }
+	build := func(id string, rank *int, label string) *ai.Model {
+		return &ai.Model{
+			ID: id, Name: "", Provider: "llama.cpp", API: "openai-completions",
+			Input: []string{"text"}, ContextWindow: 8192, MaxTokens: 8192, Rank: rank, Label: note(label),
+		}
+	}
+	selector := NewScopedModelsSelectorComponent(ModelsConfig{AllModels: []*ai.Model{
+		build("z-lab/Qwen3.8-27B-DFlash2-GGUF:Q4_K_M", number(3), "draft"),
+		build("unsloth/Qwen3.8-27B-GGUF:Q4_K_M", number(2), "same repo"),
+	}}, ModelsCallbacks{})
+
+	rendered := coding.StripAnsi(strings.Join(selector.Render(160), "\n"))
+	if !strings.Contains(rendered, " · draft") || !strings.Contains(rendered, " · same repo") {
+		t.Fatalf("rows do not show labels:\n%s", rendered)
+	}
+
+	// By score alone the draft's earlier "qwen" wins; rank 2 sorts before 3.
+	selector.searchInput.SetValue("qwen")
+	selector.refreshList()
+	if len(selector.filteredItems) != 2 || selector.filteredItems[0].model.ID != "unsloth/Qwen3.8-27B-GGUF:Q4_K_M" {
+		t.Fatalf("search qwen order = %v", selector.filteredItems)
 	}
 }

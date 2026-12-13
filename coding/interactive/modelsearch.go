@@ -16,15 +16,39 @@ type ModelSearchItem struct {
 	Provider string
 	Name     string
 	HasName  bool
+	Label    string
+	HasLabel bool
+}
+
+// ModelSearchItemFromModel builds the search item for a model, including its
+// optional label (pi v1.10.0 93b64ba7f, model-search.ts).
+func ModelSearchItemFromModel(model *ai.Model) ModelSearchItem {
+	item := ModelSearchItem{
+		ID: model.ID, Provider: string(model.Provider),
+		Name: model.Name, HasName: model.Name != "",
+	}
+	if model.Label != nil && *model.Label != "" {
+		item.Label, item.HasLabel = *model.Label, true
+	}
+	return item
+}
+
+// searchSuffix appends the display name and label when present; upstream's
+// searchSuffix.
+func searchSuffix(item ModelSearchItem) string {
+	suffix := ""
+	if item.HasName {
+		suffix += " " + item.Name
+	}
+	if item.HasLabel {
+		suffix += " " + item.Label
+	}
+	return suffix
 }
 
 // GetModelSearchText builds the default search text.
 func GetModelSearchText(item ModelSearchItem) string {
-	name := ""
-	if item.HasName {
-		name = " " + item.Name
-	}
-	return item.ID + " " + item.Provider + " " + item.Provider + "/" + item.ID + " " + item.Provider + " " + item.ID + name
+	return item.ID + " " + item.Provider + " " + item.Provider + "/" + item.ID + " " + item.Provider + " " + item.ID + searchSuffix(item)
 }
 
 // GetModelSelectorSearchText builds the selector search text: the /model
@@ -32,11 +56,21 @@ func GetModelSearchText(item ModelSearchItem) string {
 // proxy-provider IDs like openrouter/openai/gpt-5, so the bare model ID is
 // kept out of the leading position.
 func GetModelSelectorSearchText(item ModelSearchItem) string {
-	name := ""
-	if item.HasName {
-		name = " " + item.Name
+	return item.Provider + " " + item.Provider + "/" + item.ID + " " + item.Provider + " " + item.ID + searchSuffix(item)
+}
+
+// modelSearchRankPenalty is half a word-boundary match per rank step: a lower
+// rank wins among near-equal matches while a better match still wins
+// (pi v1.10.0 93b64ba7f, model-search.ts RANK_SEARCH_PENALTY).
+const modelSearchRankPenalty = 5
+
+// GetModelSearchPenalty returns the fuzzy-search score penalty for a model's
+// rank, to pass as tui.FuzzyFilter's getPenalty (pi v1.10.0 93b64ba7f).
+func GetModelSearchPenalty(model *ai.Model) float64 {
+	if model == nil || model.Rank == nil {
+		return 0
 	}
-	return item.Provider + " " + item.Provider + "/" + item.ID + " " + item.Provider + " " + item.ID + name
+	return float64(*model.Rank) * modelSearchRankPenalty
 }
 
 // GetDistinctModelName returns the display name when it has words the id does

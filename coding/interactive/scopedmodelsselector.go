@@ -365,12 +365,11 @@ func (c *ScopedModelsSelectorComponent) refreshList() {
 	if query != "" {
 		c.filteredItems = tui.FuzzyFilter(items, query, func(item scopedModelItem) string {
 			if item.model != nil {
-				return GetModelSearchText(ModelSearchItem{
-					ID: item.model.ID, Provider: item.model.Provider,
-					Name: item.model.Name, HasName: item.model.Name != "",
-				})
+				return GetModelSearchText(ModelSearchItemFromModel(item.model))
 			}
 			return item.fullID
+		}, func(item scopedModelItem) float64 {
+			return GetModelSearchPenalty(item.model)
 		})
 	} else {
 		c.filteredItems = items
@@ -436,11 +435,15 @@ func (c *ScopedModelsSelectorComponent) updateList() {
 				nameText = theme.Fg("muted", " ("+tui.SanitizeUntrustedText(name)+")")
 			}
 		}
+		labelText := ""
+		if item.model != nil && item.model.Label != nil && *item.model.Label != "" {
+			labelText = theme.Fg("muted", " · "+tui.SanitizeUntrustedText(*item.model.Label))
+		}
 		status := "  "
 		if item.model != nil && item.enabled {
 			status = theme.Fg("accent", "✓ ")
 		}
-		c.listContainer.AddChild(tui.NewText(prefix+status+modelText+nameText+providerBadge, 0, 0, nil))
+		c.listContainer.AddChild(tui.NewText(prefix+status+modelText+nameText+labelText+providerBadge, 0, 0, nil))
 	}
 
 	if startIndex > 0 || endIndex < len(c.filteredItems) {

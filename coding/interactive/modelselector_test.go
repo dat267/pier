@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -413,5 +414,70 @@ func TestUpdateModelsKeepsTheSelectionAndEnabledSet(t *testing.T) {
 	}
 	if strings.Join(component.enabledIDs.IDs, ",") != "p/b" {
 		t.Fatalf("enabled = %+v, want the supplied set", component.enabledIDs)
+	}
+}
+
+// pi v1.10.0 93b64ba7f (components/model-selector.ts): rows show a model's
+// label after its name, search matches the label, and the fuzzy score adds 5
+// per rank step so a lower rank wins among near-ear matches while a clearly
+// better match still wins.
+func TestModelSelectorLabelsAndRankPenalty(t *testing.T) {
+	newRendererTestTheme(t)
+	number := func(value int) *int { return &value }
+	note := func(value string) *string { return &value }
+	build := func(id string, rank *int, label string) *ai.Model {
+		model := &ai.Model{
+			ID: id, Name: id, Provider: "llama.cpp", API: "openai-completions",
+			Input: []string{"text"}, ContextWindow: 8192, MaxTokens: 8192, Rank: rank,
+		}
+		if label != "" {
+			model.Label = note(label)
+		}
+		return model
+	}
+	models := []*ai.Model{
+		build("z-lab/Qwen3.8-27B-DFlash2-GGUF:Q4_K_M", number(3), "hf cache · draft for qwen3.8-27b"),
+		build("unsloth/Qwen3.8-27B-GGUF:Q4_K_M", number(2), "hf cache · same repo as qwen3.8-27b"),
+		build("bartowski/Llama-3.2-3B-Instruct-GGUF:Q4_K_M", number(1), "hf cache"),
+		build("qwen3.8-27b", nil, "preset"),
+		build("gemma-3-12b", nil, "preset"),
+	}
+	search := func(query string) (string, []string) {
+		component := NewModelSelectorComponent(nil, nil, nil, &fakeModelRuntime{models: models}, nil,
+			func(*ai.Model) {}, func() {}, query, nil, nil)
+		defer component.Dispose()
+		rendered := coding.StripAnsi(strings.Join(component.Render(160), "\n"))
+		ids := make([]string, len(component.filteredModels))
+		for i, item := range component.filteredModels {
+			ids[i] = item.id
+		}
+		return rendered, ids
+	}
+
+	// A label alone finds the model, and its row shows the label.
+	rendered, ids := search("draft")
+	if !slices.Equal(ids, []string{"z-lab/Qwen3.8-27B-DFlash2-GGUF:Q4_K_M"}) {
+		t.Fatalf("search draft = %v", ids)
+	}
+	if !strings.Contains(rendered, "hf cache · draft for qwen3.8-27b") {
+		t.Fatalf("row does not show the label:\n%s", rendered)
+	}
+
+	// By score alone the draft comes before the cached model file; the rank
+	// steps put the preset first.
+	if _, ids = search("27b"); !slices.Equal(ids, []string{
+		"qwen3.8-27b", "unsloth/Qwen3.8-27B-GGUF:Q4_K_M", "z-lab/Qwen3.8-27B-DFlash2-GGUF:Q4_K_M",
+	}) {
+		t.Fatalf("search 27b = %v", ids)
+	}
+
+	// "3B" is a word in the Llama id; the presets match only through a 3 and a
+	// later b, so a clearly better match still wins over the better rank.
+	if _, ids = search("3b"); len(ids) == 0 || ids[0] != "bartowski/Llama-3.2-3B-Instruct-GGUF:Q4_K_M" {
+		t.Fatalf("search 3b = %v", ids)
+	}
+
+	if rendered, _ = search(""); !strings.Contains(rendered, " · preset") {
+		t.Fatalf("unsearched rows do not show labels:\n%s", rendered)
 	}
 }

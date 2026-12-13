@@ -392,9 +392,9 @@ func (c *ModelSelectorComponent) filterModels(query string, preferred ...*ai.Mod
 			if c.isDefaultModel(item.model) {
 				defaultText = " default"
 			}
-			return GetModelSelectorSearchText(ModelSearchItem{
-				ID: item.id, Provider: item.provider, Name: item.model.Name, HasName: item.model.Name != "",
-			}) + defaultText
+			return GetModelSelectorSearchText(ModelSearchItemFromModel(item.model)) + defaultText
+		}, func(item modelItem) float64 {
+			return GetModelSearchPenalty(item.model)
 		})
 		if c.isDefaultSearch(query) {
 			var defaultItems []modelItem
@@ -482,8 +482,12 @@ func (c *ModelSelectorComponent) updateList() {
 		if name, ok := GetDistinctModelName(item.id, item.model.Name); ok {
 			nameText = theme.Fg("muted", " ("+tui.SanitizeUntrustedText(name)+")")
 		}
+		labelText := ""
+		if item.model.Label != nil && *item.model.Label != "" {
+			labelText = theme.Fg("muted", " · "+tui.SanitizeUntrustedText(*item.model.Label))
+		}
 		providerBadge := theme.Fg("muted", "["+tui.SanitizeUntrustedText(item.provider)+"]")
-		c.listContainer.AddChild(tui.NewText(cursor+currentMarker+modelText+nameText+" "+providerBadge+defaultBadge, 0, 0, nil))
+		c.listContainer.AddChild(tui.NewText(cursor+currentMarker+modelText+nameText+labelText+" "+providerBadge+defaultBadge, 0, 0, nil))
 	}
 
 	if startIndex > 0 || endIndex < len(c.filteredModels) {
