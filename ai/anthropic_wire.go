@@ -439,7 +439,7 @@ type ConvertedAnthropicMessages struct {
 // user/system block to cache conversation history.
 func ConvertAnthropicMessages(
 	transformedMessages []Message,
-	isOAuthToken bool,
+	claudeCodeToolNames bool,
 	cacheControl *AnthropicCacheControl,
 	allowEmptySignature bool,
 	managedProvider string,
@@ -477,7 +477,7 @@ func ConvertAnthropicMessages(
 						continue
 					}
 					name := tool.Name
-					if isOAuthToken {
+					if claudeCodeToolNames {
 						name = toClaudeCodeName(name)
 					}
 					blocks = append(blocks, AnthropicContentBlock{
@@ -577,7 +577,7 @@ func ConvertAnthropicMessages(
 					}
 				case ToolCall:
 					name := b.Name
-					if isOAuthToken {
+					if claudeCodeToolNames {
 						name = toClaudeCodeName(name)
 					}
 					args := b.Arguments
@@ -701,7 +701,7 @@ func InsertThinkingLevelMessages(converted ConvertedAnthropicMessages, activeEff
 // tool carries the cache_control breakpoint.
 func ConvertAnthropicTools(
 	tools []Tool,
-	isOAuthToken bool,
+	claudeCodeToolNames bool,
 	supportsEagerToolInputStreaming bool,
 	supportsStrictTools bool,
 	cacheControl *AnthropicCacheControl,
@@ -733,7 +733,7 @@ func ConvertAnthropicTools(
 		}
 
 		name := tool.Name
-		if isOAuthToken {
+		if claudeCodeToolNames {
 			name = toClaudeCodeName(name)
 		}
 		wire := AnthropicTool{

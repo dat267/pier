@@ -422,7 +422,7 @@ func appendAnthropicThreadFallback(output *AssistantMessage, err error, reason s
 // recordAnthropicThreadReply records where the session's next request can
 // continue: after output, the clean reply to the thread request thread, whose
 // full request was the one thread carries.
-func recordAnthropicThreadReply(model *Model, thread *anthropicPreparedThread, output *AssistantMessage, isOAuth, allowEmptySignature bool) {
+func recordAnthropicThreadReply(model *Model, thread *anthropicPreparedThread, output *AssistantMessage, claudeCodeToolNames, allowEmptySignature bool) {
 	// responseModel is set only when a fallback model answered; the server does
 	// not store those replies, so they cannot be continued.
 	if output.ResponseID == nil || output.ResponseModel != nil {
@@ -435,7 +435,7 @@ func recordAnthropicThreadReply(model *Model, thread *anthropicPreparedThread, o
 		TransformMessages([]Message{output}, model, func(id string, model *Model, source *AssistantMessage) string {
 			return NormalizeAnthropicToolCallID(id)
 		}),
-		isOAuth, nil, allowEmptySignature, "", nil,
+		claudeCodeToolNames, nil, allowEmptySignature, "", nil,
 	)
 	if err != nil {
 		return
