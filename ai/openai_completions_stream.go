@@ -32,9 +32,6 @@ func iterateOpenAIChunks(ctx context.Context, body io.Reader, emit func(json.Raw
 			if data == "[DONE]" {
 				return nil
 			}
-			if strings.TrimSpace(data) == "" {
-				continue
-			}
 			// JSON.parse throws on a malformed payload and the SDK rethrows it as
 			// `Error reading response: malformed server-sent event JSON.`
 			// (streaming.mjs:105-109), which fails the whole response. D753.
@@ -49,7 +46,7 @@ func iterateOpenAIChunks(ctx context.Context, body io.Reader, emit func(json.Raw
 	}
 	if event := decoder.flush(); event != nil {
 		data := event.Data
-		if strings.TrimSpace(data) != "" && data != "[DONE]" {
+		if data != "[DONE]" {
 			if !json.Valid([]byte(data)) {
 				return errors.New("Error reading response: malformed server-sent event JSON.")
 			}

@@ -183,6 +183,26 @@ func TestOpenAIChunkParserKeepsTheDoneSentinelExact(t *testing.T) {
 	}
 }
 
+// D753: an event whose data is empty (`data:` with no payload, or one space)
+// reaches JSON.parse("") in the SDK's streaming loop and throws
+// `Error reading response: malformed server-sent event JSON.`
+// (openai/core/streaming.mjs:105-109), so it fails the response instead of
+// being skipped. The trailing flush path parses the same way.
+func TestOpenAIChunkParserRejectsEmptyData(t *testing.T) {
+	for _, body := range []string{
+		"data:\n\n",
+		"data: \n\n",
+		"data:\n\ndata: {\"a\":1}\n\n",
+		"data:",
+		"data: ",
+	} {
+		err := iterateOpenAIChunks(context.Background(), strings.NewReader(body), func(json.RawMessage) {})
+		if err == nil || err.Error() != "Error reading response: malformed server-sent event JSON." {
+			t.Fatalf("%q: %v, want the SDK's malformed-JSON error", body, err)
+		}
+	}
+}
+
 // D753: the openai SDK parses each event with JSON.parse inside a try/catch
 // that rethrows `Error reading response: malformed server-sent event JSON.`
 // (openai/core/streaming.mjs:105-109). A malformed payload mid-stream therefore
