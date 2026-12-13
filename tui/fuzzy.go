@@ -359,7 +359,11 @@ func indexUnitFrom(haystack []uint16, needle uint16, start int) int {
 
 // FuzzyFilter filters and sorts items by fuzzy match quality (best first).
 // Whitespace- and slash-separated tokens must all match.
-func FuzzyFilter[T any](items []T, query string, getText func(item T) string) []T {
+// FuzzyFilter filters and sorts items by fuzzy match quality (best first).
+// Supports whitespace- and slash-separated tokens: all tokens must match.
+// The optional getPenalty adds to an item's score (lower is better), which
+// demotes it among similar matches without hiding it (upstream fuzzyFilter).
+func FuzzyFilter[T any](items []T, query string, getText func(item T) string, getPenalty ...func(item T) float64) []T {
 	if ai.JSTrim(query) == "" {
 		return items
 	}
@@ -369,6 +373,10 @@ func FuzzyFilter[T any](items []T, query string, getText func(item T) string) []
 		return items
 	}
 
+	var penalty func(item T) float64
+	if len(getPenalty) > 0 {
+		penalty = getPenalty[0]
+	}
 	type result struct {
 		item  T
 		score float64
@@ -388,6 +396,9 @@ func FuzzyFilter[T any](items []T, query string, getText func(item T) string) []
 			}
 		}
 		if allMatch {
+			if penalty != nil {
+				totalScore += penalty(item)
+			}
 			results = append(results, result{item: item, score: totalScore})
 		}
 	}
