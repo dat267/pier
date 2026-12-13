@@ -20,7 +20,6 @@ func rpcResponses(records []map[string]any) []map[string]any {
 	return responses
 }
 
-// pi v1.4.0 rpc-mode.ts export_html calls
 // pi v1.4.0 rpc-mode.ts export_html calls agent-session.exportToHtml with the
 // optional outputPath and responds { path }. The renderer lives in the
 // interactive package, so the host injects it as a seam.
