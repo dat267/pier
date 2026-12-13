@@ -223,17 +223,18 @@ func firstOutputLine(output []byte) string {
 	return strings.TrimSuffix(line, "\r")
 }
 
-// shellLookupCommand builds the PATH lookup command (where on Windows) and keeps
-// its console window hidden, like the reference's `windowsHide: true` spawnSync
-// (utils/shell.ts). GetShellConfig runs it once per shell command.
+// shellLookupCommand builds a bounded helper invocation (the PATH lookup, or
+// `git var GIT_SHELL_PATH`) and keeps its console window hidden, like the
+// reference's `windowsHide: true` spawnSync (utils/shell.ts). GetShellConfig
+// runs one or two of them per shell command.
 //
 // The budget is enforced on the clock, not only by the context: `which` is a
 // shell script on many systems, so it can exit at once and leave a descendant
 // holding stdout, and `Output` then waits for that pipe to close instead of for
 // the timeout (D733). WaitDelay bounds an exited child's unclosed pipes, and
 // utils/shell.ts:66 aborts at the same 5 s whatever the child does.
-func shellLookupCommand(ctx context.Context, tool, executable string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, tool, executable)
+func shellLookupCommand(ctx context.Context, tool string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, tool, args...)
 	cmd.WaitDelay = shellLookupTimeout
 	hideHelperWindow(cmd)
 	return cmd
@@ -275,26 +276,7 @@ func GetShellConfig(customShellPath string) (ShellConfig, error) {
 	}
 
 	if runtime.GOOS == "windows" {
-		var paths []string
-		if programFiles := os.Getenv("ProgramFiles"); programFiles != "" {
-			paths = append(paths, filepath.Join(programFiles, "Git", "bin", "bash.exe"))
-		}
-		if programFilesX86 := os.Getenv("ProgramFiles(x86)"); programFilesX86 != "" {
-			paths = append(paths, filepath.Join(programFilesX86, "Git", "bin", "bash.exe"))
-		}
-		for _, path := range paths {
-			if shellPathExists(path) {
-				return bashShellConfig(path), nil
-			}
-		}
-		if bashOnPath := findExecutableOnPath("bash.exe"); bashOnPath != "" {
-			return bashShellConfig(bashOnPath), nil
-		}
-		return ShellConfig{}, fmt.Errorf("%s", "No bash shell found. Options:\n"+
-			"  1. Install Git for Windows: https://git-scm.com/download/win\n"+
-			"  2. Add your bash to PATH (Cygwin, MSYS2, etc.)\n"+
-			"  3. Set shellPath in settings.json\n\n"+
-			"Searched Git Bash in:\n"+indentLines(paths))
+		return windowsBashShell(os.Getenv, findExecutableOnPath, shellPathExists, gitShellPathOf)
 	}
 
 	if shellPathExists("/bin/bash") {
@@ -304,6 +286,78 @@ func GetShellConfig(customShellPath string) (ShellConfig, error) {
 		return bashShellConfig(bashOnPath), nil
 	}
 	return ShellConfig{Shell: "sh", Args: []string{"-c"}}, nil
+}
+
+// windowsBashShell is the Windows search order (upstream getShellConfig steps
+// 2-4): the two Program Files installations, then the Git Bash that belongs to
+// the git.exe on PATH, then bash.exe on PATH. The git.exe step exists because
+// the generic lookup usually finds the WSL launcher in System32 first.
+func windowsBashShell(getenv func(string) string, findOnPath func(string) string, exists func(string) bool, gitShellPath func(string) string) (ShellConfig, error) {
+	var paths []string
+	if programFiles := getenv("ProgramFiles"); programFiles != "" {
+		paths = append(paths, programFiles+`\Git\bin\bash.exe`)
+	}
+	if programFilesX86 := getenv("ProgramFiles(x86)"); programFilesX86 != "" {
+		paths = append(paths, programFilesX86+`\Git\bin\bash.exe`)
+	}
+	for _, path := range paths {
+		if exists(path) {
+			return bashShellConfig(path), nil
+		}
+	}
+	if gitBash := findGitBashOfGitOnPath(findOnPath, gitShellPath, exists); gitBash != "" {
+		return bashShellConfig(gitBash), nil
+	}
+	if bashOnPath := findOnPath("bash.exe"); bashOnPath != "" {
+		return bashShellConfig(bashOnPath), nil
+	}
+	return ShellConfig{}, errors.New(noBashShellFoundMessage(paths))
+}
+
+// gitForWindowsShellSuffix is where a Git for Windows installation points
+// GIT_SHELL_PATH (upstream GIT_FOR_WINDOWS_SHELL_SUFFIX).
+const gitForWindowsShellSuffix = `usr\bin\sh.exe`
+
+// findGitBashOfGitOnPath returns <gitdir>\bin\bash.exe of the git.exe on PATH,
+// asking git itself where its shell lives (upstream findGitBashOfGitOnPath). A
+// git that reports anything else, or a missing bash next to it, yields "".
+func findGitBashOfGitOnPath(findOnPath func(string) string, gitShellPath func(string) string, exists func(string) bool) string {
+	git := findOnPath("git.exe")
+	if git == "" {
+		return ""
+	}
+	gitShell := normalizeWindowsPath(ai.JSTrim(gitShellPath(git)))
+	if !strings.HasSuffix(strings.ToLower(gitShell), `\`+gitForWindowsShellSuffix) {
+		return ""
+	}
+	bash := normalizeWindowsPath(gitShell[:len(gitShell)-len(gitForWindowsShellSuffix)] + `bin\bash.exe`)
+	if !exists(bash) {
+		return ""
+	}
+	return bash
+}
+
+// gitShellPathOf runs `git var GIT_SHELL_PATH` (upstream's spawnSync in
+// findGitBashOfGitOnPath) and returns its output, or "" when git fails.
+func gitShellPathOf(git string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), shellLookupTimeout)
+	defer cancel()
+	output, err := shellLookupCommand(ctx, git, "var", "GIT_SHELL_PATH").Output()
+	if err != nil {
+		return ""
+	}
+	return DecodeUTF8WithReplacement(output)
+}
+
+// noBashShellFoundMessage is the error a Windows host without any bash sees; it
+// names every searched location, the git.exe on PATH lookup last.
+func noBashShellFoundMessage(paths []string) string {
+	return "No bash shell found. Options:\n" +
+		"  1. Install Git for Windows: https://git-scm.com/download/win\n" +
+		"  2. Add your bash to PATH (Cygwin, MSYS2, etc.)\n" +
+		"  3. Set shellPath in settings.json\n\n" +
+		"Searched Git Bash in:\n" + indentLines(paths) + "\n" +
+		"  the Git for Windows installation of git.exe on PATH"
 }
 
 func indentLines(paths []string) string {

@@ -63,6 +63,78 @@ func TestGetShellConfigResolution(t *testing.T) {
 	}
 }
 
+// windowsBashFixtures builds the Windows search environment: Git installed
+// outside %ProgramFiles%, reachable only through git.exe on PATH, and the WSL
+// launcher stub found by the generic bash.exe lookup.
+func windowsBashFixtures(t *testing.T) (getenv func(string) string, findOnPath func(string) string, exists func(string) bool, gitShellPath func(string) string) {
+	t.Helper()
+	getenv = func(name string) string {
+		if name == "ProgramFiles" {
+			return `C:\Program Files`
+		}
+		return ""
+	}
+	findOnPath = func(name string) string {
+		switch name {
+		case "git.exe":
+			return `C:\Tools\git\cmd\git.exe`
+		case "bash.exe":
+			return `C:\Windows\System32\bash.exe`
+		}
+		return ""
+	}
+	exists = func(path string) bool {
+		return strings.EqualFold(path, `C:\Tools\git\bin\bash.exe`)
+	}
+	gitShellPath = func(git string) string {
+		if git != `C:\Tools\git\cmd\git.exe` {
+			return ""
+		}
+		return "C:\\Tools\\git\\usr\\bin\\sh.exe\r\n"
+	}
+	return getenv, findOnPath, exists, gitShellPath
+}
+
+// Reference: pi v1.10.0 23b38e60d utils/shell.ts getShellConfig step 3
+// (findGitBashOfGitOnPath) runs before step 4, the generic bash.exe lookup,
+// "which usually finds the WSL launcher in System32 first". A Git for Windows
+// installed outside %ProgramFiles% was therefore resolved to the WSL stub
+// rather than its own bash.
+func TestWindowsBashPrefersGitBashOfGitOnPath(t *testing.T) {
+	getenv, findOnPath, exists, gitShellPath := windowsBashFixtures(t)
+	config, err := windowsBashShell(getenv, findOnPath, exists, gitShellPath)
+	if err != nil {
+		t.Fatalf("windows bash: %v", err)
+	}
+	if config.Shell != `C:\Tools\git\bin\bash.exe` {
+		t.Fatalf("shell = %s; want the Git Bash of the git.exe on PATH", config.Shell)
+	}
+	// A Git Bash that is not the WSL stub reads its command from the
+	// environment (D788), so the transport confirms what was resolved.
+	if transport := bashShellConfigFor("windows", config.Shell).CommandTransport; transport != "env" {
+		t.Fatalf("transport = %q; want the Git Bash env transport", transport)
+	}
+}
+
+// Reference: pi v1.10.0 23b38e60d utils/shell.ts getShellConfig: the not-found
+// message lists every place searched, ending with the git.exe on PATH lookup
+// that step 3 performs.
+func TestWindowsNoBashMessageNamesTheGitOnPathSearch(t *testing.T) {
+	getenv, _, _, _ := windowsBashFixtures(t)
+	noBash := func(string) string { return "" }
+	_, err := windowsBashShell(getenv, noBash, func(string) bool { return false }, noBash)
+	if err == nil {
+		t.Fatal("a Windows host without bash must not resolve a shell")
+	}
+	message := err.Error()
+	if !strings.HasPrefix(message, "No bash shell found. Options:\n") {
+		t.Fatalf("message = %q", message)
+	}
+	if !strings.Contains(message, "\n  C:\\Program Files\\Git\\bin\\bash.exe\n  the Git for Windows installation of git.exe on PATH") {
+		t.Fatalf("message does not name the searched locations: %q", message)
+	}
+}
+
 func TestGetPowerShellConfigWindowsOnly(t *testing.T) {
 	config, err := GetPowerShellConfig()
 	if runtime.GOOS != "windows" {
