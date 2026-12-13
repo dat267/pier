@@ -29,6 +29,7 @@ var DefaultModelPerProvider = map[ai.ProviderId]string{
 	"deepseek":                      "deepseek-v4-pro",
 	"google":                        "gemini-4-argon",
 	"google-vertex":                 "gemini-4-argon",
+	"google-ai-ultra":               "gemini-4-hydrogen",
 	"github-copilot":                "gpt-6.1-sol",
 	"openrouter":                    "moonshotai/kimi-k2.7-code",
 	"vercel-ai-gateway":             "zai/glm-5.3",
@@ -828,7 +829,8 @@ func FindInitialModel(options FindInitialModelOptions) InitialModelResult {
 // order); Go maps have no order, so the declaration order is kept explicitly.
 var DefaultProviderOrder = []ai.ProviderId{
 	"amazon-bedrock", "ant-ling", "anthropic", "openai", "azure", "openai-codex",
-	"radius", "nvidia", "deepseek", "google", "google-vertex", "github-copilot", "openrouter",
+	"radius", "nvidia", "deepseek", "google", "google-vertex", "google-ai-ultra", "github-copilot",
+	"openrouter",
 	"vercel-ai-gateway", "xai", "groq", "cerebras", "zai", "zai-coding-cn", "mistral", "minimax",
 	"minimax-cn", "moonshotai", "moonshotai-cn", "huggingface", "fireworks", "together", "baseten",
 	"opencode", "opencode-go", "kimi-coding", "meta", "cloudflare-workers-ai", "cloudflare-ai-gateway",
