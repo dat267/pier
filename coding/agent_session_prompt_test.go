@@ -593,12 +593,7 @@ func TestQueueWhileRunningQueuesSteeringIntoAnActiveRun(t *testing.T) {
 	release := make(chan struct{})
 	streaming := make(chan struct{}, 1)
 	var first sync.Once
-	requests := make(chan []ai.Message, 4)
 	StreamFn := func(model *ai.Model, context ai.TranscriptContext, options *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
-		select {
-		case requests <- append([]ai.Message{}, context.Messages...):
-		default:
-		}
 		stream := ai.NewAssistantMessageEventStream()
 		go func() {
 			// Hold the first turn open so the session has an active run to queue
@@ -646,11 +641,6 @@ func TestQueueWhileRunningQueuesSteeringIntoAnActiveRun(t *testing.T) {
 	close(release)
 	if err := <-prompted; err != nil {
 		t.Fatalf("prompt: %v", err)
-	}
-	select {
-	case messages := <-requests:
-		_ = messages
-	default:
 	}
 }
 
