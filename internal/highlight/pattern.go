@@ -11,8 +11,10 @@ import (
 // RE2 (97% of the patterns the reference compiles for pi's eager languages),
 // but a few constructs differ:
 //
-//   - `\uXXXX` and `\u{...}` are JavaScript unicode escapes; Go spells them
-//     `\x{XXXX}`.
+//   - `\uXXXX` is a JavaScript UTF-16 code-unit escape; Go spells it
+//     `\x{XXXX}`. highlight.js compiles without the `u` flag, so `\u{...}` is
+//     not an escape there: it is an identity `u` followed by a literal brace
+//     group, and patternjs.go keeps it that way.
 //   - `\/` is an escaped solidus. Go accepts it, so it passes through.
 //   - lookahead and lookbehind have no RE2 equivalent and are handled by the
 //     caller with an explicit replacement (see replacePattern).
