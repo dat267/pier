@@ -265,7 +265,11 @@ func (m *McpManager) rebuildTools() {
 				return taken[candidate] || plainCounts[candidate] > 1
 			})
 			taken[toolName] = true
-			if McpToolExposure(config, tool.Name) != McpExposureDirect {
+			// A direct tool whose parameter names providers reject would make every
+			// request fail, so it is never declared: upstream demotes it to
+			// codemode, which this port has no scripts for, so it is left out
+			// (extensions/mcp/index.ts isDemoted).
+			if McpToolExposure(config, tool.Name) != McpExposureDirect || !McpInputSchemaDeclarable(tool.InputSchema) {
 				continue
 			}
 			connection := connection

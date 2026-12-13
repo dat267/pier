@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -949,6 +950,60 @@ func mcpToolParameters(schema json.RawMessage) json.RawMessage {
 // formatMcpNumber renders a progress number the way the reference's template
 // string does: JavaScript's String(number), with full precision and exponent
 // notation outside 1e-6..1e21 (ai.JSNumberToString).
+// mcpPropertyName is the property-name shape every provider accepts. Anthropic
+// rejects a whole request whose tool schema names another (packages/mcp/src/
+// input-schema.ts PROPERTY_NAME).
+var mcpPropertyName = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
+
+// McpInputSchemaDeclarable reports whether every property name in an input
+// schema, at any depth, is one LLM tool APIs accept, so the tool can be declared
+// to the model (packages/mcp/src/input-schema.ts isMcpInputSchemaDeclarable).
+// The values of `const`, `enum`, `default` and `examples` are data, not property
+// names, so they are not walked.
+func McpInputSchemaDeclarable(schema json.RawMessage) bool {
+	if len(schema) == 0 {
+		return true
+	}
+	var value any
+	if err := json.Unmarshal(schema, &value); err != nil {
+		return true
+	}
+	return mcpSchemaValueDeclarable(value)
+}
+
+func mcpSchemaValueDeclarable(value any) bool {
+	switch typed := value.(type) {
+	case []any:
+		for _, item := range typed {
+			if !mcpSchemaValueDeclarable(item) {
+				return false
+			}
+		}
+		return true
+	case map[string]any:
+		for key, item := range typed {
+			if key == "properties" {
+				if properties, ok := item.(map[string]any); ok {
+					for name, property := range properties {
+						if !mcpPropertyName.MatchString(name) || !mcpSchemaValueDeclarable(property) {
+							return false
+						}
+					}
+					continue
+				}
+			}
+			if key == "const" || key == "enum" || key == "default" || key == "examples" {
+				continue
+			}
+			if !mcpSchemaValueDeclarable(item) {
+				return false
+			}
+		}
+		return true
+	}
+	return true
+}
+
 func formatMcpNumber(value float64) string { return ai.JSNumberToString(value) }
 
 // mcpOptionalString takes the address of a non-empty string.

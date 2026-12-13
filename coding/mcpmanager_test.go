@@ -120,6 +120,11 @@ func newMCPFakeServerTools(t *testing.T, name string, tools []protocol.Tool) (*m
 				entries := make([]any, 0, len(tools))
 				for _, tool := range tools {
 					entry := map[string]any{"name": tool.Name, "inputSchema": map[string]any{"type": "object"}}
+					if len(tool.InputSchema) > 0 {
+						// Echo the schema the test declared, so a case can describe an
+						// input shape a provider rejects.
+						entry["inputSchema"] = json.RawMessage(tool.InputSchema)
+					}
 					if tool.Description != nil {
 						entry["description"] = *tool.Description
 					}
@@ -340,4 +345,44 @@ func replyJSONRPC(server mcp.Transport, id protocol.JsonRpcId, result any, failu
 		response.Result = encoded
 	}
 	_ = server.Send(context.Background(), response)
+}
+
+// index.ts isDemoted: a tool configured `direct` whose input-schema property
+// names providers reject ($vectorSearch, StartTime<) is never declared, because
+// Anthropic fails the whole request over such a schema
+// (pi v1.10.0 23b38e60d extensions/mcp/index.ts isDemoted and
+// packages/mcp/src/input-schema.ts isMcpInputSchemaDeclarable).
+func TestMcpManagerDoesNotDeclareUndeclarableSchemas(t *testing.T) {
+	direct := McpExposureDirect
+	config := LoadedMcpConfig{Servers: []McpServerEntry{
+		{Name: "docs", Scope: McpScopeGlobal, Config: &McpServerConfig{Command: "unused", Exposure: &direct}},
+	}}
+	tools := []protocol.Tool{
+		{Name: "fine", InputSchema: json.RawMessage(`{"type":"object","properties":{"q":{"type":"string"},"a-b.c_1":{"type":"string"}}}`)},
+		{Name: "dollar", InputSchema: json.RawMessage(`{"type":"object","properties":{"$vectorSearch":{"type":"string"}}}`)},
+		{Name: "angle", InputSchema: json.RawMessage(`{"type":"object","properties":{"StartTime<":{"type":"string"}}}`)},
+		{Name: "long", InputSchema: json.RawMessage(`{"type":"object","properties":{"` + strings.Repeat("a", 65) + `":{"type":"string"}}}`)},
+		{Name: "nested", InputSchema: json.RawMessage(`{"type":"object","properties":{"ok":{"type":"object","properties":{"$bad":{"type":"string"}}}}}`)},
+		{Name: "enum-values", InputSchema: json.RawMessage(`{"type":"object","properties":{"ok":{"enum":[{"$x":1}]},"more":{"examples":[{"$y":1}]}}}`)},
+		{Name: "properties-array", InputSchema: json.RawMessage(`{"type":"object","properties":[{"$z":1}]}`)},
+	}
+	manager := NewMcpManager(context.Background(), McpManagerOptions{
+		Config: config,
+		CreateTransport: func(entry McpServerEntry, _ string, _ mcp.AuthProvider) (mcp.Transport, error) {
+			_, client := newMCPFakeServerTools(t, entry.Name, tools)
+			return client, nil
+		},
+	})
+	defer func() { _ = manager.Close(context.Background()) }()
+
+	var names []string
+	for _, tool := range manager.DirectTools() {
+		names = append(names, tool.Name)
+	}
+	// A `properties` value that is not an object is walked as data, so its keys
+	// are not property names; the enum/examples values are data the same way.
+	want := "mcp__docs__fine,mcp__docs__enum_values,mcp__docs__properties_array"
+	if got := strings.Join(names, ","); got != want {
+		t.Fatalf("tools = %s, want %s", got, want)
+	}
 }
