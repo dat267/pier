@@ -1188,7 +1188,7 @@ func applyBedrockConverseEvent(eventType string, payload []byte, model *Model, o
 		if err := json.Unmarshal(payload, &event); err != nil {
 			return err
 		}
-		if event.Role != "" && event.Role != "assistant" {
+		if event.Role != "assistant" {
 			return errors.New("Unexpected assistant message start but got user message start instead")
 		}
 		stream.Push(AssistantMessageEvent{Type: EventStart, Partial: output})

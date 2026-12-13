@@ -652,3 +652,23 @@ func TestBedrockRedactedContentDecodesLikeAtob(t *testing.T) {
 		t.Fatalf("a non-base64 signature decoded to %v, want nil", decoded)
 	}
 }
+
+// pi v1.10.0 23b38e60d api/bedrock-converse-stream.ts:357 compares
+// messageStart.role with ConversationRole.ASSISTANT, so a payload that omits
+// the role is rejected. The port only rejected a non-empty role that was not
+// "assistant", so an absent role was accepted.
+func TestBedrockMessageStartRequiresAssistantRole(t *testing.T) {
+	stream := NewAssistantMessageEventStream()
+	for _, payload := range []string{`{}`, `{"role":"user"}`, `{"role":null}`} {
+		output := &AssistantMessage{}
+		var blocks []*bedrockBlock
+		if err := applyBedrockConverseEvent("messageStart", []byte(payload), &Model{}, output, stream, &blocks); err == nil {
+			t.Fatalf("%s: messageStart without the assistant role was accepted", payload)
+		}
+	}
+	output := &AssistantMessage{}
+	var blocks []*bedrockBlock
+	if err := applyBedrockConverseEvent("messageStart", []byte(`{"role":"assistant"}`), &Model{}, output, stream, &blocks); err != nil {
+		t.Fatalf("assistant role: %v", err)
+	}
+}
