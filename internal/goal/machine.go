@@ -566,8 +566,6 @@ func (m *GoalMachine) agentBeforeSettle(outcome string, hasPendingMessages bool,
 	}
 }
 
-// pausedSnapshot is the current goal moved to paused for reason, one
-// revision later, stamped at now.
 // settlePause disarms the goal and durably pauses it for reason at settle,
 // with the paused message and the pause notice.
 func (m *GoalMachine) settlePause(reason *BlockedReason, now int64) DispatchResult {
@@ -582,6 +580,8 @@ func (m *GoalMachine) settlePause(reason *BlockedReason, now int64) DispatchResu
 	return DispatchResult{Effects: effects, Continue: false}
 }
 
+// pausedSnapshot is the current goal moved to paused for reason, one
+// revision later, stamped at now.
 func (m *GoalMachine) pausedSnapshot(reason *BlockedReason, now int64) GoalSnapshot {
 	next := m.view.GoalSnapshot
 	next.Phase = PhasePaused
