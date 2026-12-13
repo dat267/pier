@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -816,11 +817,15 @@ func (c *Client) safeListener(fn func(json.RawMessage), params json.RawMessage) 
 // handleProgress renews the timeout and reports progress (upstream
 // handleProgress).
 func (c *Client) handleProgress(params json.RawMessage) {
+	// client.ts:890 requires only a JSON-RPC-id `progressToken` and a numeric
+	// `progress`; `total` and `message` are forwarded whatever their type. A typed
+	// decode failed on any wrongly typed optional field and dropped the whole
+	// notification, which also skipped the timeout renewal below.
 	var decoded struct {
-		ProgressToken any      `json:"progressToken"`
-		Progress      *float64 `json:"progress"`
-		Total         *float64 `json:"total"`
-		Message       *string  `json:"message"`
+		ProgressToken any             `json:"progressToken"`
+		Progress      json.RawMessage `json:"progress"`
+		Total         json.RawMessage `json:"total"`
+		Message       json.RawMessage `json:"message"`
 	}
 	if err := json.Unmarshal(params, &decoded); err != nil {
 		return
@@ -830,7 +835,8 @@ func (c *Client) handleProgress(params json.RawMessage) {
 	// tokens, so a token that is not a number can only be the same token echoed
 	// back as text; accept both forms rather than drop the notification.
 	token, ok := progressTokenNumber(decoded.ProgressToken)
-	if !ok || decoded.Progress == nil {
+	progress, ok := rawJSONNumber(decoded.Progress)
+	if !ok {
 		return
 	}
 	c.mu.Lock()
@@ -845,9 +851,9 @@ func (c *Client) handleProgress(params json.RawMessage) {
 	if entry.onProgress != nil {
 		notification := &protocol.ProgressNotification{
 			ProgressToken: strconv.FormatInt(token, 10),
-			Progress:      *decoded.Progress,
-			Total:         decoded.Total,
-			Message:       decoded.Message,
+			Progress:      progress,
+			Total:         rawJSONNumberOrNil(decoded.Total),
+			Message:       rawJSONStringOrNil(decoded.Message),
 		}
 		func() {
 			defer func() {
@@ -858,6 +864,44 @@ func (c *Client) handleProgress(params json.RawMessage) {
 			entry.onProgress(notification)
 		}()
 	}
+}
+
+// rawJSONNumber decodes a JSON number, reporting false for any other value,
+// absent included.
+func rawJSONNumber(raw json.RawMessage) (float64, bool) {
+	// The first byte decides: decoding into a float64 succeeds for `null` too,
+	// and `typeof null !== "number"` upstream, so it must not become 0.
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || (trimmed[0] != '-' && (trimmed[0] < '0' || trimmed[0] > '9')) {
+		return 0, false
+	}
+	var number float64
+	if err := json.Unmarshal(trimmed, &number); err != nil {
+		return 0, false
+	}
+	return number, true
+}
+
+// rawJSONNumberOrNil decodes a JSON number or reports nil, the way a wrongly
+// typed optional member is forwarded as absent.
+func rawJSONNumberOrNil(raw json.RawMessage) *float64 {
+	number, ok := rawJSONNumber(raw)
+	if !ok {
+		return nil
+	}
+	return &number
+}
+
+// rawJSONStringOrNil decodes a JSON string or reports nil.
+func rawJSONStringOrNil(raw json.RawMessage) *string {
+	if len(raw) == 0 {
+		return nil
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err != nil {
+		return nil
+	}
+	return &text
 }
 
 // integralRequestID narrows a JSON-RPC id to a generated request id: the
@@ -905,8 +949,10 @@ func jsonRpcIdNumber(value any) (int64, bool) {
 // handleCancelled aborts a served server request (upstream handleCancelled).
 func (c *Client) handleCancelled(params json.RawMessage) {
 	var decoded struct {
-		RequestID any    `json:"requestId"`
-		Reason    string `json:"reason"`
+		RequestID any `json:"requestId"`
+		// client.ts:904 aborts whatever type `reason` has, so it is not decoded
+		// here: a typed field for an unread member failed the whole notification.
+		Reason any `json:"reason"`
 	}
 	if err := json.Unmarshal(params, &decoded); err != nil {
 		return

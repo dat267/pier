@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -363,4 +364,140 @@ func TestToErrorStringifiesLikeJavaScript(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("no error reported")
 	}
+}
+
+// pi v1.10.0 23b38e60d client.ts:890 handleProgress accepts the notification when
+// `progress` is a number and ignores the types of `total` and `message`, after
+// which it renews the request's timeout. Decoding into the typed struct failed on
+// any wrongly typed optional field, so one odd `total` dropped the notification
+// and the request timed out at 30s while the server kept reporting progress.
+func TestClientProgressNotificationToleratesWronglyTypedFields(t *testing.T) {
+	client, server := connectTestClient(t)
+	release := make(chan struct{})
+	server.setHandler("tools/call", func(*protocol.JsonRpcRequest) (any, error) {
+		<-release
+		return map[string]any{}, nil
+	})
+	progress := make(chan *protocol.ProgressNotification, 1)
+	done := make(chan error, 1)
+	go func() {
+		_, err := client.CallTool(context.Background(), "slow", nil, RequestOptions{
+			OnProgress: func(notification *protocol.ProgressNotification) { progress <- notification },
+		})
+		done <- err
+	}()
+	var requestID protocol.JsonRpcId
+	deadline := time.Now().Add(2 * time.Second)
+	for requestID.Num == 0 && time.Now().Before(deadline) {
+		for _, message := range server.recordedMessages() {
+			if request, ok := message.(*protocol.JsonRpcRequest); ok && request.Method == "tools/call" {
+				requestID = request.ID
+			}
+		}
+		if requestID.Num == 0 {
+			time.Sleep(2 * time.Millisecond)
+		}
+	}
+	if requestID.Num == 0 {
+		t.Fatal("tools/call was never sent")
+	}
+	if err := server.transport.Send(context.Background(), protocol.JsonRpcNotification{
+		JSONRPC: protocol.JSONRPCVersion,
+		Method:  "notifications/progress",
+		Params: json.RawMessage(fmt.Sprintf(
+			`{"progressToken":%s,"progress":1,"total":"10","message":7}`, requestID.String())),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case notification := <-progress:
+		if notification.Progress != 1 {
+			t.Errorf("progress = %v, want 1", notification.Progress)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("a progress notification with a wrongly typed total was dropped")
+	}
+	// `typeof null !== "number"`: a null progress is not reported, so the next
+	// callback must be the one after it rather than a zero.
+	if err := server.transport.Send(context.Background(), protocol.JsonRpcNotification{
+		JSONRPC: protocol.JSONRPCVersion,
+		Method:  "notifications/progress",
+		Params:  json.RawMessage(fmt.Sprintf(`{"progressToken":%s,"progress":null}`, requestID.String())),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.transport.Send(context.Background(), protocol.JsonRpcNotification{
+		JSONRPC: protocol.JSONRPCVersion,
+		Method:  "notifications/progress",
+		Params:  json.RawMessage(fmt.Sprintf(`{"progressToken":%s,"progress":2}`, requestID.String())),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case notification := <-progress:
+		if notification.Progress != 2 {
+			t.Errorf("progress after a null one = %v, want 2", notification.Progress)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the valid progress notification was dropped")
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatalf("tools/call = %v", err)
+	}
+	_ = client.Close(context.Background())
+}
+
+// pi v1.10.0 23b38e60d client.ts:904 handleCancelled aborts the served request
+// whenever `requestId` is a JSON-RPC id, whatever type `reason` has. Decoding
+// `reason` as a string failed on any other type and left the handler running.
+func TestClientCancelledNotificationToleratesANonStringReason(t *testing.T) {
+	server, clientTransport := newTestServer()
+	server.handleInitialize()
+	cancelled := make(chan struct{}, 1)
+	client := NewClient(ClientOptions{
+		Name:    "test-client",
+		Version: "1.0.0",
+		RootsFunc: func(ctx context.Context) ([]protocol.Root, error) {
+			<-ctx.Done()
+			cancelled <- struct{}{}
+			return nil, ctx.Err()
+		},
+	})
+	if _, err := client.Connect(context.Background(), clientTransport); err != nil {
+		t.Fatal(err)
+	}
+	if err := server.transport.Send(context.Background(), protocol.JsonRpcRequest{
+		JSONRPC: protocol.JSONRPCVersion, ID: protocol.StringId("roots"), Method: "roots/list",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Handshake: the handler is running before the cancellation is sent.
+	deadline := time.Now().Add(2 * time.Second)
+	for !clientHasIncoming(client, protocol.StringId("roots")) {
+		if time.Now().After(deadline) {
+			t.Fatal("roots/list handler was never entered")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if err := server.transport.Send(context.Background(), protocol.JsonRpcNotification{
+		JSONRPC: protocol.JSONRPCVersion,
+		Method:  "notifications/cancelled",
+		Params:  json.RawMessage(`{"requestId":"roots","reason":5}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a cancellation with a numeric reason did not abort the handler")
+	}
+	_ = client.Close(context.Background())
+}
+
+// clientHasIncoming reports whether a server request is being served.
+func clientHasIncoming(c *Client, id protocol.JsonRpcId) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.incoming[id] != nil
 }
