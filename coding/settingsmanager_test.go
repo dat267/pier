@@ -252,13 +252,27 @@ func TestSettingsHTTPIdleTimeout(t *testing.T) {
 	}
 
 	// Invalid values are rejected (fresh dirs: the project scope from the
-	// previous case would otherwise override the global value).
-	agentDir, projectDir = settingsDirs(t)
-	writeFileMkdir(t, filepath.Join(agentDir, "settings.json"), `{"httpIdleTimeoutMs":-1}`)
-	manager = NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{})
-	if _, err := manager.GetHTTPIdleTimeoutMS(); err == nil ||
-		!strings.Contains(err.Error(), "Invalid httpIdleTimeoutMs setting") {
-		t.Fatalf("err = %v", err)
+	// previous case would otherwise override the global value). The reference's
+	// parseTimeoutSetting names the value with String(value), so an object reads
+	// as "[object Object]" and an array as its items joined by commas, not Go's
+	// map/slice syntax (settings-manager.ts v1.10.0 23b38e60d).
+	for _, testCase := range []struct {
+		value string
+		err   string
+	}{
+		{`-1`, "Invalid httpIdleTimeoutMs setting: -1"},
+		{`"5s"`, "Invalid httpIdleTimeoutMs setting: 5s"},
+		{`{}`, "Invalid httpIdleTimeoutMs setting: [object Object]"},
+		{`[1,2]`, "Invalid httpIdleTimeoutMs setting: 1,2"},
+		{`[]`, "Invalid httpIdleTimeoutMs setting: "},
+	} {
+		agentDir, projectDir = settingsDirs(t)
+		writeFileMkdir(t, filepath.Join(agentDir, "settings.json"), `{"httpIdleTimeoutMs":`+testCase.value+`}`)
+		manager = NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{})
+		_, err := manager.GetHTTPIdleTimeoutMS()
+		if err == nil || err.Error() != testCase.err {
+			t.Errorf("httpIdleTimeoutMs %s: err = %v, want %q", testCase.value, err, testCase.err)
+		}
 	}
 }
 

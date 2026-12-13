@@ -2660,7 +2660,8 @@ func (m *SettingsManager) GetHTTPIdleTimeoutMS() (int64, error) {
 		return value, nil
 	}
 	if settings.HTTPIdleTimeoutMS != nil {
-		return 0, fmt.Errorf("Invalid httpIdleTimeoutMs setting: %v", settings.HTTPIdleTimeoutMS)
+		// Upstream names the value with String(value) (parseTimeoutSetting).
+		return 0, fmt.Errorf("Invalid httpIdleTimeoutMs setting: %s", ai.JSValueToString(settings.HTTPIdleTimeoutMS))
 	}
 	return DefaultHTTPIdleTimeoutMS, nil
 }
