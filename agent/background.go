@@ -629,7 +629,9 @@ func backgroundPieceText(result AgentToolResult) string {
 }
 
 // discard releases the file and removes it, for a call that finished inside the
-// threshold and so never needed an output file.
+// threshold and so never needed an output file. The host's claim on the path goes
+// with it: a claim left behind keeps an entry in its active set for the rest of
+// the session, and the file it named is gone.
 func (o *backgroundOutput) discard() {
 	if o == nil {
 		return
@@ -640,9 +642,14 @@ func (o *backgroundOutput) discard() {
 		_ = o.file.Close()
 		o.file = nil
 	}
+	release := o.release
+	o.release = nil
 	o.mu.Unlock()
 	if path != "" {
 		_ = os.Remove(path)
+	}
+	if release != nil {
+		release()
 	}
 }
 

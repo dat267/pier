@@ -914,3 +914,37 @@ func TestParseCompletionNoticeRoundTripsEveryToolName(t *testing.T) {
 		}
 	}
 }
+
+// D538: the host marks an output file in use until the returned release runs, so
+// its scratch sweep cannot delete output a running call still names. A call that
+// finishes inside the threshold discards the file it opened; the claim on it must
+// be released too, or every fast call leaves an entry in the host's active set
+// for the life of the session.
+func TestBackgroundFastCallReleasesItsOutputClaim(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "unused.log")
+	var claimed, released atomic.Int32
+	policy := &backgroundPolicy{
+		threshold:  time.Minute,
+		registry:   newBackgroundRegistry(),
+		outputPath: func(string) string { return path },
+		claimOutput: func(string) func() {
+			claimed.Add(1)
+			return func() { released.Add(1) }
+		},
+		onRegister: func(ToolCallHandle) {},
+		nextID:     func() string { return "bg-none" },
+	}
+	prepared := &preparedToolCallValue{
+		toolCall: ai.ToolCall{ID: "cfast", Name: "quick"},
+		tool:     new(newBackgroundTestTool("quick", &backgroundTestOps{release: closedChannel(), output: "done"})),
+	}
+	if _, handled := executeWithBackground(context.Background(), prepared, func(AgentEvent) error { return nil }, policy); !handled {
+		t.Fatal("a fast call was not handled by the foreground path")
+	}
+	if claimed.Load() != 1 {
+		t.Fatalf("claims = %d, want 1", claimed.Load())
+	}
+	if released.Load() != 1 {
+		t.Fatalf("releases = %d, want 1: the discarded file's claim was never released", released.Load())
+	}
+}
