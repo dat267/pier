@@ -333,12 +333,20 @@ func saturatingAddUnixSeconds(value, delta int64) int64 {
 	return value + delta
 }
 
+// readIdentityToken reads the assertion file on every exchange, so a rotated
+// projected service-account token is picked up. An empty file is a local error:
+// the reference (identity-token.ts identityTokenFromFile) refuses to send an
+// empty assertion, where the endpoint could only answer with a generic 400.
 func readIdentityToken(path string) (string, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {
-		return "", &WorkloadIdentityError{Message: fmt.Sprintf("Failed to read identity token file %s: %v", path, err)}
+		return "", &WorkloadIdentityError{Message: fmt.Sprintf("Failed to read identity token file at %s: %v", path, err)}
 	}
-	return strings.TrimSpace(string(content)), nil
+	token := strings.TrimSpace(string(content))
+	if token == "" {
+		return "", &WorkloadIdentityError{Message: fmt.Sprintf("Identity token file at %s is empty", path)}
+	}
+	return token, nil
 }
 
 func readLimitedText(reader io.Reader, limit int64) (string, error) {

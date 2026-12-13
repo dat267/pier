@@ -364,3 +364,39 @@ func TestAnthropicFederationBearer(t *testing.T) {
 		t.Fatal("no env means no federation")
 	}
 }
+
+// Reference: the Anthropic SDK that pi v1.10.0 (23b38e60d) delegates to,
+// src/lib/credentials/identity-token.ts identityTokenFromFile: a file that reads
+// empty after trim is a local error ("Identity token file at <path> is empty"),
+// and the read failure says "at <path>". A rotated projected token file is
+// briefly empty, so sending the empty assertion would turn a clear local
+// failure into a token-endpoint 400.
+func TestExchangeFederationTokenRejectsAnEmptyIdentityToken(t *testing.T) {
+	var requests atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer server.Close()
+
+	path := writeIdentityToken(t, " \n\t ")
+	_, err := ExchangeFederationToken(context.Background(), FederationConfig{
+		IdentityTokenFile: path, FederationRuleID: "fdr-1", OrganizationID: "org-1", BaseURL: server.URL,
+	})
+	if err == nil {
+		t.Fatal("empty identity token accepted")
+	}
+	if want := "Identity token file at " + path + " is empty"; err.Error() != want {
+		t.Fatalf("error = %q, want %q", err.Error(), want)
+	}
+	if got := requests.Load(); got != 0 {
+		t.Fatalf("token endpoint requests = %d, want 0", got)
+	}
+
+	_, err = ExchangeFederationToken(context.Background(), FederationConfig{
+		IdentityTokenFile: filepath.Join(t.TempDir(), "missing"), FederationRuleID: "fdr-1", OrganizationID: "org-1",
+	})
+	if err == nil || !strings.Contains(err.Error(), "Failed to read identity token file at ") {
+		t.Fatalf("missing file error = %v, want the SDK's wording", err)
+	}
+}
