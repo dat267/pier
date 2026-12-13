@@ -97,3 +97,29 @@ func TestCredentialKeepsPresentEmptyMembers(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) auth/helpers.ts envApiKeyAuth.login returns
+// `{ type: "api_key", key }`, so an empty entry still persists `"key": ""`:
+// JSON.stringify drops only undefined. D545 records the same presence rule, and
+// the Anthropic login (providers/anthropic.go) already builds its credential
+// that way; this one dropped the member for an empty key.
+func TestEnvApiKeyAuthLoginKeepsAnEmptyKeyMember(t *testing.T) {
+	auth := EnvApiKeyAuth("Test key", []string{"PIER_TEST_ENV_KEY_LOGIN"})
+	if auth.Login == nil {
+		t.Fatal("envApiKeyAuth has no login")
+	}
+	credential, err := auth.Login(&AuthInteraction{
+		Ctx:    context.Background(),
+		Prompt: func(AuthPrompt) (string, error) { return "", nil },
+	})
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	encoded, err := MarshalJSON(&Credential{Type: CredentialAPIKey, APIKey: credential})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if want := `{"type":"api_key","key":""}`; string(encoded) != want {
+		t.Fatalf("stored credential = %s, want %s", encoded, want)
+	}
+}

@@ -492,7 +492,9 @@ func EnvApiKeyAuth(name string, envVars []string) *ApiKeyAuth {
 			if err := ctxErr(interaction.Ctx); err != nil {
 				return nil, err
 			}
-			return &ApiKeyCredential{Key: key}, nil
+			// D545: the reference returns `{ type, key }`, so an empty entry
+			// still persists `"key": ""` rather than dropping the member.
+			return NewApiKeyCredential(key), nil
 		},
 		Resolve: func(input AuthResolveInput) (*AuthResult, error) {
 			if err := ctxErr(input.Ctx2); err != nil {
