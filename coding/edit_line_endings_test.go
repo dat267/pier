@@ -19,7 +19,6 @@ func runEdit(t *testing.T, dir, path, oldText, newText string) {
 	if _, err := CreateEditTool(dir).Execute(nil, "c", params, nil); err != nil {
 		t.Fatalf("edit %s: %v", path, err)
 	}
-	_ = os.Getenv
 }
 
 // pi v1.5.2 (b4afdddf) core/tools/edit-diff.ts applyReplacementsToOriginal: text
