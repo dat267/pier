@@ -179,6 +179,24 @@ func TestStateReplacesAnEmptyStoredState(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d provider.ts:126 codeVerifier() tests the stored value for
+// truthiness (`if (!verifier)`), so an empty stored verifier is reported as
+// missing. Returning ("", nil) let the code exchange send `code_verifier=` with
+// no value, which the authorization server rejects as a PKCE failure.
+func TestCodeVerifierTreatsAnEmptyStoredVerifierAsMissing(t *testing.T) {
+	const serverURL = "https://mcp.example.invalid/"
+	empty := ""
+	store := &seedingStore{state: &McpOAuthState{ServerURL: serverURL, CodeVerifier: &empty}}
+	provider := NewMcpOAuthProvider(McpOAuthProviderOptions{
+		ServerURL:   serverURL,
+		RedirectURL: "http://127.0.0.1:33418/callback",
+		Store:       store,
+	})
+	if _, err := provider.CodeVerifier(context.Background()); err == nil {
+		t.Fatal("CodeVerifier = nil error, want the missing-verifier error")
+	}
+}
+
 // The reference keys its state with String(new URL(serverUrl)), whose WHATWG
 // parser removes "." and ".." path segments. canonicalMcpServerURL must do the
 // same, or two spellings of one server URL keep separate credential state.

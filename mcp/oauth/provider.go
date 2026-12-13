@@ -388,7 +388,9 @@ func (p *McpOAuthProvider) CodeVerifier(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if state.CodeVerifier == nil {
+	// provider.ts:126 tests the stored value for truthiness, so an empty
+	// verifier counts as missing; returning it would send `code_verifier=`.
+	if state.CodeVerifier == nil || *state.CodeVerifier == "" {
 		return "", errors.New("No OAuth PKCE code verifier is stored")
 	}
 	return *state.CodeVerifier, nil
