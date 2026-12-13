@@ -493,7 +493,7 @@ func (t *StreamableHttpTransport) Send(ctx context.Context, message Message) err
 			finishOnReturn = false
 			go func() {
 				defer finish()
-				t.consumeResponseStream(response.Body, request.ID)
+				t.consumeResponseStream(ctx, response.Body, request.ID)
 			}()
 			return nil
 		}
@@ -827,7 +827,7 @@ func (t *StreamableHttpTransport) consumeSse(body io.ReadCloser, cursor *streamC
 // the stream ends or breaks before the response arrives and the server
 // assigned event IDs, resume it with GET and `Last-Event-ID`, as the server
 // may close response streams at will. Otherwise only this request fails.
-func (t *StreamableHttpTransport) consumeResponseStream(body io.ReadCloser, requestID protocol.JsonRpcId) {
+func (t *StreamableHttpTransport) consumeResponseStream(ctx context.Context, body io.ReadCloser, requestID protocol.JsonRpcId) {
 	cursor := &streamCursor{}
 	var answered bool
 	onMessage := func(message Message) {
@@ -848,7 +848,11 @@ func (t *StreamableHttpTransport) consumeResponseStream(body io.ReadCloser, requ
 		t.mu.Lock()
 		closed := t.closed
 		t.mu.Unlock()
-		if answered || closed {
+		// A cancelled request's stream ends here: the read fails with the
+		// cancellation, which would otherwise count as a retryable network
+		// failure and reopen the stream (streamable-http.ts checks
+		// `signal?.aborted` the same way).
+		if answered || closed || ctx.Err() != nil {
 			return
 		}
 		if failure != nil && !t.isRetryable(failure) {
@@ -862,6 +866,10 @@ func (t *StreamableHttpTransport) consumeResponseStream(body io.ReadCloser, requ
 		}
 		cursor.received = false
 		if !t.sleep(t.reconnectDelay(attempt, cursor.retryMs)) {
+			return
+		}
+		// The sender may have cancelled while the reconnect waited.
+		if ctx.Err() != nil {
 			return
 		}
 		attempt++

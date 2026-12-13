@@ -748,3 +748,85 @@ func TestInsufficientScopeFoldsASCIIOnly(t *testing.T) {
 		t.Error("the ASCII challenge stopped requesting a step-up")
 	}
 }
+
+// cancelledStreamBody answers one SSE event with an id and then blocks until the
+// request context ends, reporting the cancellation as a read error, the way a
+// net/http body behaves when its request is cancelled.
+type cancelledStreamBody struct {
+	done  <-chan struct{}
+	ended chan struct{}
+	once  sync.Once
+	event string
+}
+
+func (b *cancelledStreamBody) Read(buffer []byte) (int, error) {
+	if b.event != "" {
+		n := copy(buffer, b.event)
+		b.event = b.event[n:]
+		return n, nil
+	}
+	<-b.done
+	b.once.Do(func() { close(b.ended) })
+	return 0, context.Canceled
+}
+
+func (b *cancelledStreamBody) Close() error { return nil }
+
+// pi v1.10.0 23b38e60d transports/streamable-http.ts consumeResponseStream stops
+// at `if (answered || this.closed || signal?.aborted) return;`. The port did not
+// look at the request's context, so a cancelled request's stream read failed,
+// counted as a retryable network failure, and reopened the stream with GET and
+// `Last-Event-ID` up to the reconnect budget instead of stopping.
+func TestStreamableHTTPStopsTheResponseStreamOnCancel(t *testing.T) {
+	requests := make(chan string, 8)
+	streamEnded := make(chan struct{})
+	var body *cancelledStreamBody
+	fetch := func(ctx context.Context, request *http.Request) (*http.Response, error) {
+		requests <- request.Method
+		if request.Method == http.MethodGet {
+			return &http.Response{StatusCode: http.StatusMethodNotAllowed, Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
+		body = &cancelledStreamBody{
+			done:  ctx.Done(),
+			ended: streamEnded,
+			event: "id: 7\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\n",
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+			Body:       body,
+		}, nil
+	}
+	transport := NewStreamableHttpTransport(StreamableHttpTransportOptions{
+		URL:   "https://mcp.example/mcp",
+		Fetch: fetch,
+		Reconnect: &StreamableHttpReconnectOptions{
+			InitialDelayMs: 0, InitialDelayMsSet: true,
+		},
+	})
+	if err := transport.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = transport.Close(context.Background()) }()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	request := &protocol.JsonRpcRequest{JSONRPC: protocol.JSONRPCVersion, ID: protocol.NumberId(1), Method: "tools/call"}
+	if err := transport.Send(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	if method := <-requests; method != http.MethodPost {
+		t.Fatalf("first request = %q, want POST", method)
+	}
+	cancel()
+	// The handshake: the stream observed the cancellation, so the reconnect
+	// decision has been made by the time the window below opens.
+	<-streamEnded
+	if body == nil {
+		t.Fatal("the response body was never read")
+	}
+	select {
+	case method := <-requests:
+		t.Fatalf("a cancelled request reopened its stream with %s", method)
+	case <-time.After(250 * time.Millisecond):
+	}
+}
