@@ -24,7 +24,10 @@ func BenchmarkHighlightGo(b *testing.B) {
 }
 
 func BenchmarkHighlightGoNodes(b *testing.B) {
-	code, _ := os.ReadFile("testdata/sample_big.go")
+	code, err := os.ReadFile("testdata/sample_big.go")
+	if err != nil {
+		b.Skip(err)
+	}
 	text := string(code)
 	b.SetBytes(int64(len(text)))
 	b.ReportAllocs()
