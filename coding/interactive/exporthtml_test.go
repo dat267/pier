@@ -1017,3 +1017,33 @@ func dollarProbe(body string) string {
 	}
 	return ""
 }
+
+// pi v1.10.0 ef2c4592f (export-html/template.js computeStats): the exported
+// session header counts every usage /session counts, not only assistant
+// replies: tool results, usage entries (cache warming), compactions and branch
+// summaries. The viewer renders at view time, so the Go test pins the source.
+func TestExportTemplateHeaderCountsAllUsage(t *testing.T) {
+	data, err := os.ReadFile("exporthtml/template.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := string(data)
+	start := strings.Index(script, "function computeStats(entryList) {")
+	if start < 0 {
+		t.Fatal("template has no computeStats")
+	}
+	end := strings.Index(script[start:], "const globalStats = computeStats(entries);")
+	if end < 0 {
+		t.Fatal("computeStats has no caller to bound it")
+	}
+	body := script[start : start+end]
+	if !strings.Contains(body, "function addUsage(usage)") {
+		t.Fatal("computeStats has no shared addUsage")
+	}
+	if n := strings.Count(body, "addUsage(msg.usage);"); n != 2 {
+		t.Errorf("%d addUsage(msg.usage) calls, want the assistant reply and the tool result", n)
+	}
+	if n := strings.Count(body, "addUsage(entry.usage);"); n != 3 {
+		t.Errorf("%d addUsage(entry.usage) calls, want usage, compaction and branch summary", n)
+	}
+}
