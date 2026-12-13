@@ -205,3 +205,33 @@ func TestListModelsTextSanitizesCatalogIdentifiers(t *testing.T) {
 		t.Fatalf("clean identifiers changed the table:\n%q\n%q", got, control)
 	}
 }
+
+// pi v1.10.0 93b64ba7f (cli/list-models.ts): rows sort by provider, then the
+// provider's rank (unset 0), then id, and a search pattern matches a model's
+// label.
+func TestListModelsTextSortsByRankAndSearchesLabels(t *testing.T) {
+	rank := func(model *ai.Model, value int) *ai.Model { model.Rank = &value; return model }
+	label := func(model *ai.Model, value string) *ai.Model { model.Label = &value; return model }
+	preset := label(listModel("llama.cpp", "qwen3.8-27b", 1000, 1000, false, "text"), "preset")
+	cached := label(rank(listModel("llama.cpp", "unsloth-file", 1000, 1000, false, "text"), 2), "hf cache · same repo")
+	draft := label(rank(listModel("llama.cpp", "z-draft", 1000, 1000, false, "text"), 3), "hf cache · draft for qwen3.8-27b")
+	models := []*ai.Model{draft, cached, preset}
+
+	rows := strings.Split(strings.TrimRight(ListModelsText(models, ""), "\n"), "\n")
+	if len(rows) != 4 ||
+		!strings.HasPrefix(rows[1], "llama.cpp  qwen3.8-27b") ||
+		!strings.HasPrefix(rows[2], "llama.cpp  unsloth-file") ||
+		!strings.HasPrefix(rows[3], "llama.cpp  z-draft") {
+		t.Fatalf("rows are not sorted by rank then id:\n%s", strings.Join(rows, "\n"))
+	}
+
+	for _, test := range []struct{ pattern, want string }{
+		{"draft", "z-draft"},
+		{"preset", "qwen3.8-27b"},
+	} {
+		found := strings.Split(strings.TrimRight(ListModelsText(models, test.pattern), "\n"), "\n")
+		if len(found) != 2 || !strings.HasPrefix(found[1], "llama.cpp  "+test.want) {
+			t.Errorf("search %q = %q, want only %s", test.pattern, found, test.want)
+		}
+	}
+}

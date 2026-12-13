@@ -67,20 +67,33 @@ func ListModelsText(models []*ai.Model, searchPattern string) string {
 	filtered := append([]*ai.Model(nil), models...)
 	if searchPattern != "" {
 		filtered = tui.FuzzyFilter(models, searchPattern, func(model *ai.Model) string {
-			return model.Provider + " " + model.ID
+			text := model.Provider + " " + model.ID
+			if model.Label != nil {
+				text += " " + *model.Label
+			}
+			return text
 		})
 	}
 	if len(filtered) == 0 {
 		return "No models matching \"" + searchPattern + "\"\n"
 	}
 
-	// Provider, then model id. Filtering sorts by match score, so the order has
-	// to be re-established afterwards.
+	// Provider, then rank, then model id (pi v1.10.0 93b64ba7f). Filtering
+	// sorts by match score, so the order has to be re-established afterwards.
 	// D257: root collation follows localeCompare rather than byte ordering.
 	collator := collate.New(language.Und)
+	rank := func(model *ai.Model) int {
+		if model.Rank == nil {
+			return 0
+		}
+		return *model.Rank
+	}
 	sort.SliceStable(filtered, func(i, j int) bool {
 		if compared := collator.CompareString(filtered[i].Provider, filtered[j].Provider); compared != 0 {
 			return compared < 0
+		}
+		if rankDifference := rank(filtered[i]) - rank(filtered[j]); rankDifference != 0 {
+			return rankDifference < 0
 		}
 		return collator.CompareString(filtered[i].ID, filtered[j].ID) < 0
 	})
