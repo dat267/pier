@@ -394,6 +394,15 @@ type AuthResolveInput struct {
 	Ctx2       context.Context // upstream `signal`
 }
 
+// GoogleAIUltraClient is an app's own Google Desktop-app OAuth client,
+// approved by Google for the AI Ultra plan (pi v1.10.0 e456b5e5d,
+// auth/oauth/google-ai-ultra.ts). Google approves each app separately, so the
+// package ships none.
+type GoogleAIUltraClient struct {
+	ClientID     string
+	ClientSecret string
+}
+
 // OAuthAuth is OAuth auth. The Refresh/ToAuth split lets Models own the
 // locked refresh pattern: Refresh produces a credential, ToAuth derives
 // request auth from whatever credential ends up stored.
@@ -405,6 +414,10 @@ type OAuthAuth struct {
 	IsSubscription bool
 	// LoginLabel is the selector label for the OAuth login option.
 	LoginLabel string
+	// SignedInLabel is the text shown after a successful sign-in; empty means
+	// the provider's "Logged in to <provider>" default (pi v1.10.0 e456b5e5d,
+	// auth/types.ts).
+	SignedInLabel string
 	// Login runs the interactive flow.
 	Login func(interaction *AuthInteraction) (*OAuthCredential, error)
 	// Refresh exchanges the refresh token. Network call; returns an error on

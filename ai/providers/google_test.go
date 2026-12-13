@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/dat267/pier/ai"
@@ -33,5 +34,62 @@ func TestGoogleProviderUsesOnlyTheReferenceEnvVar(t *testing.T) {
 	}
 	if extra != nil {
 		t.Fatalf("GOOGLE_GENERATIVE_AI_API_KEY resolved as %q, but the reference does not accept it", extra.Source)
+	}
+}
+
+// pi v1.10.0 e456b5e5d (providers/google-ai-ultra.ts): the Google AI Ultra
+// plan provider signs in with an app-supplied Google client, ships the fixed
+// plan model list, and stays out of builtinProviders().
+func TestGoogleAIUltraProvider(t *testing.T) {
+	client := ai.GoogleAIUltraClient{ClientID: "client-id", ClientSecret: "client-secret"}
+	provider := GoogleAIUltraProvider(client)
+	if provider.ID != "google-ai-ultra" || provider.Name != "Google AI Ultra plan" {
+		t.Fatalf("provider = %s %q", provider.ID, provider.Name)
+	}
+	if provider.BaseURL != "https://generativelanguage.googleapis.com/v1beta" {
+		t.Fatalf("baseURL = %q", provider.BaseURL)
+	}
+	oauth := provider.Auth.OAuth
+	if oauth == nil {
+		t.Fatal("provider has no OAuth auth")
+	}
+	if oauth.Name != "Google AI Ultra plan" || !oauth.IsSubscription ||
+		oauth.LoginLabel != "Sign in with Google (AI Ultra)" ||
+		oauth.SignedInLabel != "Google AI Ultra plan connected" {
+		t.Fatalf("oauth = %+v", oauth)
+	}
+
+	models := provider.GetModels()
+	if len(models) != 4 {
+		t.Fatalf("models = %d, want 4: %v", len(models), models)
+	}
+	ids := make([]string, len(models))
+	for i, model := range models {
+		ids[i] = model.ID
+		if model.API != ai.APIGoogleInteractions || model.Provider != "google-ai-ultra" {
+			t.Errorf("model %s = api %q provider %q", model.ID, model.API, model.Provider)
+		}
+		if !model.Reasoning || model.ContextWindow != 1048576 || model.MaxTokens != 65536 {
+			t.Errorf("model %s = %+v", model.ID, model)
+		}
+		if model.Cost.Input != 0 || model.Cost.Output != 0 {
+			t.Errorf("model %s costs %+v, want a plan-covered zero cost", model.ID, model.Cost)
+		}
+		if model.InputLimits == nil || model.InputLimits.MaxRequestBytes != 100*1024*1024 ||
+			model.InputLimits.Images == nil || model.InputLimits.Images.MaxPerRequest != 3600 {
+			t.Errorf("model %s limits = %+v", model.ID, model.InputLimits)
+		}
+	}
+	// The generated catalog is keyed by id, so the order is lexical
+	// (upstream GOOGLE_AI_ULTRA_MODELS is Object.values of the generated data).
+	wantIDs := []string{"gemini-3.5-flash-lite", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"}
+	if !slices.Equal(ids, wantIDs) {
+		t.Errorf("model IDs = %v, want %v", ids, wantIDs)
+	}
+
+	for _, builtin := range BuiltinProviders() {
+		if builtin.ID == "google-ai-ultra" {
+			t.Fatal("google-ai-ultra must not be a built-in provider: it needs the app's own Google client")
+		}
 	}
 }

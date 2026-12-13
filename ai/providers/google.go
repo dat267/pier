@@ -35,3 +35,37 @@ func GoogleProvider() *ai.Provider {
 		Single: googleStreams{},
 	})
 }
+
+// googleInteractionsStreams adapts the google-interactions implementation.
+type googleInteractionsStreams struct{}
+
+func (googleInteractionsStreams) Stream(model *ai.Model, context ai.TranscriptContext, options *ai.StreamOptions) *ai.AssistantMessageEventStream {
+	return ai.StreamGoogleInteractions(model, context, &ai.GoogleInteractionsOptions{
+		StreamOptions: derefStreamOptions(options),
+	})
+}
+
+func (googleInteractionsStreams) StreamSimple(model *ai.Model, context ai.TranscriptContext, options *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+	return ai.StreamGoogleInteractionsSimple(model, context, options)
+}
+
+// GoogleAIUltraProvider builds the Google AI Ultra plan provider (port of
+// googleAiUltraProvider). It is not part of BuiltinProviders(): the OAuth login
+// needs the app's own Google client, so the app registers the provider itself.
+// The client is kept for the OAuth flow the login wiring installs.
+func GoogleAIUltraProvider(client ai.GoogleAIUltraClient) *ai.Provider {
+	_ = client
+	return ai.CreateProvider(ai.CreateProviderOptions{
+		ID:      "google-ai-ultra",
+		Name:    "Google AI Ultra plan",
+		BaseURL: googleBaseURL,
+		Auth: ai.ProviderAuth{OAuth: &ai.OAuthAuth{
+			Name:           "Google AI Ultra plan",
+			IsSubscription: true,
+			LoginLabel:     "Sign in with Google (AI Ultra)",
+			SignedInLabel:  "Google AI Ultra plan connected",
+		}},
+		Models: ai.GetBuiltinModels("google-ai-ultra"),
+		Single: googleInteractionsStreams{},
+	})
+}
