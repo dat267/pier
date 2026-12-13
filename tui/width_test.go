@@ -536,3 +536,52 @@ func BenchmarkVisibleWidthFramedLineMiss(b *testing.B) {
 		VisibleWidth(framedWidthProbeLine(i))
 	}
 }
+
+// pi v1.10.0 70c123c53 (packages/tui/src/utils.ts, "skip Intl.Segmenter for
+// standalone characters"): Greek and Cyrillic are standalone units, so each
+// letter is its own cluster, while Cyrillic combining marks stay on their base.
+func TestSegmentGraphemesSplitsGreekAndCyrillicPerLetter(t *testing.T) {
+	cases := map[string][]string{
+		"Съешь":     {"С", "ъ", "е", "ш", "ь"},
+		"Ξεσκεπάζω": {"Ξ", "ε", "σ", "κ", "ε", "π", "ά", "ζ", "ω"},
+		"и\u0306":   {"и\u0306"},
+		"и\u0483":   {"и\u0483"},
+		"и\u0306о":  {"и\u0306", "о"},
+		"a\u0301б":  {"a\u0301", "б"},
+	}
+	for text, want := range cases {
+		got := segmentGraphemes(text)
+		if strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Errorf("segmentGraphemes(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
+// pi v1.10.0 70c123c53: cutting a standalone run out of a mixed text is only
+// safe because both cut edges are cluster boundaries. This checks the pre-pass
+// against the grouper alone over every class the ranges cover.
+func TestSegmentGraphemesMatchesTheGrouper(t *testing.T) {
+	corpus := []string{
+		"Съешь же ещё этих мягких французских булок",
+		"Ξεσκεπάζω την ψυχοφθόρα βδελυγμία",
+		"e\u0301a\u0300o\u0308",
+		"🇺🇸🏳️‍🌈",
+		"한국어 조합",
+		"ไทย",
+		"\u0600\u0661٢", // Arabic number sign (Prepend) before a digit
+		"a\r\nб\tc",
+		"カタカナ、ひらがな漢字",
+		"\u200b\u2028word",
+	}
+	for _, text := range corpus {
+		got := segmentGraphemes(text)
+		var want []string
+		scanGraphemesComplex(text, func(segment string) bool {
+			want = append(want, segment)
+			return true
+		})
+		if strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Errorf("segmentGraphemes(%q) = %q, want the grouper's %q", text, got, want)
+		}
+	}
+}

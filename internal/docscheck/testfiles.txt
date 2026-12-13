@@ -1086,6 +1086,7 @@ tui/versionstaleness_test.go
 tui/viewport_capture_test.go
 tui/warmframeversions_test.go
 tui/wheelscroll_test.go
+tui/width_bench_test.go
 tui/width_fuzz_test.go
 tui/width_grapheme_groups_test.go
 tui/width_test.go

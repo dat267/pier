@@ -41,20 +41,11 @@ func segmentGraphemes(text string) []string {
 	}
 
 	var segments []string
-	var grouper graphemeGrouper
-	clusterStart := 0
-	for index, current := range text {
-		if index == clusterStart {
-			grouper.start(current)
-			continue
-		}
-		if grouper.extend(current) {
-			continue
-		}
-		segments = append(segments, text[clusterStart:index])
-		clusterStart = index
-	}
-	return append(segments, text[clusterStart:])
+	scanGraphemes(text, func(segment string) bool {
+		segments = append(segments, segment)
+		return true
+	})
+	return segments
 }
 
 // scanGraphemes visits each grapheme cluster without building the []string
@@ -74,6 +65,76 @@ func scanGraphemes(text string, fn func(segment string) bool) {
 		}
 		return
 	}
+	// A standalone unit whose neighbours are standalone too is its own cluster,
+	// since no grapheme rule joins two standalone units. Only the stretches
+	// between such units go through the grouper; cutting there is safe because
+	// both cut edges are cluster boundaries (pi v1.10.0 70c123c53
+	// packages/tui/src/utils.ts segmentGraphemes).
+	complexStart := -1
+	previousStandalone := true
+	for index := 0; index < len(text); {
+		current, size := utf8.DecodeRuneInString(text[index:])
+		standalone := isStandaloneGraphemeUnit(current)
+		nextStandalone := true
+		if index+size < len(text) {
+			next, _ := utf8.DecodeRuneInString(text[index+size:])
+			nextStandalone = isStandaloneGraphemeUnit(next)
+		}
+		if standalone && previousStandalone && nextStandalone {
+			if complexStart >= 0 {
+				if !scanGraphemesComplex(text[complexStart:index], fn) {
+					return
+				}
+				complexStart = -1
+			}
+			if !fn(text[index : index+size]) {
+				return
+			}
+		} else if complexStart < 0 {
+			complexStart = index
+		}
+		previousStandalone = standalone
+		index += size
+	}
+	if complexStart >= 0 {
+		scanGraphemesComplex(text[complexStart:], fn)
+	}
+}
+
+// isStandaloneGraphemeUnit reports whether a rune always forms a grapheme
+// cluster on its own: printable ASCII, Latin, Greek, Cyrillic, punctuation,
+// arrows, box drawing, symbols, kana, CJK ideographs and fullwidth forms. These
+// ranges hold no combining marks, joiners, variation selectors, Hangul jamo or
+// surrogates, so no Unicode grapheme rule can join two of them (pi v1.10.0
+// 70c123c53 packages/tui/src/utils.ts).
+func isStandaloneGraphemeUnit(code rune) bool {
+	if code >= 0x20 && code <= 0x7e {
+		return true
+	}
+	if code >= 0xa0 && code <= 0x2ff {
+		return code != 0xad
+	}
+	// Greek and Cyrillic, without the Cyrillic combining marks U+0483..U+0489.
+	if code >= 0x370 && code <= 0x52f {
+		return code < 0x483 || code > 0x489
+	}
+	if code >= 0x2010 && code <= 0x2bff {
+		// Line and bidi controls, invisible operators and combining marks for
+		// symbols.
+		return !(code >= 0x2028 && code <= 0x202e) &&
+			!(code >= 0x2060 && code <= 0x206f) &&
+			!(code >= 0x20d0 && code <= 0x20ff)
+	}
+	return (code >= 0x3040 && code <= 0x3096) ||
+		(code >= 0x30a0 && code <= 0x30ff) ||
+		(code >= 0x4e00 && code <= 0x9fff) ||
+		(code >= 0xff01 && code <= 0xff60)
+}
+
+// scanGraphemesComplex visits the clusters of a stretch holding a
+// non-standalone unit, with the grouper only. It reports whether fn stopped
+// early.
+func scanGraphemesComplex(text string, fn func(segment string) bool) bool {
 	clusterStart := 0
 	var grouper graphemeGrouper
 	for index, current := range text {
@@ -85,11 +146,11 @@ func scanGraphemes(text string, fn func(segment string) bool) {
 			continue
 		}
 		if !fn(text[clusterStart:index]) {
-			return
+			return false
 		}
 		clusterStart = index
 	}
-	fn(text[clusterStart:])
+	return fn(text[clusterStart:])
 }
 
 // isASCII reports whether every byte is plain ASCII.
