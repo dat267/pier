@@ -301,8 +301,13 @@ func (w *ModelWiring) ShowModelsSelector(ctx context.Context) {
 				updateSessionModels(&copied)
 			},
 			OnPersist: func(enabledIds EnabledIds) {
-				allEnabled := len(enabledIds.IDs) == len(availableModels)
-				if allEnabled {
+				// All enabled is the selector's null, which the settings store as
+				// a removed member, not as an empty list: the pin's selector
+				// collapses a full explicit list back to null
+				// (scoped-models-selector.ts EnabledIds = string[] | null).
+				allEnabled := enabledIds.All
+				if !allEnabled && len(enabledIds.IDs) == len(availableModels) {
+					allEnabled = true
 					for _, id := range enabledIds.IDs {
 						if !availableModelIDs[id] {
 							allEnabled = false

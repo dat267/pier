@@ -191,6 +191,16 @@ func TestScopedModelsWiring(t *testing.T) {
 		t.Fatalf("statuses = %v", statuses)
 	}
 
+	// Persisting "all enabled" removes the member: the pin's selector reports
+	// null for it and setEnabledModels(undefined) deletes the key
+	// (scoped-models-selector.ts EnabledIds = string[] | null,
+	// interactive-mode.ts onPersist). Writing [] instead leaves a settings file
+	// that reads like "no models enabled".
+	selector.PersistEnabled(EnabledIds{All: true})
+	if patterns := settings.GetEnabledModels(); patterns != nil {
+		t.Fatalf("persisting all models wrote %#v, want the member removed", patterns)
+	}
+
 	// Changing the selection scopes the session.
 	selector.ChangeEnabled(EnabledIds{IDs: []string{"p/a"}})
 	if len(session.scoped) != 1 || session.scoped[0].Model.ID != "a" {
