@@ -244,6 +244,15 @@ func (t *StdioTransport) watchExit(cmd *exec.Cmd, pid int) {
 	// may synchronously call Close. The close event itself follows pipe EOF.
 	close(t.exitCh)
 	t.readers.Wait()
+	// A server that ended on its own can leave children behind (a wrapper's
+	// server, a helper with pipes of its own); Close signals the group only
+	// while it still knows the child (upstream v1.10.0 99b4e678e).
+	t.mu.Lock()
+	closedByUs := t.closed
+	t.mu.Unlock()
+	if !closedByUs && processGroupsSupported {
+		killProcessTree(pid, syscall.SIGTERM)
+	}
 	unregisterLiveProcessGroup(pid)
 	t.mu.Lock()
 	t.child = nil

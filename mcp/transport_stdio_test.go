@@ -27,6 +27,7 @@ import (
 var (
 	stdioFixtureBin    string
 	stubbornFixtureBin string
+	exitingWrapperBin  string
 )
 
 func TestMain(m *testing.M) {
@@ -52,6 +53,7 @@ func TestMain(m *testing.M) {
 	}{
 		{"github.com/dat267/pier/mcp/testdata/stdiofixture", "stdiofixture"},
 		{"github.com/dat267/pier/mcp/testdata/stubbornfixture", "stubbornfixture"},
+		{"github.com/dat267/pier/mcp/testdata/exitingwrapper", "exitingwrapper"},
 	} {
 		bin := filepath.Join(tempDir, fixture.out)
 		build := exec.Command("go", "build", "-o", bin, fixture.pkg)
@@ -60,10 +62,13 @@ func TestMain(m *testing.M) {
 			fmt.Fprintf(os.Stderr, "building %s failed: %s\n%s", fixture.pkg, err, out)
 			os.Exit(1)
 		}
-		if fixture.out == "stdiofixture" {
+		switch fixture.out {
+		case "stdiofixture":
 			stdioFixtureBin = bin
-		} else {
+		case "stubbornfixture":
 			stubbornFixtureBin = bin
+		case "exitingwrapper":
+			exitingWrapperBin = bin
 		}
 	}
 	code := leakcheck.Run(m)
@@ -278,6 +283,47 @@ func TestStdioTransportKillsStubbornServerIncludingChildren(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("grandchild %d still alive", grandchild)
+}
+
+// TestStdioTransportKillsChildrenOfAServerThatExitedOnItsOwn pins upstream
+// v1.10.0 stdio.ts (99b4e678e): a server that ends before any close can leave
+// children behind (a wrapper's server, a helper with pipes of its own), and
+// the close handler signals the group only while it still knows the child.
+func TestStdioTransportKillsChildrenOfAServerThatExitedOnItsOwn(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("process groups rely on POSIX signals")
+	}
+	transport := NewStdioTransport(StdioTransportOptions{Command: exitingWrapperBin})
+	closed := make(chan struct{}, 1)
+	transport.OnClose(func() { closed <- struct{}{} })
+	if err := transport.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var helper int
+	deadline := time.Now().Add(10 * time.Second)
+	for helper == 0 {
+		fmt.Sscanf(transport.Stderr(), "helper %d", &helper)
+		if time.Now().After(deadline) {
+			t.Fatalf("helper pid never appeared; stderr = %q", transport.Stderr())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the server's close was never reported")
+	}
+	for range 100 {
+		alive, err := processAlive(helper)
+		if err != nil {
+			t.Fatalf("probe err = %v", err)
+		}
+		if !alive {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("helper %d outlived the server and was never killed", helper)
 }
 
 // TestStdioTransportRegistersLiveProcessGroup pins the exit hook's live set:
