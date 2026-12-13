@@ -1044,10 +1044,13 @@ var droppedReasoningDiagnostics = map[string]struct {
 // message: the diagnostic kind, the count and the reasons it gave.
 type DroppedReasoning struct {
 	Provider string
-	Singular string
-	Plural   string
-	Count    int
-	Reasons  []string
+	// Diagnostic is the provider diagnostic the counts came from, so a notice
+	// compares like with like across a model switch.
+	Diagnostic string
+	Singular   string
+	Plural     string
+	Count      int
+	Reasons    []string
 }
 
 // GetDroppedReasoning counts the reasoning blocks a provider reported as withheld.
@@ -1079,7 +1082,8 @@ func GetDroppedReasoning(message *ai.AssistantMessage) *DroppedReasoning {
 		if count == 0 {
 			continue
 		}
-		return &DroppedReasoning{Provider: kind.provider, Singular: kind.noun[0], Plural: kind.noun[1], Count: count, Reasons: reasons}
+		return &DroppedReasoning{Provider: kind.provider, Diagnostic: diagnostic.Type,
+			Singular: kind.noun[0], Plural: kind.noun[1], Count: count, Reasons: reasons}
 	}
 	return nil
 }
@@ -1102,7 +1106,12 @@ func (r *TranscriptRenderer) MaybeShowThinkingDropNotice(message *ai.AssistantMe
 		return
 	}
 
-	previousDroppedCount := 0
+	// Providers report a withheld block again on every later request that replays
+	// it, so only a larger count of the *same* diagnostic means new losses
+	// (upstream compares `previous?.diagnostic === dropped.diagnostic`). The
+	// branch's last assistant message is the previous response: message_end
+	// reaches the UI before the current message is persisted.
+	var previous *DroppedReasoning
 	branch := r.SessionInfo.GetBranch("")
 	for _, entry := range slices.Backward(branch) {
 
@@ -1115,15 +1124,15 @@ func (r *TranscriptRenderer) MaybeShowThinkingDropNotice(message *ai.AssistantMe
 			continue
 		}
 		if assistant, ok := decoded.(*ai.AssistantMessage); ok {
-			previousDroppedCount = CountDroppedThinkingBlocks(assistant)
+			previous = GetDroppedReasoning(assistant)
 			break
 		}
 	}
-	if droppedCount <= previousDroppedCount {
-		return
-	}
 	current := GetDroppedReasoning(message)
 	if current == nil {
+		return
+	}
+	if previous != nil && previous.Diagnostic == current.Diagnostic && droppedCount <= previous.Count {
 		return
 	}
 	noun := current.Plural

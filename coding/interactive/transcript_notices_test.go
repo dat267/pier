@@ -163,6 +163,36 @@ func TestTranscriptThinkingDropNotice(t *testing.T) {
 	if len(renderer2.Chat.Children) != 0 {
 		t.Fatal("notice shown when the previous count matched")
 	}
+
+	// The suppression compares the diagnostic, not just the count
+	// (interactive-mode.ts maybeShowThinkingDropNotice checks
+	// `previous?.diagnostic === dropped.diagnostic`). After a model switch the
+	// previous response's Anthropic drops must not hide this OpenAI one.
+	switched := coding.NewSessionManager("/tmp/proj", &coding.SessionManagerOptions{
+		SessionDir: t.TempDir(), Persist: new(false),
+	})
+	original := make([]map[string]any, 0, 3)
+	for range 3 {
+		original = append(original, map[string]any{"type": "thinking_dropped"})
+	}
+	previousDetails, _ := json.Marshal(map[string]any{"transformations": original})
+	switched.AppendMessage(ai.Message(&ai.AssistantMessage{Diagnostics: []ai.AssistantMessageDiagnostic{{
+		Type: "anthropic_input_transformations", Details: previousDetails,
+	}}}))
+	reasoning := make([]map[string]any, 0, 2)
+	for range 2 {
+		reasoning = append(reasoning, map[string]any{"type": "reasoning"})
+	}
+	currentDetails, _ := json.Marshal(map[string]any{"transformations": reasoning})
+	current := &ai.AssistantMessage{Diagnostics: []ai.AssistantMessageDiagnostic{{
+		Type: "openai_input_transformations", Details: currentDetails,
+	}}}
+	renderer3 := NewTranscriptRenderer(&tui.Container{}, nil, settings, nil, switched)
+	renderer3.MaybeShowThinkingDropNotice(current)
+	switchedLines := strings.Join(renderChat(t, renderer3.Chat), "\n")
+	if !strings.Contains(switchedLines, "OpenAI dropped 2 reasoning items") {
+		t.Fatalf("a different provider's drops hid the notice: %q", switchedLines)
+	}
 }
 
 // TestTranscriptNoticesRepaintAfterSystemThemeColorsArrive pins upstream's
