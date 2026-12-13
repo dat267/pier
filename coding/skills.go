@@ -135,7 +135,8 @@ func ParseFrontmatter(content string) ParsedFrontmatter {
 		if !quoted && !yamlPlainScalarIsString(value) {
 			result.NonStrings[key] = true
 		}
-		if !quoted && strings.EqualFold(value, "true") {
+		// YAML's core schema accepts only these three spellings of true.
+		if !quoted && (value == "true" || value == "True" || value == "TRUE") {
 			result.Booleans[key] = true
 		}
 	}
@@ -440,9 +441,17 @@ func yamlPlainScalarIsString(value string) bool {
 	if value == "" {
 		return false
 	}
-	switch strings.ToLower(value) {
-	case "true", "false", "null", "~", ".nan", ".inf", "+.inf", "-.inf":
+	// YAML 1.2's core schema spells these exactly: true/True/TRUE,
+	// false/False/FALSE, null/Null/NULL, ~, and the .inf/.nan forms below. Any
+	// other spelling, such as `tRuE`, is a string.
+	switch value {
+	case "true", "True", "TRUE", "false", "False", "FALSE", "null", "Null", "NULL", "~":
 		return false
+	case ".nan", ".NaN", ".NAN", ".inf", ".Inf", ".INF",
+		"+.inf", "+.Inf", "+.INF", "-.inf", "-.Inf", "-.INF":
+		return false
+	}
+	switch strings.ToLower(value) {
 	case "nan", "+nan", "-nan", "inf", "+inf", "-inf", "infinity", "+infinity", "-infinity":
 		return true
 	}

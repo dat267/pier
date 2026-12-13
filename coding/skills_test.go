@@ -647,3 +647,32 @@ func TestLoadSkillDoesNotRetainTheSkillFile(t *testing.T) {
 	}
 	runtime.KeepAlive(loaded)
 }
+
+// The yaml package resolves YAML 1.2 core-schema booleans only as true/True/TRUE
+// (and false/False/FALSE), and null only as null/Null/NULL/~; any other spelling
+// is a string. The port lowercased before comparing, so `tRuE` counted as a
+// boolean: it blanked a description and switched a skill's
+// disable-model-invocation flag (pi v1.10.0 23b38e60d utils/frontmatter.ts).
+func TestParseFrontmatterKeepsUnusualBooleanSpellingsAsStrings(t *testing.T) {
+	for _, spelling := range []string{"tRuE", "fAlSe", "nUlL", "trUE"} {
+		parsed := ParseFrontmatter("---\ndescription: " + spelling + "\ndisable-model-invocation: " + spelling + "\n---\nbody")
+		if parsed.NonStrings["description"] || parsed.NonStrings["disable-model-invocation"] {
+			t.Fatalf("description %q: %+v", spelling, parsed.NonStrings)
+		}
+		if parsed.Booleans["disable-model-invocation"] {
+			t.Fatalf("disable-model-invocation %q must not be a boolean", spelling)
+		}
+	}
+	for _, spelling := range []string{"true", "True", "TRUE"} {
+		parsed := ParseFrontmatter("---\ndisable-model-invocation: " + spelling + "\n---\nbody")
+		if !parsed.Booleans["disable-model-invocation"] {
+			t.Fatalf("disable-model-invocation %q must be true", spelling)
+		}
+	}
+	for _, spelling := range []string{"null", "Null", "NULL", "~"} {
+		parsed := ParseFrontmatter("---\ndescription: " + spelling + "\n---\nbody")
+		if !parsed.NonStrings["description"] {
+			t.Fatalf("description %q must be a non-string", spelling)
+		}
+	}
+}
