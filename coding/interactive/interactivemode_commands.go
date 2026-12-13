@@ -129,7 +129,7 @@ type CommandWiring struct {
 	// returns the models.json error ("" = none) and whether implicit project
 	// trust was saved. Everything it writes is owner-loop state, so the loop
 	// runs it; only the MCP rebuild below is detached.
-	ReloadNow func() (modelsJSONError string, savedTrust bool, err error)
+	ReloadNow func() (modelsJSONError string, keybindingsError string, savedTrust bool, err error)
 	// ReloadMCP resolves the MCP half of a reload on the loop. Build re-reads
 	// mcp.json and starts a new manager off the loop and writes no app state;
 	// Apply installs it on the loop (upstream reload(): session_shutdown
@@ -427,7 +427,7 @@ func (w *CommandWiring) HandleReloadCommand() {
 			w.UI.RequestRender(false)
 		}
 	}
-	finish := func(modelsJSONError string, savedTrust bool, err error, connectionErrors []string) {
+	finish := func(modelsJSONError string, keybindingsError string, savedTrust bool, err error, connectionErrors []string) {
 		if err != nil {
 			restore()
 			w.showError("Reload failed: " + err.Error())
@@ -440,6 +440,9 @@ func (w *CommandWiring) HandleReloadCommand() {
 			// The reference calls showWarning: a bad models.json degrades the
 			// catalog but does not fail the reload (D802).
 			w.showWarning("models.json error: " + modelsJSONError)
+		}
+		if keybindingsError != "" {
+			w.showWarning(keybindingsError)
 		}
 		for _, message := range connectionErrors {
 			w.showWarning(message)
@@ -467,7 +470,7 @@ func (w *CommandWiring) HandleReloadCommand() {
 	// Settings, session resources, keybindings and trust are owner-loop state,
 	// so the loop reloads them first: upstream's order, and the MCP config read
 	// then sees the reloaded project trust.
-	modelsJSONError, savedTrust, err := w.ReloadNow()
+	modelsJSONError, keybindingsError, savedTrust, err := w.ReloadNow()
 	if err != nil {
 		restore()
 		w.showError("Reload failed: " + err.Error())
@@ -483,7 +486,7 @@ func (w *CommandWiring) HandleReloadCommand() {
 		} else if plan.Apply != nil {
 			plan.Apply(manager)
 		}
-		finish(modelsJSONError, savedTrust, nil, connectionErrors)
+		finish(modelsJSONError, keybindingsError, savedTrust, nil, connectionErrors)
 	}
 	if plan.Build == nil {
 		deliver(nil, false, nil)
@@ -1373,7 +1376,7 @@ func newCommandWiring(app *App) *CommandWiring {
 		RunDetached: func(fn func()) bool {
 			return app.runDetached(func(ctx context.Context) error { fn(); return nil })
 		},
-		ReloadNow: func() (string, bool, error) {
+		ReloadNow: func() (string, string, bool, error) {
 			// Upstream session.reload and then the mode's follow-ups: settings
 			// re-read, queue modes, resource files and the system prompt (the
 			// extension runner is out of scope, D41), keybindings, and implicit
@@ -1381,7 +1384,7 @@ func newCommandWiring(app *App) *CommandWiring {
 			app.session.Reload()
 			app.keybindings.Reload()
 			savedTrust := app.trust.MaybeSaveImplicitProjectTrustAfterReload(app.autoTrustOnReloadCwd)
-			return app.session.ModelRuntime().GetError(), savedTrust, nil
+			return app.session.ModelRuntime().GetError(), app.keybindings.GetLoadError(), savedTrust, nil
 		},
 		// The MCP half of the reload: re-read mcp.json, close and restart the
 		// manager's connections, wire the fresh manager (upstream session_start

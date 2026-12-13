@@ -299,17 +299,42 @@ func ToKeybindingsConfig(value map[string]json.RawMessage) map[string][]string {
 	return config
 }
 
-// LoadRawKeybindingsConfig reads a keybindings.json file.
-func LoadRawKeybindingsConfig(path string) (map[string]json.RawMessage, bool) {
+// rawKeybindingsConfig is the outcome of reading one keybindings.json
+// (upstream RawConfigLoadResult): config is nil for a missing or unusable file,
+// and loadError explains a malformed one.
+type rawKeybindingsConfig struct {
+	config    map[string]json.RawMessage
+	loadError string
+}
+
+// loadRawKeybindingsConfig reads a keybindings.json file, keeping the reason a
+// file cannot be used apart from a missing file (upstream loadRawConfig).
+func loadRawKeybindingsConfig(path string) rawKeybindingsConfig {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, false
+		return rawKeybindingsConfig{}
 	}
+	content := []byte(stripBOMString(string(data)))
 	var parsed map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(stripBOMString(string(data))), &parsed); err != nil {
-		return nil, false
+	if err := json.Unmarshal(content, &parsed); err != nil {
+		// V8 reports valid JSON that is not an object as "expected a JSON
+		// object"; Go's type error names the Go type instead.
+		if json.Valid(content) {
+			return rawKeybindingsConfig{loadError: "expected a JSON object"}
+		}
+		return rawKeybindingsConfig{loadError: err.Error()}
 	}
-	return parsed, true
+	if parsed == nil {
+		return rawKeybindingsConfig{loadError: "expected a JSON object"}
+	}
+	return rawKeybindingsConfig{config: parsed}
+}
+
+// LoadRawKeybindingsConfig reads a keybindings.json file, treating a missing or
+// unusable file as empty (the migration step writes nothing then).
+func LoadRawKeybindingsConfig(path string) (map[string]json.RawMessage, bool) {
+	raw := loadRawKeybindingsConfig(path)
+	return raw.config, raw.loadError == "" && raw.config != nil
 }
 
 // AppKeybindingsManager is the coding-agent keybindings manager.
@@ -317,6 +342,7 @@ type AppKeybindingsManager struct {
 	*tui.KeybindingsManager
 
 	configPath string
+	loadError  string
 }
 
 // NewAppKeybindingsManager creates a manager with the merged table.
@@ -335,7 +361,10 @@ func NewAppKeybindingsManager(userBindings map[string][]string, configPath strin
 func CreateAppKeybindings(agentDir string) *AppKeybindingsManager {
 	configPath := filepath.Join(agentDir, "keybindings.json")
 	MigrateKeybindingsFile(configPath)
-	return NewAppKeybindingsManager(loadKeybindingsFile(configPath), configPath)
+	bindings, loadError := loadKeybindingsFile(configPath)
+	manager := NewAppKeybindingsManager(bindings, configPath)
+	manager.loadError = loadError
+	return manager
 }
 
 // MigrateKeybindingsFile rewrites a legacy keybindings.json to namespaced ids
@@ -453,7 +482,15 @@ func (m *AppKeybindingsManager) Reload() {
 	if m.configPath == "" {
 		return
 	}
-	m.SetUserBindings(loadKeybindingsFile(m.configPath))
+	bindings, loadError := loadKeybindingsFile(m.configPath)
+	m.loadError = loadError
+	m.SetUserBindings(bindings)
+}
+
+// GetLoadError is the warning for a keybindings file that could not be used,
+// or "" when it loaded or does not exist (upstream getLoadError).
+func (m *AppKeybindingsManager) GetLoadError() string {
+	return m.loadError
 }
 
 // GetEffectiveConfig returns the resolved bindings, shaped like upstream's
@@ -462,11 +499,14 @@ func (m *AppKeybindingsManager) GetEffectiveConfig() map[string]any {
 	return m.GetResolvedBindings()
 }
 
-func loadKeybindingsFile(path string) map[string][]string {
-	raw, ok := LoadRawKeybindingsConfig(path)
-	if !ok {
-		return nil
+func loadKeybindingsFile(path string) (map[string][]string, string) {
+	raw := loadRawKeybindingsConfig(path)
+	if raw.loadError != "" {
+		return nil, "Invalid keybindings file " + path + ": " + raw.loadError
 	}
-	migrated, _ := MigrateKeybindingsConfig(raw)
-	return ToKeybindingsConfig(migrated)
+	if raw.config == nil {
+		return nil, ""
+	}
+	migrated, _ := MigrateKeybindingsConfig(raw.config)
+	return ToKeybindingsConfig(migrated), ""
 }

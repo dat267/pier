@@ -1073,6 +1073,13 @@ func (a *App) run(ctx context.Context) {
 	// notice is read back from the session and reported with the other startup
 	// diagnostics.
 	defaultSync := a.session.LastDefaultSync()
+	// A keybindings.json that could not be used is reported with the startup
+	// diagnostics, after them and before the credential migration (upstream
+	// showRuntimeDiagnostics then the keybindings warning).
+	startupDiagnostics := a.options.StartupDiagnostics
+	if loadError := a.keybindings.GetLoadError(); loadError != "" {
+		startupDiagnostics = append(append([]StartupDiagnostic{}, startupDiagnostics...), StartupDiagnostic{Type: "warning", Message: loadError})
+	}
 	a.runner.Run(ctx, InitOptions{
 		ScopedModels:    a.session.ScopedModels(),
 		QuietStartup:    a.options.QuietStartup,
@@ -1081,7 +1088,7 @@ func (a *App) run(ctx context.Context) {
 	}, RunOptions{
 		Offline:              a.options.Offline,
 		Hyperlinks:           a.options.Hyperlinks,
-		StartupDiagnostics:   a.options.StartupDiagnostics,
+		StartupDiagnostics:   startupDiagnostics,
 		ModelFallbackMessage: a.options.ModelFallbackMessage,
 		InitialMessage:       a.options.InitialMessage,
 		InitialMessages:      a.options.InitialMessages,

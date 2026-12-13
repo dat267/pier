@@ -59,11 +59,12 @@ func TestHandleReloadCommand(t *testing.T) {
 	// reapplied, and the editor is restored after the status message.
 	reloaded := false
 	modelsJSONError := ""
+	keybindingsError := ""
 	savedTrust := false
 	var reloadErr error
-	wiring.ReloadNow = func() (string, bool, error) {
+	wiring.ReloadNow = func() (string, string, bool, error) {
 		reloaded = true
-		return modelsJSONError, savedTrust, reloadErr
+		return modelsJSONError, keybindingsError, savedTrust, reloadErr
 	}
 	detached := 0
 	mcpApplied := 0
@@ -134,6 +135,15 @@ func TestHandleReloadCommand(t *testing.T) {
 	if wiring.EditorContainer.Children[0] != tui.Component(wiring.Editor) {
 		t.Fatal("editor not restored after failure")
 	}
+
+	// A keybindings.json that could not be used warns after a reload, after the
+	// models.json notice (pi v1.10.0 2fffbca54, interactive-mode.ts reload).
+	reloadErr = nil
+	keybindingsError = "Invalid keybindings file /tmp/keybindings.json: expected a JSON object"
+	wiring.HandleReloadCommand()
+	if warnings[len(warnings)-1] != keybindingsError {
+		t.Fatalf("warnings = %v", warnings)
+	}
 }
 
 // Reference: pi v1.4.0 core/agent-session.ts reload reloads settings before
@@ -147,9 +157,9 @@ func TestReloadLoadsSettingsBeforeMCP(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			wiring, _ := newReloadTestWiring(t)
 			var calls []string
-			wiring.ReloadNow = func() (string, bool, error) {
+			wiring.ReloadNow = func() (string, string, bool, error) {
 				calls = append(calls, "settings")
-				return "", false, nil
+				return "", "", false, nil
 			}
 			wiring.ReloadMCP = func() ReloadMCPPlan {
 				calls = append(calls, "plan")
@@ -235,9 +245,9 @@ func TestReloadMCPBuildsOffLoopAndAppliesOnTheLoop(t *testing.T) {
 func TestReloadAppliesCommittedSettingsWhenDetachedWorkIsRejected(t *testing.T) {
 	wiring, _ := newReloadTestWiring(t)
 	var order []string
-	wiring.ReloadNow = func() (string, bool, error) {
+	wiring.ReloadNow = func() (string, string, bool, error) {
 		order = append(order, "reload")
-		return "", false, nil
+		return "", "", false, nil
 	}
 	wiring.ReloadMCP = func() ReloadMCPPlan {
 		return ReloadMCPPlan{Build: func(context.Context) (*coding.McpManager, []string) {

@@ -127,7 +127,7 @@ func TestReloadNowRereadsResources(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, _, err := app.commands.ReloadNow(); err != nil {
+	if _, _, _, err := app.commands.ReloadNow(); err != nil {
 		t.Fatalf("reload failed: %v", err)
 	}
 

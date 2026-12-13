@@ -178,3 +178,41 @@ func TestMarshalKeybindingsSortsExtrasByUTF16Order(t *testing.T) {
 		t.Fatalf("encoded = %q; want %q", encoded, want)
 	}
 }
+
+// pi v1.10.0 2fffbca54 (core/keybindings.ts loadRawConfig): a keybindings.json
+// that cannot be parsed keeps its error with the path and parse message, falls
+// back to the defaults, and reload clears it once the file is valid.
+func TestKeybindingsReportAParseError(t *testing.T) {
+	agentDir := t.TempDir()
+	path := filepath.Join(agentDir, "keybindings.json")
+	write := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write("{\"app.exit\": [\"ctrl+q\"],}\n")
+	manager := CreateAppKeybindings(agentDir)
+	if got, prefix := manager.GetLoadError(), "Invalid keybindings file "+path+": "; len(got) <= len(prefix) || got[:len(prefix)] != prefix {
+		t.Fatalf("load error = %q, want the %q prefix", got, prefix)
+	}
+	if got := manager.GetKeys("app.exit"); len(got) != 1 || got[0] != "ctrl+d" {
+		t.Fatalf("app.exit = %#v, want the default ctrl+d", got)
+	}
+
+	write("{\"app.exit\": [\"ctrl+q\"]}\n")
+	manager.Reload()
+	if got := manager.GetLoadError(); got != "" {
+		t.Fatalf("load error after a valid reload = %q", got)
+	}
+	if got := manager.GetKeys("app.exit"); len(got) != 1 || got[0] != "ctrl+q" {
+		t.Fatalf("app.exit = %#v, want ctrl+q", got)
+	}
+
+	write("[]\n")
+	manager.Reload()
+	if got, want := manager.GetLoadError(), "Invalid keybindings file "+path+": expected a JSON object"; got != want {
+		t.Fatalf("load error = %q, want %q", got, want)
+	}
+}

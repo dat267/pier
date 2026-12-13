@@ -71,7 +71,7 @@ func TestRadiusLoginOffersMcpConfiguration(t *testing.T) {
 	provider.Auth.OAuth.Login = func(*ai.AuthInteraction) (*ai.OAuthCredential, error) {
 		return &ai.OAuthCredential{Access: "test-token", Expires: time.Now().Add(time.Hour).UnixMilli()}, nil
 	}
-	app.commands.ReloadNow = func() (string, bool, error) { return "", false, nil }
+	app.commands.ReloadNow = func() (string, string, bool, error) { return "", "", false, nil }
 	app.commands.ReloadMCP = nil // Never connect to the hosted service in a test.
 	app.auth.ShowLoginDialog(context.Background(), "radius", "Radius")
 	waitForCondition(t, func() bool {
