@@ -99,7 +99,12 @@ func PHP() *Language {
 		BeginKeywords: "fn function",
 		End:           `[;{]`,
 		ExcludeEnd:    true,
-		Illegal:       `[$%\\[]`,
+		// The reference writes `illegal: '[$%\\[]'`, a JS STRING: one level of
+		// escaping is consumed, so the class is `$`, `%`, `[` and a backslash is
+		// legal (php namespaces in a signature). The doubled backslash of the
+		// literal became a class member and dropped the highlighting of every
+		// PHP block with a namespace separator in a function signature.
+		Illegal: `[$%\[]`,
 		Contains: []*Mode{
 			{BeginKeywords: "use"},
 			UnderscoreTitleMode,

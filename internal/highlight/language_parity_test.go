@@ -32,6 +32,17 @@ func TestLanguageParityRegressions(t *testing.T) {
 		// case_insensitive is set, and the span keeps the source's case.
 		{"stata built-in keeps its case", "stata", "Date(a)\n",
 			`<span class="hljs-built_in">Date</span>(a)` + "\n"},
+		// php.js FUNCTION's `illegal: '[$%\\[]'` is a JS STRING, so one level of
+		// escaping is consumed and the class is `$`, `%`, `[` — a backslash is
+		// legal there. The port kept the doubled backslash of the string literal
+		// as a class member, so `\` tripped the illegal rule and a namespaced
+		// return type lost the highlighting of its whole block.
+		{"php namespaced return type", "php", "function f(): \\Foo\\Bar { return 1; }\n",
+			`<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">f</span>(<span class="hljs-params"></span>): \<span class="hljs-title">Foo</span>\<span class="hljs-title">Bar</span> </span>{ <span class="hljs-keyword">return</span> <span class="hljs-number">1</span>; }` + "\n"},
+		// The class still rejects `$`, `%` and `[` after a function keyword: the
+		// whole block falls back to plain text, as highlight.js does when an
+		// illegal lexeme is not ignored.
+		{"php function illegal still aborts", "php", "function %f() {}\n", "function %f() {}\n"},
 		// groovy.js label is `begin: '^[ \t]*' + lookahead(IDENT_RE + ':')` with
 		// excludeBegin and `end: IDENT_RE + ':'`. The begin is the INDENT (kept out
 		// of the symbol by excludeBegin) and the end is the `name:`. Consuming the
