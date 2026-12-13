@@ -328,6 +328,34 @@ func TestResolveCliModelCases(t *testing.T) {
 		t.Fatalf("split preference = %+v", result)
 	}
 
+	// A provider's rank decides among fuzzy matches: "qwen3.8" must pick the
+	// preset, not the cached copies or the draft; reverse ID order alone would
+	// pick the reverse-alphabetically last id (pi v1.10.0 93b64ba7f,
+	// packages/coding-agent/src/core/model-resolver.ts bestFuzzyMatch).
+	rank := func(model *ai.Model, value int) *ai.Model {
+		model.Rank = &value
+		return model
+	}
+	ranked := &fakeRuntime{models: append(allMockModels(),
+		testModel("qwen3.8-27b", "Qwen3.8 27B", "llama.cpp", false),
+		rank(testModel("unsloth/Qwen3.8-27B-GGUF:Q4_K_M", "Qwen3.8 27B", "llama.cpp", false), 2),
+		rank(testModel("z-lab/Qwen3.8-27B-DFlash2-GGUF:Q4_K_M", "Qwen3.8 Draft", "llama.cpp", false), 3),
+	)}
+	for _, test := range []struct {
+		name     string
+		cliModel string
+		provider ai.ProviderId
+	}{
+		{"rank decides fuzzy matches", "qwen3.8", ""},
+		{"rank orders fuzzy matches inside an explicit provider", "27b", "llama.cpp"},
+		{"rank orders a provider-prefixed match", "llama.cpp/27b", ""},
+	} {
+		result = ResolveCliModel(ResolveCliModelOptions{CLIProvider: test.provider, CLIModel: test.cliModel, ModelRuntime: ranked})
+		if result.Error != "" || result.Model == nil || result.Model.ID != "qwen3.8-27b" {
+			t.Fatalf("%s (%q) = %+v", test.name, test.cliModel, result)
+		}
+	}
+
 	// An authenticated exact raw id beats an unauthenticated inferred provider.
 	commandcode := testModel("xiaomi/mimo-v2.5-pro", "Xiaomi MiMo via Commandcode", "commandcode", false)
 	xiaomi := testModel("mimo-v2.5-pro", "Xiaomi MiMo", "xiaomi", false)

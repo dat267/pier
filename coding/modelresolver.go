@@ -75,6 +75,14 @@ type ScopedModel struct {
 	HasThinking   bool
 }
 
+// modelRank reports a model's rank, with unset counting as 0.
+func modelRank(model *ai.Model) int {
+	if model.Rank == nil {
+		return 0
+	}
+	return *model.Rank
+}
+
 // IsAlias reports whether a model id looks like an alias (no date suffix).
 func IsAlias(id string) bool {
 	if strings.HasSuffix(id, "-latest") {
@@ -426,17 +434,32 @@ func selectFuzzy(matches []*ai.Model, usable func(string) bool) (ModelReferenceR
 }
 
 // bestFuzzyMatch prefers aliases over dated versions, then the latest.
+// bestFuzzyMatch prefers the lowest provider rank, then aliases over dated
+// versions, then the latest (pi v1.10.0 93b64ba7f, bestFuzzyMatch). The rank
+// keeps a fuzzy --model lookup from picking a secondary entry such as a
+// llama.cpp draft model over the preset that uses it.
 func bestFuzzyMatch(matches []*ai.Model) *ai.Model {
 	if len(matches) == 0 {
 		return nil
 	}
+	lowestRank := modelRank(matches[0])
+	for _, model := range matches[1:] {
+		if rank := modelRank(model); rank < lowestRank {
+			lowestRank = rank
+		}
+	}
+	var ranked []*ai.Model
 	var aliases []*ai.Model
 	for _, model := range matches {
+		if modelRank(model) != lowestRank {
+			continue
+		}
+		ranked = append(ranked, model)
 		if IsAlias(model.ID) {
 			aliases = append(aliases, model)
 		}
 	}
-	pool := matches
+	pool := ranked
 	if len(aliases) > 0 {
 		pool = aliases
 	}
