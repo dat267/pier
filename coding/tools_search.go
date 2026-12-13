@@ -309,6 +309,10 @@ func CreateFindTool(cwd string) agent.AgentTool {
 
 			var relativized []string
 			for rawLine := range strings.SplitSeq(output, "\n") {
+				// Only the CR is stripped, not JavaScript's trim(): fd prints
+				// absolute paths, so whitespace at a line's edges comes from the
+				// file name itself, and trimming it would name a path that does
+				// not exist (D862).
 				line := strings.TrimRight(rawLine, "\r")
 				if line == "" {
 					continue

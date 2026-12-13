@@ -557,3 +557,32 @@ func TestDecodeRgTextDecodesLikeBufferFromBase64(t *testing.T) {
 		t.Fatalf("a text field did not win: %q", got)
 	}
 }
+
+// D862: find.ts trims every fd line (`rawLine.replace(/\r$/, "").trim()`), so a
+// name with trailing whitespace comes back as a path that does not exist and a
+// later read fails. fd prints absolute paths, where whitespace can only come
+// from the name itself, so the port strips the CR alone (pi v1.10.0 23b38e60d
+// core/tools/find.ts).
+func TestFindKeepsWhitespaceInFileNames(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX fd test stub")
+	}
+	dir := t.TempDir()
+	name := filepath.Join(dir, "tail ")
+	bin := t.TempDir()
+	script := "#!/bin/sh\necho '" + name + "'\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(bin, "fd"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	writeTestFile(t, dir, "tail ", "x")
+
+	tool := CreateFindTool(dir)
+	result, err := tool.Execute(context.Background(), "call-1", json.RawMessage(`{"pattern":"*"}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := result.Content[0].(ai.TextContent).Text; got != "tail " {
+		t.Fatalf("find output = %q, want %q", got, "tail ")
+	}
+}

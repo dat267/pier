@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D861)
+# Deliberate divergences from pi (D1–D862)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -6829,3 +6829,15 @@ the handler emit the reference body would need a listener that parses request
 lines itself, which is a larger surface than this guard is worth.
 
 Test: `TestCallbackServerAnswers400ToARequestTargetThatIsNoURL`
+
+### D862
+
+**A find result keeps the whitespace that is part of its file name.**
+
+`find.ts` trims each line `fd` prints (`rawLine.replace(/\r$/, "").trim()`). `fd`
+prints absolute paths, where whitespace at either edge can only come from the
+name itself, so trimming reports a path that does not exist and a later read
+fails. The port strips the carriage return alone.
+
+Tests: `TestFindKeepsWhitespaceInFileNames`.
+
