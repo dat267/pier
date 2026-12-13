@@ -125,6 +125,10 @@ func RunPrintMode(session *AgentSession, sessions *SessionManager, options Print
 			if sig == syscall.SIGHUP {
 				signalCode = 129
 			}
+			// Every signal sweeps the tracked shell trees before the shutdown,
+			// like print-mode.ts: a `!` command's background descendant must not
+			// outlive the process, even when the repeated signal forces the exit.
+			KillTrackedShellChildren()
 			cancel()
 			// print-mode.ts exits at once on `signalCount > 1`: a repeated signal
 			// says the shutdown itself is stuck, so cut the drain short.
@@ -132,6 +136,7 @@ func RunPrintMode(session *AgentSession, sessions *SessionManager, options Print
 			// an arm here: the handler waits for a second signal or for the drain.
 			select {
 			case <-signals:
+				KillTrackedShellChildren()
 				close(cancelDrain)
 			case <-drainDone:
 			}

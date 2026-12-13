@@ -164,6 +164,83 @@ func TestPrintModeSignalDrainsAcceptedSaves(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 23b38e60d modes/print-mode.ts registerSignalHandlers
+// calls killTrackedDetachedChildren() on every signal, before the shutdown
+// branch, so a `!` command's background descendant cannot outlive the process
+// even when a repeated signal forces the exit. Print mode was the only mode
+// without the sweep.
+func TestPrintModeSignalKillsTrackedShellChildren(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the tracked-child sweep is a POSIX process-group kill")
+	}
+	sleep := exec.Command("sleep", "60")
+	if err := sleep.Start(); err != nil {
+		t.Skipf("spawning a child to track: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = sleep.Process.Kill()
+		_, _ = sleep.Process.Wait()
+	})
+	trackShellChild(sleep.Process.Pid)
+	t.Cleanup(func() { untrackShellChild(sleep.Process.Pid) })
+
+	dir := t.TempDir()
+	sessions := NewSessionManager(dir, &SessionManagerOptions{SessionDir: dir})
+	session, err := NewAgentSession(&SessionConfig{
+		Cwd: dir, Sessions: sessions, Model: &ai.Model{ID: "mock", API: ai.APIOpenAIResponses, Provider: "openai", ContextWindow: 200000},
+		StreamFn: func(model *ai.Model, transcript ai.TranscriptContext, options *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+			stream := ai.NewAssistantMessageEventStream()
+			go func() {
+				<-options.Ctx.Done()
+				message := createAssistantMessageT("")
+				message.StopReason = ai.StopAborted
+				stream.Push(ai.AssistantMessageEvent{Type: ai.EventError, Reason: ai.StopAborted, Error: message})
+			}()
+			return stream
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	watchedCh := make(chan chan os.Signal, 1)
+	previousNotify := printSignalNotify
+	previousStop := printSignalStop
+	printSignalNotify = func(ch chan os.Signal) func() {
+		watchedCh <- ch
+		return func() {}
+	}
+	printSignalStop = func(chan os.Signal) {}
+	t.Cleanup(func() { printSignalNotify, printSignalStop = previousNotify, previousStop })
+
+	go func() {
+		watched := <-watchedCh
+		select {
+		case watched <- syscall.SIGTERM:
+		case <-time.After(time.Second):
+			t.Error("signal not received")
+		}
+	}()
+	codes := make(chan int, 1)
+	go func() {
+		codes <- RunPrintMode(session, sessions, PrintModeOptions{Mode: CLIModeText, InitialMessage: "prompt"})
+	}()
+	select {
+	case code := <-codes:
+		if code != 143 {
+			t.Fatalf("exit = %d, want 143", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the signal did not end the run")
+	}
+	if count := TrackedShellChildCount(); count != 0 {
+		t.Fatalf("%d tracked shell children survived the signal", count)
+	}
+	if err := sleep.Wait(); err == nil {
+		t.Fatal("the tracked child was not killed")
+	}
+}
+
 // pi v1.5.2 (b4afdddf) modes/print-mode.ts counts signals and calls
 // process.exit(exitCode) on `signalCount > 1`, so a second SIGTERM does not
 // wait for disposal. The port's handler read exactly one signal, so a repeated
