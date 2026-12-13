@@ -675,3 +675,36 @@ func TestQueueWhileRunningReportsNoActiveRun(t *testing.T) {
 		t.Fatalf("steering queue = %v, want it untouched", got)
 	}
 }
+
+// pi v1.10.0 9a71cb569 (core/agent-session.ts _promptModel and
+// _preparePromptAndToolLoadout): the model section follows the model the next
+// request goes to, so a switch sends a patch of that section.
+func TestSystemPromptNamesTheRequestModel(t *testing.T) {
+	var prompts atomic.Int64
+	model := &ai.Model{
+		ID: "qwen/qwen4-35b-a3b", Name: "Qwen4 35B A3B", Provider: "openrouter",
+		API: ai.APIAnthropicMessages, ContextWindow: 100000, MaxTokens: 8192,
+	}
+	session := newPromptSession(t, model, recordingStreamFn(t, &prompts))
+	defer session.Dispose()
+	if prompt := session.SystemPrompt(); !strings.Contains(prompt, "You are powered by the model Qwen4 35B A3B (id: qwen/qwen4-35b-a3b, provider: openrouter).") {
+		t.Fatalf("prompt does not name the model:\n%s", prompt)
+	}
+
+	next := &ai.Model{
+		ID: "next-model", Name: "Next Model", Provider: "anthropic",
+		API: ai.APIAnthropicMessages, ContextWindow: 100000, MaxTokens: 8192,
+	}
+	session.Agent.SetModel(next)
+	if prompt := session.SystemPrompt(); !strings.Contains(prompt, "You are powered by the model Next Model (id: next-model, provider: anthropic).") {
+		t.Fatalf("prompt does not follow the switch:\n%s", prompt)
+	}
+	message := session.preparePromptAndToolLoadout()
+	if message == nil {
+		t.Fatal("no prompt patch after the model switch")
+	}
+	section := message.Sections["model"]
+	if section == nil || !strings.Contains(*section, "Next Model") {
+		t.Fatalf("model section = %v", section)
+	}
+}

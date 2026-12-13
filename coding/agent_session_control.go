@@ -925,7 +925,21 @@ func (s *AgentSession) resolvedSystemPromptOptions() (BuildSystemPromptOptions, 
 	options.SelectedTools = selectedRegistryTools(options.SelectedTools, s.control.Tools)
 	s.control.stateMu.Unlock()
 	options.ToolSnippets, options.ToolGuidelines = s.toolPromptContributions()
+	// The model may have changed since the options were built (setModel,
+	// cycleModel), so the section always names the next request's model
+	// (pi v1.10.0 9a71cb569).
+	options.Model = s.promptModel()
 	return options, true
+}
+
+// promptModel is the model section's identity: always the model the next
+// request goes to.
+func (s *AgentSession) promptModel() *SystemPromptModel {
+	model := s.Agent.State().Model
+	if model == nil {
+		return nil
+	}
+	return &SystemPromptModel{ID: model.ID, Name: model.Name, Provider: model.Provider}
 }
 
 // preparePromptAndToolLoadout resolves the active tool registry set and returns

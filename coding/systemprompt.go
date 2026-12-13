@@ -40,6 +40,10 @@ type BuildSystemPromptOptions struct {
 	// PromptSourcePaths are the loaded system/append prompt files (the
 	// loaded-resources Context section lists them ahead of the context files).
 	PromptSourcePaths []string
+	// Model is the model the prompt is sent to, rendered as the `model`
+	// section. Sessions set it from the request's model, so it follows model
+	// switches (pi v1.10.0 9a71cb569).
+	Model *SystemPromptModel
 	// Sections: additional XML-wrapped prompt sections keyed by tag name.
 	Sections map[string]string
 	// CustomSectionOrder preserves the insertion order of Sections; omitted names sort deterministically.
@@ -50,6 +54,22 @@ type BuildSystemPromptOptions struct {
 	ContextFiles []ContextFile
 	// Skills are pre-loaded skills.
 	Skills []Skill
+}
+
+// SystemPromptModel is the identity of the model a system prompt is sent to.
+type SystemPromptModel struct {
+	ID       string
+	Name     string
+	Provider string
+}
+
+// renderSystemPromptModel is the model section's body (upstream renderModel).
+func renderSystemPromptModel(model SystemPromptModel) string {
+	details := "id: " + model.ID + ", provider: " + model.Provider
+	if model.Name == model.ID {
+		details = "provider: " + model.Provider
+	}
+	return "You are powered by the model " + model.Name + " (" + details + ")."
 }
 
 // ContextFile is one project context file.
@@ -186,6 +206,7 @@ func buildSystemPromptSections(input BuildSystemPromptOptions) (SystemPromptSect
 	promptGuidelines := input.PromptGuidelines
 	appendSystemPrompt := input.AppendSystemPrompt
 	customSections := input.Sections
+	model := input.Model
 	cwd := input.Cwd
 	contextFiles := input.ContextFiles
 	skills := input.Skills
@@ -250,11 +271,16 @@ func buildSystemPromptSections(input BuildSystemPromptOptions) (SystemPromptSect
 			promptSections["skills"] = skillsPrompt
 		}
 	}
+	// Some models reason far less on agent turns when the prompt does not name
+	// them.
+	if model != nil {
+		promptSections["model"] = renderSystemPromptModel(*model)
+	}
 	promptSections["cwd"] = strings.ReplaceAll(cwd, "\\", "/")
 	// Capture the base order before custom sections are merged. Overriding an
 	// existing name keeps its slot; a previously absent built-in name is new.
 	order := []string{"preamble"}
-	for _, name := range []string{"tools", "rules", "addendum", "project_context", "skills", "cwd"} {
+	for _, name := range []string{"tools", "rules", "addendum", "project_context", "skills", "model", "cwd"} {
 		if _, ok := promptSections[name]; ok {
 			order = append(order, name)
 		}

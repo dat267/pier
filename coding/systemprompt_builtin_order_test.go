@@ -26,7 +26,9 @@ func TestPromptKeepsNewBuiltinNamesInCustomOrder(t *testing.T) {
 	if current == nil {
 		t.Fatal("no current system message")
 	}
-	if got := current.SectionOrder(); !reflect.DeepEqual(got, []string{"preamble", "cwd", "extra", "tools"}) {
+	// pi v1.10.0 9a71cb569: the session fills the model section, which sits
+	// before cwd.
+	if got := current.SectionOrder(); !reflect.DeepEqual(got, []string{"preamble", "model", "cwd", "extra", "tools"}) {
 		t.Fatalf("transcript section order = %v", got)
 	}
 	mu.Lock()

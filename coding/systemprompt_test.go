@@ -384,3 +384,35 @@ func TestBuildSystemPromptNamesTheFirstInvalidSectionInOrder(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 9a71cb569 (core/system-prompt.ts renderModel and
+// buildSystemPromptSections): a model section names the model the request goes
+// to, sits before cwd, and also follows a custom prompt.
+func TestBuildSystemPromptNamesTheModel(t *testing.T) {
+	model := &SystemPromptModel{ID: "qwen/qwen4-35b-a3b", Name: "Qwen4 35B A3B", Provider: "openrouter"}
+	prompt, err := BuildSystemPrompt(BuildSystemPromptOptions{Cwd: "/tmp", Model: model, SelectedTools: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "<model>\nYou are powered by the model Qwen4 35B A3B (id: qwen/qwen4-35b-a3b, provider: openrouter).\n</model>\n\n<cwd>"
+	if !strings.Contains(prompt, want) {
+		t.Fatalf("prompt does not name the model before cwd:\n%s", prompt)
+	}
+
+	sameName := &SystemPromptModel{ID: model.ID, Name: model.ID, Provider: model.Provider}
+	custom, err := BuildSystemPrompt(BuildSystemPromptOptions{CustomPrompt: "You are Exact.", Cwd: "/tmp", Model: sameName})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "You are Exact.\n\n<model>\nYou are powered by the model qwen/qwen4-35b-a3b (provider: openrouter).\n</model>\n\n<cwd>\n/tmp\n</cwd>"; custom != want {
+		t.Fatalf("custom prompt =\n%q\nwant\n%q", custom, want)
+	}
+
+	without, err := BuildSystemPrompt(BuildSystemPromptOptions{Cwd: "/tmp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(without, "<model>") {
+		t.Fatalf("prompt without a model carries the section:\n%s", without)
+	}
+}
