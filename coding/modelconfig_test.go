@@ -211,6 +211,17 @@ func TestModelConfigErrors(t *testing.T) {
 	if !strings.Contains(config.GetError(), "- providers.p.authHeader: Expected boolean") {
 		t.Fatalf("error = %q", config.GetError())
 	}
+	// pi v1.10.0 23b38e60d providers/model-schema.ts ModelCostSchema declares
+	// imageOutput as an optional number, so a string is a schema failure. Without
+	// the check the file validated, the typed decode then failed and the whole
+	// provider silently vanished while its id stayed in the order list.
+	config = LoadModelConfig(write(t, `{"providers":{"p":{"models":[{"id":"m","cost":{"input":1,"output":2,"cacheRead":0,"cacheWrite":0,"imageOutput":"0.5"}}]}}}`))
+	if !strings.Contains(config.GetError(), "- providers.p.models.0.cost.imageOutput: Expected number") {
+		t.Fatalf("imageOutput error = %q", config.GetError())
+	}
+	if len(config.GetProviderIDs()) != 0 {
+		t.Fatalf("ids = %v", config.GetProviderIDs())
+	}
 	config = LoadModelConfig(write(t, `{"providers":{"p":{"models":[{"id":""}]}}}`))
 	if !strings.Contains(config.GetError(), "- providers.p.models.0.id: Expected string length greater or equal to 1") {
 		t.Fatalf("error = %q", config.GetError())

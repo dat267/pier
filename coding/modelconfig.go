@@ -700,6 +700,11 @@ func validateCost(value any, path string, ratesRequired bool, errors *[]validati
 			*errors = append(*errors, validationError{path: path + "." + field, message: expectedMessage("number")})
 		}
 	}
+	if imageOutput, ok := cost["imageOutput"]; ok {
+		if _, ok := imageOutput.(float64); !ok {
+			*errors = append(*errors, validationError{path: path + ".imageOutput", message: expectedMessage("number")})
+		}
+	}
 	if tiers, ok := cost["tiers"]; ok {
 		list, ok := tiers.([]any)
 		if !ok {
