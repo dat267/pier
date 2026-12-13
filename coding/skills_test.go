@@ -676,3 +676,23 @@ func TestParseFrontmatterKeepsUnusualBooleanSpellingsAsStrings(t *testing.T) {
 		}
 	}
 }
+
+// YAML folds a quoted scalar that spans lines into single spaces, so a wrapped
+// quoted description keeps its text without the quotes (pi v1.10.0 23b38e60d
+// utils/frontmatter.ts parses the block with the yaml package).
+func TestParseFrontmatterFoldsMultiLineQuotedScalars(t *testing.T) {
+	cases := []struct{ block, want string }{
+		{"description: \"multi\n  line\"", "multi line"},
+		{"description: 'single\n  quoted'", "single quoted"},
+		{"description: \"escaped \\\" quote\n  tail\"", "escaped \" quote tail"},
+	}
+	for _, test := range cases {
+		parsed := ParseFrontmatter("---\n" + test.block + "\n---\nbody")
+		if parsed.Err != "" {
+			t.Fatalf("%q: err = %q", test.block, parsed.Err)
+		}
+		if got := parsed.Frontmatter["description"]; got != test.want {
+			t.Fatalf("%q: description = %q, want %q", test.block, got, test.want)
+		}
+	}
+}

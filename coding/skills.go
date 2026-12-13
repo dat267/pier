@@ -114,6 +114,14 @@ func ParseFrontmatter(content string) ParsedFrontmatter {
 		if commentIndex := yamlInlineCommentIndex(value); commentIndex >= 0 {
 			value = strings.TrimSpace(value[:commentIndex])
 		}
+		// A quoted scalar may continue on the following lines; YAML folds each
+		// line break into one space, and the closing quote ends it.
+		if len(value) > 0 && (value[0] == '"' || value[0] == '\'') && !yamlQuoteClosed(value) {
+			if joined, next, closed := yamlQuotedScalarContinuation(lines, value, index+1); closed {
+				value = joined
+				index = next
+			}
+		}
 		quoted := len(value) >= 2 && (value[0] == '"' && value[len(value)-1] == '"' || value[0] == '\'' && value[len(value)-1] == '\'')
 		if quoted {
 			value = yamlQuotedScalar(value)
@@ -364,6 +372,41 @@ func foldYAMLBlockScalar(lines []string) string {
 }
 
 // yamlQuotedScalar decodes the single-line quoted scalars in the subset (D380).
+// yamlQuoteClosed reports whether the quoted scalar's closing quote is already
+// on the line it starts on, honoring backslash escapes in double quotes and
+// doubled ” in single quotes.
+func yamlQuoteClosed(value string) bool {
+	quote := value[0]
+	for index := 1; index < len(value); index++ {
+		if quote == '"' && value[index] == '\\' {
+			index++
+			continue
+		}
+		if value[index] == quote {
+			if quote == '\'' && index+1 < len(value) && value[index+1] == '\'' {
+				index++
+				continue
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// yamlQuotedScalarContinuation gathers a quoted scalar that spans lines,
+// folding each break into one space (YAML's folding for quoted scalars). It
+// reports the last line it consumed and whether the quote was closed at all.
+func yamlQuotedScalarContinuation(lines []string, value string, start int) (string, int, bool) {
+	joined := value
+	for index := start; index < len(lines); index++ {
+		joined += " " + strings.TrimSpace(lines[index])
+		if yamlQuoteClosed(joined) {
+			return joined, index, true
+		}
+	}
+	return "", 0, false
+}
+
 func yamlQuotedScalar(value string) string {
 	body := value[1 : len(value)-1]
 	if value[0] == '\'' {
