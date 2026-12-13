@@ -23,6 +23,9 @@ type CrashKind = string
 const (
 	CrashKindUncaughtException CrashKind = "uncaught_exception"
 	CrashKindFatalError        CrashKind = "fatal_error"
+	// CrashKindTerminalLost is a process whose terminal went away, so the next
+	// start can say why it disappeared (upstream handleTerminalLost).
+	CrashKindTerminalLost CrashKind = "terminal_lost"
 )
 
 // CrashRecord is one persisted crash.

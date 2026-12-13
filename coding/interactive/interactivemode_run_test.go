@@ -333,6 +333,22 @@ func TestRunLoop(t *testing.T) {
 	_ = time.Second
 }
 
+// TestCrashNoticeText covers the startup crash notice. A terminal loss is not a
+// crash: the reference says the terminal went away and points at /resume, while
+// only a real crash names the issue tracker (interactive-mode.ts
+// handleTerminalLost and D258).
+func TestCrashNoticeText(t *testing.T) {
+	crashed := crashNoticeText("pier", &coding.CrashRecord{Timestamp: "2026-01-01", Kind: coding.CrashKindUncaughtException, Message: "kaboom"}, "")
+	if !strings.Contains(crashed, "crashed on 2026-01-01 (kaboom)") || !strings.Contains(crashed, "/issues") {
+		t.Fatalf("crash notice = %q", crashed)
+	}
+	lost := crashNoticeText("pier", &coding.CrashRecord{Timestamp: "2026-01-01", Kind: coding.CrashKindTerminalLost, Message: "write EPIPE"}, "")
+	want := "pier exited on 2026-01-01 because its terminal went away (write EPIPE). Use /resume to continue that session."
+	if lost != want {
+		t.Fatalf("terminal-lost notice = %q, want %q", lost, want)
+	}
+}
+
 // animationProbe is a leaf that always requests an animation frame.
 type animationProbe struct {
 	tui.Component

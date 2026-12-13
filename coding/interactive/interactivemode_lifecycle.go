@@ -474,6 +474,12 @@ func (l *Lifecycle) HandleTerminalError(err error) {
 		l.armTerminalLostDeadline()
 		return
 	}
+	// Record why the process disappeared before it exits: the next start reads
+	// the record and says the terminal went away, so the user knows the session
+	// is still there (upstream records kind "terminal_lost" here).
+	if l.options.RecordCrash != nil {
+		_ = l.options.RecordCrash(coding.CrashKindTerminalLost, err)
+	}
 	l.EmergencyTerminalExit()
 }
 

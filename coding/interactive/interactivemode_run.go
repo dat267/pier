@@ -504,12 +504,7 @@ func (w *RunWiring) Run(ctx context.Context, options InitOptions, runOptions Run
 	}
 	if w.TakeCrash != nil {
 		if crash := w.TakeCrash(); crash != nil {
-			details := ""
-			if w.CrashLogPath != "" {
-				details = " The details are in " + w.CrashLogPath + ";"
-			}
-			w.ShowChatWarning(w.AppName + " crashed on " + crash.Timestamp + " (" + crash.Message + ")." + details +
-				" Open an issue at " + coding.PortRepositoryURL + "/issues to report it.")
+			w.ShowChatWarning(crashNoticeText(w.AppName, crash, w.CrashLogPath))
 		}
 	}
 	if w.WarnAnthropic != nil {
@@ -849,6 +844,24 @@ func (w *RunWiring) runLoop(ctx context.Context, initialWork []string, initialIm
 			}
 		}
 	}
+}
+
+// crashNoticeText renders the startup notice for one crash record. A terminal
+// loss is not a crash: the process disappeared because its terminal went away,
+// and the session is still there to resume (interactive-mode.ts
+// handleTerminalLost). A real crash names the crash log and the issue tracker,
+// since /bug is not ported (D258).
+func crashNoticeText(appName string, crash *coding.CrashRecord, crashLogPath string) string {
+	if crash.Kind == coding.CrashKindTerminalLost {
+		return appName + " exited on " + crash.Timestamp + " because its terminal went away (" + crash.Message +
+			"). Use /resume to continue that session."
+	}
+	details := ""
+	if crashLogPath != "" {
+		details = " The details are in " + crashLogPath + ";"
+	}
+	return appName + " crashed on " + crash.Timestamp + " (" + crash.Message + ")." + details +
+		" Open an issue at " + coding.PortRepositoryURL + "/issues to report it."
 }
 
 // RunOptions are the run orchestration inputs.

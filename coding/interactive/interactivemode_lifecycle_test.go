@@ -305,6 +305,36 @@ func TestLifecycleCrashPaths(t *testing.T) {
 		t.Fatalf("exits = %v", *exits3)
 	}
 
+	// A dead terminal records its own crash before the exit, so the next start
+	// can say why the process disappeared (interactive-mode.ts handleTerminalLost
+	// records kind "terminal_lost"; pier v1.10.0 23b38e60d). A loss during a
+	// running shutdown records nothing: that shutdown finishes on its own.
+	lost, _, exitsLost, _ := newLifecycleTest(t)
+	kinds := []string{}
+	lost.options.RecordCrash = func(kind string, err error) bool {
+		kinds = append(kinds, kind+":"+err.Error())
+		return true
+	}
+	lost.HandleTerminalError(errorsNew("write EPIPE"))
+	if len(*exitsLost) != 1 || (*exitsLost)[0] != 129 {
+		t.Fatalf("terminal lost: exits = %v", *exitsLost)
+	}
+	if len(kinds) != 1 || kinds[0] != "terminal_lost:write EPIPE" {
+		t.Fatalf("terminal lost: recorded = %v, want one terminal_lost record", kinds)
+	}
+	lostLate, _, exitsLate, _ := newLifecycleTest(t)
+	lateKinds := 0
+	lostLate.options.RecordCrash = func(string, error) bool { lateKinds++; return true }
+	lostLate.shuttingDown.Store(true)
+	lostLate.HandleTerminalError(errorsNew("write EIO"))
+	if lateKinds != 0 {
+		t.Fatalf("a terminal loss during shutdown recorded %d crashes", lateKinds)
+	}
+	if len(*exitsLate) != 0 {
+		t.Fatalf("a terminal loss during shutdown exited immediately: %v", *exitsLate)
+	}
+	lostLate.closeTerminalLostDeadline()
+
 	// A terminal code reaching an uncaught exception is a real crash now: the
 	// stream error handler takes genuine terminal errors, so one here came from
 	// something else, such as a write to an exited child's stdin, and it is
