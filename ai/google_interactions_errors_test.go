@@ -1,0 +1,149 @@
+package ai
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+)
+
+// Port of packages/ai/test/google-interactions-errors.test.ts (pi v1.10.0
+// e456b5e5d). The stream-level cases (no retry of a final error, retry of a
+// per-minute 429) arrive with the Google Interactions API port.
+
+const googleUltraAllowanceMessage = "You've reached your monthly Google AI Ultra allowance in third-party apps. Switch to a Gemini API key (https://aistudio.google.com/apikey) or wait for it to reset."
+
+const googleUltraAllowanceBody = `{"error":{"code":"too_many_requests","message":"` + googleUltraAllowanceMessage + `"}}`
+
+const googleUltraLearnMore = "Learn more: https://ai.dev/connect"
+
+func classifyGoogleUltra(status int, body string, headers http.Header, modelID string) GoogleInteractionsError {
+	if modelID == "" {
+		modelID = "gemini-4-hydrogen"
+	}
+	return ClassifyGoogleInteractionsError(status, headers, body, modelID)
+}
+
+func googleUltraQuotaBody(quotaID, quotaValue string) string {
+	return `{"error":{"message":"Resource exhausted.","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"` + quotaID + `","quotaValue":"` + quotaValue + `"}]}]}}`
+}
+
+const googleUltraZeroLimitBody = `{"error":{"message":"Rate limit exceeded for model gemini-4-argon (limit: 0 tokens per day)"}}`
+
+func TestClassifyGoogleInteractionsError(t *testing.T) {
+	retryAfter := func(value string) http.Header {
+		return http.Header{"Retry-After": {value}}
+	}
+
+	t.Run("keeps Google's allowance text, adding only the reset (for a Retry-After of 5 minutes or more) and the guide", func(t *testing.T) {
+		got := classifyGoogleUltra(429, googleUltraAllowanceBody, retryAfter("1050000"), "")
+		want := GoogleInteractionsError{
+			Message: "429 " + googleUltraAllowanceMessage + " Resets in 12d 3h. " + googleUltraLearnMore,
+			Final:   true,
+		}
+		if got != want {
+			t.Errorf("got %+v, want %+v", got, want)
+		}
+		// Google sends a short default Retry-After when it has no reset time.
+		got = classifyGoogleUltra(429, googleUltraAllowanceBody, retryAfter("30"), "")
+		want = GoogleInteractionsError{Message: "429 " + googleUltraAllowanceMessage + " " + googleUltraLearnMore, Final: true}
+		if got != want {
+			t.Errorf("got %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("explains the allowance itself when Google's text does not", func(t *testing.T) {
+		reached := "Monthly Google AI Ultra allowance reached"
+		hint := "Use a Gemini API key until then. " + googleUltraLearnMore
+		got := classifyGoogleUltra(429, googleUltraQuotaBody("GenerateTokensPer30DaysPerUser", "1000000"), nil, "")
+		if want := "429 Resource exhausted. " + reached + ". " + hint; got.Message != want || !got.Final {
+			t.Errorf("quota violation = %+v, want %q final", got, want)
+		}
+		sanitized := `{"error":{"message":"Rate limit exceeded (usage per month)"}}`
+		if got := classifyGoogleUltra(429, sanitized, nil, ""); !strings.Contains(got.Message, reached) || !got.Final {
+			t.Errorf("sanitized text = %+v, want the allowance explanation", got)
+		}
+		plain := `{"error":{"message":"Too many requests."}}`
+		got = classifyGoogleUltra(429, plain, retryAfter("19104"), "")
+		if want := "429 Too many requests. " + reached + " (resets in 5h 19m). " + hint; got.Message != want || !got.Final {
+			t.Errorf("long retry-after = %+v, want %q final", got, want)
+		}
+	})
+
+	t.Run("reports a limit of zero as a model the plan does not include", func(t *testing.T) {
+		hint := "gemini-4-hydrogen is not available on the Google AI Ultra plan. Choose another model."
+		got := classifyGoogleUltra(429, googleUltraQuotaBody("GenerateRequestsPerMinutePerUserPerModel", "0"), nil, "")
+		if want := "429 Resource exhausted. " + hint; got.Message != want || !got.Final {
+			t.Errorf("zero quota = %+v, want %q final", got, want)
+		}
+		got = classifyGoogleUltra(429, googleUltraZeroLimitBody, nil, "")
+		if want := "429 Rate limit exceeded for model gemini-4-argon (limit: 0 tokens per day) " + hint; got.Message != want || !got.Final {
+			t.Errorf("zero limit = %+v, want %q final", got, want)
+		}
+		upgrade := `{"error":{"message":"Quota exceeded. Please upgrade your tier."}}`
+		got = classifyGoogleUltra(429, upgrade, nil, "")
+		if want := "429 Quota exceeded. Please upgrade your tier. " + hint; got.Message != want || !got.Final {
+			t.Errorf("upgrade tier = %+v, want %q final", got, want)
+		}
+	})
+
+	t.Run("leaves a per-minute 429 to the shared retry rules", func(t *testing.T) {
+		body := `{"error":{"message":"Too many requests."}}`
+		got := classifyGoogleUltra(429, body, nil, "")
+		if want := (GoogleInteractionsError{Message: "429 Too many requests.", Final: false}); got != want {
+			t.Errorf("got %+v, want %+v", got, want)
+		}
+		if got := classifyGoogleUltra(429, body, retryAfter("30"), ""); got.Final {
+			t.Errorf("short retry-after = %+v, want retryable", got)
+		}
+	})
+
+	t.Run("reports models outside the plan", func(t *testing.T) {
+		classify400 := func(message string) string {
+			body := `{"error":{"message":"` + message + `","code":"invalid_request"}}`
+			return classifyGoogleUltra(400, body, nil, "gemini-4-argon").Message
+		}
+		hint := "gemini-4-argon is not available on the Google AI Ultra plan. Choose another model."
+		if got, want := classify400("Model gemini-4-argon is not supported for per-user quota requests."), "400 Model gemini-4-argon is not supported for per-user quota requests. "+hint; got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+		if got, want := classify400("Model gemini-4-argon isn't supported for this request."), "400 Model gemini-4-argon isn't supported for this request. "+hint; got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("asks to sign in again on 401 bodies sent as JSON arrays", func(t *testing.T) {
+		body := `[{"error":{"code":401,"message":"Request had invalid authentication credentials.","status":"UNAUTHENTICATED"}}]`
+		if got, want := classifyGoogleUltra(401, body, nil, "").Message, "401 Request had invalid authentication credentials. Run /login to sign in again."; got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("tells scope, disabled-service and plan errors apart", func(t *testing.T) {
+		errorInfo := func(reason string) string {
+			return `[{"error":{"code":403,"message":"Permission denied.","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"` + reason + `"}]}}]`
+		}
+		if got, want := classifyGoogleUltra(403, errorInfo("ACCESS_TOKEN_SCOPE_INSUFFICIENT"), nil, "").Message, "403 Permission denied. Run /login to sign in again."; got != want {
+			t.Errorf("scope = %q, want %q", got, want)
+		}
+		scopes := `{"error":{"message":"Request had insufficient authentication scopes."}}`
+		if got, want := classifyGoogleUltra(403, scopes, nil, "").Message, "403 Request had insufficient authentication scopes. Run /login to sign in again."; got != want {
+			t.Errorf("message scope = %q, want %q", got, want)
+		}
+		if got, want := classifyGoogleUltra(403, errorInfo("SERVICE_DISABLED"), nil, "").Message, "403 Permission denied. The Google AI Ultra plan is currently unavailable in Pi."; got != want {
+			t.Errorf("disabled = %q, want %q", got, want)
+		}
+		plain := `{"error":{"message":"Permission denied."}}`
+		plan := "Your Google account does not have an eligible Google AI Ultra plan. Upgrade at https://ai.dev/ultra, or use a Gemini API key."
+		if got, want := classifyGoogleUltra(403, plain, nil, "").Message, "403 Permission denied. "+plan; got != want {
+			t.Errorf("plan = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("reads the message from an SSE error frame", func(t *testing.T) {
+		body := "event: error\ndata: {\"error\":{\"message\":\"Function call is missing a thought_signature.\",\"code\":\"invalid_request\"},\"event_type\":\"error\"}\n\n"
+		got := classifyGoogleUltra(400, body, nil, "")
+		if want := (GoogleInteractionsError{Message: "400 Function call is missing a thought_signature.", Final: false}); got != want {
+			t.Errorf("got %+v, want %+v", got, want)
+		}
+	})
+}
