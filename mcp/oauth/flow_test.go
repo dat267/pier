@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// secureEndpoint must treat loopback hosts case-insensitively, like the WHATWG
-// URL parser's lowercased hostname: HTTP is allowed on loopback only.
 // packages/mcp/src/oauth/flow.ts selects an explicit supported hint before
 // applyClientAuthentication reports a missing client secret.
 func TestSelectClientAuthMethodHonorsBasicHintWithoutSecret(t *testing.T) {
@@ -80,10 +78,13 @@ func TestWithScopeOmitsEmptyScope(t *testing.T) {
 	}
 }
 
+// secureEndpoint must treat loopback hosts case-insensitively, like the WHATWG
+// URL parser's lowercased hostname: HTTP is allowed on loopback only.
+//
+// D767: `url.hostname` is canonicalized, so every spelling WHATWG resolves to
+// a loopback address is admitted, exactly as D707 required for
+// isLoopbackRedirectUri (packages/mcp/src/config.ts:230-234).
 func TestSecureEndpointLoopbackIsCaseInsensitive(t *testing.T) {
-	// D767: `url.hostname` is canonicalized, so every spelling WHATWG resolves to
-	// a loopback address is admitted, exactly as D707 required for
-	// isLoopbackRedirectUri (packages/mcp/src/config.ts:230-234).
 	for _, value := range []string{
 		"http://localhost:8080/x", "http://LOCALHOST/x", "http://127.0.0.1/x", "http://[::1]/x",
 		"http://127.1/x", "http://2130706433/x", "http://0x7f.0.0.1/x", "http://0177.0.0.1/x",
