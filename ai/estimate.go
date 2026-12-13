@@ -114,7 +114,19 @@ func estimateTextAndImageContentChars(content StringOrBlocks) int {
 		switch b := block.(type) {
 		case TextContent:
 			chars += JSLength(b.Text)
-		case ImageContent:
+		case *TextContent:
+			// The reference tests `block.type === "text"`, so a pointer to a
+			// text block is text too.
+			if b != nil {
+				chars += JSLength(b.Text)
+			}
+		case nil:
+			// No upstream counterpart (its loop would throw); a hand-built list
+			// can still hold one, and it weighs nothing.
+		default:
+			// The reference's else arm: anything that is not text weighs as an
+			// image, an unknown block type included (same rule as D730 for the
+			// assistant arm).
 			chars += estimatedImageChars
 		}
 	}

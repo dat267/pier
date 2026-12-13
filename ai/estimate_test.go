@@ -169,3 +169,33 @@ func TestEstimateMessageTokensDistinguishesAnAbsentArgumentsMember(t *testing.T)
 		t.Fatalf("null arguments = %d, want 3", got)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) utils/estimate.ts
+// estimateTextAndImageContentChars. Its loop weighs `block.type === "text"`
+// cases by their length and *everything else* as ESTIMATED_IMAGE_CHARS, so a
+// block type the port does not know counts like an image for a user message and
+// a tool result. The port's switch had no else arm and counted such a block as
+// nothing, which under-reported the context percentage that drives compaction.
+func TestEstimateMessageTokensCountsAnUnknownUserBlockAsAnImage(t *testing.T) {
+	for _, raw := range []string{
+		`{"role":"user","content":[{"type":"futureBlock","x":1}],"timestamp":1}`,
+		`{"role":"toolResult","toolCallId":"c","toolName":"t","content":[{"type":"futureBlock"}],"isError":false,"timestamp":1}`,
+	} {
+		message, err := UnmarshalMessage(json.RawMessage(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// 4800 estimated image chars; ceil(4800/3.5) = 1372.
+		if got := EstimateMessageTokens(message); got != 1372 {
+			t.Errorf("EstimateMessageTokens(%s) = %d, want 1372", raw, got)
+		}
+	}
+	// A text block still weighs its own length: "hello" = 5 chars, ceil(5/3.5) = 2.
+	message, err := UnmarshalMessage(json.RawMessage(`{"role":"user","content":[{"type":"text","text":"hello"}],"timestamp":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := EstimateMessageTokens(message); got != 2 {
+		t.Fatalf("text block = %d, want 2", got)
+	}
+}
