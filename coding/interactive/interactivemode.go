@@ -228,9 +228,10 @@ type LoginProviderCompletionOption struct {
 var AuthTypeOrder = map[string]int{"oauth": 0, "api_key": 1}
 
 // CreateFuzzyAutocompleteItems filters items and maps them to autocomplete
-// entries, returning nil when nothing matches.
-func CreateFuzzyAutocompleteItems[T any](items []T, prefix string, getSearchText func(T) string, toAutocompleteItem func(T) tui.AutocompleteItem) []tui.AutocompleteItem {
-	filtered := tui.FuzzyFilter(items, prefix, getSearchText)
+// entries, returning nil when nothing matches. The optional getPenalty is
+// tui.FuzzyFilter's score penalty (pi v1.10.0 1de78bdf0).
+func CreateFuzzyAutocompleteItems[T any](items []T, prefix string, getSearchText func(T) string, toAutocompleteItem func(T) tui.AutocompleteItem, getPenalty ...func(T) float64) []tui.AutocompleteItem {
+	filtered := tui.FuzzyFilter(items, prefix, getSearchText, getPenalty...)
 	if len(filtered) == 0 {
 		return nil
 	}

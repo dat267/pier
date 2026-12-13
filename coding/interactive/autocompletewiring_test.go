@@ -456,3 +456,52 @@ func TestLoopCommandArgumentCompletions(t *testing.T) {
 		t.Fatalf("/loop check = %q, want no completion for a prompt", got)
 	}
 }
+
+// pi v1.10.0 1de78bdf0 (modes/interactive/interactive-mode.ts): /model <arg>
+// completion goes through the fuzzy helper with the rank penalty, and an entry's
+// description shows the label after the provider. Both also make the label
+// searchable.
+func TestModelArgumentCompletionAppliesRankPenaltyAndShowsLabels(t *testing.T) {
+	rank := func(model *ai.Model, value int) *ai.Model { model.Rank = &value; return model }
+	label := func(model *ai.Model, value string) *ai.Model { model.Label = &value; return model }
+	model := func(id string) *ai.Model {
+		return &ai.Model{ID: id, Name: id, Provider: "llama.cpp", Input: []string{"text"}}
+	}
+	preset := label(model("qwen3.8-27b"), "preset")
+	cached := label(rank(model("unsloth/Qwen3.8-27B-GGUF:Q4_K_M"), 2), "hf cache · same repo as qwen3.8-27b")
+	draft := label(rank(model("z-lab/Qwen3.8-27B-DFlash2-GGUF:Q4_K_M"), 3), "hf cache · draft for qwen3.8-27b")
+	session := &autocompleteTestSession{scoped: []coding.ScopedModel{
+		{Model: draft}, {Model: cached}, {Model: preset},
+	}}
+	wiring := &AutocompleteWiring{Session: session}
+	cache := &modelCompletionCache{}
+
+	items, ok := wiring.modelArgumentCompletions("27b", cache)
+	if !ok {
+		t.Fatal("27b completion returned no items")
+	}
+	values := make([]string, len(items))
+	for i, item := range items {
+		values[i] = item.Value
+	}
+	want := []string{
+		"llama.cpp/qwen3.8-27b",
+		"llama.cpp/unsloth/Qwen3.8-27B-GGUF:Q4_K_M",
+		"llama.cpp/z-lab/Qwen3.8-27B-DFlash2-GGUF:Q4_K_M",
+	}
+	if !slices.Equal(values, want) {
+		t.Fatalf("27b completion order = %v, want %v", values, want)
+	}
+	if items[0].Description != "llama.cpp · preset" {
+		t.Errorf("description = %q, want the provider and the label", items[0].Description)
+	}
+
+	items, ok = wiring.modelArgumentCompletions("draft", cache)
+	if !ok || len(items) != 1 || items[0].Value != "llama.cpp/z-lab/Qwen3.8-27B-DFlash2-GGUF:Q4_K_M" {
+		t.Fatalf("draft completion = %+v (ok=%v), want only the draft", items, ok)
+	}
+
+	if got := modelAutocompleteItem(preset); got.Description != "llama.cpp · preset" {
+		t.Errorf("uncached entry description = %q", got.Description)
+	}
+}

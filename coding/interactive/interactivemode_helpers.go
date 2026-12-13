@@ -353,7 +353,7 @@ func (w *AutocompleteWiring) modelArgumentCompletions(prefix string, cache *mode
 		version := versionSource.ScopedModelsRevision()
 		if items, scoped, ok := cache.scopedSnapshot(version); ok && versionSource.ScopedModelsRevision() == version {
 			if scoped {
-				return CreateFuzzyAutocompleteItems(items, prefix, modelCompletionSearchText, modelCompletionToAutocompleteItem), true
+				return CreateFuzzyAutocompleteItems(items, prefix, modelCompletionSearchText, modelCompletionToAutocompleteItem, modelCompletionPenalty), true
 			}
 			return w.runtimeModelArgumentCompletions(prefix, cache, version, true)
 		}
@@ -363,10 +363,11 @@ func (w *AutocompleteWiring) modelArgumentCompletions(prefix string, cache *mode
 	if len(scopedModels) > 0 {
 		if emptyPrefix {
 			return CreateFuzzyAutocompleteItems(scopedModels, prefix,
-				scopedModelSearchText, scopedModelAutocompleteItem), true
+				scopedModelSearchText, scopedModelAutocompleteItem,
+				func(scoped coding.ScopedModel) float64 { return GetModelSearchPenalty(scoped.Model) }), true
 		}
 		items := cache.fromScopedModels(scopedModels, scopeVersion, hasScopeVersion)
-		return CreateFuzzyAutocompleteItems(items, prefix, modelCompletionSearchText, modelCompletionToAutocompleteItem), true
+		return CreateFuzzyAutocompleteItems(items, prefix, modelCompletionSearchText, modelCompletionToAutocompleteItem, modelCompletionPenalty), true
 	}
 	return w.runtimeModelArgumentCompletions(prefix, cache, scopeVersion, hasScopeVersion)
 }
@@ -391,20 +392,34 @@ func (w *AutocompleteWiring) runtimeModelArgumentCompletions(prefix string, cach
 		return nil, false
 	}
 	if strings.TrimSpace(prefix) == "" {
-		return CreateFuzzyAutocompleteItems(models, prefix, modelSearchText, modelAutocompleteItem), true
+		return CreateFuzzyAutocompleteItems(models, prefix, modelSearchText, modelAutocompleteItem, GetModelSearchPenalty), true
 	}
 	items := cache.fromModels(models, scopeVersion, hasScopeVersion)
-	return CreateFuzzyAutocompleteItems(items, prefix, modelCompletionSearchText, modelCompletionToAutocompleteItem), true
+	return CreateFuzzyAutocompleteItems(items, prefix, modelCompletionSearchText, modelCompletionToAutocompleteItem, modelCompletionPenalty), true
 }
 
 func modelSearchText(model *ai.Model) string {
-	return GetModelSearchText(ModelSearchItem{
-		ID: model.ID, Provider: model.Provider, Name: model.Name, HasName: model.Name != "",
-	})
+	return GetModelSearchText(ModelSearchItemFromModel(model))
+}
+
+// modelCompletionDescription shows the model's provider, then its label when
+// one is set (pi v1.10.0 1de78bdf0).
+func modelCompletionDescription(provider, label string) string {
+	if label != "" {
+		return provider + " · " + label
+	}
+	return provider
 }
 
 func modelAutocompleteItem(model *ai.Model) tui.AutocompleteItem {
-	return tui.AutocompleteItem{Value: model.Provider + "/" + model.ID, Label: model.ID, Description: model.Provider}
+	label := ""
+	if model.Label != nil {
+		label = *model.Label
+	}
+	return tui.AutocompleteItem{
+		Value: model.Provider + "/" + model.ID, Label: model.ID,
+		Description: modelCompletionDescription(model.Provider, label),
+	}
 }
 
 func scopedModelSearchText(scoped coding.ScopedModel) string {
@@ -444,7 +459,9 @@ type modelCompletionItem struct {
 	provider   string
 	name       string
 	label      string
+	note       string
 	searchText string
+	penalty    float64
 }
 
 func (c *modelCompletionCache) fromScopedModels(models []coding.ScopedModel, version uint64, versioned bool) []modelCompletionItem {
@@ -515,21 +532,36 @@ func (c *modelCompletionCache) clear() {
 }
 
 func modelCompletionItemFor(model *ai.Model) modelCompletionItem {
-	searchItem := ModelSearchItem{ID: model.ID, Provider: model.Provider, Name: model.Name, HasName: model.Name != ""}
+	note := ""
+	if model.Label != nil {
+		note = *model.Label
+	}
 	return modelCompletionItem{
 		id: model.ID, provider: model.Provider, name: model.Name,
-		label: model.Provider + "/" + model.ID, searchText: GetModelSearchText(searchItem),
+		label: model.Provider + "/" + model.ID, note: note,
+		searchText: GetModelSearchText(ModelSearchItemFromModel(model)),
+		penalty:    GetModelSearchPenalty(model),
 	}
 }
 
 func (item modelCompletionItem) matches(model *ai.Model) bool {
-	return item.id == model.ID && item.provider == model.Provider && item.name == model.Name
+	note := ""
+	if model.Label != nil {
+		note = *model.Label
+	}
+	return item.id == model.ID && item.provider == model.Provider && item.name == model.Name &&
+		item.note == note && item.penalty == GetModelSearchPenalty(model)
 }
 
 func modelCompletionSearchText(item modelCompletionItem) string { return item.searchText }
 
+func modelCompletionPenalty(item modelCompletionItem) float64 { return item.penalty }
+
 func modelCompletionToAutocompleteItem(item modelCompletionItem) tui.AutocompleteItem {
-	return tui.AutocompleteItem{Value: item.label, Label: item.id, Description: item.provider}
+	return tui.AutocompleteItem{
+		Value: item.label, Label: item.id,
+		Description: modelCompletionDescription(item.provider, item.note),
+	}
 }
 
 // SetupAutocompleteProvider builds and installs the provider. Upstream wraps it
