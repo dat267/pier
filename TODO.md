@@ -73,6 +73,13 @@ existing code replaced. The pin bump is otherwise complete and verified, and
 leaving the image path on the old shape is visible only to an OpenRouter image
 request, which no test exercises at runtime.
 
+The committed `ai/image_catalog.json` is behind the pin for the same reason and
+belongs to the same step: regenerating it with `scripts/gen_image_catalog.py`
+against `./pi` offers 10 more OpenRouter image models, drops 4 that upstream
+removed, and renames their `api` from `openrouter-images` to
+`openrouter-chat-images`, which is why the file stays out of `just goldens`
+until the port lands.
+
 **Tests that must stay green.** `TestOpenRouterImagesWireMatchesUpstream` stays
 green today because it compares the committed v1.7.0 fixture; it and the fixture
 must move together with the port.
