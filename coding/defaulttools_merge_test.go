@@ -26,9 +26,9 @@ func TestMergeDefaultToolsKeepsTheBaseWhenTheOverrideIsUnset(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		got := mergeDefaultTools(testCase.base, testCase.overrides)
-		if len(got) == 0 && len(testCase.want) == 0 {
-			continue
-		}
+		// DeepEqual separates nil from an empty slice, which is what the
+		// reference's `return base` keeps: an empty defaultTools list stays `[]`
+		// in the settings file rather than becoming null.
 		if !reflect.DeepEqual(got, testCase.want) {
 			t.Errorf("%s: mergeDefaultTools(%v, %v) = %v, want %v",
 				testCase.name, testCase.base, testCase.overrides, got, testCase.want)
