@@ -470,3 +470,20 @@ func TestDecodeImagesModelKeepsTheMembersThatFit(t *testing.T) {
 		t.Fatal("a non-object entry must report an error")
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) models.ts generateImages throws
+// `Provider ${model.provider} does not support image generation` when the
+// provider has no implementation and turns that into an error AssistantImages.
+// The port called the nil implementation and panicked, which takes the caller
+// down instead of returning a result like every other image failure.
+func TestImagesModelsReportsAProviderWithoutAnImplementation(t *testing.T) {
+	model := &ImagesModel{ID: "flux", API: KnownImagesApiOpenRouter, Provider: "openrouter",
+		BaseURL: "https://example.invalid", Output: []string{"image"}}
+	registry := CreateImagesModels(nil)
+	registry.SetProvider(CreateImagesProvider(ImageProviderOptions{ID: "openrouter"}))
+	result := registry.GenerateImages(model, ImagesContext{}, nil)
+	if result.StopReason != ImagesStopError || result.ErrorMessage == nil ||
+		*result.ErrorMessage != "Provider openrouter does not support image generation" {
+		t.Fatalf("result = %+v", result)
+	}
+}

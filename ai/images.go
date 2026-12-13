@@ -434,6 +434,9 @@ func (m *ImagesModels) GenerateImages(model *ImagesModel, context ImagesContext,
 	if provider == nil {
 		return imagesError(model, fmt.Sprintf("Unknown provider: %s", model.Provider), options)
 	}
+	if provider.generate == nil {
+		return imagesError(model, fmt.Sprintf("Provider %s does not support image generation", model.Provider), options)
+	}
 	resolution, err := m.GetAuth(model.Provider, &AuthResolutionOverrides{
 		APIKey: options.APIKey, APIKeySet: options.APIKeySet, Env: options.Env, Ctx: options.Ctx,
 	})
