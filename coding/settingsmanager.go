@@ -3242,8 +3242,9 @@ func (m *SettingsManager) SetImageWidthCells(width int) {
 }
 
 // TerminalCapabilityOverrides are the terminal capability overrides from the
-// settings (upstream getTerminalCapabilityOverrides). Images stays inert in
-// this port, so HasImages only records whether the override was present.
+// settings (upstream getTerminalCapabilityOverrides). HasImages separates
+// "images off" (Images nil) from "no override", which a nil Images alone cannot
+// say; cmd/main.go installs all three over the detected capabilities.
 type TerminalCapabilityOverrides struct {
 	Images     any
 	HasImages  bool
