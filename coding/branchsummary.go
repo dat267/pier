@@ -44,10 +44,26 @@ type CollectEntriesResult struct {
 	HasAncestor      bool
 }
 
-// treeNavigationTarget resolves where the leaf moves when the tree is navigated
+// TreeNavigation is where the leaf moves when the tree is navigated to an entry.
+type TreeNavigation struct {
+	// NewLeafID is the entry the leaf becomes, or "" for the root.
+	NewLeafID string
+	// EditorText is the text a selected user or custom message puts back in the
+	// editor.
+	EditorText string
+}
+
+// TreeNavigationTarget resolves where the leaf moves when the tree is navigated
 // to an entry, and the text a selected message puts back in the editor. A user or
 // custom message moves the leaf to its parent (empty for the root) and returns its
-// text; any other entry becomes the leaf (pi v1.8.0 12a7ca7ee).
+// text; any other entry becomes the leaf (pi v1.8.0 12a7ca7ee
+// resolveTreeNavigationTarget).
+func TreeNavigationTarget(entry *SessionEntry) TreeNavigation {
+	newLeafID, editorText := treeNavigationTarget(entry)
+	return TreeNavigation{NewLeafID: newLeafID, EditorText: editorText}
+}
+
+// treeNavigationTarget is TreeNavigationTarget's body.
 func treeNavigationTarget(entry *SessionEntry) (newLeafID string, editorText string) {
 	newLeafID = entry.ID
 	switch entry.Type {

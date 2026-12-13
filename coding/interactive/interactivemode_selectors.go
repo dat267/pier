@@ -497,10 +497,17 @@ func (w *SelectorWiring) handleTreeLabelChange(entryID string, label *string) {
 }
 
 func (w *SelectorWiring) handleTreeSelection(ctx context.Context, done func(), entryID string) {
+	// Selecting the leaf is a no-op only when the leaf stays the leaf: a user or
+	// custom message moves it to the parent and puts its text back in the editor,
+	// which is how the tree re-sends an earlier prompt
+	// (interactive-mode.ts showTreeSelector, resolveTreeNavigationTarget).
 	if w.SessionInfo != nil && w.SessionInfo.GetLeafID() != nil && *w.SessionInfo.GetLeafID() == entryID {
-		done()
-		w.showStatus("Already at this point")
-		return
+		entry := w.SessionInfo.GetEntry(entryID)
+		if entry == nil || coding.TreeNavigationTarget(entry).NewLeafID == entryID {
+			done()
+			w.showStatus("Already at this point")
+			return
+		}
 	}
 
 	done() // Close the selector first.

@@ -301,9 +301,30 @@ func TestSelectorTree(t *testing.T) {
 	if !ok {
 		t.Fatalf("selector type = %T", selector)
 	}
-	// Selecting the current leaf is a no-op.
+	// Selecting the current leaf is only a no-op when the leaf stays put. A user
+	// message moves the leaf to its parent and hands its text back to the editor,
+	// so selecting it must navigate (interactive-mode.ts showTreeSelector checks
+	// resolveTreeNavigationTarget(entry).newLeafId === entryId).
 	leaf := manager.GetLeafID()
+	session.navigateResult = &coding.NavigateTreeResult{}
 	tree.GetTreeList().OnSelect(*leaf)
+	if len(session.navigateCalls) != 1 || session.navigateCalls[0] != *leaf {
+		t.Fatalf("a user-message leaf must navigate, calls = %v, statuses = %v", session.navigateCalls, statuses)
+	}
+	if statuses[len(statuses)-1] == "Already at this point" {
+		t.Fatalf("statuses = %v", statuses)
+	}
+
+	// Selecting a leaf that stays the leaf (an assistant message) is the no-op.
+	manager.AppendMessage(ai.Message(&ai.AssistantMessage{Content: []ai.Content{ai.TextContent{Text: "done"}}}))
+	assistantLeaf := manager.GetLeafID()
+	wiring.ShowTreeSelector(context.Background(), "", false)
+	tree = wiring.Slot.ActiveSelectorComponent().(*TreeSelectorComponent)
+	callsBefore := len(session.navigateCalls)
+	tree.GetTreeList().OnSelect(*assistantLeaf)
+	if len(session.navigateCalls) != callsBefore {
+		t.Fatalf("an assistant leaf navigated: %v", session.navigateCalls)
+	}
 	if statuses[len(statuses)-1] != "Already at this point" {
 		t.Fatalf("statuses = %v", statuses)
 	}
@@ -312,8 +333,9 @@ func TestSelectorTree(t *testing.T) {
 	session.navigateResult = &coding.NavigateTreeResult{}
 	wiring.ShowTreeSelector(context.Background(), "", false)
 	tree = wiring.Slot.ActiveSelectorComponent().(*TreeSelectorComponent)
+	before := len(session.navigateCalls)
 	tree.GetTreeList().OnSelect("other-entry")
-	if len(session.navigateCalls) != 1 || session.navigateCalls[0] != "other-entry" {
+	if last := session.navigateCalls[len(session.navigateCalls)-1]; len(session.navigateCalls) != before+1 || last != "other-entry" {
 		t.Fatalf("navigate calls = %v", session.navigateCalls)
 	}
 	if statuses[len(statuses)-1] != "Navigated to selected point" {
