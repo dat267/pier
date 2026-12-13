@@ -296,25 +296,6 @@ func TestQueueToggles(t *testing.T) {
 	}
 }
 
-// TestQueuePendingBashComponents covers moving bash components to the chat.
-func TestQueuePendingBashComponents(t *testing.T) {
-	controller, _, pending := newQueueTestController(t)
-	component := tui.NewText("bash", 0, 0, nil)
-	pending.AddChild(component)
-	controller.PendingBash = []tui.Component{component}
-
-	controller.FlushPendingBashComponents()
-	if len(pending.Children) != 0 {
-		t.Fatal("pending not cleared")
-	}
-	if len(controller.Chat.Children) != 1 {
-		t.Fatal("chat not updated")
-	}
-	if len(controller.PendingBash) != 0 {
-		t.Fatal("pending list not cleared")
-	}
-}
-
 // TestHandleFollowUpQueuesWhileStreaming covers alt+enter during a run: the
 // editor text becomes a queued follow-up (streamingBehavior followUp), the
 // editor is cleared, and the pending display is refreshed.

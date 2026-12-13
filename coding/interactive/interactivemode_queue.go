@@ -14,8 +14,8 @@ import (
 // Port of the queue/pending-message management and the small key actions of
 // src/modes/interactive/interactive-mode.ts (getAllQueuedMessages,
 // clearAllQueues, updatePendingMessagesDisplay, restoreQueuedMessagesToEditor,
-// queueCompactionMessage, flushCompactionQueue, flushPendingBashComponents,
-// the tool-output/thinking toggles and the editor border color).
+// queueCompactionMessage, flushCompactionQueue, the tool-output/thinking
+// toggles and the editor border color).
 //
 // Divergences: the extension-command check is always false because extension
 // mechanics are out of scope (D41).
@@ -49,7 +49,6 @@ type QueueController struct {
 	Settings      *coding.SettingsManager
 	Editor        *CustomEditor
 	Chat          *tui.Container
-	PendingBash   []tui.Component
 	PendingParent *tui.Container
 
 	// ShowStatus reports a transient status line.
@@ -439,19 +438,6 @@ func (c *QueueController) queueCompactionRest(ctx context.Context, rest []Compac
 			c.Session.Steer(userMessage(message.Text))
 		}
 	}
-}
-
-// FlushPendingBashComponents moves pending bash components into the chat.
-func (c *QueueController) FlushPendingBashComponents() {
-	for _, component := range c.PendingBash {
-		if c.PendingParent != nil {
-			c.PendingParent.RemoveChild(component)
-		}
-		if c.Chat != nil {
-			c.Chat.AddChild(component)
-		}
-	}
-	c.PendingBash = nil
 }
 
 // HandleDequeue restores the queued messages and reports the outcome.

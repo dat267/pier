@@ -552,9 +552,6 @@ func (w *SubmitWiring) HandleSubmit(ctx context.Context, text string) {
 	}
 
 	// Normal submission.
-	if w.Queue != nil {
-		w.Queue.FlushPendingBashComponents()
-	}
 	if w.OnInput != nil {
 		w.OnInput(text)
 	} else if w.PendingUserInputs != nil {
