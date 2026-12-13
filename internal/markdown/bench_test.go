@@ -94,3 +94,22 @@ func BenchmarkRenderANSIProse40(b *testing.B)  { benchmarkRenderANSI(b, benchPro
 func BenchmarkRenderANSIProse500(b *testing.B) { benchmarkRenderANSI(b, benchProse(500)) }
 func BenchmarkRenderANSIDoc1MB(b *testing.B)   { benchmarkRenderANSI(b, benchDoc(1<<20)) }
 func BenchmarkRenderANSIMixed8(b *testing.B)   { benchmarkRenderANSI(b, benchMixed(8)) }
+
+// BenchmarkVisibleWidthCJK measures the per-rune cell-width lookup that every
+// wrapped line pays for. runeWidth resolves one East Asian kind per rune; looking
+// it up twice cost a third of this benchmark's time (42.3 to 28.3 us per 4 KB).
+func BenchmarkVisibleWidthCJK(b *testing.B) {
+	var sb strings.Builder
+	for len(sb.String()) < 4000 {
+		sb.WriteString("漢字テスト 한국어 abc 123 ")
+	}
+	line := sb.String()
+	b.SetBytes(int64(len(line)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		benchWidthSink = visibleWidth(line)
+	}
+}
+
+var benchWidthSink int

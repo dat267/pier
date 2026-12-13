@@ -338,7 +338,7 @@ func visibleWidth(s string) int {
 // and 8865 other East Asian Wide/Fullwidth code points NARROW, so a line of them
 // wrapped at 20 cells actually occupied 40 and overflowed the row.
 func runeWidth(r rune) int {
-	if width.LookupRune(r).Kind() == width.EastAsianWide || width.LookupRune(r).Kind() == width.EastAsianFullwidth {
+	if kind := width.LookupRune(r).Kind(); kind == width.EastAsianWide || kind == width.EastAsianFullwidth {
 		return 2
 	}
 	if isMarkdownZeroWidth(r) {
