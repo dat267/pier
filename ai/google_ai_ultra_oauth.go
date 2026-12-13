@@ -92,6 +92,9 @@ func CreateGoogleAIUltraOAuth(client GoogleAIUltraClient) *OAuthAuth {
 		IsSubscription: true,
 		LoginLabel:     "Sign in with Google (AI Ultra)",
 		SignedInLabel:  "Google AI Ultra plan connected",
+		Login: func(interaction *AuthInteraction) (*OAuthCredential, error) {
+			return LoginGoogleAIUltra(client, interaction)
+		},
 		Refresh: func(ctx context.Context, credential *OAuthCredential) (*OAuthCredential, error) {
 			return refreshGoogleAIUltra(ctx, client, credential)
 		},

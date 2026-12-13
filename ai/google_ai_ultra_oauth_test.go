@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math/big"
 	"net/http"
@@ -442,4 +443,192 @@ func TestGoogleAIUltraRedirectCode(t *testing.T) {
 func strconvQuote(value string) string {
 	encoded, _ := MarshalJSON(value)
 	return string(encoded)
+}
+
+// pi v1.10.0 e456b5e5d (auth/oauth/google-ai-ultra.ts login): the sign-in
+// sends the auth URL, then the Unpaid Services notice; a pasted final URL
+// without the flow's state is rejected before any token request.
+func TestLoginGoogleAIUltraRejectsForeignState(t *testing.T) {
+	state, server := newGoogleAIUltraTokenServer(t)
+	defer server.Close()
+	previous := googleAIUltraTokenURLValue
+	googleAIUltraTokenURLValue = server.URL
+	defer func() { googleAIUltraTokenURLValue = previous }()
+
+	oauth := CreateGoogleAIUltraOAuth(GoogleAIUltraClient{ClientID: "app-client", ClientSecret: "app-secret"})
+	run := func(paste func(redirectURI string) string) error {
+		interaction := &AuthInteraction{
+			Ctx:    context.Background(),
+			Notify: func(AuthEvent) {},
+			Prompt: func(prompt AuthPrompt) (string, error) { return "", nil },
+		}
+		authURL := ""
+		interaction.Notify = func(event AuthEvent) {
+			if event.Type == AuthEventAuthURL {
+				authURL = event.URL
+			}
+		}
+		interaction.Prompt = func(prompt AuthPrompt) (string, error) {
+			parsed, err := url.Parse(authURL)
+			if err != nil {
+				return "", err
+			}
+			return paste(parsed.Query().Get("redirect_uri")), nil
+		}
+		_, err := oauth.Login(interaction)
+		return err
+	}
+
+	for _, paste := range []func(string) string{
+		func(redirectURI string) string { return redirectURI + "?code=4%2F0Aabc" },
+		func(redirectURI string) string { return redirectURI + "?code=4%2F0Aabc&state=someone-else" },
+	} {
+		if err := run(paste); err == nil || !strings.Contains(err.Error(), "Sign-in state mismatch") {
+			t.Fatalf("err = %v, want a state mismatch", err)
+		}
+	}
+	if state.calls != 0 {
+		t.Errorf("token endpoint called %d times, want 0", state.calls)
+	}
+}
+
+// pi v1.10.0 e456b5e5d: a matching pasted URL decodes the code and uses the
+// app's client.
+func TestLoginGoogleAIUltraPastedURLExchange(t *testing.T) {
+	_, server := newGoogleAIUltraTokenServer(t, googleAIUltraTestResponse{
+		status: 400, body: `{"error":"invalid_grant"}`,
+	})
+	defer server.Close()
+	previous := googleAIUltraTokenURLValue
+	googleAIUltraTokenURLValue = server.URL
+	defer func() { googleAIUltraTokenURLValue = previous }()
+
+	var form url.Values
+	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		form, _ = url.ParseQuery(string(body))
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"error":"invalid_grant"}`)
+	})
+
+	oauth := CreateGoogleAIUltraOAuth(GoogleAIUltraClient{ClientID: "app-client", ClientSecret: "app-secret"})
+	authURL := ""
+	interaction := &AuthInteraction{
+		Ctx: context.Background(),
+		Notify: func(event AuthEvent) {
+			if event.Type == AuthEventAuthURL {
+				authURL = event.URL
+			}
+		},
+		Prompt: func(prompt AuthPrompt) (string, error) {
+			parsed, err := url.Parse(authURL)
+			if err != nil {
+				return "", err
+			}
+			query := parsed.Query()
+			return query.Get("redirect_uri") + "?state=" + query.Get("state") + "&code=4%2F0Aabc", nil
+		},
+	}
+	_, err := oauth.Login(interaction)
+	if err == nil || !strings.Contains(err.Error(), "Google sign-in failed: 400 invalid_grant") {
+		t.Fatalf("err = %v", err)
+	}
+	if form.Get("code") != "4/0Aabc" || form.Get("client_id") != "app-client" || form.Get("client_secret") != "app-secret" {
+		t.Fatalf("form = %v", form)
+	}
+}
+
+// pi v1.10.0 e456b5e5d: the Unpaid Services terms notice follows the sign-in
+// link, because clients may clear earlier output when they show the link.
+func TestLoginGoogleAIUltraShowsUnpaidTermsNotice(t *testing.T) {
+	_, server := newGoogleAIUltraTokenServer(t)
+	defer server.Close()
+	previous := googleAIUltraTokenURLValue
+	googleAIUltraTokenURLValue = server.URL
+	defer func() { googleAIUltraTokenURLValue = previous }()
+
+	var events []AuthEvent
+	interaction := &AuthInteraction{
+		Ctx: context.Background(),
+		Notify: func(event AuthEvent) {
+			events = append(events, event)
+		},
+		Prompt: func(prompt AuthPrompt) (string, error) {
+			return "http://127.0.0.1/oauth2callback?state=other", nil
+		},
+	}
+	oauth := CreateGoogleAIUltraOAuth(GoogleAIUltraClient{ClientID: "app-client", ClientSecret: "app-secret"})
+	if _, err := oauth.Login(interaction); err == nil || !strings.Contains(err.Error(), "Sign-in state mismatch") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(events) < 2 || events[0].Type != AuthEventAuthURL || events[1].Type != AuthEventInfo {
+		t.Fatalf("events = %+v", events)
+	}
+	if len(events[1].Links) != 1 || events[1].Links[0].URL != "https://ai.google.dev/gemini-api/terms#unpaid-services" ||
+		events[1].Links[0].Label != "Unpaid Services terms" {
+		t.Fatalf("info links = %+v", events[1].Links)
+	}
+	if !strings.Contains(events[1].Message, "Unpaid Services terms") {
+		t.Errorf("notice = %q", events[1].Message)
+	}
+}
+
+// pi v1.10.0 e456b5e5d: the loopback callback completes the exchange inside
+// the handler, so the browser page reports a failed exchange.
+func TestLoginGoogleAIUltraLoopbackCallback(t *testing.T) {
+	var nonce string
+	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("content-type", "application/json")
+		_, _ = io.WriteString(w, `{"access_token":"cb-access","refresh_token":"cb-refresh","expires_in":3599,`+
+			`"scope":"openid email profile https://www.googleapis.com/auth/generative-language.peruserquota",`+
+			`"id_token":`+strconvQuote(googleAIUltraTestIDToken(t, map[string]any{
+			"iss": "https://accounts.google.com", "aud": "app-client", "nonce": nonce, "exp": time.Now().Add(time.Hour).Unix(),
+		}))+`}`)
+	}))
+	defer tokenServer.Close()
+	previous := googleAIUltraTokenURLValue
+	googleAIUltraTokenURLValue = tokenServer.URL
+	defer func() { googleAIUltraTokenURLValue = previous }()
+
+	oauth := CreateGoogleAIUltraOAuth(GoogleAIUltraClient{ClientID: "app-client", ClientSecret: "app-secret"})
+	var callbackErr error
+	interaction := &AuthInteraction{
+		Ctx: context.Background(),
+		Notify: func(event AuthEvent) {
+			if event.Type != AuthEventAuthURL {
+				return
+			}
+			parsed, err := url.Parse(event.URL)
+			if err != nil {
+				callbackErr = err
+				return
+			}
+			query := parsed.Query()
+			redirectURI := query.Get("redirect_uri")
+			nonce = query.Get("nonce")
+			go func() {
+				response, err := http.Get(redirectURI + "?state=" + query.Get("state") + "&code=4%2F0Aabc")
+				if err != nil {
+					callbackErr = err
+					return
+				}
+				defer func() { _ = response.Body.Close() }()
+				if response.StatusCode != http.StatusOK {
+					body, _ := io.ReadAll(response.Body)
+					callbackErr = fmt.Errorf("callback status %d: %s", response.StatusCode, body)
+				}
+			}()
+		},
+		Prompt: func(prompt AuthPrompt) (string, error) {
+			<-prompt.Ctx.Done()
+			return "", prompt.Ctx.Err()
+		},
+	}
+	credential, err := oauth.Login(interaction)
+	if err != nil {
+		t.Fatalf("login: %v (callback: %v)", err, callbackErr)
+	}
+	if credential.Access != "cb-access" || credential.Refresh != "cb-refresh" {
+		t.Fatalf("credential = %+v", credential)
+	}
 }
