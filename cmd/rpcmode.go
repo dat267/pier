@@ -58,6 +58,12 @@ func watchRPCSignals(signals <-chan os.Signal, cancel func(), forceExit func(int
 		for {
 			select {
 			case sig := <-signals:
+				// Every signal sweeps the tracked shell trees before the
+				// shutdown branch: upstream calls killTrackedDetachedChildren()
+				// first, so a `!` command's background descendant cannot outlive
+				// the process even when the shutdown path waits or the repeated
+				// signal forces the exit.
+				coding.KillTrackedShellChildren()
 				requested := 143
 				if sig == syscall.SIGHUP {
 					requested = 129
