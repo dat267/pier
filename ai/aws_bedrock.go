@@ -492,9 +492,14 @@ func MapBedrockStopReason(reason string) (StopReason, string) {
 	}
 }
 
-// ResolveBedrockRegion implements the region resolution order: an
-// ARN-embedded region wins, then configured/profile region, then the endpoint
-// region when the endpoint is explicit, then us-east-1.
+// ResolveBedrockRegion implements the reference's region resolution order
+// (bedrock-converse-stream.ts): an ARN-embedded region wins, then the
+// configured option/env region, then the endpoint region when the endpoint is
+// explicit. Only then does the profile decide, standing in for the SDK's
+// default chain, and finally us-east-1. The profile must not outrank the
+// endpoint region: the reference sets the client region before the SDK ever
+// consults the profile, so a standard endpoint with a profile whose region
+// differs signs the request for the endpoint's region.
 func ResolveBedrockRegion(model *Model, options *BedrockOptions, configuredRegion, endpointRegion string, useExplicitEndpoint, hasAmbientConfiguredProfile bool) string {
 	if model != nil {
 		if arnRegion := bedrockARNRegion(model.ID); arnRegion != "" {
@@ -503,6 +508,9 @@ func ResolveBedrockRegion(model *Model, options *BedrockOptions, configuredRegio
 	}
 	if configuredRegion != "" {
 		return configuredRegion
+	}
+	if endpointRegion != "" && useExplicitEndpoint {
+		return endpointRegion
 	}
 	profile := ""
 	var env ProviderEnv
@@ -515,9 +523,6 @@ func ResolveBedrockRegion(model *Model, options *BedrockOptions, configuredRegio
 	}
 	if profileRegion := ResolveAWSProfileRegion(profile, env); profileRegion != "" {
 		return profileRegion
-	}
-	if endpointRegion != "" && useExplicitEndpoint {
-		return endpointRegion
 	}
 	if !hasAmbientConfiguredProfile {
 		return "us-east-1"

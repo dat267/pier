@@ -219,6 +219,21 @@ func TestResolveBedrockRegion(t *testing.T) {
 	if region := ResolveBedrockRegion(model, nil, "", "", true, true); region != "" {
 		t.Fatalf("region = %s", region)
 	}
+	// The reference's order is ARN > explicit region > endpoint region (when the
+	// endpoint is explicit) > the SDK chain, which reads the profile. The
+	// client config's region is set before the profile is consulted
+	// (bedrock-converse-stream.ts: `endpointRegion && useExplicitEndpoint`).
+	configPath := filepath.Join(t.TempDir(), "config")
+	if err := os.WriteFile(configPath, []byte("[profile work]\nregion = eu-west-1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	profileOptions := &BedrockOptions{Profile: "work", Env: ProviderEnv{"AWS_CONFIG_FILE": configPath}}
+	if region := ResolveBedrockRegion(model, profileOptions, "", "us-west-2", true, false); region != "us-west-2" {
+		t.Fatalf("region with a profile and an explicit endpoint = %s; want the endpoint region", region)
+	}
+	if region := ResolveBedrockRegion(model, profileOptions, "", "", false, false); region != "eu-west-1" {
+		t.Fatalf("region with a profile and no endpoint = %s; want the profile region", region)
+	}
 	// GovCloud targets.
 	options := &BedrockOptions{Region: "us-gov-west-1"}
 	if !IsGovCloudBedrockTarget(model, options) {
