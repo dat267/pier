@@ -2,6 +2,7 @@ package coding
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -261,5 +262,38 @@ func TestFailedFirstWriteKeepsTheFileAbsent(t *testing.T) {
 	}
 	if fresh.absent.Load() {
 		t.Fatal("a successful claim must clear absent")
+	}
+}
+
+// pi v1.10.0 23b38e60d core/session-manager.ts throws the failing write
+// synchronously, so a caller sees one error and its order never varies. The port
+// records unresolved failures per path and joins them, and joining in map order
+// made FlushWrites' diagnostic differ from run to run.
+func TestFlushWritesReportsFailuresInPathOrder(t *testing.T) {
+	var want string
+	for iteration := 0; iteration < 50; iteration++ {
+		manager := &SessionManager{}
+		for _, path := range []string{"d.jsonl", "b.jsonl", "a.jsonl", "c.jsonl"} {
+			manager.recordWriteResult(path, "append", errors.New("disk full"))
+		}
+		got := manager.FlushWrites()
+		if got == nil {
+			t.Fatal("FlushWrites reported no failure")
+		}
+		if iteration == 0 {
+			want = got.Error()
+			for _, path := range []string{"a.jsonl", "b.jsonl", "c.jsonl", "d.jsonl"} {
+				if !strings.Contains(want, path) {
+					t.Fatalf("joined failure omits %s: %s", path, want)
+				}
+			}
+			if !strings.HasPrefix(want, "session append failed (a.jsonl)") {
+				t.Fatalf("joined failure starts with %q, want a.jsonl", want)
+			}
+			continue
+		}
+		if got.Error() != want {
+			t.Fatalf("iteration %d: joined failures differ:\n%s\nwant\n%s", iteration, got.Error(), want)
+		}
 	}
 }

@@ -3,8 +3,10 @@ package coding
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 )
@@ -83,9 +85,12 @@ func (m *SessionManager) FlushWrites() error {
 	}
 	m.writeErrorsMu.Lock()
 	defer m.writeErrorsMu.Unlock()
-	var failures []error
-	for _, err := range m.writeFailures {
-		failures = append(failures, err)
+	// Sorted by path: joining in map order made the one diagnostic a caller sees
+	// differ from run to run (D613's rule for a map-derived list).
+	paths := slices.Sorted(maps.Keys(m.writeFailures))
+	failures := make([]error, 0, len(paths))
+	for _, path := range paths {
+		failures = append(failures, m.writeFailures[path])
 	}
 	return errors.Join(failures...)
 }
