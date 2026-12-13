@@ -467,3 +467,32 @@ func TestProcessResponsesStreamKeepsAFinalItemWithAWrongTypedMember(t *testing.T
 		t.Fatalf("stop reason = %q, want stop from the final_answer phase", message.StopReason)
 	}
 }
+
+// D753: the Responses stream is decoded by the same SDK loop as chat
+// completions (pi v1.10.0 23b38e60d openai/core/streaming.mjs:100-112): the
+// `[DONE]` sentinel is compared exactly, and every other event's data goes to
+// JSON.parse, so an empty or malformed payload fails the response with
+// `Error reading response: malformed server-sent event JSON.` instead of being
+// skipped.
+func TestOpenAIResponsesStreamRejectsEmptyOrMalformedData(t *testing.T) {
+	for _, body := range []string{
+		"data:\n\n",
+		"data: \n\n",
+		"data: 42\n\n",
+		"data: [DONE] \n\n",
+		"data: {\"type\":\"response.created\",\"response\":{\"id\":\"x\"}}\n\ndata: garbage\n\n",
+		"data:",
+	} {
+		var emitted int
+		err := iterateResponsesEvents(context.Background(), strings.NewReader(body), func(*responsesStreamEvent) {
+			emitted++
+		})
+		if err == nil || err.Error() != "Error reading response: malformed server-sent event JSON." {
+			t.Fatalf("%q: err=%v emitted=%d, want the SDK's malformed-JSON error", body, err, emitted)
+		}
+	}
+	// The exact sentinel still ends the stream.
+	if err := iterateResponsesEvents(context.Background(), strings.NewReader("data: [DONE]\n\n"), func(*responsesStreamEvent) {}); err != nil {
+		t.Fatalf("exact sentinel: %v", err)
+	}
+}

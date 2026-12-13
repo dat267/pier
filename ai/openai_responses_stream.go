@@ -948,41 +948,43 @@ func ProcessResponsesStream(
 }
 
 // iterateResponsesEvents decodes the Responses SSE stream, stopping at
-// [DONE].
+// [DONE]. The `[DONE]` comparison and the JSON parse mirror the SDK's streaming
+// loop (openai/core/streaming.mjs:100-112, D753): no trim, and an empty or
+// malformed payload fails the response instead of being skipped.
 func iterateResponsesEvents(ctx context.Context, body io.Reader, emit func(event *responsesStreamEvent)) error {
 	scanner := newSSEScanner(body)
 	decoder := &SSEDecoder{}
+	send := func(data string) error {
+		if data == "[DONE]" {
+			return nil
+		}
+		var parsed responsesStreamEvent
+		if json.Unmarshal(json.RawMessage(data), &parsed) != nil {
+			return errors.New("Error reading response: malformed server-sent event JSON.")
+		}
+		parsed.Raw = json.RawMessage(data)
+		emit(&parsed)
+		return nil
+	}
 	for scanner.Scan() {
 		if ctxErr(ctx) != nil {
 			return ctxErr(ctx)
 		}
 		if event := decoder.decodeLine(scanner.Text()); event != nil {
-			data := strings.TrimSpace(event.Data)
-			if data == "[DONE]" {
+			if err := send(event.Data); err != nil {
+				return err
+			}
+			if event.Data == "[DONE]" {
 				return nil
 			}
-			if data == "" {
-				continue
-			}
-			var parsed responsesStreamEvent
-			if json.Unmarshal(json.RawMessage(data), &parsed) != nil {
-				continue
-			}
-			parsed.Raw = json.RawMessage(data)
-			emit(&parsed)
 		}
 	}
 	if err := scanner.Err(); err != nil {
 		return err
 	}
 	if event := decoder.flush(); event != nil {
-		data := strings.TrimSpace(event.Data)
-		if data != "" && data != "[DONE]" {
-			var parsed responsesStreamEvent
-			if json.Unmarshal(json.RawMessage(data), &parsed) == nil {
-				parsed.Raw = json.RawMessage(data)
-				emit(&parsed)
-			}
+		if err := send(event.Data); err != nil {
+			return err
 		}
 	}
 	return nil
