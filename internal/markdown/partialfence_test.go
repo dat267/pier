@@ -80,3 +80,22 @@ func TestClosedFenceClassifiedFromTheMarker(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) packages/tui/src/components/markdown.ts:200
+// reads the marker with /^(`{3,}|~{3,})/ from the start of token.raw, and
+// marked's fence raw keeps the opening line's indentation. An opening fence
+// indented by up to three spaces therefore has no marker, so its streamed
+// partial closing line stays in the body:
+//
+//	lex("  ```\n  foo\n`")[0].raw  === "  ```\n  foo\n`"
+//	/^(`{3,}|~{3,})/.exec(raw)     === null
+func TestTrimPartialClosingFencesLeavesAnIndentedFenceAlone(t *testing.T) {
+	blocks := Lex("  ```\n  foo\n`")
+	TrimPartialClosingFences(blocks)
+	if len(blocks) != 1 || blocks[0].Kind != BlockCode {
+		t.Fatalf("blocks = %v, want one code block", blockKinds(blocks))
+	}
+	if got, want := blocks[0].Body, "foo\n`"; got != want {
+		t.Fatalf("body = %q, want %q", got, want)
+	}
+}

@@ -208,6 +208,12 @@ func TrimPartialClosingFences(blocks []*Block) {
 // closing fence, are not the opening line's info string.
 func fenceMarkerOf(raw string) (string, bool) {
 	first, _, _ := strings.Cut(raw, "\n")
+	// The reference matches at the start of the raw text, and marked's raw keeps
+	// the opening line's indentation: an opening fence indented by up to three
+	// spaces has no marker, so its partial closing line is left in the body.
+	if first == "" || (first[0] != '`' && first[0] != '~') {
+		return "", false
+	}
 	marker, _, ok := fenceStart(first)
 	return marker, ok
 }
