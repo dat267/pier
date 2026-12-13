@@ -59,16 +59,27 @@ func (o *oauthCallbackOutcome[T]) isSettled() bool {
 
 func (o *oauthCallbackOutcome[T]) settle(value T) {
 	if o.claim() {
-		o.result <- value
-		close(o.done)
+		o.deliver(value)
 	}
 }
 
 func (o *oauthCallbackOutcome[T]) fail(err error) {
 	if o.claim() {
-		o.failure <- err
-		close(o.done)
+		o.reject(err)
 	}
+}
+
+// deliver reports a result after claim succeeded, for a server that claims
+// before a slow exchange so a duplicate request is refused meanwhile.
+func (o *oauthCallbackOutcome[T]) deliver(value T) {
+	o.result <- value
+	close(o.done)
+}
+
+// reject is deliver for a failure.
+func (o *oauthCallbackOutcome[T]) reject(err error) {
+	o.failure <- err
+	close(o.done)
 }
 
 // CancelWait hands the login over to manual code entry.

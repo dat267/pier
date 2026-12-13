@@ -57,35 +57,40 @@ func startGoogleAIUltraCallbackServer(ctx context.Context, client GoogleAIUltraC
 			writeHTML(http.StatusNotFound, OAuthErrorHTML("Callback route not found.", ""))
 			return
 		}
-		if server.outcome.isSettled() {
+		if query.Get("state") != state {
+			writeHTML(http.StatusBadRequest, OAuthErrorHTML("State mismatch.", ""))
+			return
+		}
+		// Claim before the exchange, so a second request for the same single-use
+		// code is refused instead of racing this one to settle the sign-in
+		// (pi v1.10.0 e456b5e5d auth/oauth/callback-server.ts).
+		if !server.outcome.claim() {
 			writeHTML(http.StatusConflict, OAuthErrorHTML("This sign-in has already been handled.", ""))
 			return
 		}
 		if errParam := query.Get("error"); errParam != "" {
 			writeHTML(http.StatusBadRequest, OAuthErrorHTML("Google authentication did not complete.", "Error: "+errParam))
-			server.outcome.fail(fmt.Errorf("Google authentication did not complete: %s", errParam))
+			server.outcome.reject(fmt.Errorf("Google authentication did not complete: %s", errParam))
 			return
 		}
-		code, gotState := query.Get("code"), query.Get("state")
-		if code == "" || gotState == "" {
-			writeHTML(http.StatusBadRequest, OAuthErrorHTML("Missing code or state parameter.", ""))
-			return
-		}
-		if gotState != state {
-			writeHTML(http.StatusBadRequest, OAuthErrorHTML("State mismatch.", ""))
+		code := query.Get("code")
+		if code == "" {
+			writeHTML(http.StatusBadRequest, OAuthErrorHTML("Missing authorization code.", ""))
 			return
 		}
 		if notify := authInteractionNotifyFromContext(ctx); notify != nil {
 			notify(AuthEvent{Type: AuthEventProgress, Message: "Finishing sign-in..."})
 		}
-		credential, err := completeGoogleAIUltraSignIn(request.Context(), client, code, *session)
+		// The flow context, not the browser request: the browser may close the
+		// tab after the redirect, and the code is single-use.
+		credential, err := completeGoogleAIUltraSignIn(ctx, client, code, *session)
 		if err != nil {
 			writeHTML(http.StatusBadRequest, OAuthErrorHTML("Google sign-in failed.", err.Error()))
-			server.outcome.fail(err)
+			server.outcome.reject(err)
 			return
 		}
 		writeHTML(http.StatusOK, OAuthSuccessHTML("Signed in to the Google AI Ultra plan. You may now close this page."))
-		server.outcome.settle(credential)
+		server.outcome.deliver(credential)
 	})
 	server.server = newOAuthCallbackHTTPServer(mux)
 	go func() { _ = server.server.Serve(listener) }()
@@ -180,6 +185,11 @@ func LoginGoogleAIUltra(client GoogleAIUltraClient, interaction *AuthInteraction
 	if credential, ok := server.outcome.wait(); ok {
 		cancelManual()
 		return credential, nil
+	}
+	// A callback failure ends the sign-in; only a manual-entry handoff waits for
+	// the prompt (pi v1.10.0 e456b5e5d callback-server.ts wait()).
+	if lastErr := server.outcome.LastError(); lastErr != nil {
+		return nil, lastErr
 	}
 	manual := <-manualCh
 	if manual.err != nil {

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -630,5 +631,263 @@ func TestLoginGoogleAIUltraLoopbackCallback(t *testing.T) {
 	}
 	if credential.Access != "cb-access" || credential.Refresh != "cb-refresh" {
 		t.Fatalf("credential = %+v", credential)
+	}
+}
+
+// pi v1.10.0 e456b5e5d (auth/oauth/callback-server.ts): wait() rejects on a
+// callback failure, so the login fails with that error instead of waiting for
+// the manual prompt.
+func TestLoginGoogleAIUltraReportsACallbackFailure(t *testing.T) {
+	state, server := newGoogleAIUltraTokenServer(t)
+	defer server.Close()
+	previous := googleAIUltraTokenURLValue
+	googleAIUltraTokenURLValue = server.URL
+	defer func() { googleAIUltraTokenURLValue = previous }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	callbackStatus := make(chan int, 1)
+	oauth := CreateGoogleAIUltraOAuth(GoogleAIUltraClient{ClientID: "app-client", ClientSecret: "app-secret"})
+	interaction := &AuthInteraction{
+		Ctx: ctx,
+		Notify: func(event AuthEvent) {
+			if event.Type != AuthEventAuthURL {
+				return
+			}
+			parsed, err := url.Parse(event.URL)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			query := parsed.Query()
+			go func() {
+				response, err := http.Get(query.Get("redirect_uri") + "?state=" + query.Get("state") + "&error=access_denied")
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer func() { _ = response.Body.Close() }()
+				callbackStatus <- response.StatusCode
+			}()
+		},
+		Prompt: func(prompt AuthPrompt) (string, error) {
+			<-prompt.Ctx.Done()
+			return "", prompt.Ctx.Err()
+		},
+	}
+	_, err := oauth.Login(interaction)
+	if err == nil || !strings.Contains(err.Error(), "did not complete") {
+		t.Fatalf("err = %v, want the callback's failure", err)
+	}
+	if status := <-callbackStatus; status != http.StatusBadRequest {
+		t.Fatalf("callback status = %d, want 400", status)
+	}
+	if state.calls != 0 {
+		t.Fatalf("token endpoint called %d times, want 0", state.calls)
+	}
+}
+
+// pi v1.10.0 e456b5e5d (auth/oauth/callback-server.ts): the handler claims the
+// sign-in before exchanging, so a second request for the same single-use code
+// gets 409 and no second exchange runs.
+func TestLoginGoogleAIUltraRefusesADuplicateCallback(t *testing.T) {
+	var (
+		mu    sync.Mutex
+		calls int
+		nonce string
+	)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		first := calls == 1
+		mu.Unlock()
+		if first {
+			close(started)
+			<-release
+		}
+		mu.Lock()
+		sessionNonce := nonce
+		mu.Unlock()
+		w.Header().Set("content-type", "application/json")
+		_, _ = io.WriteString(w, `{"access_token":"dup-access","refresh_token":"dup-refresh","expires_in":3599,`+
+			`"scope":"openid email profile https://www.googleapis.com/auth/generative-language.peruserquota",`+
+			`"id_token":`+strconvQuote(googleAIUltraTestIDToken(t, map[string]any{
+			"iss": "https://accounts.google.com", "aud": "app-client", "nonce": sessionNonce,
+			"exp": time.Now().Add(time.Hour).Unix(),
+		}))+`}`)
+	}))
+	defer tokenServer.Close()
+	previous := googleAIUltraTokenURLValue
+	googleAIUltraTokenURLValue = tokenServer.URL
+	defer func() { googleAIUltraTokenURLValue = previous }()
+
+	authURL := make(chan string, 1)
+	oauth := CreateGoogleAIUltraOAuth(GoogleAIUltraClient{ClientID: "app-client", ClientSecret: "app-secret"})
+	interaction := &AuthInteraction{
+		Ctx: context.Background(),
+		Notify: func(event AuthEvent) {
+			if event.Type == AuthEventAuthURL {
+				authURL <- event.URL
+			}
+		},
+		Prompt: func(prompt AuthPrompt) (string, error) {
+			<-prompt.Ctx.Done()
+			return "", prompt.Ctx.Err()
+		},
+	}
+	result := make(chan error, 1)
+	go func() {
+		_, err := oauth.Login(interaction)
+		result <- err
+	}()
+	parsed, err := url.Parse(<-authURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := parsed.Query()
+	mu.Lock()
+	nonce = query.Get("nonce")
+	mu.Unlock()
+	target := query.Get("redirect_uri") + "?state=" + query.Get("state") + "&code=4%2F0Aabc"
+
+	firstStatus := make(chan int, 1)
+	go func() {
+		response, err := http.Get(target)
+		if err != nil {
+			t.Error(err)
+			firstStatus <- 0
+			return
+		}
+		defer func() { _ = response.Body.Close() }()
+		firstStatus <- response.StatusCode
+	}()
+
+	<-started
+	second, err := http.Get(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = second.Body.Close()
+	if second.StatusCode != http.StatusConflict {
+		t.Errorf("second callback status = %d, want 409", second.StatusCode)
+	}
+	close(release)
+	if status := <-firstStatus; status != http.StatusOK {
+		t.Errorf("first callback status = %d, want 200", status)
+	}
+	if err := <-result; err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	mu.Lock()
+	got := calls
+	mu.Unlock()
+	if got != 1 {
+		t.Fatalf("token endpoint called %d times, want 1", got)
+	}
+}
+
+// pi v1.10.0 e456b5e5d (auth/oauth/callback-server.ts): the exchange runs under
+// the flow's signal, not the browser request, so a browser that closes the tab
+// after the redirect does not cancel a sign-in that Google will accept.
+func TestLoginGoogleAIUltraCompletesAfterTheBrowserDrops(t *testing.T) {
+	var (
+		mu    sync.Mutex
+		calls int
+		nonce string
+	)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		first := calls == 1
+		sessionNonce := nonce
+		mu.Unlock()
+		if first {
+			close(started)
+			<-release
+		}
+		w.Header().Set("content-type", "application/json")
+		_, _ = io.WriteString(w, `{"access_token":"drop-access","refresh_token":"drop-refresh","expires_in":3599,`+
+			`"scope":"openid email profile https://www.googleapis.com/auth/generative-language.peruserquota",`+
+			`"id_token":`+strconvQuote(googleAIUltraTestIDToken(t, map[string]any{
+			"iss": "https://accounts.google.com", "aud": "app-client", "nonce": sessionNonce,
+			"exp": time.Now().Add(time.Hour).Unix(),
+		}))+`}`)
+	}))
+	defer tokenServer.Close()
+	previous := googleAIUltraTokenURLValue
+	googleAIUltraTokenURLValue = tokenServer.URL
+	defer func() { googleAIUltraTokenURLValue = previous }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	dialErr := make(chan error, 1)
+	oauth := CreateGoogleAIUltraOAuth(GoogleAIUltraClient{ClientID: "app-client", ClientSecret: "app-secret"})
+	interaction := &AuthInteraction{
+		Ctx: ctx,
+		Notify: func(event AuthEvent) {
+			if event.Type != AuthEventAuthURL {
+				return
+			}
+			parsed, err := url.Parse(event.URL)
+			if err != nil {
+				dialErr <- err
+				return
+			}
+			query := parsed.Query()
+			mu.Lock()
+			nonce = query.Get("nonce")
+			mu.Unlock()
+			redirect, err := url.Parse(query.Get("redirect_uri"))
+			if err != nil {
+				dialErr <- err
+				return
+			}
+			go func() {
+				conn, err := net.Dial("tcp", redirect.Host)
+				if err != nil {
+					dialErr <- err
+					return
+				}
+				_, err = fmt.Fprintf(conn, "GET %s?state=%s&code=4%%2F0Aabc HTTP/1.1\r\nHost: localhost\r\n\r\n",
+					redirect.Path, url.QueryEscape(query.Get("state")))
+				// Drop the connection before the exchange answers.
+				_ = conn.Close()
+				dialErr <- err
+			}()
+		},
+		Prompt: func(prompt AuthPrompt) (string, error) {
+			<-prompt.Ctx.Done()
+			return "", prompt.Ctx.Err()
+		},
+	}
+	type outcome struct {
+		credential *OAuthCredential
+		err        error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		credential, err := oauth.Login(interaction)
+		done <- outcome{credential, err}
+	}()
+	select {
+	case <-started:
+		close(release)
+	case <-time.After(3 * time.Second):
+		close(release)
+		t.Fatal("the exchange was cancelled with the browser connection")
+	}
+	result := <-done
+	if err := <-dialErr; err != nil {
+		t.Fatalf("callback dial: %v", err)
+	}
+	if result.err != nil {
+		t.Fatalf("login: %v", result.err)
+	}
+	if result.credential.Access != "drop-access" {
+		t.Fatalf("credential = %+v", result.credential)
 	}
 }
