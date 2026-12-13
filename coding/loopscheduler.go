@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -347,10 +348,7 @@ func (s *LoopScheduler) nextWait() (time.Duration, bool) {
 	}
 	next := s.job.NextFire
 	s.mu.Unlock()
-	wait := next.Sub(now())
-	if wait < 0 {
-		wait = 0
-	}
+	wait := max(next.Sub(now()), 0)
 	return wait, true
 }
 
@@ -478,8 +476,8 @@ func stripTrailingEvery(input string) (time.Duration, string, bool) {
 	}
 	// The clause is the last one or two tokens, found by scanning backwards for
 	// the literal `every`.
-	for index := len(fields) - 1; index >= 0; index-- {
-		if fields[index] != "every" || index == len(fields)-1 {
+	for index, field := range slices.Backward(fields) {
+		if field != "every" || index == len(fields)-1 {
 			continue
 		}
 		rest := fields[index+1:]

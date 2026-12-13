@@ -384,8 +384,8 @@ func (b *StdinBuffer) process(str string) {
 		b.hasPendingCodepoint = false
 		content := b.buffer[startIndex+len(bracketedPasteStart):]
 		b.buffer = ""
-		if endIndex := strings.Index(content, bracketedPasteEnd); endIndex != -1 {
-			b.finishPaste(content[:endIndex], content[endIndex+len(bracketedPasteEnd):])
+		if before, after, ok := strings.Cut(content, bracketedPasteEnd); ok {
+			b.finishPaste(before, after)
 			return
 		}
 

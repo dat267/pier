@@ -779,7 +779,7 @@ func TestModelFromJSONKeepsImageOutputCost(t *testing.T) {
 	definition := ModelsJSONModel{
 		ID:    "img",
 		API:   "anthropic-messages",
-		Cost:  &ModelsJSONCost{ModelsJSONCostRates: ModelsJSONCostRates{Input: 1, Output: 2}, ImageOutput: new(float64(40))},
+		Cost:  &ModelsJSONCost{Input: 1, Output: 2, ImageOutput: new(float64(40))},
 		Input: []string{"text"},
 	}
 	model, err := modelFromJSON("p", definition, provider, nil)
@@ -793,7 +793,7 @@ func TestModelFromJSONKeepsImageOutputCost(t *testing.T) {
 	noImage := ModelsJSONModel{
 		ID:    "txt",
 		API:   "anthropic-messages",
-		Cost:  &ModelsJSONCost{ModelsJSONCostRates: ModelsJSONCostRates{Input: 1, Output: 2}},
+		Cost:  &ModelsJSONCost{Input: 1, Output: 2},
 		Input: []string{"text"},
 	}
 	plain, err := modelFromJSON("p", noImage, provider, nil)

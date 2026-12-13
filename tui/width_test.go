@@ -475,13 +475,11 @@ func TestWidthCacheCapHoldsUnderConcurrentEviction(t *testing.T) {
 
 	var wait sync.WaitGroup
 	for worker := range 16 {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
+		wait.Go(func() {
 			for index := range 400 {
 				VisibleWidth(fmt.Sprintf("race-probe-%d-%d-%d日", widthCacheProbeNonce, worker, index))
 			}
-		}()
+		})
 	}
 	wait.Wait()
 

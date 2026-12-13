@@ -136,7 +136,7 @@ func TestSessionAppendMatchesReferenceKeyOrder(t *testing.T) {
 	// The reference's top-level key order per entry type, and per message role,
 	// since the seven message roles are one entry type.
 	wantKeys := map[string][]string{}
-	for _, line := range strings.Split(strings.TrimSuffix(golden.Cases[0].Content, "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSuffix(golden.Cases[0].Content, "\n"), "\n") {
 		key := sessionLineKey(line)
 		if key == "" {
 			continue
@@ -170,7 +170,7 @@ func TestSessionAppendMatchesReferenceKeyOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	checked := 0
-	for _, line := range strings.Split(strings.TrimSuffix(string(written), "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSuffix(string(written), "\n"), "\n") {
 		key := sessionLineKey(line)
 		want, ok := wantKeys[key]
 		if !ok {

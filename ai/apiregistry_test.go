@@ -15,15 +15,13 @@ func TestResetAPIProvidersNeverExposesAnEmptyRegistry(t *testing.T) {
 	var missing atomic.Int64
 	var wg sync.WaitGroup
 	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for !stop.Load() {
 				if GetAPIProvider(APIAnthropicMessages) == nil {
 					missing.Add(1)
 				}
 			}
-		}()
+		})
 	}
 	for range 5000 {
 		ResetAPIProviders()

@@ -1134,9 +1134,9 @@ func (t *Renderer) ExtractCursorPosition(lines []string, height int) (row int, c
 	viewportTop := max(0, len(lines)-height)
 	for r := len(lines) - 1; r >= viewportTop; r-- {
 		line := lines[r]
-		markerIndex := strings.Index(line, CursorMarker)
-		if markerIndex != -1 {
-			beforeMarker := line[:markerIndex]
+		before, _, ok := strings.Cut(line, CursorMarker)
+		if ok {
+			beforeMarker := before
 			col := VisibleWidth(beforeMarker)
 			// The first marker sets the position; any other mark on the line is a
 			// stale sentinel, so all of them are stripped (pi v1.5.2 tui.ts).

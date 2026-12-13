@@ -2,6 +2,7 @@ package highlight
 
 import (
 	"regexp/syntax"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -152,7 +153,7 @@ func compileExactNode(re *syntax.Regexp) *exactNode {
 		node.single = exactSingle(re.Sub[0])
 	}
 	if exactSingle(re) {
-		for c := rune(0); c < utf8.RuneSelf; c++ {
+		for c := range rune(utf8.RuneSelf) {
 			if node.oneRune(c) {
 				node.ascii[c>>6] |= 1 << (c & 63)
 			}
@@ -515,8 +516,8 @@ func (w *exactWalk) seq(seq int32, pos int) exactResult {
 			}
 			return result
 		case syntax.OpConcat:
-			for i := len(node.sub) - 1; i >= 0; i-- {
-				rest = w.push(node.sub[i], rest, false)
+			for _, v := range slices.Backward(node.sub) {
+				rest = w.push(v, rest, false)
 			}
 			seq = rest
 		case syntax.OpAlternate:

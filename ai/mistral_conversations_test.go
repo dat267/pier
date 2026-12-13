@@ -668,7 +668,7 @@ func TestMistralNonArrayChoicesReportsTheReferenceMessage(t *testing.T) {
 			if message.ErrorMessage == nil {
 				t.Fatalf("message = %+v, want the malformed-event error", message)
 			}
-			if got := strings.SplitN(*message.ErrorMessage, "\n", 2)[0]; got != "Invalid Mistral streaming event" {
+			if got, _, _ := strings.Cut(*message.ErrorMessage, "\n"); got != "Invalid Mistral streaming event" {
 				t.Fatalf("error = %q, want the reference's message", got)
 			}
 		})

@@ -151,7 +151,7 @@ func readSessionFileText(t *testing.T, manager *SessionManager) string {
 func TestHeldSessionWritesReleasedTogetherKeepTheirOrder(t *testing.T) {
 	manager := newTestSessionManager(t)
 	manager.AppendMessage(createUserMessage("started"))
-	for i := 0; i < 6; i++ {
+	for i := range 6 {
 		manager.AppendMessageHeld(createUserMessage("m" + string(rune('0'+i))))
 	}
 	queue := offloop.New()
@@ -162,7 +162,7 @@ func TestHeldSessionWritesReleasedTogetherKeepTheirOrder(t *testing.T) {
 	}
 	text := readSessionFileText(t, manager)
 	var order []string
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		const marker = `"content":"m`
 		if i := strings.Index(line, marker); i >= 0 {
 			rest := line[i+len(`"content":"`):]

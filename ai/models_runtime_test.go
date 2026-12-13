@@ -263,7 +263,7 @@ func TestMergeHeadersIsDeterministicAcrossCaseSpellings(t *testing.T) {
 	a, b := "a", "b"
 	override := ProviderHeaders{"Anthropic-Beta": &b, "anthropic-beta": &a}
 	first := MergeHeaders(nil, override)
-	for attempt := 0; attempt < 200; attempt++ {
+	for attempt := range 200 {
 		merged := MergeHeaders(nil, override)
 		if len(merged) != len(first) {
 			t.Fatalf("run %d kept %d keys, run 0 kept %d", attempt, len(merged), len(first))

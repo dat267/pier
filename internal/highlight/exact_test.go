@@ -316,9 +316,9 @@ func TestExactRunFastPathRespectsJSLines(t *testing.T) {
 // is not ASCII, where SimpleFold relates characters the flip does not (the long
 // s and the Kelvin sign, for example).
 func TestExactLiteralASCIIFold(t *testing.T) {
-	for r := rune(0); r < utf8.RuneSelf; r++ {
+	for r := range rune(utf8.RuneSelf) {
 		fold := &exactNode{fold: true}
-		for c := rune(0); c < utf8.RuneSelf; c++ {
+		for c := range rune(utf8.RuneSelf) {
 			want := c == r
 			if !want {
 				for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {

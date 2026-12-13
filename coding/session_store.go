@@ -1101,10 +1101,8 @@ func containsNonFiniteNumber(value any) bool {
 			}
 		}
 	case []any:
-		for _, member := range typed {
-			if containsNonFiniteNumber(member) {
-				return true
-			}
+		if slices.ContainsFunc(typed, containsNonFiniteNumber) {
+			return true
 		}
 	}
 	return false

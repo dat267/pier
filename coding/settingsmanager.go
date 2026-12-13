@@ -1176,9 +1176,7 @@ func migrateSettingsMap(settings map[string]any) map[string]any {
 		for _, key := range NoticeKeys {
 			merged[key] = shown
 		}
-		for key, value := range notices {
-			merged[key] = value
-		}
+		maps.Copy(merged, notices)
 		settings["notices"] = merged
 	}
 	delete(settings, "showCacheMissNotices")

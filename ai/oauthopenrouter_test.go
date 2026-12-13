@@ -546,15 +546,13 @@ func TestOpenRouterCallbackServerExchangesConcurrentCallbacksOnce(t *testing.T) 
 		start := make(chan struct{})
 		var wait sync.WaitGroup
 		for range 16 {
-			wait.Add(1)
-			go func() {
-				defer wait.Done()
+			wait.Go(func() {
 				<-start
 				if response, err := http.Get(callback.CallbackURL + "?code=abc"); err == nil {
 					_, _ = io.Copy(io.Discard, response.Body)
 					_ = response.Body.Close()
 				}
-			}()
+			})
 		}
 		close(start)
 		wait.Wait()

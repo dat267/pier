@@ -106,7 +106,7 @@ func ParseAuthorizationInput(input string) OAuthAuthorizationInput {
 // keeps its code, where url.ParseQuery reports an error and yields nothing.
 // The first occurrence wins, as `get` does.
 func urlSearchParamsGet(query, name string) string {
-	for _, pair := range strings.Split(query, "&") {
+	for pair := range strings.SplitSeq(query, "&") {
 		if pair == "" {
 			continue
 		}

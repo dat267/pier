@@ -693,7 +693,7 @@ func TestGetBetaFeaturesResolvesAFoldedHeaderDeterministically(t *testing.T) {
 			// Whatever the rule, the answer must not depend on how Go iterates the
 			// map: fifty runs agree.
 			first := GetBetaFeatures(model, TranscriptContext{}, false, false, false, &AnthropicOptions{Headers: tc.headers})
-			for attempt := 0; attempt < 50; attempt++ {
+			for attempt := range 50 {
 				if got := GetBetaFeatures(model, TranscriptContext{}, false, false, false, &AnthropicOptions{Headers: tc.headers}); !slices.Equal(got, first) {
 					t.Fatalf("run %d gave %v, run 0 gave %v", attempt, got, first)
 				}

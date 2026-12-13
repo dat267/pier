@@ -21,7 +21,7 @@ func httpVersionGuard(s string) bool {
 		return false
 	}
 	rest++
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if rest+i >= len(s) || s[rest+i] < '0' || s[rest+i] > '9' {
 			return false
 		}

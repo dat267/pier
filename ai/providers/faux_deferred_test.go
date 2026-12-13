@@ -178,16 +178,14 @@ func TestFauxDeferredConcurrentFetchesResolveOnce(t *testing.T) {
 	results := make([]*ai.AssistantMessage, fetches)
 	var wait sync.WaitGroup
 	for index := range fetches {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
+		wait.Go(func() {
 			result, err := core.FetchDeferred(model, handle, nil).Result(context.Background())
 			if err != nil {
 				t.Errorf("fetch %d: %v", index, err)
 				return
 			}
 			results[index] = result
-		}()
+		})
 	}
 	wait.Wait()
 	// Every fetch gets the one resolved response.
@@ -232,7 +230,7 @@ func TestFauxStreamRecoversAThrowingCallback(t *testing.T) {
 	core := NewFauxCore(FauxOptions{})
 	model := core.GetModel("")
 	core.SetResponses([]FauxResponseStep{{Message: FauxAssistantMessage("x", FauxMessageOptions{})}})
-	opts := &ai.SimpleStreamOptions{StreamOptions: ai.StreamOptions{OnResponse: panicHook}}
+	opts := &ai.SimpleStreamOptions{OnResponse: panicHook}
 	result, err := core.Stream(model, ai.TranscriptContext{}, opts).Result(context.Background())
 	if err != nil {
 		t.Fatalf("Stream: %v", err)
@@ -247,7 +245,7 @@ func TestFauxStreamRecoversAThrowingCallback(t *testing.T) {
 	model2 := core2.GetModel("")
 	core2.SetResponses([]FauxResponseStep{{Message: FauxAssistantMessage("y", FauxMessageOptions{})}})
 	submission := fauxComplete(t, core2, model2, ai.Context{Messages: []ai.Message{fauxUserMsg("hi", 1)}}, fauxDeferredOpts())
-	fetchOpts := &ai.SimpleStreamOptions{StreamOptions: ai.StreamOptions{OnResponse: panicHook}}
+	fetchOpts := &ai.SimpleStreamOptions{OnResponse: panicHook}
 	fetched, err := core2.FetchDeferred(model2, submission.Deferred, fetchOpts).Result(context.Background())
 	if err != nil {
 		t.Fatalf("FetchDeferred: %v", err)

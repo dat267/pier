@@ -205,7 +205,7 @@ func TestBackgroundedFrameTimeIsTheWholeCall(t *testing.T) {
 			Content: []ai.Content{ai.TextContent{Text: "moved"}},
 			Details: json.RawMessage(`{"backgroundHandle":"bg-9","toolCallId":"c9","toolName":"bash","outputPath":"/tmp/x.log"}`),
 		},
-		DurationMs: ptrInt64(60000),
+		DurationMs: new(int64(60000)),
 	}})
 	if component.durationMs != nil {
 		t.Fatalf("the handle recorded a %dms duration, so the label would freeze at the foreground part", *component.durationMs)
@@ -221,11 +221,9 @@ func TestBackgroundedFrameTimeIsTheWholeCall(t *testing.T) {
 	dispatcher.handleToolExecutionEnd(&coding.SessionEvent{Agent: &agent.AgentEvent{
 		Type: agent.ToolExecutionEnd, ToolCallID: "c8", ToolName: "bash",
 		Result:     agent.AgentToolResult{Content: []ai.Content{ai.TextContent{Text: "done"}}},
-		DurationMs: ptrInt64(1500),
+		DurationMs: new(int64(1500)),
 	}})
 	if plain.durationMs == nil || *plain.durationMs != 1500 {
 		t.Fatalf("a normal call lost its recorded duration: %v", plain.durationMs)
 	}
 }
-
-func ptrInt64(v int64) *int64 { return &v }

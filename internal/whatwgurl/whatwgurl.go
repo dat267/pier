@@ -381,7 +381,7 @@ func parseIPv4Part(part string) (uint32, bool) {
 func FileURL(slashed string) string {
 	escaped := strings.ReplaceAll((&url.URL{Path: slashed}).EscapedPath(), "~", "%7E")
 	segments := make([]string, 0, 8)
-	for _, segment := range strings.Split(escaped, "/") {
+	for segment := range strings.SplitSeq(escaped, "/") {
 		if segment != "" {
 			segments = append(segments, segment)
 		}

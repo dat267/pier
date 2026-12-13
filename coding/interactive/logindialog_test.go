@@ -248,19 +248,15 @@ func TestBrowserOpenerIsSafeForConcurrentUse(t *testing.T) {
 	defer SetBrowserOpener(previous)
 
 	var waitGroup sync.WaitGroup
-	waitGroup.Add(1)
-	go func() {
-		defer waitGroup.Done()
+	waitGroup.Go(func() {
 		for range 50 {
 			SetBrowserOpener(func(string) {})
 		}
-	}()
-	waitGroup.Add(1)
-	go func() {
-		defer waitGroup.Done()
+	})
+	waitGroup.Go(func() {
 		for range 50 {
 			BrowserOpener()("https://example.test")
 		}
-	}()
+	})
 	waitGroup.Wait()
 }

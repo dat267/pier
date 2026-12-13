@@ -92,7 +92,7 @@ func TestMinMatchLenAndLeadingContext(t *testing.T) {
 // turning the table off cannot find a match the table-enabled path missed.
 func TestFirstByteTableNeverSkipsAMatch(t *testing.T) {
 	var corpus []string
-	for b := 0; b < 256; b++ {
+	for b := range 256 {
 		corpus = append(corpus,
 			string([]byte{byte(b)}),
 			string([]byte{byte(b), 'a', 'b'}),

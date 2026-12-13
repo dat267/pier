@@ -94,7 +94,7 @@ func TestConcurrentHighlightSharesTheMatcherCache(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	// Alternate inputs so the lazy cache is filled and hit concurrently.
-	for round := 0; round < 6; round++ {
+	for round := range 6 {
 		for _, name := range names {
 			wg.Add(1)
 			go func(name string, code string) {

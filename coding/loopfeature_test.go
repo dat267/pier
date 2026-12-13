@@ -2,6 +2,7 @@ package coding
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -37,20 +38,10 @@ func newLoopFeatureSession(t *testing.T) (*AgentSession, *LoopScheduler) {
 func TestLoopFeatureToggleEnablesAndDisables(t *testing.T) {
 	session, scheduler := newLoopFeatureSession(t)
 	hasTool := func(name string) bool {
-		for _, candidate := range session.ToolNames() {
-			if candidate == name {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(session.ToolNames(), name)
 	}
 	active := func(name string) bool {
-		for _, candidate := range session.GetActiveToolNames() {
-			if candidate == name {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(session.GetActiveToolNames(), name)
 	}
 	if !hasTool("get_loop") || !active("get_loop") || !hasTool("set_loop") || !active("set_loop") {
 		t.Fatal("the scheduling tools were not registered at startup")

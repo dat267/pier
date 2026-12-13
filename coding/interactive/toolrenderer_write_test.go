@@ -87,7 +87,7 @@ func TestWriteCallStreamingRebuildsHighlightAfterAThemeChange(t *testing.T) {
 	var builder strings.Builder
 	// More than writePartialFullHighlightLines, so the tail is not re-highlighted
 	// by the streaming prefix pass.
-	for i := 0; i < 60; i++ {
+	for i := range 60 {
 		builder.WriteString("func value")
 		builder.WriteString(strconv.Itoa(i))
 		builder.WriteString("() int { return ")

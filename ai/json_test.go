@@ -69,7 +69,7 @@ func TestCanonicalJSONFastFilterIsSound(t *testing.T) {
 		}
 		n := rng.Intn(3)
 		s := "{" + pick(spaces)
-		for i := 0; i < n; i++ {
+		for i := range n {
 			if i > 0 {
 				s += pick(spaces) + "," + pick(spaces)
 			}

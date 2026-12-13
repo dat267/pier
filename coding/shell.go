@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -208,12 +209,7 @@ func isWindowsBashPath(goos string, path string) bool {
 	if name != "bash.exe" && name != "bash" {
 		return false
 	}
-	for _, segment := range segments[:len(segments)-1] {
-		if segment == "windowsapps" {
-			return false
-		}
-	}
-	return true
+	return !slices.Contains(segments[:len(segments)-1], "windowsapps")
 }
 
 // findExecutableOnPath resolves an executable the way upstream does: `where`

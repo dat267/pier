@@ -705,13 +705,11 @@ func TestFauxStateCountersAreSafeUnderConcurrentStreams(t *testing.T) {
 	core.AppendResponses(steps)
 	var wait sync.WaitGroup
 	for range calls {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
+		wait.Go(func() {
 			_ = core.Stream(model, ai.TranscriptContext{}, nil)
 			_ = core.FetchDeferred(model, &ai.DeferredHandle{}, nil)
 			_ = core.State().CallCount
-		}()
+		})
 	}
 	wait.Wait()
 	if got := core.State().CallCount; got != calls {

@@ -191,12 +191,10 @@ func TestGetKeybindingsConcurrentFirstUseSharesOneManager(t *testing.T) {
 		var wg sync.WaitGroup
 		start := make(chan struct{})
 		for index := range results {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				<-start
 				results[index] = GetKeybindings()
-			}()
+			})
 		}
 		close(start)
 		wg.Wait()

@@ -24,7 +24,7 @@ func newBackgroundTestTool(name string, ops *backgroundTestOps) AgentTool {
 	return AgentTool{
 		Name: name,
 		Execute: func(ctx context.Context, _ string, _ json.RawMessage, onUpdate func(AgentToolResult)) (AgentToolResult, error) {
-			atomic.AddInt32(&ops.started, 1)
+			ops.started.Add(1)
 			onUpdate(AgentToolResult{Content: []ai.Content{ai.TextContent{Text: "working"}}})
 			if ops.release != nil {
 				select {
@@ -43,7 +43,7 @@ func newBackgroundTestTool(name string, ops *backgroundTestOps) AgentTool {
 
 // backgroundTestOps holds a call open and records how many ran.
 type backgroundTestOps struct {
-	started  int32
+	started  atomic.Int32
 	release  chan struct{}
 	output   string
 	failWith error
@@ -90,10 +90,10 @@ func TestBackgroundFastCallIsUnchanged(t *testing.T) {
 	// and destructive for one that is not: loop schedule ran twice and armed two
 	// jobs, and loop cancel's second run reported "No scheduled job" for the job
 	// its first run had already removed.
-	if got := atomic.LoadInt32(&plain.started); got != 1 {
+	if got := plain.started.Load(); got != 1 {
 		t.Fatalf("without a policy the tool ran %d times", got)
 	}
-	if got := atomic.LoadInt32(&withPolicy.started); got != 1 {
+	if got := withPolicy.started.Load(); got != 1 {
 		t.Fatalf("with a policy the tool ran %d times", got)
 	}
 	// The tool must have run exactly once, with and without the policy. Equal
@@ -101,10 +101,10 @@ func TestBackgroundFastCallIsUnchanged(t *testing.T) {
 	// and destructive for one that is not: loop schedule ran twice and armed two
 	// jobs, and loop cancel's second run reported "No scheduled job" for the job
 	// its first run had already removed.
-	if got := atomic.LoadInt32(&plain.started); got != 1 {
+	if got := plain.started.Load(); got != 1 {
 		t.Fatalf("without a policy the tool ran %d times", got)
 	}
-	if got := atomic.LoadInt32(&withPolicy.started); got != 1 {
+	if got := withPolicy.started.Load(); got != 1 {
 		t.Fatalf("with a policy the tool ran %d times", got)
 	}
 	if gotPlain.isError != gotPolicy.isError {
@@ -137,7 +137,7 @@ func TestBackgroundSlowCallReturnsHandle(t *testing.T) {
 
 	prepared := &preparedToolCallValue{
 		toolCall: ai.ToolCall{ID: "c2", Name: "bash"},
-		tool:     pointerTo(newBackgroundTestTool("bash", run)),
+		tool:     new(newBackgroundTestTool("bash", run)),
 	}
 	start := time.Now()
 	outcome, backgrounded := executeWithBackground(context.Background(), prepared, func(AgentEvent) error { return nil }, policy)
@@ -202,7 +202,7 @@ func TestBackgroundCancelBeforeThresholdAbortsTheCall(t *testing.T) {
 	}
 	prepared := &preparedToolCallValue{
 		toolCall: ai.ToolCall{ID: "c9", Name: "bash"},
-		tool:     pointerTo(newBackgroundTestTool("bash", run)),
+		tool:     new(newBackgroundTestTool("bash", run)),
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	type result struct {
@@ -214,7 +214,7 @@ func TestBackgroundCancelBeforeThresholdAbortsTheCall(t *testing.T) {
 		outcome, ok := executeWithBackground(ctx, prepared, func(AgentEvent) error { return nil }, policy)
 		finished <- result{outcome, ok}
 	}()
-	for atomic.LoadInt32(&run.started) == 0 {
+	for run.started.Load() == 0 {
 		time.Sleep(time.Millisecond)
 	}
 	cancel()
@@ -244,7 +244,7 @@ func TestBackgroundFailedCallReportsOnce(t *testing.T) {
 	}
 	prepared := &preparedToolCallValue{
 		toolCall: ai.ToolCall{ID: "c3", Name: "bash"},
-		tool:     pointerTo(newBackgroundTestTool("bash", run)),
+		tool:     new(newBackgroundTestTool("bash", run)),
 	}
 	if _, backgrounded := executeWithBackground(context.Background(), prepared, func(AgentEvent) error { return nil }, policy); !backgrounded {
 		t.Fatal("the call was not backgrounded")
@@ -328,9 +328,6 @@ func closedChannel() chan struct{} {
 	close(channel)
 	return channel
 }
-
-// pointerTo returns a pointer to its argument.
-func pointerTo[T any](value T) *T { return &value }
 
 // waitWithTimeout waits for a WaitGroup or fails.
 func waitWithTimeout(t *testing.T, group *sync.WaitGroup, limit time.Duration, message string) {
@@ -670,7 +667,7 @@ func TestBackgroundFastCallLeavesNoFile(t *testing.T) {
 	}
 	prepared := &preparedToolCallValue{
 		toolCall: ai.ToolCall{ID: "cfast", Name: "quick"},
-		tool:     pointerTo(newBackgroundTestTool("quick", &backgroundTestOps{release: closedChannel(), output: "done"})),
+		tool:     new(newBackgroundTestTool("quick", &backgroundTestOps{release: closedChannel(), output: "done"})),
 	}
 	// A fast call is not backgrounded: it reports the outcome it already has, so
 	// the caller must not run it again. "not backgrounded" therefore means "handled

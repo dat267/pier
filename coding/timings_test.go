@@ -108,13 +108,11 @@ func TestPrintTimingsIsSafeForConcurrentCallers(t *testing.T) {
 
 	var waitGroup sync.WaitGroup
 	for range 8 {
-		waitGroup.Add(1)
-		go func() {
-			defer waitGroup.Done()
+		waitGroup.Go(func() {
 			for range 20 {
 				PrintTimings()
 			}
-		}()
+		})
 	}
 	waitGroup.Wait()
 	if buffer.Len() == 0 {

@@ -241,7 +241,7 @@ func TestModelRuntimeGetErrorListsProvidersDeterministically(t *testing.T) {
 	// An error recorded outside a rebuild has no position, so the fallback order
 	// is sorted by provider and the text is still the same on every call.
 	want := "Provider \"alpha\": a failed\n\nProvider \"mike\": m failed\n\nProvider \"zeta\": z failed"
-	for run := 0; run < 60; run++ {
+	for run := range 60 {
 		if got := runtime.GetError(); got != want {
 			t.Fatalf("run %d: GetError() = %q, want %q", run, got, want)
 		}
@@ -259,7 +259,7 @@ func TestModelRuntimeGetErrorListsProvidersDeterministically(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rebuilt string
-	for run := 0; run < 20; run++ {
+	for run := range 20 {
 		built, err := CreateModelRuntime(CreateModelRuntimeOptions{
 			ModelsPath:      path,
 			RefreshOnCreate: new(bool),

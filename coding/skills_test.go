@@ -606,7 +606,7 @@ func TestLoadSkillDoesNotRetainTheSkillFile(t *testing.T) {
 	const skills = 20
 	const body = 1 << 20 // 1 MiB per file
 	paths := make([]string, 0, skills)
-	for index := 0; index < skills; index++ {
+	for index := range skills {
 		skillDir := filepath.Join(dir, fmt.Sprintf("s%d", index))
 		if err := os.MkdirAll(skillDir, 0o755); err != nil {
 			t.Fatal(err)

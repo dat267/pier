@@ -524,7 +524,7 @@ func TestValidateToolArgumentsKeepsObjectEntryOrder(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tool := Tool{Name: "t", Parameters: json.RawMessage(tc.schema)}
 			var lines []string
-			for attempt := 0; attempt < 40; attempt++ {
+			for range 40 {
 				_, err := ValidateToolArguments(tool, ToolCall{Name: "t", Arguments: json.RawMessage(tc.args)})
 				if err == nil {
 					t.Fatal("expected a validation error")
@@ -546,7 +546,7 @@ func zzLines(message string) string {
 		message = message[:at]
 	}
 	var out []string
-	for _, line := range strings.Split(message, "\n") {
+	for line := range strings.SplitSeq(message, "\n") {
 		line = strings.TrimPrefix(strings.TrimSpace(line), "- ")
 		if line == "" || strings.HasPrefix(line, "Validation failed") {
 			continue

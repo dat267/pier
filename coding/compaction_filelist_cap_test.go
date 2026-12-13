@@ -241,7 +241,7 @@ func TestSummaryFileListsCapModifiedOnlyAtTheBoundary(t *testing.T) {
 // lists at or under the cap stay byte-identical to upstream (which has no marker).
 func TestSummaryFileListMarkerOnlyWhenPathsWereLeftOut(t *testing.T) {
 	fileOps := CreateFileOps()
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		fileOps.markRead(fmt.Sprintf("read-%03d", i))
 	}
 	for i := range maxSummaryFileListEntries + 50 {
