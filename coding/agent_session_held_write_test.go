@@ -169,8 +169,6 @@ func TestHeldSessionWritesReleasedTogetherKeepTheirOrder(t *testing.T) {
 			order = append(order, strings.SplitN(rest, `"`, 2)[0])
 		}
 	}
-	t.Logf("RESULT order=%v", order)
-
 	if len(order) != 6 {
 		t.Fatalf("order = %v, want six", order)
 	}
