@@ -606,3 +606,68 @@ func TestFormatRegexVerdictsDivergeFromJavaScriptAsRecorded(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) packages/schema/src/coerce.ts tryString,
+// tryNumber, tryBoolean and tryNull each take a bigint (and tryString an
+// undefined) before their other arms: tryString renders a bigint with
+// String(value) and an undefined as "", tryNumber narrows a bigint inside the
+// safe-integer range, tryBoolean reads 0n/1n and tryNull reads 0n. An allOf
+// converts its members in order, so a bigint (or undefined) an earlier member
+// produced reaches the next member's conversion.
+func TestPiSchemaConvertsABigintAndUndefinedForTheOtherTypes(t *testing.T) {
+	for _, tc := range []struct{ name, schema, args, wantError string }{
+		{
+			name:      "bigint to string",
+			schema:    `{"type":"object","properties":{"a":{"allOf":[{"type":"bigint"},{"type":"string"}]}}}`,
+			args:      `{"a":12}`,
+			wantError: "expected bigint, got string",
+		},
+		{
+			name:      "bigint to number",
+			schema:    `{"type":"object","properties":{"a":{"allOf":[{"type":"bigint"},{"type":"number"}]}}}`,
+			args:      `{"a":12}`,
+			wantError: "expected bigint, got integer",
+		},
+		{
+			name:      "bigint past the safe-integer bound stays a bigint",
+			schema:    `{"type":"object","properties":{"a":{"allOf":[{"type":"bigint"},{"type":"number"}]}}}`,
+			args:      `{"a":1e19}`,
+			wantError: "expected number, got bigint",
+		},
+		{
+			name:      "undefined to string",
+			schema:    `{"type":"object","properties":{"a":{"allOf":[{"type":"undefined"},{"type":"string"}]}}}`,
+			args:      `{"a":0}`,
+			wantError: "expected undefined, got string",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tool := Tool{Name: "t", Parameters: json.RawMessage(tc.schema)}
+			_, err := ValidateToolArguments(tool, ToolCall{Name: "t", Arguments: json.RawMessage(tc.args)})
+			if err == nil {
+				t.Fatalf("accepted %s", tc.args)
+			}
+			if !strings.Contains(err.Error(), "  - a: "+tc.wantError+"\n") {
+				t.Fatalf("error =\n%s\nwant the message %q", err, tc.wantError)
+			}
+		})
+	}
+	// tryBoolean reads 0n/1n and tryNull reads 0n, so both convert the bigint a
+	// previous member produced and the first member then reports the value.
+	for _, tc := range []struct{ name, second, wantError string }{
+		{"bigint to boolean", "boolean", "expected bigint, got boolean"},
+		{"bigint to null", "null", "expected bigint, got null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			schema := `{"type":"object","properties":{"a":{"allOf":[{"type":"bigint"},{"type":"` + tc.second + `"}]}}}`
+			tool := Tool{Name: "t", Parameters: json.RawMessage(schema)}
+			_, err := ValidateToolArguments(tool, ToolCall{Name: "t", Arguments: json.RawMessage(`{"a":0}`)})
+			if err == nil {
+				t.Fatal("accepted the value")
+			}
+			if !strings.Contains(err.Error(), "  - a: "+tc.wantError+"\n") {
+				t.Fatalf("error =\n%s\nwant the message %q", err, tc.wantError)
+			}
+		})
+	}
+}

@@ -408,6 +408,11 @@ func tryPiString(value *schemaValue) (*schemaValue, bool) {
 	switch {
 	case value.IsString:
 		return value, true
+	case value.IsBigInt:
+		// String(12n) is "12"; an earlier allOf member can produce the bigint.
+		return &schemaValue{IsString: true, String: value.BigInt}, true
+	case value.IsUndefined:
+		return &schemaValue{IsString: true, String: ""}, true
 	case value.Null:
 		return &schemaValue{IsString: true, String: "null"}, true
 	case value.IsBool:
@@ -523,6 +528,18 @@ func tryPiNumber(value *schemaValue) (*schemaValue, bool) {
 	switch {
 	case value.IsNumber:
 		return value, true
+	case value.IsBigInt:
+		// TypeBox narrows a bigint only inside the safe-integer range; past it
+		// the value has no exact double and stays a bigint for the check.
+		digits, ok := new(big.Int).SetString(value.BigInt, 10)
+		if !ok {
+			return nil, false
+		}
+		if maxSafeIntegerBigInt.Cmp(new(big.Int).Abs(digits)) < 0 {
+			return nil, false
+		}
+		converted, _ := new(big.Float).SetInt(digits).Float64()
+		return &schemaValue{IsNumber: true, Number: converted}, true
 	case value.IsUndefined:
 		// TypeBox reads `value === null || value === undefined` as one arm. An
 		// allOf can hand this an undefined produced by an earlier member, which
@@ -569,6 +586,14 @@ func tryPiBoolean(value *schemaValue) (*schemaValue, bool) {
 	switch {
 	case value.IsBool:
 		return value, true
+	case value.IsBigInt:
+		switch value.BigInt {
+		case "0":
+			return &schemaValue{IsBool: true, Bool: false}, true
+		case "1":
+			return &schemaValue{IsBool: true, Bool: true}, true
+		}
+		return nil, false
 	case value.Null:
 		return &schemaValue{IsBool: true, Bool: false}, true
 	case value.IsNumber:
@@ -594,6 +619,11 @@ func tryPiNull(value *schemaValue) (*schemaValue, bool) {
 	switch {
 	case value.Null:
 		return value, true
+	case value.IsBigInt:
+		if value.BigInt == "0" {
+			return &schemaValue{Null: true}, true
+		}
+		return nil, false
 	case value.IsBool:
 		if !value.Bool {
 			return &schemaValue{Null: true}, true
