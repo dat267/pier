@@ -537,7 +537,6 @@ func ConvertAnthropicMessages(
 			}
 			params = append(params, AnthropicMessage{Role: "user", Content: mustMarshalJSON(filtered)})
 		case *AssistantMessage:
-			flushPending()
 			var blocks []AnthropicContentBlock
 			for _, block := range m.Content {
 				switch b := block.(type) {
@@ -590,8 +589,12 @@ func ConvertAnthropicMessages(
 				}
 			}
 			if len(blocks) == 0 {
+				// Dropped, so a held system message waits for the next message
+				// that is sent: flushing here would land an update ahead of the
+				// user message that follows (upstream #11091).
 				continue
 			}
+			flushPending()
 			messageIndex := len(params)
 			params = append(params, AnthropicMessage{Role: "assistant", Content: mustMarshalJSON(blocks)})
 			if managedProvider != "" && m.API == APIAnthropicMessages && m.Provider == managedProvider &&

@@ -210,3 +210,54 @@ func TestClaudeCodeToolNamesFoldLikeJavaScript(t *testing.T) {
 		t.Fatalf("toClaudeCodeName(READ) = %q", got)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) api/anthropic-messages.ts convertMessages
+// holds a later system message back and flushes it only in front of an
+// assistant message that produces blocks: "Assistant messages that convert to
+// no blocks are dropped, so holding past them keeps an update from landing
+// before a user message (#11091)." Flushing before the block check put the
+// update ahead of the user message that follows the dropped assistant turn.
+func TestConvertAnthropicMessagesHoldsAnUpdatePastADroppedAssistant(t *testing.T) {
+	messages := []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "first"}, Timestamp: 1},
+		&SystemMessage{Content: StringOrBlocks{Text: "tools changed"}, Timestamp: 2},
+		&AssistantMessage{
+			// Only empty text: the message converts to no blocks and is dropped.
+			Content:    ContentList{TextContent{Text: "  "}},
+			API:        APIAnthropicMessages,
+			Provider:   "anthropic",
+			Model:      "claude-opus-4-5",
+			StopReason: StopStop,
+			Timestamp:  3,
+		},
+		&UserMessage{Content: StringOrBlocks{Text: "second"}, Timestamp: 4},
+	}
+	converted, err := ConvertAnthropicMessages(messages, false, nil, false, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var roles []string
+	for _, message := range converted.Messages {
+		roles = append(roles, message.Role)
+	}
+	want := []string{"user", "user", "system"}
+	if len(roles) != len(want) {
+		t.Fatalf("roles = %v, want %v", roles, want)
+	}
+	for index, role := range want {
+		if roles[index] != role {
+			t.Fatalf("roles = %v, want %v", roles, want)
+		}
+	}
+	var second string
+	if err := json.Unmarshal(converted.Messages[1].Content, &second); err != nil || second != "second" {
+		t.Fatalf("second message = %s (%v)", converted.Messages[1].Content, err)
+	}
+	var blocks []AnthropicContentBlock
+	if err := json.Unmarshal(converted.Messages[2].Content, &blocks); err != nil {
+		t.Fatal(err)
+	}
+	if len(blocks) != 1 || blocks[0].Text != "tools changed" {
+		t.Fatalf("held update = %+v", blocks)
+	}
+}
