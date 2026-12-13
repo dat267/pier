@@ -963,13 +963,10 @@ func TestSettingsRetryKeepsAFractionalMaxRetries(t *testing.T) {
 	if resolved := manager.GetRetrySettings().MaxRetries; resolved != 2 {
 		t.Fatalf("GetRetrySettings().MaxRetries = %d, want 2", resolved)
 	}
-	// The policy carries the fraction too, which is what the retry decision
-	// compares, so attempt 2 is allowed by 2.7 and refused by a truncated 2.
-	// The two comparisons agent-session.ts makes, against the stored number and
-	// against the truncated one: attempt 2 differs, which is the whole bug.
-	if (float64(2) >= 2.7) || !(float64(2) >= 2) {
-		t.Fatal("attempt 2 must be allowed by 2.7 and refused by the truncated 2")
-	}
+	// The raw value is what the retry decision compares: agent_session_retry.go
+	// builds ai.RetryPolicy.MaxRetriesRaw from it. The decision over a fractional
+	// budget is pinned in ai/assistant_retry_test.go, so this test stops at the
+	// value the decode keeps.
 }
 
 // The backgrounding threshold defaults to one minute, can be turned off, and
