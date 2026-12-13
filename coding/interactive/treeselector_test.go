@@ -358,7 +358,7 @@ func TestTreeExtractContentTruncatesByUTF16Units(t *testing.T) {
 // units, so a multi-byte command keeps 50 characters, not 50 bytes.
 func TestTreeToolLabelTruncatesBashCommandByUTF16Units(t *testing.T) {
 	command := strings.Repeat("中", 60)
-	got := (&TreeList{}).formatToolCall("bash", map[string]any{"command": command})
+	got := (&TreeList{}).formatToolCall("bash", map[string]any{"command": command}, "")
 	want := "[bash: " + strings.Repeat("中", 50) + "...]"
 	if got != want {
 		t.Fatalf("label = %q; want %q", got, want)
@@ -402,9 +402,38 @@ func TestTreeToolLabelTruncatesBashCommandByUTF16Units(t *testing.T) {
 		{"ls", map[string]any{"path": "😀"}, "[ls: 😀]"},
 	}
 	for _, testCase := range cases {
-		if got := list.formatToolCallText(testCase.name, testCase.args); got != testCase.want {
+		if got := list.formatToolCallText(testCase.name, testCase.args, ""); got != testCase.want {
 			t.Errorf("%s %v = %q, want %q", testCase.name, testCase.args, got, testCase.want)
 		}
+	}
+}
+
+// pi v1.10.0 (23b38e60d) modes/interactive/components/tree-selector.ts
+// formatToolCall's default branch renders `JSON.stringify(args).slice(0, 40)`,
+// and JSON.parse then JSON.stringify keeps the member order the model sent. The
+// port decoded the arguments into a map[string]any and re-marshaled that, which
+// sorts the keys, so an MCP tool's row listed its arguments out of order.
+func TestTreeToolLabelKeepsCustomToolArgumentOrder(t *testing.T) {
+	InitTheme("dark", false)
+	parentID := "m1"
+	tree := []*coding.SessionTreeNode{{
+		Entry: coding.SessionEntry{
+			Type:             "message",
+			SessionEntryBase: coding.SessionEntryBase{ID: "m1", Timestamp: "2026-05-01T12:00:00Z"},
+			Message:          json.RawMessage(`{"role":"assistant","content":[{"type":"toolCall","id":"t1","name":"mcp_fetch","arguments":{"zeta":1,"alpha":{"b":2,"a":3}}}]}`),
+		},
+		Children: []*coding.SessionTreeNode{{
+			Entry: coding.SessionEntry{
+				Type:             "message",
+				SessionEntryBase: coding.SessionEntryBase{ID: "m2", ParentID: &parentID, Timestamp: "2026-05-01T12:00:01Z"},
+				Message:          json.RawMessage(`{"role":"toolResult","toolCallId":"t1","content":[{"type":"text","text":"ok"}]}`),
+			},
+		}},
+	}}
+	list := NewTreeList(tree, nil, 40, nil, FilterAll)
+	rendered := coding.StripAnsi(strings.Join(list.Render(80), "\n"))
+	if !strings.Contains(rendered, `[mcp_fetch: {"zeta":1,"alpha":{"b":2,"a":3}}]`) {
+		t.Fatalf("custom tool row should keep the model's argument order:\n%s", rendered)
 	}
 }
 

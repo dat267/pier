@@ -179,7 +179,10 @@ type TreeList struct {
 	toolCallMap     map[string]toolCallInfo
 	// toolCallArgs caches the decoded arguments of the calls whose rows have
 	// been rendered. The tree is immutable while the selector is open.
-	toolCallArgs        map[string]map[string]any
+	toolCallArgs map[string]map[string]any
+	// toolCallArgsTexts caches the same calls' JSON.stringify form, with the
+	// key order the model sent.
+	toolCallArgsTexts   map[string]string
 	multipleRoots       bool
 	showLabelTimestamps bool
 	activePathIDs       map[string]bool
@@ -731,6 +734,25 @@ func (t *TreeList) decodedToolCallArguments(id string, call toolCallInfo) map[st
 	return args
 }
 
+// decodedToolCallArgumentsText is JSON.stringify(args) for the row that shows
+// the call, keeping the member order the model sent: the reference's default
+// label branch stringifies the object JSON.parse produced, where a
+// map[string]any would sort the keys.
+func (t *TreeList) decodedToolCallArgumentsText(id string, call toolCallInfo) string {
+	if text, ok := t.toolCallArgsTexts[id]; ok {
+		return text
+	}
+	text := ""
+	if ordered, ok := ai.ParseJavaScriptJSONValue(call.Arguments); ok {
+		text = string(ordered)
+	}
+	if t.toolCallArgsTexts == nil {
+		t.toolCallArgsTexts = map[string]string{}
+	}
+	t.toolCallArgsTexts[id] = text
+	return text
+}
+
 // nodeBlocks decodes a node's content blocks once and reuses them for the
 // has-text check, the tool-call map and the search text.
 func (t *TreeList) nodeBlocks(id *flatNode) []treeContentBlock {
@@ -1013,7 +1035,9 @@ func (t *TreeList) getEntryDisplayText(id *flatNode, isSelected bool) string {
 		case "toolResult":
 			call, ok := t.toolCallMap[message.ToolCallID]
 			if ok {
-				result = theme.Fg("muted", t.formatToolCall(call.Name, t.decodedToolCallArguments(message.ToolCallID, call)))
+				result = theme.Fg("muted", t.formatToolCall(call.Name,
+					t.decodedToolCallArguments(message.ToolCallID, call),
+					t.decodedToolCallArgumentsText(message.ToolCallID, call)))
 			} else {
 				name := cmp.Or(message.ToolName, "tool")
 				result = theme.Fg("muted", "["+tui.SanitizeUntrustedText(name)+"]")
@@ -1231,10 +1255,10 @@ func treeShortenPath(path string) string {
 	return coding.ShortenHomePath(path, home)
 }
 
-func (t *TreeList) formatToolCall(name string, args map[string]any) string {
+func (t *TreeList) formatToolCall(name string, args map[string]any, argsText string) string {
 	// The row is display text built from model-supplied arguments, so it can
 	// never carry their control sequences (D342).
-	return tui.SanitizeUntrustedText(t.formatToolCallText(name, args))
+	return tui.SanitizeUntrustedText(t.formatToolCallText(name, args, argsText))
 }
 
 // jsOr renders `first || second` for two decoded JSON values: the first when it
@@ -1253,7 +1277,9 @@ func jsOr(first any, second any) string {
 }
 
 // formatToolCallText builds the unprefixed row; formatToolCall sanitizes it.
-func (t *TreeList) formatToolCallText(name string, args map[string]any) string {
+// argsText is JSON.stringify(args) with the model's key order, empty when the
+// call's arguments did not parse.
+func (t *TreeList) formatToolCallText(name string, args map[string]any, argsText string) string {
 	argString := func(key string) string {
 		// `String(args.key || "")`.
 		return jsOr(args[key], nil)
@@ -1290,8 +1316,11 @@ func (t *TreeList) formatToolCallText(name string, args map[string]any) string {
 		path := jsOr(args["path"], ".")
 		return "[ls: " + treeShortenPath(path) + "]"
 	default:
-		encoded, _ := ai.MarshalJSON(args)
-		argsStr := string(encoded)
+		argsStr := argsText
+		if argsStr == "" {
+			encoded, _ := ai.MarshalJSON(args)
+			argsStr = string(encoded)
+		}
 		suffix := ""
 		if ai.JSLength(argsStr) > 40 {
 			argsStr = ai.JSSlice(argsStr, 0, 40)

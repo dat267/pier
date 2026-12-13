@@ -52,7 +52,7 @@ func TestReadLineRangeDisplayPaths(t *testing.T) {
 	}
 
 	// Session tree row.
-	if row := (&TreeList{}).formatToolCall("read", args); row != "[read: notes.txt:25-37]" {
+	if row := (&TreeList{}).formatToolCall("read", args, ""); row != "[read: notes.txt:25-37]" {
 		t.Errorf("tree row = %q", row)
 	}
 

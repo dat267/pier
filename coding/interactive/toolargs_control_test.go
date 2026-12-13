@@ -50,7 +50,7 @@ func TestToolCallArgumentsCannotEmitTerminalControls(t *testing.T) {
 
 func TestTreeToolCallPreviewCannotEmitTerminalControls(t *testing.T) {
 	const escape = "\x1b[2J"
-	row := (&TreeList{}).formatToolCall("bash", map[string]any{"command": "echo hi" + escape})
+	row := (&TreeList{}).formatToolCall("bash", map[string]any{"command": "echo hi" + escape}, "")
 	if strings.Contains(row, escape) {
 		t.Fatalf("tree preview kept the control sequence: %q", row)
 	}
