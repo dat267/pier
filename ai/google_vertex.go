@@ -202,7 +202,8 @@ var baseURLAPIVersionPattern = regexp.MustCompile(`(?:^|/)v\d+(?:beta\d*)?(?:/|$
 var apiVersionPattern = regexp.MustCompile(`^v\d+(?:beta\d*)?$`)
 
 // retryVertexRequest issues the Vertex call with the shared provider retry
-// policy.
+// policy, reporting a failed response to OnResponse as every other provider
+// does (upstream retryGoogleRequest serves both Google APIs).
 func retryVertexRequest(
 	ctx ctxpkg.Context,
 	model *Model,
@@ -240,7 +241,8 @@ func retryVertexRequest(
 			}
 		}
 		return resp, nil
-	}, &ProviderRetryOptions{MaxRetries: options.MaxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs})
+	}, &ProviderRetryOptions{MaxRetries: options.MaxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs,
+		OnErrorResponse: errorResponseReporter(options.OnResponse, model)})
 }
 
 // StreamGoogleVertexSimple maps reasoning levels onto the Vertex thinking

@@ -541,3 +541,56 @@ func TestVertexADCRequestSendsNoUserProjectHeader(t *testing.T) {
 		t.Fatalf("x-goog-user-project = %q, want no such header", value)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) api/google-shared.ts retryGoogleRequest
+// passes `onErrorResponse: (errorResponse) => options?.onResponse?.(errorResponse,
+// model)`, and api/google-vertex.ts reaches the transport through that same
+// helper, so a failed Vertex response is reported to OnResponse exactly as a
+// Gemini one is. The port wired the reporter only into requestGoogleStream, so a
+// Vertex 4xx/5xx never reached the hook.
+func TestVertexStreamReportsAnErrorResponseToOnResponse(t *testing.T) {
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		calls++
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(http.StatusInternalServerError)
+		_, _ = writer.Write([]byte(`{"error":{"code":500,"status":"INTERNAL","message":"boom"}}`))
+	}))
+	defer server.Close()
+
+	model := &Model{
+		ID: "gemini-3-flash-preview", API: APIGoogleVertex, Provider: "google-vertex",
+		BaseURL: server.URL, ContextWindow: 1000, MaxTokens: 100,
+	}
+	var responses []ProviderResponse
+	zeroRetries := 0
+	stream := StreamGoogleVertex(model, TranscriptContext{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hello"}, Timestamp: 1},
+	}}, &GoogleVertexOptions{
+		GoogleOptions: GoogleOptions{
+			APIKey:     "AIzaSyRealKey",
+			MaxRetries: &zeroRetries,
+			OnResponse: func(response ProviderResponse, got *Model) {
+				if got != model {
+					t.Errorf("onResponse model = %p", got)
+				}
+				responses = append(responses, response)
+			},
+		},
+		Project:  "test-project",
+		Location: "us-central1",
+	})
+	message, err := stream.Result(ctxpkg.Background())
+	if err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if message.StopReason != StopError {
+		t.Fatalf("message = %+v", message)
+	}
+	if calls != 1 {
+		t.Fatalf("server calls = %d; want 1", calls)
+	}
+	if len(responses) != 1 || responses[0].Status != http.StatusInternalServerError {
+		t.Fatalf("onResponse = %+v; want one 500 report", responses)
+	}
+}
