@@ -207,6 +207,38 @@ func TestWhatwgSerializeNormalizesTheHost(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d discovery.ts:75 and :84 build the metadata request with
+// `new URL(..., server.origin)`, so the requested URL is the WHATWG serialization:
+// the host is lowercased and normalized and the scheme's default port dropped.
+// The port copied `server.Scheme`/`server.Host` into the request URL, so an
+// input spelling such as `HTTPS://MCP.EXAMPLE:443` reached the server as the
+// Host header `MCP.EXAMPLE:443` instead.
+func TestDiscoverProtectedResourceMetadataRequestsTheWHATWGSerialization(t *testing.T) {
+	for _, testCase := range []struct {
+		serverURL string
+		want      string
+	}{
+		{"HTTPS://MCP.EXAMPLE:443/mcp", "https://mcp.example/.well-known/oauth-protected-resource/mcp"},
+		{"https://mcp.example:443/mcp", "https://mcp.example/.well-known/oauth-protected-resource/mcp"},
+		{"http://mcp.example:80/a/b?q=1", "http://mcp.example/.well-known/oauth-protected-resource/a/b"},
+	} {
+		var requested []string
+		fetch := func(_ context.Context, request *http.Request) (*http.Response, error) {
+			requested = append(requested, request.URL.String())
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"resource":"https://mcp.example/"}`)),
+			}, nil
+		}
+		if _, err := DiscoverProtectedResourceMetadata(context.Background(), testCase.serverURL, DiscoveryOptions{Fetch: fetch}); err != nil {
+			t.Fatalf("%q: %v", testCase.serverURL, err)
+		}
+		if len(requested) != 1 || requested[0] != testCase.want {
+			t.Errorf("%q: requests = %v, want [%s]", testCase.serverURL, requested, testCase.want)
+		}
+	}
+}
+
 // TestDiscoverOAuthServerInfoSerializesTheOriginFallback pins D765.
 // discovery.ts:190 falls back to `String(new URL("/", serverUrl))`, which is the
 // WHATWG serialization: the host is lowercased, the scheme's default port is

@@ -163,7 +163,11 @@ func ParseWwwAuthenticate(header string) OAuthChallenge {
 }
 
 func fetchMetadata(ctx context.Context, fetch McpFetch, rawURL *url.URL, protocolVersion string) (*http.Response, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL.String(), nil)
+	// discovery.ts fetches a `URL`, so the request carries its WHATWG serialization:
+	// the host lowercased and normalized and the scheme's default port dropped
+	// (D541). Building the request from the parsed components instead sent a Host
+	// header in the input's spelling, like `MCP.EXAMPLE:443`.
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, whatwgSerialize(rawURL), nil)
 	if err != nil {
 		return nil, err
 	}
