@@ -117,6 +117,12 @@ func sameComponent(a, b Component) (same bool) {
 	return sameSliceBacked(a, b)
 }
 
+// SameComponent reports whether two components are the same value, with the
+// guarded comparison described on sameComponent. It is exported for owners
+// outside this package that compare child components by identity, where a raw
+// interface comparison panics on a slice-backed component.
+func SameComponent(a, b Component) bool { return sameComponent(a, b) }
+
 // comparableType reports whether an interface's dynamic type is comparable, so
 // `==` cannot panic. It reads the interface's own type word, which costs a
 // field load rather than the reflect walk D627 measured as 28% slower on the hot

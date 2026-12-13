@@ -109,3 +109,29 @@ func TestTranscriptResizeRerendersMarkdownWidth(t *testing.T) {
 		}
 	}
 }
+
+type resizeSliceBacked []string
+
+func (lines resizeSliceBacked) Render(int) []string { return lines }
+func (resizeSliceBacked) Invalidate()               {}
+
+// The chat container holds the tool frames' preparedFrameLines, a slice-backed
+// component (D674's shape is the same one). resizeDocument compares its child
+// snapshot by identity to decide whether a warm budget still belongs to the new
+// width, and a raw interface comparison panics on that shape where the
+// reference's identity comparison is total. The warm budget spans frames, so the
+// comparison runs on the second render at the new width.
+func TestResizeDocumentComparesSliceBackedChildren(t *testing.T) {
+	container := &tui.Container{}
+	for range 64 {
+		container.AddChild(tui.NewSpacer(1))
+	}
+	container.AddChild(resizeSliceBacked{"a"})
+	document := newResizeDocument(container, nil)
+
+	document.Render(10)
+	document.Render(8)
+	if lines := document.Render(8); len(lines) == 0 {
+		t.Fatal("no lines after the width change completed")
+	}
+}

@@ -64,7 +64,7 @@ func (d *resizeDocument) sameChildren() bool {
 		return false
 	}
 	for i, child := range d.children {
-		if child != d.Children[i] {
+		if !tui.SameComponent(child, d.Children[i]) {
 			return false
 		}
 	}
