@@ -38,6 +38,7 @@ type fakeGoalSink struct {
 	runs          int
 	branchEntries []goal.CustomEntry
 	retry         bool
+	aborted       bool
 	emitted       []*SessionEntry
 }
 
@@ -77,6 +78,8 @@ func (f *fakeGoalSink) GoalHasPendingMessages() bool { return f.pending }
 func (f *fakeGoalSink) GoalBranchEntries() []goal.CustomEntry { return f.branchEntries }
 
 func (f *fakeGoalSink) willRetry() bool { return f.retry }
+
+func (f *fakeGoalSink) GoalAborted() bool { return f.aborted }
 
 func newGoalControllerTest(t *testing.T) (*GoalController, *fakeGoalSink) {
 	t.Helper()

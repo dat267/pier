@@ -400,3 +400,69 @@ func newGoalSession(t *testing.T, streamFn agent.StreamFn) *AgentSession {
 	}
 	return session
 }
+
+// A run aborted while a tool call is in flight ends with the tool result, so
+// its last assistant message still reports toolUse. The goal has to read the
+// run's own abort flag: otherwise Escape during a tool call queues the next
+// round, and the follow-ups the goal held start on their own instead of
+// returning to the editor.
+func TestGoalAbortDuringToolCallPausesAndKeepsFollowUpsQueued(t *testing.T) {
+	manager, dir := newTestSession(t)
+	model := &ai.Model{ID: "fixture", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 100000, MaxTokens: 128}
+	started := make(chan struct{})
+	var startedOnce sync.Once
+	tool := testTool("slow")
+	tool.Execute = func(ctx context.Context, _ string, _ json.RawMessage, _ func(agent.AgentToolResult)) (agent.AgentToolResult, error) {
+		startedOnce.Do(func() { close(started) })
+		<-ctx.Done()
+		return agent.AgentToolResult{}, ctx.Err()
+	}
+	requests := 0
+	streamFn := func(m *ai.Model, _ ai.TranscriptContext, _ *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+		stream := ai.NewAssistantMessageEventStream()
+		requests++
+		if requests == 1 {
+			go stream.Push(ai.AssistantMessageEvent{Type: ai.EventDone, Reason: ai.StopToolUse, Message: &ai.AssistantMessage{
+				API: m.API, Provider: m.Provider, Model: m.ID, StopReason: ai.StopToolUse,
+				Content: ai.ContentList{ai.ToolCall{ID: "call-1", Name: "slow", Arguments: json.RawMessage(`{}`)}},
+			}})
+			return stream
+		}
+		go stream.Push(ai.AssistantMessageEvent{Type: ai.EventDone, Reason: ai.StopStop, Message: &ai.AssistantMessage{
+			API: m.API, Provider: m.Provider, Model: m.ID, StopReason: ai.StopStop,
+			Content: ai.ContentList{ai.TextContent{Text: "done"}},
+		}})
+		return stream
+	}
+	session, err := NewAgentSession(&SessionConfig{
+		Cwd: dir, Sessions: manager, Model: model, StreamFn: streamFn, ConvertToLlm: ConvertToLlm,
+		Tools: []agent.AgentTool{tool}, Goal: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pending []func(context.Context) error
+	session.GoalController().SetStartWork(func(work func(context.Context) error) { pending = append(pending, work) })
+	session.FollowUp(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "after the goal"}})
+	session.GoalController().HandleCommand("set objective")
+	if len(pending) != 1 {
+		t.Fatalf("round reservations = %d, want 1", len(pending))
+	}
+	roundDone := make(chan error, 1)
+	go func() { roundDone <- pending[0](context.Background()) }()
+	<-started
+	session.AbortAsync()
+	if err := <-roundDone; err != nil {
+		t.Fatalf("round: %v", err)
+	}
+
+	if snapshot := session.GoalController().Snapshot().Goal; snapshot == nil || snapshot.Phase != goal.PhasePaused {
+		t.Fatalf("goal = %+v, want paused", snapshot)
+	}
+	if queued := session.PendingMessageCount(); queued != 1 {
+		t.Fatalf("queued messages = %d, want the follow-up only", queued)
+	}
+	if len(pending) != 1 {
+		t.Fatalf("scheduled work = %d, want no released run after the abort", len(pending))
+	}
+}

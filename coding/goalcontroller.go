@@ -47,6 +47,11 @@ type goalSink interface {
 	// willRetry reports whether the run that just ended will auto-retry. A
 	// retried failure is not final, so the goal must not pause on it.
 	willRetry() bool
+	// GoalAborted reports whether the run that just ended was cancelled. The
+	// run's own flag is authoritative: an abort during tool execution ends the
+	// run with the tool result, so the last assistant message still reports
+	// toolUse and the message scan below cannot see it.
+	GoalAborted() bool
 }
 
 // sessionGoalSink adapts an AgentSession to goalSink.
@@ -54,6 +59,11 @@ type sessionGoalSink struct{ session *AgentSession }
 
 // willRetry reports whether the failed run will auto-retry (nil session: no).
 func (s *sessionGoalSink) willRetry() bool { return s.session != nil && s.session.willRetry }
+
+// GoalAborted reports whether the run was cancelled (nil session: no).
+func (s *sessionGoalSink) GoalAborted() bool {
+	return s.session != nil && s.session.runAbortRequested()
+}
 
 func newSessionGoalSink(session *AgentSession) *sessionGoalSink {
 	return &sessionGoalSink{session: session}
@@ -519,7 +529,8 @@ func (c *GoalController) finishBranchMove(reason string) {
 // active for the session's retry; final outcomes may pause or queue the next
 // round. Both hook effects go through Apply.
 func (c *GoalController) AgentEnd(event *agent.AgentEvent) {
-	aborted := goalAgentAborted(event)
+	// The run flag catches the abort the message scan cannot see.
+	aborted := c.sink.GoalAborted() || goalAgentAborted(event)
 	willRetry := c.sink.willRetry() // D242: don't pause a failure the session will retry.
 	c.mu.Lock()
 	admission := c.dispatchLocked(goal.AgentEndEvent{Usage: goalUsageFromAgentEvent(event), Aborted: aborted})

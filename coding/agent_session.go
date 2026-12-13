@@ -872,7 +872,7 @@ func (s *AgentSession) deferGoalFollowUp(message ai.Message) bool {
 // restores it to the editor).
 func (s *AgentSession) releaseGoalHeldFollowUps(event *agent.AgentEvent) {
 	controller := s.GoalController()
-	if controller == nil || !s.goalHeldThisRun.Load() || controller.Pursuing() || goalAgentAborted(event) {
+	if controller == nil || !s.goalHeldThisRun.Load() || controller.Pursuing() || s.runAbortRequested() || goalAgentAborted(event) {
 		return
 	}
 	// Release with the queue's own granularity: in one-at-a-time mode the
