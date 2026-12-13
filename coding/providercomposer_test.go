@@ -839,3 +839,23 @@ func TestComposedAPIKeyLoginKeepsAnEmptyKeyMember(t *testing.T) {
 		t.Fatalf("key = %s, want an empty string", key)
 	}
 }
+
+// provider-composer.ts tests `!config.headers` and `!config.compat`, and an empty
+// object is truthy in JavaScript, so a provider that sets either to {} counts as
+// specified instead of being rejected as empty (pi v1.10.0 23b38e60d
+// core/provider-composer.ts applyModelsJson).
+func TestApplyModelsJSONAcceptsEmptyHeadersAndCompat(t *testing.T) {
+	base := []*ai.Model{{ID: "m", API: ai.APIOpenAICompletions, Provider: "p", BaseURL: "https://base"}}
+	for name, config := range map[string]*ModelsJSONProvider{
+		"headers": {Headers: map[string]string{}},
+		"compat":  {Compat: &ModelsJSONCompat{}},
+	} {
+		models, err := applyModelsJSON("p", base, config)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(models) != 1 || models[0].ID != "m" || models[0].BaseURL != "https://base" {
+			t.Fatalf("%s: models = %+v", name, models)
+		}
+	}
+}

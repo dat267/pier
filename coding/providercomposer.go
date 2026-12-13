@@ -510,7 +510,12 @@ func applyModelsJSON(providerID string, baseModels []*ai.Model, config *ModelsJS
 		return nil, fmt.Errorf(`Provider %s: "baseUrl" is required when "oauth" is set.`, providerID)
 	}
 	hasOverrides := len(config.ModelOverrides) > 0
-	if len(config.Models) == 0 && config.BaseURL == "" && len(config.Headers) == 0 && config.Compat == nil &&
+	// headers and compat count when the key is present, even as an empty object:
+	// upstream tests `!config.headers`, and an object is truthy in JavaScript, so
+	// `"headers": {}` specifies the provider instead of leaving it empty.
+	hasHeaders := config.Headers != nil
+	hasCompat := config.Compat != nil
+	if len(config.Models) == 0 && config.BaseURL == "" && !hasHeaders && !hasCompat &&
 		!hasOverrides && config.APIKey == "" && config.OAuth == "" && config.AuthHeader == nil {
 		return nil, fmt.Errorf(`Provider %s: must specify "baseUrl", "headers", "compat", "modelOverrides", or "models".`, providerID)
 	}
