@@ -45,8 +45,15 @@ func TestBuiltinProvidersCoverCatalogInOrder(t *testing.T) {
 		expectedIndex++
 	}
 
-	// Every catalog provider except the unported adapters is constructed.
+	// Every catalog provider except the unported adapters and the one that
+	// needs the app's own Google OAuth client is constructed.
+	// pi v1.10.0 e456b5e5d providers/all.ts: google-ai-ultra is exported but
+	// not in builtinProviders(), because Google approves each app's client.
+	clientOnly := map[string]bool{"google-ai-ultra": true}
 	for _, id := range ai.GetBuiltinProviders() {
+		if clientOnly[id] {
+			continue
+		}
 		if unported[id] {
 			if byID[id] != nil {
 				t.Fatalf("%s must be skipped until its adapter lands", id)
@@ -471,13 +478,13 @@ func TestGitHubCopilotGatesClassifiersOnTheirOwnList(t *testing.T) {
 
 	// The reference's own case: the login recorded one chat model and one
 	// decision model, so only those two survive across both types.
-	rawChat, _ := json.Marshal([]string{"claude-fable-5"})
+	rawChat, _ := json.Marshal([]string{"claude-fable-5.1"})
 	rawClassifiers, _ := json.Marshal([]string{"microsoft-decision-1"})
 	got := provider.FilterAllModels(all, credential(map[string]json.RawMessage{
 		"availableModelIds":           rawChat,
 		"availableClassifierModelIds": rawClassifiers,
 	}))
-	if want := []string{"claude-fable-5", "microsoft-decision-1"}; !slices.Equal(idsOf(got), want) {
+	if want := []string{"claude-fable-5.1", "microsoft-decision-1"}; !slices.Equal(idsOf(got), want) {
 		t.Fatalf("filtered = %v, want %v", idsOf(got), want)
 	}
 
@@ -504,7 +511,7 @@ func TestGitHubCopilotGatesClassifiersOnTheirOwnList(t *testing.T) {
 	// accountModelIds reports "no list" and neither type is filtered. Go's
 	// `[]string` decode turns a null into "" and reports no error, which
 	// narrowed the picker to nothing instead (D854).
-	nullInList := json.RawMessage(`["claude-fable-5",null]`)
+	nullInList := json.RawMessage(`["claude-fable-5.1",null]`)
 	got = provider.FilterAllModels(all, credential(map[string]json.RawMessage{"availableModelIds": nullInList}))
 	if len(got) != len(all) {
 		t.Fatalf("filtered on a null member = %d, want all %d unfiltered", len(got), len(all))

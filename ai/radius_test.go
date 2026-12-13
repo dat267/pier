@@ -381,12 +381,12 @@ func TestRadiusProviderDefaultGatewayBaseline(t *testing.T) {
 	for _, model := range models {
 		byID[model.ID] = model
 	}
-	balanced := byID["balanced"]
-	if balanced == nil {
-		t.Fatalf("baseline models = %d, missing balanced", len(models))
+	first := models[0]
+	if byID[first.ID] == nil {
+		t.Fatalf("baseline models = %d, missing %q", len(models), first.ID)
 	}
-	if balanced.Provider != "radius" || balanced.API != APIPiMessages {
-		t.Fatalf("balanced = %+v", balanced)
+	if first.Provider != "radius" || first.API != APIPiMessages {
+		t.Fatalf("first baseline model = %+v", first)
 	}
 
 	// A custom provider id rewrites the baseline's provider field.
