@@ -71,6 +71,8 @@ type StdioTransport struct {
 	stdinWriteMu  sync.Mutex
 	stdoutBuffer  []byte
 	stderrBuffer  []byte
+	stdoutPipe    *os.File
+	stderrPipe    *os.File
 	started       bool
 	startDone     chan struct{}
 	closed        bool
@@ -190,6 +192,8 @@ func (t *StdioTransport) Start(ctx context.Context) error {
 	t.child = cmd
 	t.pid = cmd.Process.Pid
 	t.stdin = stdinPipe
+	t.stdoutPipe = stdoutPipe
+	t.stderrPipe = stderrPipe
 	t.mu.Unlock()
 
 	if stderrPiped {
@@ -388,6 +392,7 @@ func (t *StdioTransport) Send(ctx context.Context, message Message) error {
 func (t *StdioTransport) Close(ctx context.Context) error {
 	var child *exec.Cmd
 	var pid int
+	var closedAt time.Time
 	for {
 		t.mu.Lock()
 		if t.closed {
@@ -403,6 +408,7 @@ func (t *StdioTransport) Close(ctx context.Context) error {
 		child = t.child
 		pid = t.pid
 		t.mu.Unlock()
+		closedAt = time.Now()
 		break
 	}
 	if child == nil {
@@ -453,9 +459,33 @@ func (t *StdioTransport) Close(ctx context.Context) error {
 	t.mu.Lock()
 	t.child = nil
 	t.mu.Unlock()
+	// A process no kill reaches (another process group; on Windows, the child of
+	// a server that already exited) can hold the pipes open forever, and the
+	// close event waits for them. Destroy the read ends at the same deadline,
+	// after SIGKILL, so the event can fire (upstream v1.10.0 11fa0516c).
+	time.AfterFunc(time.Until(closedAt.Add(jsnum.TimeoutDuration(grace+closeTimeoutMs))), t.destroyOutputPipes)
 	// The watcher emits close after the output readers finish. Waiting for
 	// them here would deadlock a listener that called Close synchronously.
 	return nil
+}
+
+// destroyOutputPipes closes the transport's read ends after the close
+// deadline. A helper the kill cannot reach may keep the write ends open, and
+// the close event waits for the readers (upstream destroys child.stdout and
+// child.stderr at the same deadline).
+func (t *StdioTransport) destroyOutputPipes() {
+	t.mu.Lock()
+	reported, stdout, stderr := t.closeReported, t.stdoutPipe, t.stderrPipe
+	t.mu.Unlock()
+	if reported {
+		return
+	}
+	if stdout != nil {
+		_ = stdout.Close()
+	}
+	if stderr != nil {
+		_ = stderr.Close()
+	}
 }
 
 func (t *StdioTransport) closeStdin() error {

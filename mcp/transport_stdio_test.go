@@ -25,9 +25,10 @@ import (
 // fixtures (mcp/testdata/stdiofixture, stubbornfixture), built by TestMain.
 
 var (
-	stdioFixtureBin    string
-	stubbornFixtureBin string
-	exitingWrapperBin  string
+	stdioFixtureBin     string
+	stubbornFixtureBin  string
+	exitingWrapperBin   string
+	escapingLauncherBin string
 )
 
 func TestMain(m *testing.M) {
@@ -54,6 +55,7 @@ func TestMain(m *testing.M) {
 		{"github.com/dat267/pier/mcp/testdata/stdiofixture", "stdiofixture"},
 		{"github.com/dat267/pier/mcp/testdata/stubbornfixture", "stubbornfixture"},
 		{"github.com/dat267/pier/mcp/testdata/exitingwrapper", "exitingwrapper"},
+		{"github.com/dat267/pier/mcp/testdata/escapinglauncher", "escapinglauncher"},
 	} {
 		bin := filepath.Join(tempDir, fixture.out)
 		build := exec.Command("go", "build", "-o", bin, fixture.pkg)
@@ -69,6 +71,8 @@ func TestMain(m *testing.M) {
 			stubbornFixtureBin = bin
 		case "exitingwrapper":
 			exitingWrapperBin = bin
+		case "escapinglauncher":
+			escapingLauncherBin = bin
 		}
 	}
 	code := leakcheck.Run(m)
@@ -283,6 +287,51 @@ func TestStdioTransportKillsStubbornServerIncludingChildren(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("grandchild %d still alive", grandchild)
+}
+
+// TestStdioTransportClosesAtTheDeadlineWhenPipesStayOpen pins pi v1.10.0
+// stdio.ts (11fa0516c): a helper outside every kill's reach can keep the
+// server's stdout and stderr open forever, and the close event waits for them.
+// At the deadline the transport closes its own pipe ends so the event fires;
+// the helper is left running, since no kill reaches it.
+func TestStdioTransportClosesAtTheDeadlineWhenPipesStayOpen(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fixture detaches with setsid")
+	}
+	transport := NewStdioTransport(StdioTransportOptions{
+		Command:        escapingLauncherBin,
+		CloseTimeoutMs: 100,
+	})
+	closed := make(chan struct{}, 1)
+	transport.OnClose(func() { closed <- struct{}{} })
+	if err := transport.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var helper int
+	deadline := time.Now().Add(10 * time.Second)
+	for helper == 0 {
+		fmt.Sscanf(transport.Stderr(), "helper %d", &helper)
+		if time.Now().After(deadline) {
+			t.Fatalf("helper pid never appeared; stderr = %q", transport.Stderr())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Cleanup(func() { _ = killProcess(helper, syscall.SIGKILL) })
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- transport.Close(context.Background()) }()
+	select {
+	case err := <-closeDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not return")
+	}
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close returned but the close event never fired: a helper kept the pipes open")
+	}
 }
 
 // TestStdioTransportKillsChildrenOfAServerThatExitedOnItsOwn pins upstream
