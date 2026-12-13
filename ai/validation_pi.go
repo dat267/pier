@@ -476,7 +476,7 @@ func (s *piSchema) resolveRef(ref string) (*piSchema, bool) {
 }
 
 func (s *piSchema) check(value *schemaValue) bool {
-	return s.checkActive(value, map[piCheckVisit]bool{})
+	return s.checkActive(value, &piCheckWalk{active: map[piCheckVisit]bool{}})
 }
 
 // checkUnion is the union probe. The reference's passes() answers undefined when
@@ -484,7 +484,7 @@ func (s *piSchema) check(value *schemaValue) bool {
 // throw, so a re-entry here reads as not passing while the plain check keeps
 // answering that the pair it already accepted passes.
 func (s *piSchema) checkUnion(value *schemaValue) bool {
-	return s.checkVisit(value, map[piCheckVisit]bool{}, false)
+	return s.checkVisit(value, &piCheckWalk{active: map[piCheckVisit]bool{}}, false)
 }
 
 type piCheckVisit struct {
@@ -492,13 +492,24 @@ type piCheckVisit struct {
 	value  *schemaValue
 }
 
-func (s *piSchema) checkActive(value *schemaValue, active map[piCheckVisit]bool) bool {
-	return s.checkVisit(value, active, true)
+// piCheckWalk is a check's recursion guard. loop records a re-entered
+// (schema, value) pair: the reference's compiled check follows $ref without a
+// visited set there, so it throws RangeError("Maximum call stack size
+// exceeded") instead of answering. A looped check answers false, which reports
+// the value through the error walk, which names the limit (piWalkLimit).
+type piCheckWalk struct {
+	active map[piCheckVisit]bool
+	loop   bool
+}
+
+func (s *piSchema) checkActive(value *schemaValue, walk *piCheckWalk) bool {
+	ok := s.checkVisit(value, walk, true)
+	return ok && !walk.loop
 }
 
 // checkVisit walks the schema; reentry is the answer a pair already on the stack
 // gets, which only a union probe answers false.
-func (s *piSchema) checkVisit(value *schemaValue, active map[piCheckVisit]bool, reentry bool) bool {
+func (s *piSchema) checkVisit(value *schemaValue, walk *piCheckWalk, reentry bool) bool {
 	if s == nil || value == nil {
 		return true
 	}
@@ -506,24 +517,25 @@ func (s *piSchema) checkVisit(value *schemaValue, active map[piCheckVisit]bool, 
 		return false
 	}
 	visit := piCheckVisit{s, value}
-	if active[visit] {
+	if walk.active[visit] {
+		walk.loop = true
 		return reentry
 	}
-	active[visit] = true
-	defer delete(active, visit)
+	walk.active[visit] = true
+	defer delete(walk.active, visit)
 
 	if s.ref != "" {
 		target, ok := s.resolve()
 		if !ok {
 			return false
 		}
-		if target == nil || !target.checkVisit(value, active, reentry) {
+		if target == nil || !target.checkVisit(value, walk, reentry) {
 			return false
 		}
 	}
 	if s.dynamicRef != "" {
 		target, ok := s.resolveRef(s.dynamicRef)
-		if !ok || target == nil || !target.checkVisit(value, active, reentry) {
+		if !ok || target == nil || !target.checkVisit(value, walk, reentry) {
 			return false
 		}
 	}
@@ -585,7 +597,7 @@ func (s *piSchema) checkVisit(value *schemaValue, active map[piCheckVisit]bool, 
 		}
 		for _, key := range s.propertyOrder {
 			if field, ok := value.Object.get(key); ok {
-				if !s.properties[key].checkVisit(field, active, reentry) {
+				if !s.properties[key].checkVisit(field, walk, reentry) {
 					return false
 				}
 			}
@@ -597,7 +609,7 @@ func (s *piSchema) checkVisit(value *schemaValue, active map[piCheckVisit]bool, 
 				re := s.patternRes[pattern]
 				if re != nil && re.MatchString(key) {
 					matched = true
-					if !s.patternProps[pattern].checkVisit(field, active, reentry) {
+					if !s.patternProps[pattern].checkVisit(field, walk, reentry) {
 						return false
 					}
 				}
@@ -606,13 +618,13 @@ func (s *piSchema) checkVisit(value *schemaValue, active map[piCheckVisit]bool, 
 				if s.additionalFalse {
 					return false
 				}
-				if s.additionalProps != nil && !s.additionalProps.checkVisit(field, active, reentry) {
+				if s.additionalProps != nil && !s.additionalProps.checkVisit(field, walk, reentry) {
 					return false
 				}
 			}
 			if s.propertyNames != nil {
 				name := &schemaValue{IsString: true, String: key}
-				if !s.propertyNames.checkVisit(name, active, reentry) {
+				if !s.propertyNames.checkVisit(name, walk, reentry) {
 					return false
 				}
 			}
@@ -640,7 +652,7 @@ func (s *piSchema) checkVisit(value *schemaValue, active map[piCheckVisit]bool, 
 			}
 		}
 		for _, key := range s.dependentSchemaOrder {
-			if _, ok := value.Object.get(key); ok && !s.dependentSchemas[key].checkVisit(value, active, reentry) {
+			if _, ok := value.Object.get(key); ok && !s.dependentSchemas[key].checkVisit(value, walk, reentry) {
 				return false
 			}
 		}
@@ -655,7 +667,7 @@ func (s *piSchema) checkVisit(value *schemaValue, active map[piCheckVisit]bool, 
 			}
 		}
 		for _, key := range s.dependencyOrder {
-			if _, ok := value.Object.get(key); ok && !s.dependencies[key].checkVisit(value, active, reentry) {
+			if _, ok := value.Object.get(key); ok && !s.dependencies[key].checkVisit(value, walk, reentry) {
 				return false
 			}
 		}
@@ -663,7 +675,7 @@ func (s *piSchema) checkVisit(value *schemaValue, active map[piCheckVisit]bool, 
 	if value.IsArray && s.hasArrayKeywords() {
 		for i, item := range value.Array {
 			schema := s.itemAt(i)
-			if schema != nil && !schema.checkVisit(item, active, reentry) {
+			if schema != nil && !schema.checkVisit(item, walk, reentry) {
 				return false
 			}
 		}
@@ -679,7 +691,7 @@ func (s *piSchema) checkVisit(value *schemaValue, active map[piCheckVisit]bool, 
 		if s.contains != nil {
 			count := 0
 			for _, item := range value.Array {
-				if s.contains.checkVisit(item, active, reentry) {
+				if s.contains.checkVisit(item, walk, reentry) {
 					count++
 				}
 			}
@@ -698,6 +710,9 @@ func (s *piSchema) checkVisit(value *schemaValue, active map[piCheckVisit]bool, 
 	}
 	if value.Object != nil && (s.unevaluatedFalse || s.unevaluatedProperties != nil) {
 		annotations := s.annotations(value)
+		if annotations.loop {
+			return false
+		}
 		if !annotations.allProps {
 			for _, key := range value.Object.keys {
 				if annotations.props[key] {
@@ -707,7 +722,7 @@ func (s *piSchema) checkVisit(value *schemaValue, active map[piCheckVisit]bool, 
 					return false
 				}
 				field, _ := value.Object.get(key)
-				if !s.unevaluatedProperties.checkVisit(field, active, reentry) {
+				if !s.unevaluatedProperties.checkVisit(field, walk, reentry) {
 					return false
 				}
 			}
@@ -715,6 +730,9 @@ func (s *piSchema) checkVisit(value *schemaValue, active map[piCheckVisit]bool, 
 	}
 	if value.IsArray && (s.unevaluatedItemsFalse || s.unevaluatedItems != nil) {
 		annotations := s.annotations(value)
+		if annotations.loop {
+			return false
+		}
 		if !annotations.allItems {
 			for index := annotations.items; index < len(value.Array); index++ {
 				if annotations.indexes[index] {
@@ -723,21 +741,21 @@ func (s *piSchema) checkVisit(value *schemaValue, active map[piCheckVisit]bool, 
 				if s.unevaluatedItemsFalse {
 					return false
 				}
-				if !s.unevaluatedItems.checkVisit(value.Array[index], active, reentry) {
+				if !s.unevaluatedItems.checkVisit(value.Array[index], walk, reentry) {
 					return false
 				}
 			}
 		}
 	}
 	for _, sub := range s.allOf {
-		if !sub.checkVisit(value, active, reentry) {
+		if !sub.checkVisit(value, walk, reentry) {
 			return false
 		}
 	}
 	if s.anyOf != nil {
 		matched := false
 		for _, sub := range s.anyOf {
-			if sub.checkVisit(value, active, reentry) {
+			if sub.checkVisit(value, walk, reentry) {
 				matched = true
 				break
 			}
@@ -749,7 +767,7 @@ func (s *piSchema) checkVisit(value *schemaValue, active map[piCheckVisit]bool, 
 	if s.oneOf != nil {
 		matches := 0
 		for _, sub := range s.oneOf {
-			if sub.checkVisit(value, active, reentry) {
+			if sub.checkVisit(value, walk, reentry) {
 				matches++
 			}
 		}
@@ -757,27 +775,31 @@ func (s *piSchema) checkVisit(value *schemaValue, active map[piCheckVisit]bool, 
 			return false
 		}
 	}
-	if s.not != nil && s.not.checkVisit(value, active, reentry) {
+	if s.not != nil && s.not.checkVisit(value, walk, reentry) {
 		return false
 	}
 	if s.ifS != nil {
-		if s.ifS.checkVisit(value, active, reentry) {
-			if s.thenS != nil && !s.thenS.checkVisit(value, active, reentry) {
+		if s.ifS.checkVisit(value, walk, reentry) {
+			if s.thenS != nil && !s.thenS.checkVisit(value, walk, reentry) {
 				return false
 			}
-		} else if s.elseS != nil && !s.elseS.checkVisit(value, active, reentry) {
+		} else if s.elseS != nil && !s.elseS.checkVisit(value, walk, reentry) {
 			return false
 		}
 	}
 	return true
 }
 
+// piAnnotations is the evaluated-keyword mark set. loop reports a re-entered
+// (schema, value) pair: the reference's annotation walk follows $ref without a
+// visited set and throws RangeError("Maximum call stack size exceeded") there.
 type piAnnotations struct {
 	props    map[string]bool
 	allProps bool
 	items    int
 	allItems bool
 	indexes  map[int]bool
+	loop     bool
 }
 
 func (a *piAnnotations) addProp(key string) {
@@ -796,22 +818,29 @@ func (a *piAnnotations) addIndex(index int) {
 
 func (s *piSchema) annotations(value *schemaValue) piAnnotations {
 	out := piAnnotations{}
-	s.addAnnotations(value, &out, false)
+	s.addAnnotations(value, &out, false, map[piCheckVisit]bool{})
 	return out
 }
 
-func (s *piSchema) addAnnotations(value *schemaValue, out *piAnnotations, forParent bool) {
-	if s == nil || s.false || value == nil {
+func (s *piSchema) addAnnotations(value *schemaValue, out *piAnnotations, forParent bool, active map[piCheckVisit]bool) {
+	if s == nil || s.false || value == nil || out.loop {
 		return
 	}
+	visit := piCheckVisit{s, value}
+	if active[visit] {
+		out.loop = true
+		return
+	}
+	active[visit] = true
+	defer delete(active, visit)
 	if s.ref != "" {
 		if target, ok := s.resolve(); ok {
-			target.addAnnotations(value, out, true)
+			target.addAnnotations(value, out, true, active)
 		}
 	}
 	if s.dynamicRef != "" {
 		if target, ok := s.resolveRef(s.dynamicRef); ok {
-			target.addAnnotations(value, out, true)
+			target.addAnnotations(value, out, true, active)
 		}
 	}
 	if value.Object != nil {
@@ -867,34 +896,34 @@ func (s *piSchema) addAnnotations(value *schemaValue, out *piAnnotations, forPar
 		}
 	}
 	for _, sub := range s.allOf {
-		sub.addAnnotations(value, out, true)
+		sub.addAnnotations(value, out, true, active)
 	}
 	for _, branches := range [][]*piSchema{s.anyOf, s.oneOf} {
 		for _, branch := range branches {
 			if branch.check(value) {
-				branch.addAnnotations(value, out, true)
+				branch.addAnnotations(value, out, true, active)
 			}
 		}
 	}
 	if s.ifS != nil {
 		if s.ifS.check(value) {
-			s.ifS.addAnnotations(value, out, true)
+			s.ifS.addAnnotations(value, out, true, active)
 			if s.thenS != nil {
-				s.thenS.addAnnotations(value, out, true)
+				s.thenS.addAnnotations(value, out, true, active)
 			}
 		} else if s.elseS != nil {
-			s.elseS.addAnnotations(value, out, true)
+			s.elseS.addAnnotations(value, out, true, active)
 		}
 	}
 	if value.Object != nil {
 		for _, key := range s.dependentSchemaOrder {
 			if _, ok := value.Object.get(key); ok {
-				s.dependentSchemas[key].addAnnotations(value, out, true)
+				s.dependentSchemas[key].addAnnotations(value, out, true, active)
 			}
 		}
 		for _, key := range s.dependencyOrder {
 			if _, ok := value.Object.get(key); ok {
-				s.dependencies[key].addAnnotations(value, out, true)
+				s.dependencies[key].addAnnotations(value, out, true, active)
 			}
 		}
 	}

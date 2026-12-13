@@ -17,14 +17,22 @@ type piError struct {
 
 func (s *piSchema) errors(value *schemaValue) []piError {
 	var out []piError
-	s.walkErrors(value, "", &out)
+	s.walkErrors(value, "", &out, map[piCheckVisit]bool{})
 	if len(out) == 0 {
 		out = append(out, piError{message: "invalid"})
 	}
 	return out
 }
 
-func (s *piSchema) walkErrors(value *schemaValue, path string, out *[]piError) {
+// piWalkLimit is the message the reference throws when its walk re-enters a
+// (schema, value) pair: explain.ts follows $ref without a visited set, so a
+// schema whose references come back to the same value recurses without end
+// (RangeError: Maximum call stack size exceeded). The port stops at the
+// re-entry and reports it as a validation error (D796), because an unbounded
+// walk would kill the process instead of failing the call.
+const piWalkLimit = "Maximum call stack size exceeded"
+
+func (s *piSchema) walkErrors(value *schemaValue, path string, out *[]piError, active map[piCheckVisit]bool) {
 	if s == nil {
 		return
 	}
@@ -32,9 +40,16 @@ func (s *piSchema) walkErrors(value *schemaValue, path string, out *[]piError) {
 		addPiError(out, path, "no value is allowed here")
 		return
 	}
+	if visit := (piCheckVisit{s, value}); active[visit] {
+		addPiError(out, path, piWalkLimit)
+		return
+	}
 	if s.check(value) {
 		return
 	}
+	visit := piCheckVisit{s, value}
+	active[visit] = true
+	defer delete(active, visit)
 	start := len(*out)
 	push := func(message string) { addPiError(out, path, message) }
 
@@ -63,19 +78,19 @@ func (s *piSchema) walkErrors(value *schemaValue, path string, out *[]piError) {
 		s.walkNumber(value.Number, push)
 	}
 	if value.Object != nil {
-		s.walkObject(value, path, out, push)
+		s.walkObject(value, path, out, push, active)
 	}
 	if value.IsArray {
-		s.walkArray(value, path, out, push)
+		s.walkArray(value, path, out, push, active)
 	}
 	for _, sub := range s.allOf {
-		sub.walkErrors(value, path, out)
+		sub.walkErrors(value, path, out, active)
 	}
 	if s.anyOf != nil {
-		s.walkUnion(s.anyOf, value, path, out, false)
+		s.walkUnion(s.anyOf, value, path, out, false, active)
 	}
 	if s.oneOf != nil {
-		s.walkUnion(s.oneOf, value, path, out, true)
+		s.walkUnion(s.oneOf, value, path, out, true, active)
 	}
 	if s.not != nil && s.not.check(value) {
 		push("must not match the schema in not")
@@ -86,7 +101,7 @@ func (s *piSchema) walkErrors(value *schemaValue, path string, out *[]piError) {
 			branch = s.thenS
 		}
 		if branch != nil {
-			branch.walkErrors(value, path, out)
+			branch.walkErrors(value, path, out, active)
 		}
 	}
 	if s.ref != "" {
@@ -94,7 +109,7 @@ func (s *piSchema) walkErrors(value *schemaValue, path string, out *[]piError) {
 		if !ok {
 			addPiError(out, path, "unresolved reference "+s.ref)
 		} else if target != nil {
-			target.walkErrors(value, path, out)
+			target.walkErrors(value, path, out, active)
 		}
 	}
 	if len(*out) == start && (s.unevaluatedFalse || s.unevaluatedProperties != nil) && value.Object != nil {
@@ -108,7 +123,7 @@ func (s *piSchema) walkErrors(value *schemaValue, path string, out *[]piError) {
 				if s.unevaluatedFalse {
 					addPiError(out, pointerTo(path, key), "unknown field")
 				} else if s.unevaluatedProperties != nil {
-					s.unevaluatedProperties.walkErrors(field, pointerTo(path, key), out)
+					s.unevaluatedProperties.walkErrors(field, pointerTo(path, key), out, active)
 				}
 			}
 		}
@@ -123,7 +138,7 @@ func (s *piSchema) walkErrors(value *schemaValue, path string, out *[]piError) {
 				if s.unevaluatedItemsFalse {
 					addPiError(out, path+"/"+strconv.Itoa(i), "unexpected item")
 				} else if s.unevaluatedItems != nil {
-					s.unevaluatedItems.walkErrors(value.Array[i], path+"/"+strconv.Itoa(i), out)
+					s.unevaluatedItems.walkErrors(value.Array[i], path+"/"+strconv.Itoa(i), out, active)
 				}
 			}
 		}
@@ -167,7 +182,7 @@ func (s *piSchema) walkNumber(value float64, push func(string)) {
 	}
 }
 
-func (s *piSchema) walkObject(value *schemaValue, path string, out *[]piError, push func(string)) {
+func (s *piSchema) walkObject(value *schemaValue, path string, out *[]piError, push func(string), active map[piCheckVisit]bool) {
 	for _, key := range s.required {
 		if _, ok := value.Object.get(key); !ok {
 			addPiError(out, pointerTo(path, key), "missing")
@@ -175,7 +190,7 @@ func (s *piSchema) walkObject(value *schemaValue, path string, out *[]piError, p
 	}
 	for _, key := range s.propertyOrder {
 		if field, ok := value.Object.get(key); ok {
-			s.properties[key].walkErrors(field, pointerTo(path, key), out)
+			s.properties[key].walkErrors(field, pointerTo(path, key), out, active)
 		}
 	}
 	for _, key := range value.Object.keys {
@@ -185,14 +200,14 @@ func (s *piSchema) walkObject(value *schemaValue, path string, out *[]piError, p
 			re := s.patternRes[pattern]
 			if re != nil && re.MatchString(key) {
 				declared = true
-				s.patternProps[pattern].walkErrors(field, pointerTo(path, key), out)
+				s.patternProps[pattern].walkErrors(field, pointerTo(path, key), out, active)
 			}
 		}
 		if !declared {
 			if s.additionalFalse {
 				addPiError(out, pointerTo(path, key), "unknown field")
 			} else if s.additionalProps != nil {
-				s.additionalProps.walkErrors(field, pointerTo(path, key), out)
+				s.additionalProps.walkErrors(field, pointerTo(path, key), out, active)
 			}
 		}
 		if s.propertyNames != nil {
@@ -216,7 +231,7 @@ func (s *piSchema) walkObject(value *schemaValue, path string, out *[]piError, p
 			continue
 		}
 		if dep.schema != nil {
-			dep.schema.walkErrors(value, path, out)
+			dep.schema.walkErrors(value, path, out, active)
 			continue
 		}
 		for _, needed := range dep.list {
@@ -227,15 +242,15 @@ func (s *piSchema) walkObject(value *schemaValue, path string, out *[]piError, p
 	}
 	for _, key := range s.dependentSchemaOrder {
 		if _, ok := value.Object.get(key); ok {
-			s.dependentSchemas[key].walkErrors(value, path, out)
+			s.dependentSchemas[key].walkErrors(value, path, out, active)
 		}
 	}
 }
 
-func (s *piSchema) walkArray(value *schemaValue, path string, out *[]piError, push func(string)) {
+func (s *piSchema) walkArray(value *schemaValue, path string, out *[]piError, push func(string), active map[piCheckVisit]bool) {
 	for i, item := range value.Array {
 		if schema := s.itemAt(i); schema != nil {
-			schema.walkErrors(item, path+"/"+strconv.Itoa(i), out)
+			schema.walkErrors(item, path+"/"+strconv.Itoa(i), out, active)
 		}
 	}
 	if s.minItems != nil && len(value.Array) < *s.minItems {
@@ -268,7 +283,7 @@ func (s *piSchema) walkArray(value *schemaValue, path string, out *[]piError, pu
 	}
 }
 
-func (s *piSchema) walkUnion(branches []*piSchema, value *schemaValue, path string, out *[]piError, exactlyOne bool) {
+func (s *piSchema) walkUnion(branches []*piSchema, value *schemaValue, path string, out *[]piError, exactlyOne bool, active map[piCheckVisit]bool) {
 	matches := 0
 	for _, branch := range branches {
 		if branch.check(value) {
@@ -290,7 +305,7 @@ func (s *piSchema) walkUnion(branches []*piSchema, value *schemaValue, path stri
 		}
 		for i, tag := range tags {
 			if schemaLiteralEqual(actual, tag) {
-				branches[i].walkErrors(value, path, out)
+				branches[i].walkErrors(value, path, out, active)
 				return
 			}
 		}
@@ -299,7 +314,10 @@ func (s *piSchema) walkUnion(branches []*piSchema, value *schemaValue, path stri
 	bestDeclared := -1
 	for _, branch := range branches {
 		var errs []piError
-		branch.walkErrors(value, path, &errs)
+		// The branch is ranked against its siblings, but it shares this walk's
+		// guard: a branch that references back to a pair already on the stack is
+		// the same endless walk, not a fresh one.
+		branch.walkErrors(value, path, &errs, active)
 		if len(errs) == 0 {
 			continue
 		}

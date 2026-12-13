@@ -453,11 +453,13 @@ func TestValidateToolArgumentsDynamicRef(t *testing.T) {
 // D539: the reference recurses through a $ref ring until Node throws
 // RangeError: Maximum call stack size exceeded. Pier tracks the (schema, value)
 // pairs already on the walk, so a cycle returns instead of recursing, and all
-// four shapes terminate with a result.
+// four shapes terminate with a result. A ring that constrains nothing is
+// rejected with the limit message rather than accepted, because the reference
+// never answers for it.
 func TestPiSchemaRefCycleTerminates(t *testing.T) {
 	cases := map[string]struct{ schema, want string }{
-		"direct cycle": {`{"$defs":{"a":{"$ref":"#/$defs/b"},"b":{"$ref":"#/$defs/a"}},"$ref":"#/$defs/a"}`, "ok"},
-		"self cycle":   {`{"$defs":{"a":{"$ref":"#/$defs/a"}},"$ref":"#/$defs/a"}`, "ok"},
+		"direct cycle": {`{"$defs":{"a":{"$ref":"#/$defs/b"},"b":{"$ref":"#/$defs/a"}},"$ref":"#/$defs/a"}`, "reject"},
+		"self cycle":   {`{"$defs":{"a":{"$ref":"#/$defs/a"}},"$ref":"#/$defs/a"}`, "reject"},
 		"object cycle": {`{"$defs":{"a":{"type":"object","properties":{"n":{"$ref":"#/$defs/a"}}}},"$ref":"#/$defs/a"}`, "ok"},
 		"array cycle":  {`{"$defs":{"a":{"type":"array","items":{"$ref":"#/$defs/a"}}},"$ref":"#/$defs/a"}`, "reject"},
 	}
@@ -667,6 +669,39 @@ func TestPiSchemaConvertsABigintAndUndefinedForTheOtherTypes(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), "  - a: "+tc.wantError+"\n") {
 				t.Fatalf("error =\n%s\nwant the message %q", err, tc.wantError)
+			}
+		})
+	}
+}
+
+// Reference: pi v1.10.0 (23b38e60d) packages/schema/src/explain.ts. The walk
+// follows $ref without a visited set, so a schema whose reference graph
+// re-enters the same value recurses without end and throws
+// RangeError("Maximum call stack size exceeded"). A recursive schema that
+// consumes the value on the way down (a tree's child) is fine, and a branch
+// that matches before the cyclic one is reached is not visited at all.
+func TestPiSchemaCyclicRefReferenceDoesNotOverflowTheWalk(t *testing.T) {
+	for _, tc := range []struct{ name, schema, args string }{
+		{"allOf through $defs", `{"$defs":{"x":{"allOf":[{"$ref":"#/$defs/x"}]}},"allOf":[{"$ref":"#/$defs/x"}]}`, `1`},
+		{"second union branch", `{"anyOf":[{"type":"number"},{"$ref":"#"}]}`, `"x"`},
+		{"unevaluatedProperties", `{"$defs":{"x":{"unevaluatedProperties":false,"allOf":[{"$ref":"#/$defs/x"}]}},"allOf":[{"$ref":"#/$defs/x"}]}`, `{"a":1}`},
+		{"unevaluatedItems", `{"$defs":{"x":{"unevaluatedItems":false,"allOf":[{"$ref":"#/$defs/x"}]}},"allOf":[{"$ref":"#/$defs/x"}]}`, `[1]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tool := Tool{Name: "t", Parameters: json.RawMessage(tc.schema)}
+			if _, err := ValidateToolArguments(tool, ToolCall{Name: "t", Arguments: json.RawMessage(tc.args)}); err == nil {
+				t.Fatalf("accepted %s", tc.args)
+			}
+		})
+	}
+	// A recursive schema still validates when the value shrinks on the way down.
+	for _, tc := range []struct{ name, schema, args, want string }{
+		{"number before the cycle", `{"anyOf":[{"type":"number"},{"$ref":"#"}]}`, `1`, `1`},
+		{"tree", `{"$defs":{"node":{"type":"object","properties":{"child":{"$ref":"#/$defs/node"}},"unevaluatedProperties":false}},"$ref":"#/$defs/node"}`, `{"child":{"child":{}}}`, `{"child":{"child":{}}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := mustValidate(t, tc.schema, tc.args); got != tc.want {
+				t.Fatalf("got %s want %s", got, tc.want)
 			}
 		})
 	}

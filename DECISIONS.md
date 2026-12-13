@@ -3675,10 +3675,17 @@ Tests: `TestLoopToolRenderers`, `TestLoopToolsHaveRenderers`,
 
 **A `$ref` cycle in a tool schema terminates instead of overflowing the stack.**
 
-Upstream's validator recurses until `RangeError`; `piCheckVisit` returns on a
-re-entered `(schema, value)` pair.
+Upstream's validator recurses until `RangeError`; the port records the
+`(schema, value)` pairs on the walk, so a re-entered pair stops the check, the
+error walk and the annotation walk. A ring that constrains nothing is rejected
+with the reference's message, `Maximum call stack size exceeded`, instead of
+being accepted: upstream never answers for it, so accepting would validate
+arguments against a schema the reference refuses to evaluate. A recursive schema
+that consumes the value on the way down, and a union whose earlier branch
+matches, never re-enter and keep validating.
 
-Test: `TestPiSchemaRefCycleTerminates`.
+Tests: `TestPiSchemaRefCycleTerminates`,
+`TestPiSchemaCyclicRefReferenceDoesNotOverflowTheWalk`.
 
 ### D540
 
