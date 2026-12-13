@@ -532,11 +532,15 @@ func fauxWithUsageEstimate(
 		if ok {
 			cachedChars := fauxCommonPromptPrefixLength(previousPrompt, promptParts)
 			cacheRead = int64((cachedChars + 3) / 4)
-			cacheWrite = int64((promptLength - cachedChars + 3) / 4)
-			input = max(0, promptTokens-int(cacheRead))
+			// Tokens, not characters: a cached prefix rounds up to cache-read
+			// tokens, and the rest of the prompt is the write (f3fa8bd92).
+			cacheWrite = max(0, int64(promptTokens)-cacheRead)
 		} else {
 			cacheWrite = int64(promptTokens)
 		}
+		// Every prompt token is either read from or written to the simulated
+		// cache, so caching reports no plain input tokens (f3fa8bd92).
+		input = 0
 		promptCache[options.SessionID] = promptParts
 		cacheMu.Unlock()
 	}

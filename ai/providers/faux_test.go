@@ -370,7 +370,12 @@ func TestFauxPromptCachingPerSession(t *testing.T) {
 
 // Upstream's "counts cached characters up to the first difference in the joined
 // prompt" (fe11328b0): the usage numbers are unchanged by the message-by-message
-// comparison.
+// comparison, and f3fa8bd92 makes every prompt token either a cache read or a
+// cache write, with input 0 while caching is simulated.
+//
+// pi v1.10.0 (23b38e60d) packages/ai/src/providers/faux.ts withUsageEstimate:
+// cacheWrite = max(0, promptTokens - cacheRead) is counted in TOKENS, not as
+// ceil((promptLength - cachedChars) / 4) in characters.
 func TestFauxPromptCacheCountsToFirstDifference(t *testing.T) {
 	core := NewFauxCore(FauxOptions{})
 	core.SetResponses([]FauxResponseStep{
@@ -387,14 +392,23 @@ func TestFauxPromptCacheCountsToFirstDifference(t *testing.T) {
 	extended := fauxComplete(t, core, model, ai.Context{Messages: []ai.Message{
 		fauxUserMsg("hello world", 1), fauxUserMsg("next", 1),
 	}}, options())
-	if extended.Usage.Input != 3 || extended.Usage.CacheRead != 4 || extended.Usage.CacheWrite != 3 {
-		t.Fatalf("extended usage = %+v; want input 3, cacheRead 4, cacheWrite 3", extended.Usage)
+	if extended.Usage.Input != 0 || extended.Usage.CacheRead != 4 || extended.Usage.CacheWrite != 3 {
+		t.Fatalf("extended usage = %+v; want input 0, cacheRead 4, cacheWrite 3", extended.Usage)
 	}
 	edited := fauxComplete(t, core, model, ai.Context{Messages: []ai.Message{
 		fauxUserMsg("hello wide", 1), fauxUserMsg("next", 1),
 	}}, options())
-	if edited.Usage.Input != 4 || edited.Usage.CacheRead != 3 || edited.Usage.CacheWrite != 4 {
-		t.Fatalf("edited usage = %+v; want input 4, cacheRead 3, cacheWrite 4", edited.Usage)
+	if edited.Usage.Input != 0 || edited.Usage.CacheRead != 3 || edited.Usage.CacheWrite != 4 {
+		t.Fatalf("edited usage = %+v; want input 0, cacheRead 3, cacheWrite 4", edited.Usage)
+	}
+
+	// A cached prefix of 13 characters is rounded up to 4 cache-read tokens out
+	// of 4 prompt tokens, so the token formula leaves nothing to write while the
+	// character formula still charges a partial token.
+	fauxComplete(t, core, model, ai.Context{Messages: []ai.Message{fauxUserMsg("aaaaaaaa", 1)}}, options())
+	partial := fauxComplete(t, core, model, ai.Context{Messages: []ai.Message{fauxUserMsg("aaaaaaaaxx", 1)}}, options())
+	if partial.Usage.Input != 0 || partial.Usage.CacheRead != 4 || partial.Usage.CacheWrite != 0 {
+		t.Fatalf("partial usage = %+v; want input 0, cacheRead 4, cacheWrite 0", partial.Usage)
 	}
 }
 
