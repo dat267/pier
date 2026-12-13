@@ -105,16 +105,21 @@ var optionalThemeColors = []string{
 
 // ValidateThemeJSON validates a theme document and returns it.
 func ValidateThemeJSON(label string, raw json.RawMessage) (*ThemeJSON, error) {
-	// Upstream checks the name before the schema, so a document with both a "/"
-	// in its name and missing colors reports the name.
+	// Upstream checks the name before the color schema, so a document with both a
+	// "/" in its name and missing colors reports the name. ThemeJsonSchema
+	// requires a name matching `^[^/]+$` (theme-schema.ts), so a document
+	// without one, or with an empty one, is rejected here too.
 	var nameProbe struct {
-		Name json.RawMessage `json:"name"`
+		Name *string `json:"name"`
 	}
-	if err := json.Unmarshal(raw, &nameProbe); err == nil && len(nameProbe.Name) > 0 {
-		var name string
-		if json.Unmarshal(nameProbe.Name, &name) == nil && strings.Contains(name, "/") {
-			return nil, invalidThemeName(name)
-		}
+	_ = json.Unmarshal(raw, &nameProbe)
+	switch {
+	case nameProbe.Name == nil:
+		return nil, fmt.Errorf("Invalid theme \"%s\":\n\nOther errors:\n  - /name: expected a string", label)
+	case *nameProbe.Name == "":
+		return nil, fmt.Errorf("Invalid theme \"%s\":\n\nOther errors:\n  - /name: must match pattern ^[^/]+$", label)
+	case strings.Contains(*nameProbe.Name, "/"):
+		return nil, invalidThemeName(*nameProbe.Name)
 	}
 
 	var theme ThemeJSON

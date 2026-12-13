@@ -167,3 +167,32 @@ func TestThemeValidationAcceptsIntegralFloatsAsPaletteIndices(t *testing.T) {
 		t.Fatal("1.5 was accepted as a palette index; JSON Schema's integer excludes it")
 	}
 }
+
+// pi v1.10.0 23b38e60d theme-schema.ts (ThemeJsonSchema): `name` is a required
+// string with pattern `^[^/]+$`, so a theme without a name fails validation.
+func TestThemeValidationRequiresAName(t *testing.T) {
+	valid, err := os.ReadFile("themes/dark.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, testCase := range []struct {
+		name   string
+		mutate func(map[string]any)
+	}{
+		{"missing", func(document map[string]any) { delete(document, "name") }},
+		{"empty", func(document map[string]any) { document["name"] = "" }},
+	} {
+		var document map[string]any
+		if err := json.Unmarshal(valid, &document); err != nil {
+			t.Fatal(err)
+		}
+		testCase.mutate(document)
+		encoded, err := ai.MarshalJSON(document)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ValidateThemeJSON("invalid", encoded); err == nil {
+			t.Errorf("%s name was accepted", testCase.name)
+		}
+	}
+}
