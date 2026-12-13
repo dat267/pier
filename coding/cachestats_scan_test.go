@@ -138,3 +138,30 @@ func TestCacheSeedReturnsItsPagesAfterALargeSession(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 d71e7d693 (core/cache-stats.ts servedModelKey): a cache-warm
+// usage entry records the provider-returned model ID, so a turn whose
+// configured ID differs from the served one is not a model switch (#13009).
+func TestCacheMissComparesTheServedModelID(t *testing.T) {
+	served := "claude-opus-5-5"
+	assistant := func(cacheWrite int64, cost float64, timestamp int64) *ai.AssistantMessage {
+		return &ai.AssistantMessage{
+			Provider: "test", Model: "claude-opus-5.5", ResponseModel: &served, Timestamp: timestamp,
+			Usage: ai.Usage{CacheWrite: cacheWrite, Cost: ai.UsageCost{CacheWrite: cost}},
+		}
+	}
+	m := newTestSessionForProjection(t)
+	m.AppendMessage(assistant(100_000, 0.375, 0))
+	m.AppendUsage("cache_warm", "test", "claude-opus-5-5", ai.Usage{CacheRead: 100_000}, "2026-01-01T00:08:20.000Z")
+
+	miss, ok := DetectCacheMiss(m.GetEntries(), assistant(110_000, 0.4125, 600_000), cacheStatsTestPrices{})
+	if !ok {
+		t.Fatal("no cache miss detected")
+	}
+	if miss.ModelChanged {
+		t.Fatalf("model changed after a warm recorded with the served ID: %+v", miss)
+	}
+	if miss.MissedTokens != 100_000 {
+		t.Fatalf("missedTokens = %d, want 100000", miss.MissedTokens)
+	}
+}

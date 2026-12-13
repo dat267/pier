@@ -111,7 +111,7 @@ func detectCacheMissFor(prev *previousRequest, message *ai.AssistantMessage, mod
 		MissedTokens: usageTokensFromNumber(missedTokens),
 		MissedCost:   float64(missedTokens) * math.Max(0, paidPerToken-readPerToken),
 		IdleMs:       cacheMissIdleMs(prev, message),
-		ModelChanged: fmt.Sprintf("%s/%s", message.Provider, message.Model) != prev.ModelKey,
+		ModelChanged: fmt.Sprintf("%s/%s", message.Provider, servedModelID(message)) != prev.ModelKey,
 	}, true
 }
 
@@ -124,8 +124,19 @@ func cacheMissIdleMs(prev *previousRequest, message *ai.AssistantMessage) int64 
 	return max(0, message.Timestamp-prev.Timestamp)
 }
 
+// servedModelID is the model that served the request. Cache entries belong to
+// it, and cache-warm usage entries record it, so a configured ID spelled
+// differently (`claude-opus-5.5` served as `claude-opus-5-5`) does not read as
+// a model switch (upstream v1.10.0 d71e7d693 servedModelKey).
+func servedModelID(message *ai.AssistantMessage) string {
+	if message.ResponseModel != nil {
+		return *message.ResponseModel
+	}
+	return message.Model
+}
+
 func asPreviousRequest(message *ai.AssistantMessage, reportedCache bool) *previousRequest {
-	return newPreviousRequest(message.Usage, message.Provider, message.Model, message.Timestamp, reportedCache)
+	return newPreviousRequest(message.Usage, message.Provider, servedModelID(message), message.Timestamp, reportedCache)
 }
 
 // newPreviousRequest is the previousRequest an assistant message reports, shared
@@ -296,8 +307,7 @@ func (s *cacheScanState) consume(entry *SessionEntry) {
 		record.toolCalls = facts.toolCalls
 		// Only the fields detection reads are kept: the content stays in the entry.
 		record.prev = s.prev
-		if next := newPreviousRequest(assistant.Usage, assistant.Provider, assistant.Model, assistant.Timestamp,
-			s.prev != nil && s.prev.reportedCache); next != nil {
+		if next := asPreviousRequest(&assistant, s.prev != nil && s.prev.reportedCache); next != nil {
 			s.prev = next
 		}
 	}
