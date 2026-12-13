@@ -70,7 +70,6 @@ type LoopScheduler struct {
 	job     *LoopJob
 	now     func() time.Time
 	enqueue func(prompt string)
-	timer   *time.Timer
 	started bool
 	stopped bool
 	// fire, when set, receives the due job instead of enqueue receiving its
@@ -120,10 +119,6 @@ func (s *LoopScheduler) Stop() {
 		return
 	}
 	s.stopped = true
-	if s.timer != nil {
-		s.timer.Stop()
-		s.timer = nil
-	}
 	s.job = nil
 	s.mu.Unlock()
 	close(s.done)
