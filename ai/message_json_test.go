@@ -604,3 +604,18 @@ func TestUnmarshalMessageNormalizesNullContentForEveryRole(t *testing.T) {
 		}
 	}
 }
+
+// A typed-nil opaque block is the caller-side counterpart of the nil slot a
+// sparse list leaves (ContentList is exported, so any caller can put a nil
+// *OpaqueContent in it). Every other block type already writes a nil pointer as
+// null; the opaque branch must too instead of calling contentKind on nil.
+func TestContentListMarshalsANilOpaquePointerAsNull(t *testing.T) {
+	var opaque *OpaqueContent
+	encoded, err := MarshalJSON(ContentList{opaque, TextContent{Text: "x"}})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if got, want := string(encoded), `[null,{"type":"text","text":"x"}]`; got != want {
+		t.Fatalf("encoded = %s, want %s", got, want)
+	}
+}

@@ -126,52 +126,18 @@ func marshalContentBlock(c Content) (json.RawMessage, error) {
 	if opaque, ok := c.(OpaqueContent); ok {
 		return append(json.RawMessage(nil), opaque.Raw...), nil
 	}
-	if opaque, ok := c.(*OpaqueContent); ok && opaque != nil {
+	if opaque, ok := c.(*OpaqueContent); ok {
+		if opaque == nil {
+			// A typed-nil pointer writes the same null a nil slot does; every
+			// other block pointer above already does, so the list never fails
+			// on one caller's nil.
+			return json.RawMessage("null"), nil
+		}
 		return append(json.RawMessage(nil), opaque.Raw...), nil
 	}
-	// Unknown content and nil block pointers keep the previous encoder path.
-	var kind ContentKind
-	switch v := c.(type) {
-	case TextContent:
-		kind = v.contentKind()
-	case *TextContent:
-		kind = v.contentKind()
-	case ThinkingContent:
-		kind = v.contentKind()
-	case *ThinkingContent:
-		kind = v.contentKind()
-	case ImageContent:
-		kind = v.contentKind()
-	case *ImageContent:
-		kind = v.contentKind()
-	case ToolCall:
-		kind = v.contentKind()
-	case *ToolCall:
-		kind = v.contentKind()
-	default:
-		return nil, fmt.Errorf("ai: unknown content block %T", c)
-	}
-	enc, err := MarshalJSON(c)
-	if err != nil {
-		return nil, err
-	}
-	// Splice the discriminator in as the first key, preserving the struct's
-	// field order for the rest (Go maps would sort keys, breaking parity).
-	kindEnc, err := MarshalJSON(kind)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]byte, 0, len(enc)+len(kindEnc)+8)
-	out = append(out, '{')
-	out = append(out, `"type":`...)
-	out = append(out, kindEnc...)
-	if len(enc) > 2 { // non-empty object body
-		out = append(out, ',')
-		out = append(out, enc[1:]...)
-	} else {
-		out = append(out, '}')
-	}
-	return out, nil
+	// Every Content implementation in this package is a case above, so a value
+	// that reaches here is a type from another package.
+	return nil, fmt.Errorf("ai: unknown content block %T", c)
 }
 
 func marshalTextContent(v TextContent) json.RawMessage {
