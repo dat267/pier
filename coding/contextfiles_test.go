@@ -501,3 +501,71 @@ func TestLoadProjectContextFilesWithDiagnosticsReportsAnUnreadableFile(t *testin
 		t.Fatalf("diagnostics for a clean tree = %v, want none", got)
 	}
 }
+
+// pi v1.10.0 ef78485a9 (core/resource-loader.ts loadProjectContextFiles):
+// context files dedupe by the resource path key, so the same file reached
+// through a symlink is injected once and the first spelling is still the one
+// displayed.
+func TestLoadProjectContextFilesDedupesTheSameFileThroughDifferentPaths(t *testing.T) {
+	t.Run("agent dir symlink to an ancestor", func(t *testing.T) {
+		tempDir := t.TempDir()
+		sharedDir := filepath.Join(tempDir, "shared")
+		projectDir := filepath.Join(sharedDir, "project")
+		linkedAgentDir := filepath.Join(tempDir, "linked-agent")
+		if err := os.MkdirAll(projectDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFileMkdir(t, filepath.Join(sharedDir, "AGENTS.md"), "shared instructions")
+		if err := os.Symlink(sharedDir, linkedAgentDir); err != nil {
+			t.Skipf("symlink unsupported: %v", err)
+		}
+		files := LoadProjectContextFiles(projectDir, linkedAgentDir)
+		if got := contextContents(files); len(got) != 1 || got[0] != "shared instructions" {
+			t.Fatalf("contents = %#v", got)
+		}
+		if want := filepath.Join(linkedAgentDir, "AGENTS.md"); files[0].Path != want {
+			t.Fatalf("path = %s, want %s", files[0].Path, want)
+		}
+	})
+
+	t.Run("ancestor symlink to the global file", func(t *testing.T) {
+		tempDir := t.TempDir()
+		agentDir := filepath.Join(tempDir, "agent")
+		cwd := filepath.Join(tempDir, "project")
+		if err := os.MkdirAll(cwd, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFileMkdir(t, filepath.Join(agentDir, "AGENTS.md"), "global instructions")
+		if err := os.Symlink(filepath.Join(agentDir, "AGENTS.md"), filepath.Join(cwd, "AGENTS.md")); err != nil {
+			t.Skipf("symlink unsupported: %v", err)
+		}
+		files := LoadProjectContextFiles(cwd, agentDir)
+		if got := contextContents(files); len(got) != 1 || got[0] != "global instructions" {
+			t.Fatalf("contents = %#v", got)
+		}
+		if want := filepath.Join(agentDir, "AGENTS.md"); files[0].Path != want {
+			t.Fatalf("path = %s, want %s", files[0].Path, want)
+		}
+	})
+
+	t.Run("distinct files with the same content", func(t *testing.T) {
+		tempDir := t.TempDir()
+		agentDir := filepath.Join(tempDir, "agent")
+		cwd := filepath.Join(tempDir, "project")
+		if err := os.MkdirAll(cwd, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFileMkdir(t, filepath.Join(agentDir, "AGENTS.md"), "same instructions")
+		writeFileMkdir(t, filepath.Join(cwd, "AGENTS.md"), "same instructions")
+		files := LoadProjectContextFiles(cwd, agentDir)
+		want := []string{filepath.Join(agentDir, "AGENTS.md"), filepath.Join(cwd, "AGENTS.md")}
+		if len(files) != len(want) {
+			t.Fatalf("files = %#v", files)
+		}
+		for index, path := range want {
+			if files[index].Path != path {
+				t.Fatalf("files = %#v, want paths %#v", files, want)
+			}
+		}
+	})
+}

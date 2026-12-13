@@ -1302,7 +1302,7 @@ func LoadSkills(options LoadSkillsOptions, trustProject bool) LoadSkillsResult {
 		for _, skill := range result.Skills {
 			// Resolve symlinks and case so the same file loaded twice is skipped
 			// silently (upstream getResourcePathKey).
-			realPath := PathComparisonKey(CanonicalizePath(skill.FilePath))
+			realPath := ResourcePathKey(skill.FilePath)
 			if realPathSet[realPath] {
 				continue
 			}

@@ -171,7 +171,7 @@ func LoadProjectContextFilesWithDiagnostics(cwd, agentDir string) ([]ContextFile
 	diagnostics = append(diagnostics, globalDiagnostics...)
 	if globalContext != nil {
 		contextFiles = append(contextFiles, *globalContext)
-		seenPaths[globalContext.Path] = true
+		seenPaths[ResourcePathKey(globalContext.Path)] = true
 	}
 
 	var ancestorContextFiles []ContextFile
@@ -186,9 +186,12 @@ func LoadProjectContextFilesWithDiagnostics(cwd, agentDir string) ([]ContextFile
 		// shadowed path itself.
 		isShadowed := shadowedContextFile != nil && contextFile != nil &&
 			PathsEqual(filepath.Join(CanonicalizePath(currentDir), filepath.Base(contextFile.Path)), *shadowedContextFile)
-		if contextFile != nil && !isShadowed && !seenPaths[contextFile.Path] {
-			ancestorContextFiles = append([]ContextFile{*contextFile}, ancestorContextFiles...)
-			seenPaths[contextFile.Path] = true
+		if contextFile != nil && !isShadowed {
+			pathKey := ResourcePathKey(contextFile.Path)
+			if !seenPaths[pathKey] {
+				ancestorContextFiles = append([]ContextFile{*contextFile}, ancestorContextFiles...)
+				seenPaths[pathKey] = true
+			}
 		}
 
 		parentDir := filepath.Dir(currentDir)

@@ -64,7 +64,7 @@ func MergeResourcePaths(cwd string, groups ...[]string) []string {
 			resolved, key := raw, raw
 			if !IsSyntheticResourcePath(raw) {
 				resolved = ResolvePath(raw, cwd, PathInputOptions{Trim: true})
-				key = PathComparisonKey(CanonicalizePath(resolved))
+				key = ResourcePathKey(resolved)
 			}
 			if _, ok := seen[key]; ok {
 				continue

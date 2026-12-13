@@ -524,6 +524,16 @@ func PathsEqual(left, right string) bool {
 	return PathComparisonKey(left) == PathComparisonKey(right)
 }
 
+// ResourcePathKey keys a resource path for deduplication: a synthetic path
+// keeps its own spelling, a filesystem path is canonicalized (realpath) and
+// compared with platform casing (port of source-info.ts getResourcePathKey).
+func ResourcePathKey(path string) string {
+	if IsSyntheticResourcePath(path) {
+		return path
+	}
+	return PathComparisonKey(CanonicalizePath(path))
+}
+
 // IsPathWithin reports whether child is parent or inside it.
 func IsPathWithin(parent, child string) bool {
 	parentKey := PathComparisonKey(parent)

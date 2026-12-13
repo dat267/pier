@@ -31,10 +31,10 @@ func getMutationQueueKey(filePath string) (string, error) {
 	}
 	realpath, err := filepath.EvalSymlinks(resolved)
 	if err == nil {
-		return realpath, nil
+		return PathComparisonKey(realpath), nil
 	}
 	if os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR) {
-		return resolved, nil
+		return PathComparisonKey(resolved), nil
 	}
 	return "", err
 }
