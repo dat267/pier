@@ -80,6 +80,7 @@ ai/eventstream_timing_test.go
 ai/federation_test.go
 ai/fuzz_aws_eventstream_test.go
 ai/fuzz_sse_splitter_test.go
+ai/google_ai_ultra_oauth_test.go
 ai/google_generative_ai_test.go
 ai/google_interactions_errors_test.go
 ai/google_interactions_test.go

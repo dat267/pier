@@ -1,0 +1,330 @@
+package ai
+
+// Port of auth/oauth/google-ai-ultra.ts (pi v1.10.0 e456b5e5d): Google OAuth
+// for the AI Ultra plan, with DPoP (RFC 9449). Google binds the refresh token
+// to a P-256 key created on this machine, and every token request carries a
+// proof signed with it; model calls use the access token as a plain Bearer
+// token. This file has the DPoP proof and the refresh; the interactive sign-in
+// needs the callback server and follows separately.
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math/big"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+const (
+	googleAIUltraTokenURLValueFallback = "https://oauth2.googleapis.com/token"
+	googleAIUltraSignInAgain           = "Your Google AI Ultra plan sign-in is no longer valid. Run /login to sign in again."
+	googleAIUltraTokenTimeout          = 30 * time.Second
+)
+
+// googleAIUltraTokenURLValue is the token endpoint; tests point it at a local
+// server.
+var googleAIUltraTokenURLValue = googleAIUltraTokenURLValueFallback
+
+// Credential Extra keys. The DPoP key and latest nonce live next to access,
+// refresh and expires, as upstream stores them on the OAuth credential.
+const (
+	googleAIUltraDpopKeyKey   = "dpopKey"
+	googleAIUltraDpopNonceKey = "dpopNonce"
+)
+
+// googleAIUltraDpopKey is the P-256 private key in JWK form; the proof header
+// carries only the public fields.
+type googleAIUltraDpopKey struct {
+	Kty string `json:"kty"`
+	Crv string `json:"crv"`
+	X   string `json:"x"`
+	Y   string `json:"y"`
+	D   string `json:"d"`
+}
+
+type googleAIUltraPublicJwk struct {
+	Kty string `json:"kty"`
+	Crv string `json:"crv"`
+	X   string `json:"x"`
+	Y   string `json:"y"`
+}
+
+type googleAIUltraDpopHeader struct {
+	Typ string                 `json:"typ"`
+	Alg string                 `json:"alg"`
+	Jwk googleAIUltraPublicJwk `json:"jwk"`
+}
+
+// googleAIUltraProofClaims is both the DPoP payload and the test's view of it.
+type googleAIUltraProofClaims struct {
+	Jti   string `json:"jti"`
+	Nonce string `json:"nonce,omitempty"`
+	Htm   string `json:"htm"`
+	Htu   string `json:"htu"`
+	Iat   int64  `json:"iat"`
+}
+
+// googleAIUltraTokenResponse is the token endpoint's answer.
+type googleAIUltraTokenResponse struct {
+	AccessToken      string `json:"access_token"`
+	RefreshToken     string `json:"refresh_token"`
+	ExpiresIn        *int64 `json:"expires_in"`
+	Scope            string `json:"scope"`
+	IDToken          string `json:"id_token"`
+	Error            string `json:"error"`
+	ErrorDescription string `json:"error_description"`
+}
+
+// CreateGoogleAIUltraOAuth builds the plan's OAuth auth for the app's own
+// Google client (upstream createGoogleAiUltraOAuth).
+func CreateGoogleAIUltraOAuth(client GoogleAIUltraClient) *OAuthAuth {
+	return &OAuthAuth{
+		Name:           "Google AI Ultra plan",
+		IsSubscription: true,
+		LoginLabel:     "Sign in with Google (AI Ultra)",
+		SignedInLabel:  "Google AI Ultra plan connected",
+		Refresh: func(ctx context.Context, credential *OAuthCredential) (*OAuthCredential, error) {
+			return refreshGoogleAIUltra(ctx, client, credential)
+		},
+		ToAuth: func(credential *OAuthCredential) (*ModelAuth, error) {
+			bearer := "Bearer " + credential.Access
+			return &ModelAuth{Headers: ProviderHeaders{"Authorization": &bearer}}, nil
+		},
+	}
+}
+
+// createGoogleAIUltraDpopKey makes the credential's P-256 key.
+func createGoogleAIUltraDpopKey() (googleAIUltraDpopKey, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return googleAIUltraDpopKey{}, err
+	}
+	return googleAIUltraDpopKey{
+		Kty: "EC", Crv: "P-256",
+		X: base64.RawURLEncoding.EncodeToString(key.X.FillBytes(make([]byte, 32))),
+		Y: base64.RawURLEncoding.EncodeToString(key.Y.FillBytes(make([]byte, 32))),
+		D: base64.RawURLEncoding.EncodeToString(key.D.FillBytes(make([]byte, 32))),
+	}, nil
+}
+
+// googleAIUltraPublicKey decodes the private key's public half.
+func googleAIUltraPublicKey(key googleAIUltraDpopKey) (*ecdsa.PublicKey, error) {
+	x, err := base64.RawURLEncoding.DecodeString(key.X)
+	if err != nil {
+		return nil, err
+	}
+	y, err := base64.RawURLEncoding.DecodeString(key.Y)
+	if err != nil {
+		return nil, err
+	}
+	return &ecdsa.PublicKey{Curve: elliptic.P256(), X: new(big.Int).SetBytes(x), Y: new(big.Int).SetBytes(y)}, nil
+}
+
+func googleAIUltraPrivateKey(key googleAIUltraDpopKey) (*ecdsa.PrivateKey, error) {
+	public, err := googleAIUltraPublicKey(key)
+	if err != nil {
+		return nil, err
+	}
+	d, err := base64.RawURLEncoding.DecodeString(key.D)
+	if err != nil {
+		return nil, err
+	}
+	return &ecdsa.PrivateKey{PublicKey: *public, D: new(big.Int).SetBytes(d)}, nil
+}
+
+// createGoogleAIUltraDpopProof signs a DPoP proof for the token endpoint.
+// WebCrypto ECDSA signatures are raw R||S (64 bytes), the format Google
+// requires; Go's ASN.1 form is not.
+func createGoogleAIUltraDpopProof(key googleAIUltraDpopKey, claims googleAIUltraProofClaims) (string, error) {
+	if claims.Htm == "" {
+		claims.Htm = http.MethodPost
+	}
+	if claims.Htu == "" {
+		claims.Htu = googleAIUltraTokenURLValue
+	}
+	if claims.Iat == 0 {
+		claims.Iat = time.Now().Unix()
+	}
+	headerJSON, err := MarshalJSON(googleAIUltraDpopHeader{
+		Typ: "dpop+jwt", Alg: "ES256",
+		Jwk: googleAIUltraPublicJwk{Kty: key.Kty, Crv: key.Crv, X: key.X, Y: key.Y},
+	})
+	if err != nil {
+		return "", err
+	}
+	payloadJSON, err := MarshalJSON(claims)
+	if err != nil {
+		return "", err
+	}
+	input := base64.RawURLEncoding.EncodeToString(headerJSON) + "." + base64.RawURLEncoding.EncodeToString(payloadJSON)
+	privateKey, err := googleAIUltraPrivateKey(key)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256([]byte(input))
+	r, s, err := ecdsa.Sign(rand.Reader, privateKey, digest[:])
+	if err != nil {
+		return "", err
+	}
+	signature := make([]byte, 64)
+	r.FillBytes(signature[:32])
+	s.FillBytes(signature[32:])
+	return input + "." + base64.RawURLEncoding.EncodeToString(signature), nil
+}
+
+// googleAIUltraExtraString reads a string member from a credential's Extra.
+func googleAIUltraExtraString(credential *OAuthCredential, key string) string {
+	raw, ok := credential.Extra[key]
+	if !ok {
+		return ""
+	}
+	var value string
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return ""
+	}
+	return value
+}
+
+// googleAIUltraReadDpopKey reads the stored key; auth.json comes from disk, so
+// its shape is checked here.
+func googleAIUltraReadDpopKey(credential *OAuthCredential) (googleAIUltraDpopKey, error) {
+	raw, ok := credential.Extra[googleAIUltraDpopKeyKey]
+	if !ok {
+		return googleAIUltraDpopKey{}, fmt.Errorf("%s", googleAIUltraSignInAgain)
+	}
+	var key googleAIUltraDpopKey
+	if err := json.Unmarshal(raw, &key); err != nil {
+		return googleAIUltraDpopKey{}, fmt.Errorf("%s", googleAIUltraSignInAgain)
+	}
+	if key.Kty == "" || key.Crv == "" || key.X == "" || key.Y == "" || key.D == "" {
+		return googleAIUltraDpopKey{}, fmt.Errorf("%s", googleAIUltraSignInAgain)
+	}
+	return key, nil
+}
+
+// postGoogleAIUltraToken posts one token request with its DPoP proof.
+func postGoogleAIUltraToken(ctx context.Context, client GoogleAIUltraClient, params url.Values, proof string) (int, googleAIUltraTokenResponse, string, int64) {
+	ctx, cancel := context.WithTimeout(ctx, googleAIUltraTokenTimeout)
+	defer cancel()
+	params.Set("client_id", client.ClientID)
+	params.Set("client_secret", client.ClientSecret)
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, googleAIUltraTokenURLValue, strings.NewReader(params.Encode()))
+	if err != nil {
+		return 0, googleAIUltraTokenResponse{Error: err.Error()}, "", 0
+	}
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("DPoP", proof)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return 0, googleAIUltraTokenResponse{Error: err.Error()}, "", 0
+	}
+	defer func() { _ = response.Body.Close() }()
+	body, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	var parsed googleAIUltraTokenResponse
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		parsed = googleAIUltraTokenResponse{Error: "HTTP " + fmt.Sprint(response.StatusCode), ErrorDescription: string(body)}
+	}
+	nonce := response.Header.Get("DPoP-Nonce")
+	var serverTime int64
+	if parsedDate, err := http.ParseTime(response.Header.Get("Date")); err == nil {
+		serverTime = parsedDate.Unix()
+	}
+	return response.StatusCode, parsed, nonce, serverTime
+}
+
+// refreshGoogleAIUltra exchanges the refresh token, retrying once for a stale
+// nonce and once for a local clock ahead of Google's.
+func refreshGoogleAIUltra(ctx context.Context, client GoogleAIUltraClient, credential *OAuthCredential) (*OAuthCredential, error) {
+	key, err := googleAIUltraReadDpopKey(credential)
+	if err != nil {
+		return nil, err
+	}
+	proof := googleAIUltraProofClaims{Nonce: googleAIUltraExtraString(credential, googleAIUltraDpopNonceKey)}
+	postRefresh := func() (int, googleAIUltraTokenResponse, string, int64) {
+		// A fresh jti per request: a reused one fails.
+		claims := proof
+		claims.Jti = googleAIUltraRandomToken(24)
+		encoded, err := createGoogleAIUltraDpopProof(key, claims)
+		if err != nil {
+			return 0, googleAIUltraTokenResponse{Error: err.Error()}, "", 0
+		}
+		return postGoogleAIUltraToken(ctx, client, url.Values{
+			"grant_type": {"refresh_token"}, "refresh_token": {credential.Refresh},
+		}, encoded)
+	}
+	status, body, nonce, serverTime := postRefresh()
+	// Two rejections are fixed by retrying once each, in either order. A stale
+	// nonce (and none at all after sign-in) gets use_dpop_nonce with a fresh
+	// nonce. A clock more than 10 s ahead of Google's gets invalid_dpop_proof;
+	// the retry takes the proof time from the response's Date header.
+	for retry := 0; retry < 2; retry++ {
+		if body.Error == "use_dpop_nonce" && nonce != "" && proof.Nonce != nonce {
+			proof.Nonce = nonce
+		} else if body.Error == "invalid_dpop_proof" && proof.Iat == 0 && serverTime != 0 {
+			proof.Iat = serverTime
+		} else {
+			break
+		}
+		status, body, nonce, serverTime = postRefresh()
+	}
+	if status != 200 || body.AccessToken == "" {
+		// Google's docs name these two as final: the grant expired (7 days) or
+		// was revoked, or the client is no longer allowed for this token.
+		if body.Error == "invalid_grant" || body.Error == "unauthorized_client" {
+			return nil, fmt.Errorf("%s", googleAIUltraSignInAgain)
+		}
+		return nil, fmt.Errorf("%s", describeGoogleAIUltraTokenError("Google token refresh failed", status, body))
+	}
+	next := *credential
+	next.Access = body.AccessToken
+	next.Expires = googleAIUltraAccessExpiry(body)
+	next.Extra = map[string]json.RawMessage{}
+	for name, value := range credential.Extra {
+		next.Extra[name] = value
+	}
+	// Keep Google's newest nonce, else the one this request just used.
+	dpopNonce := nonce
+	if dpopNonce == "" {
+		dpopNonce = proof.Nonce
+	}
+	if dpopNonce != "" {
+		encoded, err := MarshalJSON(dpopNonce)
+		if err != nil {
+			return nil, err
+		}
+		next.Extra[googleAIUltraDpopNonceKey] = encoded
+	}
+	return &next, nil
+}
+
+func describeGoogleAIUltraTokenError(prefix string, status int, body googleAIUltraTokenResponse) string {
+	return strings.TrimSpace(fmt.Sprintf("%s: %d %s %s", prefix, status, body.Error, body.ErrorDescription))
+}
+
+// googleAIUltraAccessExpiry is when the access token really expires; pi
+// refreshes 5 minutes before that.
+func googleAIUltraAccessExpiry(body googleAIUltraTokenResponse) int64 {
+	expiresIn := int64(3599)
+	if body.ExpiresIn != nil {
+		expiresIn = *body.ExpiresIn
+	}
+	return time.Now().UnixMilli() + expiresIn*1000
+}
+
+func googleAIUltraRandomToken(byteLength int) string {
+	buffer := make([]byte, byteLength)
+	if _, err := rand.Read(buffer); err != nil {
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString(buffer)
+}
