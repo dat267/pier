@@ -31,6 +31,29 @@ func TestAssistantRetryAllowsPartialCallbacks(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 23b38e60d packages/ai/src/utils/retry.ts
+// retryAssistantCall compares the attempt against the stored retry count as a
+// JavaScript Number, so a fractional 2.7 allows three retries where the
+// truncated 2 allows two. agent-session.ts:1272 makes the same comparison for
+// the turn retry, and pier's willRetryAfterAgentEnd already honors the
+// fraction; the summarization loop must too.
+func TestAssistantRetryKeepsFractionalRetryBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		message := "server overloaded"
+		_, err := RetryAssistantCall(context.Background(), func() (*AssistantMessage, error) {
+			calls++
+			return &AssistantMessage{StopReason: StopError, ErrorMessage: &message}, nil
+		}, &RetryPolicy{Enabled: true, MaxRetries: 2, MaxRetriesRaw: 2.7, BaseDelayMS: 1}, nil)
+		if err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		if calls != 4 {
+			t.Fatalf("production calls = %d, want 4 (initial + 3 retries)", calls)
+		}
+	})
+}
+
 // Reference: retry.ts awaits callback promises. A rejected callback aborts the
 // operation rather than being swallowed and allowing another model request.
 func TestAssistantRetryPropagatesCallbackErrors(t *testing.T) {

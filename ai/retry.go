@@ -326,7 +326,16 @@ func RetryAssistantCall(
 	callbacks *RetryCallbacks,
 ) (*AssistantMessage, error) {
 	maxAttempts := 0
+	// maxRetries is the budget the reference compares against, kept as the
+	// stored JavaScript Number: a fractional `2.7` allows three retries where
+	// the truncated `2` allows two (utils/retry.ts retryAssistantCall, and
+	// agent-session.ts:1272 for the turn retry).
+	maxRetries := 0.0
 	if policy != nil && policy.Enabled {
+		maxRetries = policy.MaxRetriesRaw
+		if maxRetries == 0 {
+			maxRetries = float64(policy.MaxRetries)
+		}
 		maxAttempts = policy.MaxRetries
 	}
 	finish := func(success bool, attempt int, finalError string) error {
@@ -370,7 +379,7 @@ func RetryAssistantCall(
 			finalMessage = *response.ErrorMessage
 		}
 		// Non-retryable, or budget exhausted.
-		if attempt >= maxAttempts || !IsRetryableAssistantError(response) {
+		if float64(attempt) >= maxRetries || !IsRetryableAssistantError(response) {
 			if lastRetry > 0 {
 				if err := finish(false, lastRetry, finalMessage); err != nil {
 					return nil, err
