@@ -104,6 +104,10 @@ func (c *McpServerConfig) IsHTTP() bool { return c.URL != "" }
 // mcpServerNamePattern is upstream SERVER_NAME.
 var mcpServerNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
+// mcpStatelessProtocolVersion is the MCP revision the reference can select with
+// `"protocol"` (packages/mcp/src/protocol/types.ts STATELESS_PROTOCOL_VERSION).
+const mcpStatelessProtocolVersion = "2026-07-28"
+
 // mcpLoopbackHosts are the hosts on which http is acceptable. Go's
 // url.Hostname strips the brackets from an IPv6 literal and preserves host
 // case, unlike the WHATWG hostname upstream compares, so the lookup lowercases
@@ -339,6 +343,12 @@ func validateMcpServerConfig(name string, raw any, toolExposureOrder []string) (
 	}
 	if enabled, ok := value["enabled"]; ok && !isBool(enabled) {
 		return nil, fmt.Errorf("server \"%s\": enabled must be a boolean", name)
+	}
+	// The stateless revision is accepted because the reference accepts it, but
+	// this port always speaks the stateful protocol (the stateless revision and
+	// its tool-change polling are unported), so the value only passes validation.
+	if protocol, ok := value["protocol"]; ok && protocol != "auto" && protocol != mcpStatelessProtocolVersion {
+		return nil, fmt.Errorf("server \"%s\": protocol must be \"auto\" or \"%s\"", name, mcpStatelessProtocolVersion)
 	}
 	if _, ok := value["description"]; ok && !isString(value["description"]) {
 		return nil, fmt.Errorf("server \"%s\": description must be a string", name)

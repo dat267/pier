@@ -724,3 +724,23 @@ func TestLoadMcpConfigRejectsTrailingJSON(t *testing.T) {
 		t.Fatalf("servers = %v, want malformed file to be rejected", loaded.Servers)
 	}
 }
+
+// pi-mcp/src/config.ts validateBaseFields accepts `protocol` only as "auto" or
+// the stateless revision, and checks it right after `enabled`
+// (pi v1.10.0 23b38e60d).
+func TestValidateMcpServerConfigChecksProtocol(t *testing.T) {
+	accepted := []string{"auto", "2026-07-28"}
+	for _, protocol := range accepted {
+		raw := map[string]any{"url": "https://example.com/mcp", "protocol": protocol}
+		if _, err := ValidateMcpServerConfig("s", raw); err != nil {
+			t.Fatalf("protocol %q: %v", protocol, err)
+		}
+	}
+	for _, protocol := range []any{"stateless", true, float64(1)} {
+		raw := map[string]any{"url": "https://example.com/mcp", "protocol": protocol}
+		_, err := ValidateMcpServerConfig("s", raw)
+		if err == nil || err.Error() != `server "s": protocol must be "auto" or "2026-07-28"` {
+			t.Fatalf("protocol %v: err = %v", protocol, err)
+		}
+	}
+}
