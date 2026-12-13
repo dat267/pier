@@ -718,13 +718,16 @@ func TestCodexSendsMidConvoEffortAsConfigurationUpdates(t *testing.T) {
 			ProviderThinkingLevel: new(string("/high"))},
 		&UserMessage{Content: StringOrBlocks{Text: "again"}, Timestamp: 3},
 	}}
-	body, err := BuildCodexRequestBody(model, context, &OpenAICodexResponsesOptions{ReasoningEffort: ThinkHigh}, "", nil)
+	// The earlier reply's level pins the request effort and the requested level
+	// travels in an item (v1.10.0, #12361: on the Codex backend a fixed medium
+	// plus a high update reasons less than request-level high).
+	body, err := BuildCodexRequestBody(model, context, &OpenAICodexResponsesOptions{ReasoningEffort: ThinkLow}, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	reasoning, _ := body["reasoning"].(map[string]any)
-	if reasoning["effort"] != configurationUpdateRequestEffort {
-		t.Fatalf("reasoning = %#v, want the fixed request effort", reasoning)
+	if reasoning["effort"] != "/high" {
+		t.Fatalf("reasoning = %#v, want the pinned earlier level", reasoning)
 	}
 	rawInput, _ := body["input"].(json.RawMessage)
 	if !strings.Contains(string(rawInput), `"configuration_update"`) {
@@ -843,4 +846,87 @@ func TestCodexUsageLimitCodeFoldsASCIIOnly(t *testing.T) {
 			t.Errorf("%q lost the friendly message", code)
 		}
 	}
+}
+
+// Reference: pi v1.10.0 (23b38e60d) api/openai-codex-responses.ts builds the
+// transcript with `effortBaseline: "initial"`: the first effort that would
+// become a configuration_update item is pinned as the request's
+// reasoning.effort instead, consecutive equal efforts collapse, and
+// buildRequestBody sends `requestEffortBaseline ?? resolveReasoningEffort(...)`.
+// The comment there records why: on the Codex backend, medium plus a high update
+// can reason less than request-level high (#12361). The port had no baseline
+// mode, so it emitted an item for the earliest reply and pinned the top-level
+// effort to "medium".
+func TestCodexPinsTheRequestEffortToTheInitialBaseline(t *testing.T) {
+	model := codexModel("")
+	model.Compat = &ModelCompat{OpenAIResponses: &OpenAIResponsesCompat{SupportsMidConvoEffort: new(true)}}
+	high, low := "high", "low"
+	reply := func(level *string, text string, timestamp int64) *AssistantMessage {
+		return &AssistantMessage{
+			Content: ContentList{TextContent{Text: text}}, API: APIOpenAICodexResponses,
+			Provider: "openai-codex", Model: "gpt-5.5", ProviderThinkingLevel: level,
+			StopReason: StopStop, Timestamp: timestamp,
+		}
+	}
+	inputItems := func(body map[string]any) []map[string]any {
+		raw, _ := body["input"].(json.RawMessage)
+		var items []map[string]any
+		if err := json.Unmarshal(raw, &items); err != nil {
+			t.Fatalf("input = %#v err = %v", body["input"], err)
+		}
+		return items
+	}
+	efforts := func(items []map[string]any) []string {
+		var out []string
+		for _, item := range items {
+			if item["type"] != "configuration_update" {
+				continue
+			}
+			reasoning, _ := item["reasoning"].(map[string]any)
+			out = append(out, reasoning["effort"].(string))
+		}
+		return out
+	}
+
+	// One earlier reply at "high", then a "low" request: the earlier level pins
+	// the request effort instead of becoming an item, so only the request's own
+	// level is left as an item.
+	context := TranscriptContext{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+		reply(&high, "first", 2),
+		&UserMessage{Content: StringOrBlocks{Text: "more"}, Timestamp: 3},
+	}}
+	body, err := BuildCodexRequestBody(model, context, &OpenAICodexResponsesOptions{ReasoningEffort: ThinkLow}, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reasoning, _ := body["reasoning"].(map[string]any)
+	if reasoning["effort"] != "high" {
+		t.Fatalf("reasoning = %#v, want the initial baseline high", reasoning)
+	}
+	if got := efforts(inputItems(body)); len(got) != 1 || got[0] != "low" {
+		t.Fatalf("configuration updates = %v, want [low]", got)
+	}
+
+	// Consecutive equal levels collapse, so a transcript that never changed
+	// level sends no item at all.
+	context = TranscriptContext{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+		reply(&high, "first", 2),
+		&UserMessage{Content: StringOrBlocks{Text: "more"}, Timestamp: 3},
+		reply(&high, "second", 4),
+		&UserMessage{Content: StringOrBlocks{Text: "again"}, Timestamp: 5},
+	}}
+	body, err = BuildCodexRequestBody(model, context, &OpenAICodexResponsesOptions{ReasoningEffort: ThinkHigh}, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reasoning, _ = body["reasoning"].(map[string]any)
+	if reasoning["effort"] != "high" {
+		t.Fatalf("reasoning = %#v, want high", reasoning)
+	}
+	if got := efforts(inputItems(body)); len(got) != 0 {
+		t.Fatalf("configuration updates = %v, want none", got)
+	}
+	_ = low
 }

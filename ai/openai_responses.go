@@ -342,6 +342,11 @@ type ConvertResponsesMessagesOptions struct {
 	// (providerThinkingLevel), and one at the end with this effort. Earlier
 	// input therefore never changes, keeping the prompt cache.
 	ConfigurationUpdateEffort string
+	// EffortBaselineInitial picks the Codex baseline mode: the first effort that
+	// would become a configuration_update item is reported as the request's
+	// reasoning.effort instead, and consecutive equal efforts collapse. The
+	// caller reads the baseline from convertResponsesMessages' second result.
+	EffortBaselineInitial bool
 }
 
 // GetResponsesToolSupport says how a Responses transport expresses tool changes
@@ -441,6 +446,14 @@ func normalizeResponsesIDPart(part string) string {
 // (port of convertResponsesMessages). Set ToolCallProviders to override the
 // dialects that accept the `call_id|item_id` tool-call id form.
 func ConvertResponsesMessages(model *Model, context TranscriptContext, options *ConvertResponsesMessagesOptions) (json.RawMessage, error) {
+	input, _, err := convertResponsesMessages(model, context, options)
+	return input, err
+}
+
+// convertResponsesMessages also reports the effort pinned as the request's
+// reasoning.effort in the EffortBaselineInitial mode, nil when no level was
+// pinned (upstream prepareResponsesPrompt's requestEffortBaseline).
+func convertResponsesMessages(model *Model, context TranscriptContext, options *ConvertResponsesMessagesOptions) (json.RawMessage, *string, error) {
 	if options == nil {
 		options = &ConvertResponsesMessagesOptions{}
 	}
@@ -549,7 +562,24 @@ func ConvertResponsesMessages(model *Model, context TranscriptContext, options *
 		return nil
 	}
 
+	// requestEffortBaseline is the level pinned as the request's
+	// reasoning.effort in the EffortBaselineInitial mode; havePreviousEffort
+	// distinguishes an empty level from "no earlier item".
+	var requestEffortBaseline *string
+	previousEffort := ""
+	havePreviousEffort := false
 	pushConfigurationUpdate := func(effort string) {
+		if options.EffortBaselineInitial {
+			if havePreviousEffort && previousEffort == effort {
+				return
+			}
+			previousEffort, havePreviousEffort = effort, true
+			if requestEffortBaseline == nil {
+				pinned := effort
+				requestEffortBaseline = &pinned
+				return
+			}
+		}
 		messages = append(messages, orderKeys(map[string]any{
 			"type":      "configuration_update",
 			"reasoning": map[string]any{"effort": effort},
@@ -571,7 +601,7 @@ func ConvertResponsesMessages(model *Model, context TranscriptContext, options *
 			systemIndex++
 			if anchorsToolChanges {
 				if err := appendSystemToolAdditions(m, "system:"+strconv.Itoa(msgIndex)); err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 			}
 			{
@@ -648,7 +678,7 @@ func ConvertResponsesMessages(model *Model, context TranscriptContext, options *
 		case *AssistantMessage:
 			items, err := convertResponsesAssistantMessage(model, m, msgIndex, options)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if len(items) == 0 {
 				continue
@@ -692,24 +722,24 @@ func ConvertResponsesMessages(model *Model, context TranscriptContext, options *
 			var err error
 			encoded, err = value.appendJSON(encoded)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		case json.RawMessage:
 			canonical, err := canonicalJavaScriptJSON(value)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			encoded = append(encoded, canonical...)
 		default:
 			itemJSON, err := MarshalJSON(value)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			encoded = append(encoded, itemJSON...)
 		}
 	}
 	encoded = append(encoded, ']')
-	return encoded, nil
+	return encoded, requestEffortBaseline, nil
 }
 
 // aiSystemMessageAlias lets the tool-addition helper read ToolsAdded without

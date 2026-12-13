@@ -362,13 +362,18 @@ func BuildCodexRequestBody(model *Model, context TranscriptContext, options *Ope
 		grammarToolInputProperties = CreateGrammarToolInputProperties(
 			GetDeclaredTools(context.Messages), compat.SupportsOpenAIGrammarTools)
 	}
-	messages, err := ConvertResponsesMessages(model, context, &ConvertResponsesMessagesOptions{
+	messages, requestEffortBaseline, err := convertResponsesMessages(model, context, &ConvertResponsesMessagesOptions{
 		GrammarToolInputProperties:     grammarToolInputProperties,
 		SupportsMidConvoSystemMessages: compat.SupportsMidConvoSystemMessages,
 		SupportsAdditionalTools:        supportsAdditionalTools,
 		SupportsToolSearch:             supportsToolSearch,
 		ToolCallProviders:              codexToolCallProviders,
 		ConfigurationUpdateEffort:      codexConfigurationUpdateEffort(model, options, compat),
+		// The Codex backend reasons less when the request carries the requested
+		// level plus a configuration_update on top of it than when the request
+		// carries the earlier level outright (#12361), so the first effort is
+		// pinned as the request's reasoning.effort.
+		EffortBaselineInitial: true,
 		ToolOptions: &ConvertResponsesToolsOptions{
 			StrictNull:                 true,
 			SupportsStrictMode:         supportsStrictMode,
@@ -421,7 +426,13 @@ func BuildCodexRequestBody(model *Model, context TranscriptContext, options *Ope
 	if options.ReasoningEffort != "" {
 		// A level that travels in configuration_update items keeps the request
 		// effort fixed, so the earlier input never changes and the prompt cache
-		// survives a thinking-level switch (v1.6.0, fcc33744b).
+		// survives a thinking-level switch (v1.6.0, fcc33744b). The pinned
+		// initial level wins over the requested one (#12361).
+		if requestEffortBaseline != nil {
+			summary := cmp.Or(options.ReasoningSummary, "auto")
+			body["reasoning"] = map[string]any{"effort": *requestEffortBaseline, "summary": summary}
+			return body, nil
+		}
 		if codexConfigurationUpdateEffort(model, options, compat) != "" {
 			summary := cmp.Or(options.ReasoningSummary, "auto")
 			body["reasoning"] = map[string]any{"effort": configurationUpdateRequestEffort, "summary": summary}
