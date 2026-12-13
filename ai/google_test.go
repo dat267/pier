@@ -586,3 +586,38 @@ func TestGoogleNonObjectImageConfigSerializesAsNoConfig(t *testing.T) {
 		t.Fatalf("err = %v, want the personGeneration rejection", err)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) @google/genai generateContentConfigToMldev
+// copies `continuationToken` and `store` onto the request body and
+// generateContentConfigToVertex copies `continuationToken` and maps
+// `generationOutputConfig` to the body's `outputConfig` (the Vertex serializer
+// rejects `store` instead). The port's serializer enumerated the members it knew
+// and dropped these three, so an onPayload replacement that set one of them sent
+// a request without it and reported no error.
+func TestGoogleRequestForwardsContinuationStoreAndGenerationOutput(t *testing.T) {
+	developer := json.RawMessage(`{"model":"gemini-3-pro","contents":[{"role":"user","parts":[{"text":"hi"}]}],"config":{"temperature":0.5,"continuationToken":"tok-1","store":true}}`)
+	_, body, err := googleSDKRequest(developer, APIGoogleGenerativeAI)
+	if err != nil {
+		t.Fatalf("developer replacement failed: %v", err)
+	}
+	want := `{"contents":[{"parts":[{"text":"hi"}],"role":"user"}],"continuationToken":"tok-1","store":true,"generationConfig":{"temperature":0.5}}`
+	if string(body) != want {
+		t.Fatalf("developer body = %s\nwant %s", body, want)
+	}
+	// A null member is skipped at the SDK call site, on both APIs.
+	nulls := json.RawMessage(`{"model":"gemini-3-pro","contents":[],"config":{"continuationToken":null,"store":null}}`)
+	if _, body, err := googleSDKRequest(nulls, APIGoogleGenerativeAI); err != nil ||
+		strings.Contains(string(body), "continuationToken") || strings.Contains(string(body), "store") {
+		t.Fatalf("null members: body = %s err = %v", body, err)
+	}
+
+	vertex := json.RawMessage(`{"model":"gemini-3-pro","contents":[{"role":"user","parts":[{"text":"hi"}]}],"config":{"temperature":0.5,"continuationToken":"tok-1","generationOutputConfig":{"foo":"bar"}}}`)
+	_, body, err = googleSDKRequest(vertex, APIGoogleVertex)
+	if err != nil {
+		t.Fatalf("vertex replacement failed: %v", err)
+	}
+	want = `{"contents":[{"parts":[{"text":"hi"}],"role":"user"}],"continuationToken":"tok-1","outputConfig":{"foo":"bar"},"generationConfig":{"temperature":0.5}}`
+	if string(body) != want {
+		t.Fatalf("vertex body = %s\nwant %s", body, want)
+	}
+}

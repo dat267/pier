@@ -247,6 +247,20 @@ func googleSDKRequest(raw json.RawMessage, api Api) (string, []byte, error) {
 			body.set(googleModelArmorReplacement, value)
 		}
 	}
+	// The SDK copies continuationToken on both APIs, store on the Developer API,
+	// and generationOutputConfig (as outputConfig) on Vertex; each lands on the
+	// top-level body before generationConfig
+	// (generateContentConfigToMldev / generateContentConfigToVertex).
+	if value, ok := payload.Config["continuationToken"]; ok && strings.TrimSpace(string(value)) != "null" {
+		body.set("continuationToken", value)
+	}
+	if api == APIGoogleGenerativeAI {
+		if value, ok := payload.Config["store"]; ok && strings.TrimSpace(string(value)) != "null" {
+			body.set("store", value)
+		}
+	} else if value, ok := payload.Config[googleGenerationOutputReplacement]; ok && strings.TrimSpace(string(value)) != "null" {
+		body.set("outputConfig", value)
+	}
 	if payload.Config != nil {
 		var generation orderedJSONFields
 		if api == APIGoogleVertex {
