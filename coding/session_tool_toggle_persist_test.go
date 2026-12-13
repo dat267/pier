@@ -1,7 +1,6 @@
 package coding
 
 import (
-	"context"
 	"testing"
 
 	"github.com/dat267/pier/agent"
@@ -58,5 +57,4 @@ func TestToolToggleWithoutATurnSurvivesResume(t *testing.T) {
 	if !found {
 		t.Fatalf("active tools = %v, want bash back after re-enabling", again.GetActiveToolNames())
 	}
-	_ = context.Background
 }
