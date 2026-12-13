@@ -1,8 +1,14 @@
 package ai
 
 import (
+	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 )
 
 // Port of packages/ai/test/google-interactions-replay.test.ts and the
@@ -142,5 +148,264 @@ func TestGoogleInteractionsRequestOmitsEmptyGenerationConfig(t *testing.T) {
 	}
 	if _, present := body["generation_config"]; present {
 		t.Errorf("generation_config present without thinking, max tokens or tools: %s", encoded)
+	}
+}
+
+func googleInteractionsSSEServer(t *testing.T, frames []string) (*httptest.Server, *[]byte) {
+	t.Helper()
+	var body []byte
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ = io.ReadAll(r.Body)
+		w.Header().Set("content-type", "text/event-stream")
+		for _, frame := range frames {
+			_, _ = io.WriteString(w, frame)
+		}
+	}))
+	return server, &body
+}
+
+func googleInteractionsFrame(event string, payload string) string {
+	return "event: " + event + "\ndata: " + payload + "\n\n"
+}
+
+func googleInteractionsTestHeaders() ProviderHeaders {
+	bearer := "Bearer token"
+	return ProviderHeaders{"Authorization": &bearer}
+}
+
+// pi v1.10.0 e456b5e5d (api/google-interactions.ts stream/StepConverter): step
+// events become one assistant message, and the interaction status maps to a
+// stop reason.
+func TestStreamGoogleInteractionsTurnsStepsIntoMessage(t *testing.T) {
+	frames := []string{
+		googleInteractionsFrame("step.start", `{"event_type":"step.start","index":0,"step":{"type":"thought"}}`),
+		googleInteractionsFrame("step.delta", `{"event_type":"step.delta","index":0,"delta":{"type":"thought_summary","content":{"type":"text","text":"Need the file."}}}`),
+		googleInteractionsFrame("step.delta", `{"event_type":"step.delta","index":0,"delta":{"type":"thought_signature","signature":"c2ln"}}`),
+		googleInteractionsFrame("step.stop", `{"event_type":"step.stop","index":0}`),
+		googleInteractionsFrame("step.start", `{"event_type":"step.start","index":1,"step":{"type":"model_output"}}`),
+		googleInteractionsFrame("step.delta", `{"event_type":"step.delta","index":1,"delta":{"type":"text","text":"Reading it."}}`),
+		googleInteractionsFrame("step.stop", `{"event_type":"step.stop","index":1}`),
+		googleInteractionsFrame("step.start", `{"event_type":"step.start","index":2,"step":{"type":"function_call","id":"call_1","name":"read_file","arguments":{}}}`),
+		googleInteractionsFrame("step.delta", `{"event_type":"step.delta","index":2,"delta":{"type":"arguments_delta","arguments":"{\"path\":"}}`),
+		googleInteractionsFrame("step.delta", `{"event_type":"step.delta","index":2,"delta":{"type":"arguments_delta","arguments":"\"a.py\"}"}}`),
+		googleInteractionsFrame("step.stop", `{"event_type":"step.stop","index":2}`),
+		googleInteractionsFrame("interaction.completed", `{"event_type":"interaction.completed","interaction":{"status":"requires_action","usage":{"total_tokens":184,"total_input_tokens":114,"total_cached_tokens":10,"total_output_tokens":26,"total_thought_tokens":44}}}`),
+		"event: done\ndata: [DONE]\n\n",
+	}
+	server, _ := googleInteractionsSSEServer(t, frames)
+	defer server.Close()
+	model := googleInteractionsTestModel()
+	model.BaseURL = server.URL
+
+	message, err := StreamGoogleInteractions(model, googleInteractionsReplayContext(AssistantMessage{API: APIGoogleInteractions}), &GoogleInteractionsOptions{
+		StreamOptions: StreamOptions{Headers: googleInteractionsTestHeaders()},
+	}).Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message.ErrorMessage != nil {
+		t.Fatalf("stream failed: %s", *message.ErrorMessage)
+	}
+
+	want := ContentList{
+		ThinkingContent{Thinking: "Need the file.", ThinkingSignature: new("c2ln")},
+		TextContent{Text: "Reading it."},
+		ToolCall{ID: "call_1", Name: "read_file", Arguments: json.RawMessage(`{"path":"a.py"}`)},
+	}
+	encoded, _ := MarshalJSON(want)
+	got, _ := MarshalJSON(message.Content)
+	if string(got) != string(encoded) {
+		t.Fatalf("content = %s, want %s", got, encoded)
+	}
+	if message.StopReason != StopToolUse {
+		t.Errorf("stop reason = %q, want toolUse", message.StopReason)
+	}
+	if message.Usage.Input != 104 || message.Usage.CacheRead != 10 || message.Usage.Output != 70 ||
+		message.Usage.Reasoning == nil || *message.Usage.Reasoning != 44 || message.Usage.TotalTokens != 184 {
+		t.Errorf("usage = %+v", message.Usage)
+	}
+}
+
+// pi v1.10.0 e456b5e5d: a stream that closes before interaction.completed is
+// an interrupted turn, not a short answer.
+func TestStreamGoogleInteractionsFailsBeforeCompleted(t *testing.T) {
+	server, _ := googleInteractionsSSEServer(t, []string{
+		googleInteractionsFrame("step.start", `{"event_type":"step.start","index":0,"step":{"type":"model_output"}}`),
+		googleInteractionsFrame("step.delta", `{"event_type":"step.delta","index":0,"delta":{"type":"text","text":"Partial"}}`),
+	})
+	defer server.Close()
+	model := googleInteractionsTestModel()
+	model.BaseURL = server.URL
+	maxRetries := 0
+
+	message, err := StreamGoogleInteractions(model, NormalizeContext(Context{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "Hi"}, Timestamp: 0},
+	}}), &GoogleInteractionsOptions{
+		StreamOptions: StreamOptions{Headers: googleInteractionsTestHeaders(), MaxRetries: &maxRetries},
+	}).Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message.StopReason != StopError || message.ErrorMessage == nil || !strings.Contains(*message.ErrorMessage, "Google stream ended before interaction.completed") {
+		t.Fatalf("message = %+v", message)
+	}
+}
+
+// pi v1.10.0 e456b5e5d: streamSimple clamps the requested level to the model's
+// support (Gemini 4 has no minimal) and sends only thinking level and the
+// max-output ceiling in generation_config, never sampling settings.
+func TestStreamGoogleInteractionsSimpleSendsThinkingLevel(t *testing.T) {
+	var body []byte
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ = io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+	model := googleInteractionsTestModel()
+	model.BaseURL = server.URL
+	model.Reasoning = true
+	model.ThinkingLevelMap = ThinkingLevelMap{ThinkMinimal: nil}
+	maxRetries := 0
+	temperature := 0.5
+
+	full := &Tool{Name: "read_file", Description: "Read a file",
+		Parameters: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}}}`)}
+	message, err := StreamGoogleInteractionsSimple(model, NormalizeContext(Context{
+		SystemPrompt: new("Be brief."),
+		Tools:        []Tool{*full},
+		Messages:     []Message{&UserMessage{Content: StringOrBlocks{Text: "Hi"}, Timestamp: 0}},
+	}), &SimpleStreamOptions{
+		StreamOptions: StreamOptions{Headers: googleInteractionsTestHeaders(), MaxRetries: &maxRetries, Temperature: &temperature},
+		Reasoning:     ThinkMinimal,
+	}).Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message.ErrorMessage == nil {
+		t.Fatalf("stream did not surface the 500: %+v", message)
+	}
+
+	var sent struct {
+		Model             string `json:"model"`
+		Store             bool   `json:"store"`
+		Stream            bool   `json:"stream"`
+		SystemInstruction string `json:"system_instruction"`
+		Tools             []struct {
+			Type        string `json:"type"`
+			Name        string `json:"name"`
+			Description string `json:"description"`
+		} `json:"tools"`
+		GenerationConfig map[string]json.RawMessage `json:"generation_config"`
+	}
+	if err := json.Unmarshal(body, &sent); err != nil {
+		t.Fatalf("request body: %v\n%s", err, body)
+	}
+	if sent.Model != "gemini-4-hydrogen" || sent.Store || !sent.Stream || sent.SystemInstruction != "Be brief." {
+		t.Errorf("request shape = %+v", sent)
+	}
+	if len(sent.Tools) != 1 || sent.Tools[0].Type != "function" || sent.Tools[0].Name != "read_file" {
+		t.Errorf("tools = %+v", sent.Tools)
+	}
+	if got := string(sent.GenerationConfig["thinking_level"]); got != `"low"` {
+		t.Errorf("thinking_level = %s, want low", got)
+	}
+	if got := string(sent.GenerationConfig["thinking_summaries"]); got != `"auto"` {
+		t.Errorf("thinking_summaries = %s, want auto", got)
+	}
+	if _, present := sent.GenerationConfig["temperature"]; present {
+		t.Errorf("generation_config carries a sampling setting: %s", body)
+	}
+}
+
+// pi v1.10.0 e456b5e5d: timeoutMs covers only the wait for the response
+// headers.
+func TestStreamGoogleInteractionsHeaderTimeout(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(200 * time.Millisecond)
+	}))
+	defer server.Close()
+	model := googleInteractionsTestModel()
+	model.BaseURL = server.URL
+	timeout, maxRetries := 20, 0
+
+	message, err := StreamGoogleInteractions(model, NormalizeContext(Context{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "Hi"}, Timestamp: 0},
+	}}), &GoogleInteractionsOptions{
+		StreamOptions: StreamOptions{Headers: googleInteractionsTestHeaders(), TimeoutMs: &timeout, MaxRetries: &maxRetries},
+	}).Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message.StopReason != StopError || message.ErrorMessage == nil || !strings.Contains(*message.ErrorMessage, "Google response headers timed out after 20ms") {
+		t.Fatalf("message = %+v", message)
+	}
+}
+
+// pi v1.10.0 e456b5e5d (api/google-interactions-errors.ts stream cases): the
+// monthly allowance and a model outside the plan are not retried at request or
+// agent level; a per-minute 429 is retried and the answer streams.
+func TestStreamGoogleInteractionsRetryPolicy(t *testing.T) {
+	success := []string{
+		googleInteractionsFrame("step.start", `{"event_type":"step.start","index":0,"step":{"type":"model_output"}}`),
+		googleInteractionsFrame("step.delta", `{"event_type":"step.delta","index":0,"delta":{"type":"text","text":"hello"}}`),
+		googleInteractionsFrame("step.stop", `{"event_type":"step.stop","index":0}`),
+		googleInteractionsFrame("interaction.completed", `{"event_type":"interaction.completed","interaction":{"status":"completed"}}`),
+	}
+	run := func(t *testing.T, firstStatus int, firstBody string, firstHeaders map[string]string) (int, *AssistantMessage) {
+		t.Helper()
+		calls := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			if calls == 1 {
+				for name, value := range firstHeaders {
+					w.Header().Set(name, value)
+				}
+				w.WriteHeader(firstStatus)
+				_, _ = io.WriteString(w, firstBody)
+				return
+			}
+			w.Header().Set("content-type", "text/event-stream")
+			for _, frame := range success {
+				_, _ = io.WriteString(w, frame)
+			}
+		}))
+		defer server.Close()
+		model := googleInteractionsTestModel()
+		model.BaseURL = server.URL
+		maxRetries := 2
+		message, err := StreamGoogleInteractions(model, NormalizeContext(Context{Messages: []Message{
+			&UserMessage{Content: StringOrBlocks{Text: "Hi"}, Timestamp: 0},
+		}}), &GoogleInteractionsOptions{
+			StreamOptions: StreamOptions{Headers: googleInteractionsTestHeaders(), MaxRetries: &maxRetries},
+		}).Result(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return calls, message
+	}
+
+	calls, message := run(t, 429, googleUltraAllowanceBody, nil)
+	if calls != 1 || message.StopReason != StopError || message.ErrorMessage == nil ||
+		!strings.Contains(*message.ErrorMessage, googleUltraAllowanceMessage) {
+		t.Fatalf("allowance: calls = %d, message = %+v", calls, message)
+	}
+	if IsRetryableAssistantError(message) {
+		t.Error("the monthly allowance is retryable at agent level")
+	}
+
+	calls, message = run(t, 429, googleUltraZeroLimitBody, nil)
+	if calls != 1 || message.ErrorMessage == nil || !strings.Contains(*message.ErrorMessage, "is not available on the Google AI Ultra plan") {
+		t.Fatalf("zero limit: calls = %d, message = %+v", calls, message)
+	}
+	if IsRetryableAssistantError(message) {
+		t.Error("a model outside the plan is retryable at agent level")
+	}
+
+	calls, message = run(t, 429, `{"error":{"message":"Too many requests."}}`, map[string]string{"retry-after": "0"})
+	if calls != 2 || message.StopReason != StopStop {
+		t.Fatalf("per-minute: calls = %d, message = %+v", calls, message)
+	}
+	if len(message.Content) != 1 || message.Content[0].(TextContent).Text != "hello" {
+		t.Fatalf("per-minute content = %+v", message.Content)
 	}
 }

@@ -148,6 +148,12 @@ func builtinAPIStreams() map[Api]ProviderStreams {
 			},
 			streamSimple: StreamGoogleGenerativeAISimple,
 		},
+		APIGoogleInteractions: funcStreams{
+			stream: func(model *Model, context TranscriptContext, options *StreamOptions) *AssistantMessageEventStream {
+				return StreamGoogleInteractions(model, context, &GoogleInteractionsOptions{StreamOptions: derefStreamOptionsValue(options)})
+			},
+			streamSimple: StreamGoogleInteractionsSimple,
+		},
 		APIGoogleVertex: funcStreams{
 			stream: func(model *Model, context TranscriptContext, options *StreamOptions) *AssistantMessageEventStream {
 				return StreamGoogleVertex(model, context, &GoogleVertexOptions{StreamOptions: derefStreamOptionsValue(options)})
