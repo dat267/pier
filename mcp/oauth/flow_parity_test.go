@@ -3,7 +3,6 @@ package oauth
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -256,8 +255,6 @@ func TestOAuthTokenRequestMatchesUpstream(t *testing.T) {
 		})
 	}
 }
-
-var _ = fmt.Sprintf
 
 // pi v1.5.2 (9ffd27cf) packages/mcp/src/oauth/flow.ts startAuthorization
 // rejects an authorization endpoint that is not http(s): callers open the URL
