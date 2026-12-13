@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/coding"
@@ -451,5 +452,40 @@ func TestAuthLlamaCppDefersSelectionUntilTheCatalogRefresh(t *testing.T) {
 		if strings.Contains(message, "No llama.cpp models are loaded") {
 			t.Fatalf("errors = %v, want the guidance deferred until the refresh settles", errorsShown)
 		}
+	}
+}
+
+// The login program status names the provider's display name; the reference
+// reports `Log in to ${providerName}`, never the internal provider id.
+//
+// Reference: pi v1.10.0 (23b38e60d) modes/interactive/interactive-mode.ts:6690.
+func TestLoginBlockedStatusNamesTheProvider(t *testing.T) {
+	wiring, session := newAuthTestWiring(t)
+	capture := &authStatusPostCapture{TUI: wiring.UI, posts: make(chan func(), 1)}
+	wiring.UI = capture
+	reporter, statuses := newProgramStatusReport(t, "fixture")
+	wiring.ProgramStatus = reporter
+	entered, release := make(chan struct{}), make(chan struct{})
+	provider := session.runtime.GetProvider("openai")
+	provider.Auth.APIKey.Login = func(*ai.AuthInteraction) (*ai.ApiKeyCredential, error) {
+		close(entered)
+		<-release
+		return nil, errors.New("synthetic login failure")
+	}
+	wiring.ShowApiKeyLoginDialog(context.Background(), "openai", "OpenAI")
+	<-entered
+	blocked := lastStatus(t, statuses())
+	close(release)
+	select {
+	case apply := <-capture.posts:
+		apply()
+	case <-time.After(time.Second):
+		t.Fatal("login did not post completion")
+	}
+	if blocked.State != tui.ProgramStatusBlocked || blocked.Kind != tui.ProgramStatusKindAuth {
+		t.Fatalf("login status = %+v, want a blocked auth status", blocked)
+	}
+	if blocked.Message != "Log in to OpenAI" {
+		t.Fatalf("login status message = %q, want the provider name", blocked.Message)
 	}
 }

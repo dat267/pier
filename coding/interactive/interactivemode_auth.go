@@ -583,7 +583,7 @@ func (w *AuthWiring) startLogin(ctx context.Context, dialog *LoginDialogComponen
 	// Report before dispatching work, then clear only on the completion post.
 	if w.ProgramStatus != nil {
 		w.ProgramStatus.SetBlocked("login", &BlockedStatus{
-			Kind: tui.ProgramStatusKindAuth, Message: "Log in to " + providerID,
+			Kind: tui.ProgramStatusKindAuth, Message: "Log in to " + providerName,
 		})
 	}
 	go func() {
