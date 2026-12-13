@@ -546,3 +546,115 @@ func TestMainScreenRestoreRedrawsAFormerImageRow(t *testing.T) {
 		t.Fatalf("the former image row was not redrawn: %q", written)
 	}
 }
+
+// overlayLines is an overlay whose render registers a taller Kitty image, as
+// an app overlay that draws an image does.
+type overlayLines struct {
+	lines []string
+	image *KittyImageMetadata
+}
+
+func (o *overlayLines) Render(int) []string {
+	if o.image != nil {
+		RegisterKittyImageMetadata(*o.image)
+	}
+	return o.lines
+}
+
+func (o *overlayLines) Invalidate() {}
+
+// pi v1.10.0 c4c99adbc (packages/tui/test/tui-render.test.ts, "TUI line
+// reuse"): rows an overlay covered are restored once it closes.
+func TestMainScreenRestoresTheRowsAnOverlayCovered(t *testing.T) {
+	terminal := &recordingTerminal{width: 20, height: 5}
+	screen := NewMainScreen(terminal, false, t.TempDir())
+	lines := make([]string, 30)
+	for i := range lines {
+		lines[i] = "Line " + strconv.Itoa(i)
+	}
+	screen.AddChild(&staticLinesComponent{lines: lines})
+	screen.RenderNow(true)
+
+	handle := screen.ShowOverlay(&overlayLines{lines: []string{"OVERLAY"}},
+		&OverlayOptions{Anchor: OverlayAnchorTopLeft, Width: new(10)})
+	screen.RenderNow(false)
+	if written := terminal.takeWrites(); !strings.Contains(written, "OVERLAY") {
+		t.Fatalf("the overlay was not drawn: %q", written)
+	}
+
+	handle.Hide()
+	screen.RenderNow(false)
+	written := terminal.takeWrites()
+	if !strings.Contains(written, "Line 25") {
+		t.Fatalf("the covered row was not restored after the overlay closed: %q", written)
+	}
+	// The rows the overlay never touched are reused, not redrawn.
+	if strings.Contains(written, "Line 26") {
+		t.Fatalf("an untouched row was redrawn: %q", written)
+	}
+}
+
+// pi v1.10.0 c4c99adbc: an image above the screen that an overlay hid is drawn
+// again once the overlay closes, even when the overlay is what registered an
+// image tall enough to hide it.
+func TestMainScreenRedrawsAnImageAnOverlayHid(t *testing.T) {
+	terminal := &recordingTerminal{width: 40, height: 5}
+	screen := NewMainScreen(terminal, false, t.TempDir())
+	// The image's rows are registered by the overlay below, so the tallest
+	// registered image does not cover the distance from its line to the screen
+	// on the first frame.
+	reach := MaxKittyImageRows() + 3
+	moveCursor := false
+	image := EncodeKitty("AAAA", KittyEncodeOptions{
+		Columns: 2, HasColumns: true, Rows: reach, HasRows: true,
+		ImageID: 93, HasImageID: true, MoveCursor: &moveCursor,
+	})
+	filler := make([]string, 30)
+	for i := range filler {
+		filler[i] = "Line " + strconv.Itoa(i)
+	}
+	imageRow := len(filler) - 5 - (reach - 1)
+	lines := append(append(append([]string{}, filler[:imageRow]...), image), filler[imageRow+1:]...)
+	screen.AddChild(&staticLinesComponent{lines: lines})
+	screen.RenderNow(true)
+
+	handle := screen.ShowOverlay(&overlayLines{
+		lines: []string{"OVERLAY"},
+		image: &KittyImageMetadata{ImageID: 94, Columns: 2, Rows: reach, WidthPx: 20, HeightPx: 20},
+	}, &OverlayOptions{Anchor: OverlayAnchorTopLeft, Width: new(10)})
+	screen.RenderNow(false)
+
+	handle.Hide()
+	screen.RenderNow(false)
+	if written := terminal.takeWrites(); !strings.Contains(written, image) {
+		t.Fatalf("the image was not drawn again once the overlay closed: %q", written)
+	}
+}
+
+// pi v1.10.0 c4c99adbc: a full redraw deletes the images of rows above the
+// screen that were reused, not only the rows it repaints.
+func TestMainScreenFullRedrawDeletesImagesOnReusedRows(t *testing.T) {
+	terminal := &recordingTerminal{width: 40, height: 5}
+	screen := NewMainScreen(terminal, false, t.TempDir())
+	moveCursor := false
+	image := EncodeKitty("AAAA", KittyEncodeOptions{
+		Columns: 2, HasColumns: true, Rows: 1, HasRows: true,
+		ImageID: 91, HasImageID: true, MoveCursor: &moveCursor,
+	})
+	lines := append([]string{image}, "Line 0", "Line 1", "Line 2", "Line 3", "Line 4",
+		"Line 5", "Line 6", "Line 7", "Line 8", "Line 9")
+	component := &staticLinesComponent{lines: lines}
+	screen.AddChild(component)
+	screen.RenderNow(true)
+
+	lines[10] = "Status"
+	component.setLines(lines)
+	screen.RenderNow(false)
+
+	terminal.resetWrites()
+	terminal.width = 50
+	screen.RenderNow(false)
+	if written := terminal.takeWrites(); !strings.Contains(written, DeleteKittyImage(91)) {
+		t.Fatalf("the reused image row was not deleted on a full redraw: %q", written)
+	}
+}

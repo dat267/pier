@@ -172,12 +172,9 @@ type MainScreen struct {
 	// rawScratch backs previousRawLines. The container rewrites its frame cache
 	// in place, so the raw lines must be copied to learn what changed: the
 	// previous frame's slice would otherwise already hold this frame's text.
-	rawScratch        []string
-	previousPureRows  int
-	previousKittyRows map[int]bool
-	// maxKittyImageRows is the tallest image seen, which bounds the rows an
-	// overlay can hide above the screen.
-	maxKittyImageRows     int
+	rawScratch            []string
+	previousPureRows      int
+	previousKittyRows     map[int]bool
 	previousKittyImageIDs map[int]bool
 	previousWidth         int
 	previousHeight        int
@@ -407,7 +404,7 @@ func (s *MainScreen) prepareFrame(width int, height int) mainScreenFrame {
 		// An overlay hides the images that reach into it, also those whose line
 		// is above the screen. Such a row is not pure this frame: prepare it
 		// again below, so it is not reused next frame.
-		for i := max(0, pureRows-s.maxKittyImageRows); i < pureRows; i++ {
+		for i := max(0, pureRows-MaxKittyImageRows()); i < pureRows; i++ {
 			if composited[i] != lines[i] {
 				pureRows = i
 				break
@@ -448,11 +445,6 @@ func (s *MainScreen) commitFrame(frame mainScreenFrame) {
 	s.previousRawLines = s.rawScratch
 	s.previousPureRows = frame.pureRows
 	s.previousKittyRows = frame.kittyRows
-	for row := range frame.kittyRows {
-		if rows := extractKittyImageRows(frame.lines[row]); rows > s.maxKittyImageRows {
-			s.maxKittyImageRows = rows
-		}
-	}
 	s.previousKittyImageIDs = s.collectKittyImageIDs(frame.lines, frame.kittyRows)
 }
 
