@@ -189,6 +189,22 @@ func TestArminDrivesRendererAnimation(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 23b38e60d components/armin.ts render: the row is
+// clipped with `row.slice(0, width - padding)`, and a negative end counts from
+// the row's end, so a zero-width frame keeps all but the last cell. The port
+// sliced with the raw index and panicked with "slice bounds out of range".
+func TestArminRenderSurvivesAZeroWidthFrame(t *testing.T) {
+	InitTheme("dark", true)
+	component := NewArminComponent(nil, "typewriter", 1)
+	lines := component.Render(0)
+	if len(lines) != len(ArminFinalGrid())+1 {
+		t.Fatalf("lines = %d, want the grid plus the message", len(lines))
+	}
+	if plain := stripAnsiEscapes(lines[0]); len([]rune(plain)) != arminWidth {
+		t.Fatalf("first line = %q, want the leading space and all but the last cell", plain)
+	}
+}
+
 func findNonSpace(grid [][]string) (string, bool) {
 	for _, row := range grid {
 		for _, cell := range row {

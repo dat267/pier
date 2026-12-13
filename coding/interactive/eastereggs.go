@@ -635,12 +635,14 @@ func (c *ArminComponent) Render(width int) []string {
 
 	var lines []string
 	for _, row := range c.grid {
-		var clipped string
-		if len(row) > availableWidth {
-			clipped = strings.Join(row[:availableWidth], "")
-		} else {
-			clipped = strings.Join(row, "")
+		// The reference clips with `row.slice(0, availableWidth)`, where a
+		// negative end counts from the row's end: a zero-width frame keeps all
+		// but the last cell rather than slicing out of range.
+		end := availableWidth
+		if end < 0 {
+			end += len(row)
 		}
+		clipped := strings.Join(row[:max(0, min(end, len(row)))], "")
 		padRight := max(0, width-padding-tui.VisibleWidth(clipped))
 		lines = append(lines, " "+theme.Fg("accent", clipped)+strings.Repeat(" ", padRight))
 	}
