@@ -325,6 +325,30 @@ goldens:
 		"scripts/gen_bedrock_wire.mjs ai/bedrock_wire_schema.go" \
 		"scripts/gen_language_order.mjs internal/highlight/lang_order.go")
 
+	# Catalog JSON is generated from the pin's provider data, and none of the loops
+	# above reaches it: a stale or hand-edited table there fails no other check.
+	# image_catalog.json stays out until the /images port lands (TODO.md), because
+	# the pin labels its models with an API the port does not implement yet.
+	check_catalog() {
+		local gen="$1" target="$2"
+		shift 2
+		checked=$((checked + 1))
+		if ! python3 "$gen" ./pi "$@" >"$tmp/catalog.json" 2>"$tmp/err"; then
+			echo "error: $gen" >&2
+			sed -n '1,5p' "$tmp/err" >&2
+			failed=$((failed + 1))
+			return
+		fi
+		if ! cmp -s "$tmp/catalog.json" "$target"; then
+			echo "drift: $target does not match $gen" >&2
+			failed=$((failed + 1))
+		fi
+	}
+	check_catalog scripts/gen_catalog.py ai/models_catalog.json
+	check_catalog scripts/gen_classifier_catalog.py ai/classifier_catalog.json openai-decisions
+	check_catalog scripts/gen_classifier_catalog.py ai/typesafe_classifier_catalog.json typesafe-system-one
+	check_catalog scripts/gen_classifier_catalog.py ai/cloudflare_classifier_catalog.json cloudflare-workers-ai-system-one
+
 	# gen_wordbreak.py also writes a committed Go source, but it reads a UCD
 	# directory this repo does not vendor (Unicode 17.0.0, six files), so it cannot
 	# regenerate here. Name it rather than leave it silently outside the gate: a

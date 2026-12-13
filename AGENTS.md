@@ -180,6 +180,9 @@ value-shaped loops on the UI thread.
   A `scripts/gen_*.mjs` whose output is a committed Go source rather
   than a testdata fixture is compared the same way, so a hand-edited table
   (`ai/bedrock_wire_schema.go`, `internal/highlight/lang_order.go`) fails the gate.
+  The catalog generators run the same way, so `ai/models_catalog.json` and the
+  three classifier catalogs cannot drift from the pin; `ai/image_catalog.json`
+  stays out until the `/images` port lands (`TODO.md`).
   `scripts/gen_wordbreak.py` writes `tui/wordbreak_table.go` from a Unicode 17.0.0
   UCD directory this repo does not vendor, so `just goldens` lists it as not
   covered; set `WORD_BREAK_UCD` to that directory to check it. Its table is
