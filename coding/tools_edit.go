@@ -189,11 +189,12 @@ func PrepareEditArguments(input json.RawMessage) json.RawMessage {
 		}
 	}
 	// Upstream builds { oldText, newText } and returns { ...rest, edits }: the
-	// spread keeps every other key in place and re-adds edits last, so a legacy
-	// fold moves edits to the end even when it arrived earlier.
+	// spread copies edits before the explicit property overwrites it, and
+	// JavaScript keeps the first insertion position of a key, so a legacy fold
+	// leaves edits where it was (D654) and only appends it when the caller sent
+	// no edits at all.
 	editJSON := `{"oldText":` + ai.QuoteJSON(*legacy.OldText) + `,"newText":` + ai.QuoteJSON(*legacy.NewText) + "}"
 	edits = append(edits, json.RawMessage(editJSON))
-	removeValue("edits")
 	removeValue("oldText")
 	removeValue("newText")
 	setValue("edits", mustMarshalJSON(edits))

@@ -4829,12 +4829,16 @@ Tests: `TestFailedFirstWriteKeepsTheFileAbsent`.
 
 ### D654
 
-**Folding a legacy `oldText`/`newText` into `edits` moves `edits` to the end.**
+**The legacy edit fold keeps `edits` where the caller put it.**
 
-The legacy fold reproduces `{ ...rest, edits }`, which moves `edits` last; the
-paths without a legacy pair keep their order.
+`prepareEditArguments` returns `{ ...rest, edits }`; the spread copies `edits`
+before the explicit property overwrites its value, and a JavaScript object keeps
+the first insertion position of an existing key, so folding a legacy
+`oldText`/`newText` never moves `edits` to the end. Only a call without `edits`
+appends it last. The port moved it to the end, which reordered the
+`tool_execution_start` args byte for byte.
 
-Tests: `TestPrepareEditArgumentsMovesEditsLastWhenFoldingLegacyFields`,
+Tests: `TestPrepareEditArgumentsKeepsEditsInPlaceWhenFoldingLegacyFields`,
 `TestPrepareEditArgumentsPreservesKeyOrder`.
 
 ### D655

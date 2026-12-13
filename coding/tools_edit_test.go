@@ -252,18 +252,22 @@ func TestPrepareEditArgumentsPreservesKeyOrder(t *testing.T) {
 	}
 }
 
-// D654: upstream returns { ...rest, edits }, so folding a legacy oldText/newText
-// into edits moves edits to the end even when the caller sent it earlier.
-func TestPrepareEditArgumentsMovesEditsLastWhenFoldingLegacyFields(t *testing.T) {
+// D654: upstream returns { ...rest, edits }. The spread copies `edits` before
+// the explicit property overwrites it, and JavaScript keeps the first insertion
+// position of an existing key, so a folded legacy oldText/newText leaves edits
+// where the caller sent it (pi v1.10.0 23b38e60d core/tools/edit.ts
+// prepareEditArguments).
+func TestPrepareEditArgumentsKeepsEditsInPlaceWhenFoldingLegacyFields(t *testing.T) {
 	cases := []struct{ input, want string }{
 		{`{"edits":[{"oldText":"a","newText":"b"}],"path":"f","oldText":"c","newText":"d"}`,
-			`{"path":"f","edits":[{"oldText":"a","newText":"b"},{"oldText":"c","newText":"d"}]}`},
+			`{"edits":[{"oldText":"a","newText":"b"},{"oldText":"c","newText":"d"}],"path":"f"}`},
 		{`{"edits":{"oldText":"a","newText":"b"},"path":"f","oldText":"c","newText":"d"}`,
-			`{"path":"f","edits":[{"oldText":"a","newText":"b"},{"oldText":"c","newText":"d"}]}`},
-		// Without a legacy pair upstream returns args untouched, so edits keeps
-		// its original index.
+			`{"edits":[{"oldText":"a","newText":"b"},{"oldText":"c","newText":"d"}],"path":"f"}`},
 		{`{"edits":{"oldText":"a","newText":"b"},"path":"f"}`,
 			`{"edits":[{"oldText":"a","newText":"b"}],"path":"f"}`},
+		// A path that never had edits still appends it last.
+		{`{"path":"f","oldText":"c","newText":"d"}`,
+			`{"path":"f","edits":[{"oldText":"c","newText":"d"}]}`},
 	}
 	for _, test := range cases {
 		if got := string(PrepareEditArguments(json.RawMessage(test.input))); got != test.want {
