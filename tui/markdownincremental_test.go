@@ -197,3 +197,36 @@ func TestMarkdownTransformStreamingReusesStablePrefix(t *testing.T) {
 		t.Fatalf("transform append re-rendered %d tokens, want only the changed tail", tail)
 	}
 }
+
+// pi v1.10.0 f42e28a06 (packages/tui/test/markdown.test.ts, "Streaming lex"):
+// a block that looks finished can still change as the stream continues. The
+// reference's incremental lex drifted on these shapes, so every prefix of each
+// source must render as a fresh render does.
+func TestMarkdownStreamingMatchesFreshRenderOnShapeChanges(t *testing.T) {
+	theme := mdTestTheme()
+	sources := []string{
+		"See issue\n#12959 for details.",
+		"- item\n+ plus",
+		"text <a href=\"x\">link</a>",
+		"<pre>\ncode",
+		"See [foo].\n\n[foo]: /url",
+		"para\n<!--\ncomment\n-->\n\nmore",
+		"$$\nx\n$$",
+		"a\r\nb\r\n# head",
+	}
+	for _, source := range sources {
+		for step := 1; step <= 5; step++ {
+			streamed := NewMarkdown("", 0, 0, theme, nil, MarkdownOptions{})
+			for n := 0; n <= len(source); n += step {
+				streamed.SetText(source[:n])
+				got := streamed.Render(40)
+				fresh := NewMarkdown(source[:n], 0, 0, theme, nil, MarkdownOptions{})
+				want := fresh.Render(40)
+				if strings.Join(got, "\n") != strings.Join(want, "\n") {
+					t.Fatalf("source %q step %d prefix %d: streamed output drifted:\n got %q\nwant %q",
+						source, step, n, got, want)
+				}
+			}
+		}
+	}
+}
