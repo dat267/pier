@@ -75,6 +75,23 @@ func TestAppKeybindingsRejectInvalidMemberFromUserKeyIDArray(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d core/keybindings.ts:270-276 validates every value with
+// KeybindingValueSchema, which accepts a key id or an array of them, so a JSON
+// null is dropped and the default keys stay. Decoding null into a string slice
+// succeeds with a nil slice, which resolved the action to no keys at all and
+// silently unbound it.
+func TestAppKeybindingsRejectNullValue(t *testing.T) {
+	agentDir := t.TempDir()
+	path := filepath.Join(agentDir, "keybindings.json")
+	if err := os.WriteFile(path, []byte(`{"app.clear":null}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	manager := CreateAppKeybindings(agentDir)
+	if got := manager.GetKeys("app.clear"); len(got) != 1 || got[0] != "ctrl+c" {
+		t.Fatalf("null user keybinding resolved to %v; want default ctrl+c", got)
+	}
+}
+
 // The migration keeps the namespaced value when both names exist and leaves a
 // non-legacy file untouched.
 func TestCreateAppKeybindingsMigrationKeepsModernValues(t *testing.T) {

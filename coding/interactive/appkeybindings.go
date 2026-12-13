@@ -282,6 +282,13 @@ func ToKeybindingsConfig(value map[string]json.RawMessage) map[string][]string {
 			}
 			continue
 		}
+		// Only a JSON array is a key list: decoding `null` into a slice succeeds
+		// with a nil slice, which would resolve the action to no keys and silently
+		// unbind it where the reference's KeybindingValueSchema drops the value
+		// and keeps the default (core/keybindings.ts:270-276).
+		if !strings.HasPrefix(trimmed, "[") {
+			continue
+		}
 		var list []string
 		if err := json.Unmarshal(raw, &list); err == nil {
 			valid := true
