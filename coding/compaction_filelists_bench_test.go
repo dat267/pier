@@ -3,8 +3,6 @@ package coding
 import (
 	"fmt"
 	"testing"
-
-	"github.com/dat267/pier/ai"
 )
 
 // longSessionFileOps builds the file-tracking state of a long session: 5,000
@@ -35,5 +33,3 @@ func BenchmarkCapFileListsLongSession(b *testing.B) {
 		}
 	}
 }
-
-var _ = ai.Usage{}
