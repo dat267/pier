@@ -106,7 +106,11 @@ type Renderer struct {
 	Terminal           Terminal
 	OnDebug            func()
 	ShowHardwareCursor bool
-	ClearOnShrink      bool
+	// OnShowHardwareCursorChange runs after the setting actually changes. The
+	// main screen drops its row reuse, because the setting changes how fake
+	// cursors resolve (pi v1.10.0 c4c99adbc).
+	OnShowHardwareCursorChange func()
+	ClearOnShrink              bool
 
 	// DoRender is the screen-specific render implementation.
 	DoRender func()
@@ -215,6 +219,9 @@ func (t *Renderer) SetShowHardwareCursor(enabled bool) {
 		return
 	}
 	t.ShowHardwareCursor = enabled
+	if t.OnShowHardwareCursorChange != nil {
+		t.OnShowHardwareCursorChange()
+	}
 	if !enabled {
 		t.Terminal.HideCursor()
 	}

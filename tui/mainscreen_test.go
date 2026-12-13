@@ -426,3 +426,123 @@ func TestMainScreenReportsAnOverwideLineInsteadOfThrowing(t *testing.T) {
 		t.Fatalf("crash log not written: %v", statErr)
 	}
 }
+
+// staticLinesComponent returns the same slice every frame, so it reports a
+// revision for the container to compare instead of the slice.
+type staticLinesComponent struct {
+	lines    []string
+	revision uint64
+}
+
+func (c *staticLinesComponent) Render(int) []string { return c.lines }
+func (c *staticLinesComponent) Invalidate()         {}
+
+func (c *staticLinesComponent) RenderVersion() (uint64, bool) { return c.revision, true }
+
+func (c *staticLinesComponent) setLines(lines []string) {
+	c.lines = lines
+	c.revision++
+}
+
+// pi v1.10.0 c4c99adbc (packages/tui/test/tui-render.test.ts, "TUI line
+// reuse"): a frame where only the bottom changed draws only the bottom, while a
+// changed row above the screen is prepared and drawn again.
+func TestMainScreenReusesRowsAboveTheScreen(t *testing.T) {
+	terminal := &fakeTerminal{width: 40, height: 5}
+	screen := NewMainScreen(terminal, false, "")
+	lines := make([]string, 10)
+	for i := range lines {
+		lines[i] = "row " + strconv.Itoa(i)
+	}
+	component := &staticLinesComponent{lines: lines}
+	screen.AddChild(component)
+	screen.doRender()
+
+	written := func() string { return strings.Join(terminal.writes, "") }
+	count := func(text string) int { return strings.Count(written(), text) }
+	if got := count("row 2"); got != 1 {
+		t.Fatalf("first frame wrote row 2 %d times", got)
+	}
+
+	// Only the bottom line changed: rows above the screen are reused.
+	lines[9] = "bottom changed"
+	component.setLines(lines)
+	screen.doRender()
+	if !strings.Contains(written(), "bottom changed") {
+		t.Fatal("the changed bottom line was not drawn")
+	}
+	if got := count("row 2"); got != 1 {
+		t.Fatalf("an unchanged row above the screen was drawn again (%d writes)", got)
+	}
+
+	// A changed row above the screen is prepared and drawn.
+	lines[2] = "row two changed"
+	component.setLines(lines)
+	screen.doRender()
+	if got := count("row two changed"); got != 1 {
+		t.Fatalf("changed row above the screen written %d times", got)
+	}
+}
+
+// pi v1.10.0 c4c99adbc: the hardware cursor setting changes how fake cursors
+// resolve, so toggling it drops row reuse and re-resolves a cursor above the
+// screen.
+func TestMainScreenHardwareCursorChangeDropsReuse(t *testing.T) {
+	terminal := &fakeTerminal{width: 40, height: 5}
+	screen := NewMainScreen(terminal, false, "")
+	lines := make([]string, 10)
+	for i := range lines {
+		lines[i] = "row " + strconv.Itoa(i)
+	}
+	lines[1] = "focused " + CursorMarker + FakeCursorStart + "text" + FakeCursorEnd
+	component := &staticLinesComponent{lines: lines}
+	screen.AddChild(component)
+	screen.doRender()
+	screen.doRender() // reused row 1
+
+	terminal.writes = nil
+	screen.SetShowHardwareCursor(true)
+	component.setLines(lines)
+	screen.doRender()
+	written := strings.Join(terminal.writes, "")
+	if !strings.Contains(written, "focused") {
+		t.Fatal("toggling the hardware cursor did not rewrite the focused row")
+	}
+	if strings.Contains(written, "\x1b[7mtext") {
+		t.Fatalf("the row kept the software-cursor resolution: %q", written)
+	}
+}
+
+// pi v1.10.0 c4c99adbc: a removed trailing empty line is cleared; a stored empty
+// line is not mistaken for a missing one.
+func TestMainScreenClearsARemovedTrailingEmptyLine(t *testing.T) {
+	terminal := &fakeTerminal{width: 40, height: 5}
+	screen := NewMainScreen(terminal, false, "")
+	lines := []string{"a", "b", ""}
+	component := &staticLinesComponent{lines: lines}
+	screen.AddChild(component)
+	screen.doRender()
+
+	component.setLines([]string{"a", "b"})
+	terminal.writes = nil
+	screen.doRender()
+	if written := strings.Join(terminal.writes, ""); !strings.Contains(written, "\x1b[2K") {
+		t.Fatalf("the removed empty line was not cleared: %q", written)
+	}
+}
+
+// pi v1.10.0 c4c99adbc: RestoreRenderState marks an image row with a sentinel,
+// so a row that became empty is redrawn instead of comparing equal to "".
+func TestMainScreenRestoreRedrawsAFormerImageRow(t *testing.T) {
+	terminal := &fakeTerminal{width: 40, height: 5}
+	screen := NewMainScreen(terminal, false, "")
+	screen.RestoreRenderState(MainScreenRenderState{
+		PreviousLines: []string{"\x1b_Gi=1;AAAA", "text"}, PreviousWidth: 40, PreviousHeight: 5,
+	})
+	component := &staticLinesComponent{lines: []string{"", "text"}}
+	screen.AddChild(component)
+	screen.doRender()
+	if written := strings.Join(terminal.writes, ""); !strings.Contains(written, "\x1b[2K") {
+		t.Fatalf("the former image row was not redrawn: %q", written)
+	}
+}

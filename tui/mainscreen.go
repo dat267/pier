@@ -139,6 +139,10 @@ func extractKittyImageRows(line string) int {
 	return header.Rows
 }
 
+// redrawLine stands for a row whose terminal content is unknown: no rendered
+// line equals it, so the next frame redraws the row (pi v1.10.0 c4c99adbc).
+const redrawLine = "\x1b_pi:redraw\x07"
+
 // DeleteKittyImage builds the escape that deletes a placed image.
 func DeleteKittyImage(imageID int) string {
 	return "\x1b_Ga=d,d=I,i=" + strconv.Itoa(imageID) + ",q=2\x1b\\"
@@ -161,7 +165,19 @@ type MainScreenRenderState struct {
 type MainScreen struct {
 	*Renderer
 
-	previousLines         []string
+	previousLines []string
+	// previousRawLines is the component output previousLines was made from;
+	// prepareFrame reuses a row whose raw line is unchanged.
+	previousRawLines []string
+	// rawScratch backs previousRawLines. The container rewrites its frame cache
+	// in place, so the raw lines must be copied to learn what changed: the
+	// previous frame's slice would otherwise already hold this frame's text.
+	rawScratch        []string
+	previousPureRows  int
+	previousKittyRows map[int]bool
+	// maxKittyImageRows is the tallest image seen, which bounds the rows an
+	// overlay can hide above the screen.
+	maxKittyImageRows     int
 	previousKittyImageIDs map[int]bool
 	previousWidth         int
 	previousHeight        int
@@ -180,7 +196,9 @@ func NewMainScreen(terminal Terminal, showHardwareCursor bool, logDirectory stri
 	screen := &MainScreen{
 		Renderer:              NewRenderer(terminal),
 		previousKittyImageIDs: map[int]bool{},
+		previousKittyRows:     map[int]bool{},
 	}
+	screen.OnShowHardwareCursorChange = func() { screen.previousPureRows = 0 }
 	screen.ShowHardwareCursor = showHardwareCursor
 	screen.LogDirectory = logDirectory
 	screen.DoRender = screen.doRender
@@ -208,11 +226,17 @@ func (s *MainScreen) RestoreRenderState(state MainScreenRenderState) {
 	s.previousLines = make([]string, 0, len(state.PreviousLines))
 	for _, line := range state.PreviousLines {
 		if IsImageLine(line) {
-			s.previousLines = append(s.previousLines, "")
+			// A sentinel, not "", so a stored empty line still compares equal
+			// and an image row is redrawn (pi v1.10.0 c4c99adbc).
+			s.previousLines = append(s.previousLines, redrawLine)
 			continue
 		}
 		s.previousLines = append(s.previousLines, line)
 	}
+	s.previousRawLines = nil
+	s.rawScratch = nil
+	s.previousPureRows = 0
+	s.previousKittyRows = map[int]bool{}
 	s.previousKittyImageIDs = map[int]bool{}
 	s.previousWidth = state.PreviousWidth
 	s.previousHeight = state.PreviousHeight
@@ -224,6 +248,10 @@ func (s *MainScreen) RestoreRenderState(state MainScreenRenderState) {
 
 func (s *MainScreen) resetRenderState() {
 	s.previousLines = nil
+	s.previousRawLines = nil
+	s.rawScratch = nil
+	s.previousPureRows = 0
+	s.previousKittyRows = map[int]bool{}
 	s.previousWidth = -1
 	s.previousHeight = -1
 	s.cursorRow = 0
@@ -249,10 +277,10 @@ func (s *MainScreen) beforeTerminalStop(options TuiStopOptions) {
 	s.Terminal.Write("\r\n")
 }
 
-func (s *MainScreen) collectKittyImageIDs(lines []string) map[int]bool {
+func (s *MainScreen) collectKittyImageIDs(lines []string, kittyRows map[int]bool) map[int]bool {
 	ids := map[int]bool{}
-	for _, line := range lines {
-		for _, id := range extractKittyImageIDs(line) {
+	for row := range kittyRows {
+		for _, id := range extractKittyImageIDs(lines[row]) {
 			ids[id] = true
 		}
 	}
@@ -291,11 +319,11 @@ func (s *MainScreen) getKittyImageReservedRows(lines []string, index int, maxInd
 	return reservedRows
 }
 
-func (s *MainScreen) expandChangedRangeForKittyImages(firstChanged int, lastChanged int, newLines []string) (int, int) {
+func (s *MainScreen) expandChangedRangeForKittyImages(firstChanged int, lastChanged int, newLines []string, newKittyRows map[int]bool) (int, int) {
 	expandedFirst := firstChanged
 	expandedLast := lastChanged
-	expandForLines := func(lines []string) {
-		for i := range lines {
+	expandForLines := func(lines []string, kittyRows map[int]bool) {
+		for i := range kittyRows {
 			if len(extractKittyImageIDs(lines[i])) == 0 {
 				continue
 			}
@@ -306,8 +334,8 @@ func (s *MainScreen) expandChangedRangeForKittyImages(firstChanged int, lastChan
 			}
 		}
 	}
-	expandForLines(s.previousLines)
-	expandForLines(newLines)
+	expandForLines(s.previousLines, s.previousKittyRows)
+	expandForLines(newLines, newKittyRows)
 	return expandedFirst, expandedLast
 }
 
@@ -323,6 +351,109 @@ func (s *MainScreen) deleteChangedKittyImages(firstChanged int, lastChanged int)
 		}
 	}
 	return s.deleteKittyImages(ids)
+}
+
+// mainScreenFrame is one frame's rendered lines, prepared for the terminal
+// except for the segmentReset written after each text line.
+type mainScreenFrame struct {
+	// rawLines is the component output the lines were made from.
+	rawLines []string
+	lines    []string
+	// pureRows counts the rows made from their component line alone:
+	// prepareFrame may reuse them next frame.
+	pureRows  int
+	kittyRows map[int]bool
+	cursorRow int
+	cursorCol int
+	hasCursor bool
+}
+
+// prepareFrame renders the components and makes their lines ready for the
+// terminal (pi v1.10.0 c4c99adbc tui-main-screen.ts prepareFrame).
+//
+// Rows above the bottom screen depend only on their component line: overlays and
+// the hardware cursor work on the bottom screen. The exceptions, images an
+// overlay hides and a change of the hardware cursor setting, are handled in
+// setShowHardwareCursor and the compositing step. A row above the screen whose
+// raw line is unchanged takes last frame's result, so a frame of a long
+// transcript does real work only for changed lines and the bottom screen.
+func (s *MainScreen) prepareFrame(width int, height int) mainScreenFrame {
+	rawLines := s.Container.Render(width)
+	pureRows := max(0, len(rawLines)-height)
+	reuseEnd := min(s.previousPureRows, pureRows)
+	lines := make([]string, len(rawLines))
+	kittyRows := map[int]bool{}
+	for i, raw := range rawLines {
+		if i < reuseEnd && i < len(s.previousRawLines) && raw == s.previousRawLines[i] {
+			lines[i] = s.previousLines[i]
+			if s.previousKittyRows[i] {
+				kittyRows[i] = true
+			}
+			continue
+		}
+		// Resolve fake cursors before compositing so overlays and line slicing
+		// see plain SGR codes. Drop OSC 133 markers: the terminal reads 133;A
+		// as a new shell prompt, which ends program status (OSC 7501).
+		line := s.resolveFakeCursor(stripOSC133ZonePrefix(raw))
+		if i < pureRows {
+			lines[i] = s.prepareLine(line, i, kittyRows)
+		} else {
+			lines[i] = line
+		}
+	}
+
+	if s.hasOverlayEntriesLocked() {
+		composited := s.CompositeOverlays(lines, width, height)
+		// An overlay hides the images that reach into it, also those whose line
+		// is above the screen. Such a row is not pure this frame: prepare it
+		// again below, so it is not reused next frame.
+		for i := max(0, pureRows-s.maxKittyImageRows); i < pureRows; i++ {
+			if composited[i] != lines[i] {
+				pureRows = i
+				break
+			}
+		}
+		lines = composited
+	}
+
+	// The cursor marker is found before the lines are prepared, which drops it.
+	row, col, has := s.ExtractCursorPosition(lines, height)
+	for i := pureRows; i < len(lines); i++ {
+		lines[i] = s.prepareLine(lines[i], i, kittyRows)
+	}
+	return mainScreenFrame{
+		rawLines: rawLines, lines: lines, pureRows: pureRows, kittyRows: kittyRows,
+		cursorRow: row, cursorCol: col, hasCursor: has,
+	}
+}
+
+// prepareLine prepares one line and notes its row in kittyRows if it may hold
+// a Kitty image. Preparing twice changes nothing.
+func (s *MainScreen) prepareLine(line string, row int, kittyRows map[int]bool) string {
+	line = stripUnsafeOSC(line)
+	if !IsImageLine(line) {
+		return s.prepareTextLine(line)
+	}
+	if strings.Contains(line, kittyPrefix) {
+		kittyRows[row] = true
+	}
+	return line
+}
+
+// commitFrame keeps a frame's lines as the terminal's content, for the next
+// frame's diff and reuse.
+func (s *MainScreen) commitFrame(frame mainScreenFrame) {
+	s.previousLines = frame.lines
+	s.rawScratch = append(s.rawScratch[:0], frame.rawLines...)
+	s.previousRawLines = s.rawScratch
+	s.previousPureRows = frame.pureRows
+	s.previousKittyRows = frame.kittyRows
+	for row := range frame.kittyRows {
+		if rows := extractKittyImageRows(frame.lines[row]); rows > s.maxKittyImageRows {
+			s.maxKittyImageRows = rows
+		}
+	}
+	s.previousKittyImageIDs = s.collectKittyImageIDs(frame.lines, frame.kittyRows)
 }
 
 func (s *MainScreen) doRender() {
@@ -349,41 +480,12 @@ func (s *MainScreen) doRender() {
 		return targetScreenRow - currentScreenRow
 	}
 
-	// The component layer hands back render caches that are reused between
-	// frames, and this screen owns its buffer: ExtractCursorPosition and
-	// ApplyLineResets both write into the lines they are given, so the
-	// rendered lines are copied before any of them runs.
-	// One copy owns this frame: both passes below write into it, so the render
-	// caches are untouched (M105/M138).
-	newLines := append([]string(nil), s.Container.Render(width)...)
-	// The terminal reads OSC 133;A as a new shell prompt, which ends the
-	// program-status sequence (OSC 7501). The transcript emits those markers for
-	// fullscreen prompt navigation, so the main screen drops them before writing
-	// (pi v1.5.0 tui-main-screen.ts).
-	for index, line := range newLines {
-		newLines[index] = stripOSC133ZonePrefix(line)
-	}
-	newLines = s.resolveFakeCursors(newLines)
-
-	if s.hasOverlayEntriesLocked() {
-		newLines = s.CompositeOverlays(newLines, width, height)
-	}
-
-	cursorRow, cursorCol, hasCursor := s.ExtractCursorPosition(newLines, height)
-	// The cursor position is taken above, so no marker may reach the terminal:
-	// a marker on another line, or outside the scanned viewport, is stale render
-	// metadata (pi v1.5.2 tui.ts prepareLines strips them from every line).
-	for i, line := range newLines {
-		if !IsImageLine(line) && strings.Contains(line, CursorMarker) {
-			newLines[i] = strings.ReplaceAll(line, CursorMarker, "")
-		}
-	}
+	frame := s.prepareFrame(width, height)
+	newLines := frame.lines
 	cursorPos := struct {
 		Row, Col int
 		Has      bool
-	}{cursorRow, cursorCol, hasCursor}
-
-	newLines = s.ApplyLineResets(newLines)
+	}{frame.cursorRow, frame.cursorCol, frame.hasCursor}
 
 	fullRender := func(clearScreen bool) {
 		s.fullRedrawCount++
@@ -414,6 +516,9 @@ func (s *MainScreen) doRender() {
 				continue
 			}
 			output.Append(line)
+			if !isImage {
+				output.Append(segmentReset)
+			}
 		}
 		output.Append(endSynchronizedOutput)
 		output.Flush()
@@ -429,8 +534,7 @@ func (s *MainScreen) doRender() {
 		// reads it and runs on this same owner goroutine.
 		s.previousViewportTop = max(0, bufferLength-height)
 		s.positionHardwareCursor(cursorPos.Row, cursorPos.Col, cursorPos.Has, len(newLines))
-		s.previousLines = newLines
-		s.previousKittyImageIDs = s.collectKittyImageIDs(newLines)
+		s.commitFrame(frame)
 		s.previousWidth = width
 		s.previousHeight = height
 	}
@@ -458,21 +562,19 @@ func (s *MainScreen) doRender() {
 	firstChanged := -1
 	lastChanged := -1
 	maxLines := max(len(newLines), len(s.previousLines))
-	for i := range maxLines {
-		oldLine := ""
-		if i < len(s.previousLines) {
-			oldLine = s.previousLines[i]
+	for i := 0; i < maxLines; i++ {
+		oldPresent := i < len(s.previousLines)
+		newPresent := i < len(newLines)
+		if oldPresent && newPresent && s.previousLines[i] == newLines[i] {
+			continue
 		}
-		newLine := ""
-		if i < len(newLines) {
-			newLine = newLines[i]
+		if !oldPresent && !newPresent {
+			continue
 		}
-		if oldLine != newLine {
-			if firstChanged == -1 {
-				firstChanged = i
-			}
-			lastChanged = i
+		if firstChanged == -1 {
+			firstChanged = i
 		}
+		lastChanged = i
 	}
 	appendedLines := len(newLines) > len(s.previousLines)
 	if appendedLines {
@@ -482,7 +584,7 @@ func (s *MainScreen) doRender() {
 		lastChanged = len(newLines) - 1
 	}
 	if firstChanged != -1 {
-		firstChanged, lastChanged = s.expandChangedRangeForKittyImages(firstChanged, lastChanged, newLines)
+		firstChanged, lastChanged = s.expandChangedRangeForKittyImages(firstChanged, lastChanged, newLines, frame.kittyRows)
 	}
 	appendStart := appendedLines && firstChanged == len(s.previousLines) && firstChanged > 0
 
@@ -539,8 +641,7 @@ func (s *MainScreen) doRender() {
 			s.hardwareCursorRow = targetRow
 		}
 		s.positionHardwareCursor(cursorPos.Row, cursorPos.Col, cursorPos.Has, len(newLines))
-		s.previousLines = newLines
-		s.previousKittyImageIDs = s.collectKittyImageIDs(newLines)
+		s.commitFrame(frame)
 		s.previousWidth = width
 		s.previousHeight = height
 		s.previousViewportTop = prevViewportTop
@@ -621,6 +722,9 @@ func (s *MainScreen) doRender() {
 			}
 		}
 		output.Append(line)
+		if !isImage {
+			output.Append(segmentReset)
+		}
 	}
 
 	finalCursorRow := renderEnd
@@ -647,8 +751,7 @@ func (s *MainScreen) doRender() {
 
 	s.positionHardwareCursor(cursorPos.Row, cursorPos.Col, cursorPos.Has, len(newLines))
 
-	s.previousLines = newLines
-	s.previousKittyImageIDs = s.collectKittyImageIDs(newLines)
+	s.commitFrame(frame)
 	s.previousWidth = width
 	s.previousHeight = height
 }
