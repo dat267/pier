@@ -1208,7 +1208,7 @@ func (s *AltScreen) applyMouseDispatchResultLocked(event TuiMouseEvent, result *
 		focusTarget = result.FocusTarget
 	}
 	focusTarget = s.ResolveMouseFocusTarget(focusTarget)
-	focusChanged := result.Focus && s.GetFocusedComponent() != focusTarget
+	focusChanged := result.Focus && !sameComponent(s.GetFocusedComponent(), focusTarget)
 	if result.Focus {
 		s.SetFocus(focusTarget)
 	}
@@ -1232,7 +1232,7 @@ func (s *AltScreen) getComponentClickCount(target TuiMouseDispatchTarget, x int,
 	count := 1
 	if s.lastComponentClick != nil &&
 		now-s.lastComponentClick.Timestamp <= doubleClickIntervalMS &&
-		s.lastComponentClick.Component == target.Component &&
+		sameComponent(s.lastComponentClick.Component, target.Component) &&
 		s.lastComponentClick.X == x && s.lastComponentClick.Y == y {
 		count = (s.lastComponentClick.Count % 3) + 1
 	}

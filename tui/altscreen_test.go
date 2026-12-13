@@ -231,6 +231,39 @@ func TestAltScreenSelectionHelpers(t *testing.T) {
 	}
 }
 
+// TestAltScreenMouseFocusTargetNonComparableDoesNotPanic pins the mouse path's
+// component comparisons against a component whose dynamic type cannot be
+// compared with ==. The reference compares with ===, which is total (pi v1.10.0
+// 23b38e60d packages/tui/src/tui-alt-screen.ts: `focusChanged` and the click
+// count both compare the component identity). A slice-backed component is a real
+// shape (D674), and a raw comparison panics on the owner loop.
+func TestAltScreenMouseFocusTargetNonComparableDoesNotPanic(t *testing.T) {
+	terminal := &recordingTerminal{width: 20, height: 6}
+	screen := NewAltScreen(terminal, false, t.TempDir(), AltScreenOptions{})
+	target := nonComparableComponent{"row"}
+	screen.SetFocus(nonComparableComponent{"before"})
+
+	result := &TuiMouseDispatchResult{
+		Target:      TuiMouseDispatchTarget{Component: target},
+		Focus:       true,
+		FocusTarget: target,
+		HasFocus:    true,
+	}
+	screen.applyMouseDispatchResultLocked(TuiMouseEvent{Type: MousePress}, result)
+	if !sameComponent(screen.GetFocusedComponent(), target) {
+		t.Fatalf("focus = %v, want the clicked component", screen.GetFocusedComponent())
+	}
+
+	// The double-click history compares the same component too.
+	dispatchTarget := TuiMouseDispatchTarget{Component: target}
+	if count := screen.getComponentClickCount(dispatchTarget, 3, 2); count != 1 {
+		t.Fatalf("first click count = %d", count)
+	}
+	if count := screen.getComponentClickCount(dispatchTarget, 3, 2); count != 2 {
+		t.Fatalf("second click count = %d", count)
+	}
+}
+
 // TestAltScreenSearchOverlay covers the search toggle and query flow.
 func TestAltScreenSearchOverlay(t *testing.T) {
 	terminal := &recordingTerminal{width: 30, height: 8}
