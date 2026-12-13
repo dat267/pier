@@ -716,3 +716,30 @@ func TestFauxStateCountersAreSafeUnderConcurrentStreams(t *testing.T) {
 		t.Errorf("callCount = %d, want %d", got, calls)
 	}
 }
+
+// pi v1.10.0 93b64ba7f (packages/ai/src/providers/faux.ts): a faux model
+// definition's rank and label land on the built model.
+func TestFauxModelsCarryRankAndLabel(t *testing.T) {
+	rank := 3
+	label := "draft for main"
+	core := NewFauxCore(FauxOptions{Models: []FauxModelDefinition{
+		{ID: "main", Rank: new(0), Label: new("preset")},
+		{ID: "draft", Rank: &rank, Label: &label},
+	}})
+	for _, test := range []struct {
+		id    string
+		rank  int
+		label string
+	}{
+		{"main", 0, "preset"},
+		{"draft", 3, "draft for main"},
+	} {
+		model := core.GetModel(test.id)
+		if model == nil {
+			t.Fatalf("model %q missing", test.id)
+		}
+		if model.Rank == nil || *model.Rank != test.rank || model.Label == nil || *model.Label != test.label {
+			t.Errorf("model %q: rank = %v, label = %v; want %d, %q", test.id, model.Rank, model.Label, test.rank, test.label)
+		}
+	}
+}

@@ -291,3 +291,44 @@ func TestModelToleratesOversizedCatalogLimits(t *testing.T) {
 		})
 	}
 }
+
+// pi v1.10.0 93b64ba7f (packages/ai/src/types.ts, BaseModel.rank and
+// BaseModel.label): a model carries an optional rank and label. Both decode,
+// marshal after headers in the reference's member order, and stay absent when
+// unset.
+func TestModelRankAndLabelJSON(t *testing.T) {
+	const body = `"id":"m","name":"M","api":"faux","provider":"faux","baseUrl":"http://x","reasoning":false,"input":["text"],"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0},"contextWindow":1,"maxTokens":1`
+	var model Model
+	input := `{` + body + `,"headers":{"a":"b"},"rank":2,"label":"hf cache"}`
+	if err := json.Unmarshal([]byte(input), &model); err != nil {
+		t.Fatal(err)
+	}
+	if model.Rank == nil || *model.Rank != 2 {
+		t.Fatalf("rank = %v, want 2", model.Rank)
+	}
+	if model.Label == nil || *model.Label != "hf cache" {
+		t.Fatalf("label = %v, want %q", model.Label, "hf cache")
+	}
+	encoded, err := MarshalJSON(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(encoded) != input {
+		t.Fatalf("round trip = %s, want %s", encoded, input)
+	}
+
+	var plain Model
+	if err := json.Unmarshal([]byte(`{`+body+`}`), &plain); err != nil {
+		t.Fatal(err)
+	}
+	if plain.Rank != nil || plain.Label != nil {
+		t.Fatalf("unset fields decoded as rank = %v, label = %v", plain.Rank, plain.Label)
+	}
+	encoded, err = MarshalJSON(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), `"rank"`) || strings.Contains(string(encoded), `"label"`) {
+		t.Fatalf("unset fields marshal as %s", encoded)
+	}
+}

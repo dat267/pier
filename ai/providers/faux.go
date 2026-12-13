@@ -46,6 +46,8 @@ type FauxModelDefinition struct {
 	Cost          *ai.ModelCostRates
 	ContextWindow int64 // defaults to 128000
 	MaxTokens     int64 // defaults to 16384
+	Rank          *int  // model list rank; unset is 0
+	Label         *string
 }
 
 // FauxProviderState is the faux provider's observable state.
@@ -170,6 +172,7 @@ func NewFauxCore(options FauxOptions) *FauxCore {
 			BaseURL: fauxDefaultBaseURL, Reasoning: def.Reasoning,
 			Input: input, Cost: ai.ModelCost{ModelCostRates: *cost},
 			ContextWindow: contextWindow, MaxTokens: maxTokens,
+			Rank: def.Rank, Label: def.Label,
 		})
 	}
 

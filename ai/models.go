@@ -346,6 +346,13 @@ type Model struct {
 	// pi thinking level.
 	SamplingParamsByThinkingLevel SamplingParamsByThinkingLevel `json:"samplingParamsByThinkingLevel,omitempty"`
 	Headers                       map[string]string             `json:"headers,omitempty"`
+	// Rank orders similar matches in model lists and fuzzy model lookups.
+	// Lower sorts first; unset is 0 (upstream BaseModel.rank). Providers set
+	// it to demote secondary entries.
+	Rank *int `json:"rank,omitempty"`
+	// Label is a short note model lists show next to the model and match in
+	// search, such as "preset" or "hf cache" (upstream BaseModel.label).
+	Label *string `json:"label,omitempty"`
 	// Compat holds compatibility overrides. If not set, auto-detected from
 	// BaseURL.
 	Compat *ModelCompat `json:"compat,omitempty"`
