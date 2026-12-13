@@ -328,3 +328,119 @@ func googleAIUltraRandomToken(byteLength int) string {
 	}
 	return base64.RawURLEncoding.EncodeToString(buffer)
 }
+
+// googleAIUltraQuotaScope is the scope that grants the plan's per-user quota.
+const googleAIUltraQuotaScope = "https://www.googleapis.com/auth/generative-language.peruserquota"
+
+// googleAIUltraSignInSession is one sign-in's exchange state (upstream
+// finishSignIn's session).
+type googleAIUltraSignInSession struct {
+	Verifier    string
+	Nonce       string
+	DpopKey     googleAIUltraDpopKey
+	RedirectURI string
+}
+
+// completeGoogleAIUltraSignIn exchanges the authorization code for tokens,
+// checks the result, and builds the credential (upstream finishSignIn).
+func completeGoogleAIUltraSignIn(ctx context.Context, client GoogleAIUltraClient, code string, session googleAIUltraSignInSession) (*OAuthCredential, error) {
+	// The code-exchange proof uses the code's hash as jti; a random jti fails
+	// and burns the single-use code.
+	digest := sha256.Sum256([]byte(code))
+	jti := base64.RawURLEncoding.EncodeToString(digest[:])
+	proof, err := createGoogleAIUltraDpopProof(session.DpopKey, googleAIUltraProofClaims{Jti: jti})
+	if err != nil {
+		return nil, err
+	}
+	// The exchange also returns a DPoP-Nonce, but refreshes use a separate
+	// nonce, so it is not kept.
+	status, body, _, _ := postGoogleAIUltraToken(ctx, client, url.Values{
+		"grant_type":    {"authorization_code"},
+		"code":          {code},
+		"code_verifier": {session.Verifier},
+		"redirect_uri":  {session.RedirectURI},
+	}, proof)
+	if status != 200 || body.AccessToken == "" || body.RefreshToken == "" {
+		return nil, fmt.Errorf("%s", describeGoogleAIUltraTokenError("Google sign-in failed", status, body))
+	}
+	granted := false
+	for _, scope := range strings.Split(body.Scope, " ") {
+		if scope == googleAIUltraQuotaScope {
+			granted = true
+			break
+		}
+	}
+	if !granted {
+		return nil, fmt.Errorf("Google did not grant access to the Google AI Ultra plan. Try signing in again.")
+	}
+	if err := googleAIUltraCheckIDToken(body.IDToken, session.Nonce, client.ClientID); err != nil {
+		return nil, err
+	}
+	rawKey, err := MarshalJSON(session.DpopKey)
+	if err != nil {
+		return nil, err
+	}
+	return &OAuthCredential{OAuthCredentials: OAuthCredentials{
+		Access:  body.AccessToken,
+		Refresh: body.RefreshToken,
+		Expires: googleAIUltraAccessExpiry(body),
+		Extra:   map[string]json.RawMessage{googleAIUltraDpopKeyKey: rawKey},
+	}}, nil
+}
+
+// googleAIUltraCheckIDToken checks the ID token's issuer, audience, expiry and
+// nonce, as Google's docs require. The token comes straight from Google's token
+// endpoint over TLS, so the claims are read without verifying the signature
+// (OpenID Connect Core 3.1.3.7).
+func googleAIUltraCheckIDToken(idToken, nonce, clientID string) error {
+	if idToken == "" {
+		return fmt.Errorf("Google sign-in returned no ID token")
+	}
+	parts := strings.Split(idToken, ".")
+	if len(parts) < 2 {
+		return fmt.Errorf("Google sign-in returned an ID token that failed validation")
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return fmt.Errorf("Google sign-in returned an ID token that failed validation")
+	}
+	var claims struct {
+		Iss   string  `json:"iss"`
+		Aud   string  `json:"aud"`
+		Exp   float64 `json:"exp"`
+		Nonce string  `json:"nonce"`
+	}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return fmt.Errorf("Google sign-in returned an ID token that failed validation")
+	}
+	issuerOK := claims.Iss == "https://accounts.google.com" || claims.Iss == "accounts.google.com"
+	notExpired := int64(claims.Exp*1000) > time.Now().UnixMilli()-60_000
+	if !issuerOK || claims.Aud != clientID || claims.Nonce != nonce || !notExpired {
+		return fmt.Errorf("Google sign-in returned an ID token that failed validation")
+	}
+	return nil
+}
+
+// googleAIUltraRedirectCode reads the authorization code from a pasted final
+// URL; a matching state proves the URL belongs to this sign-in.
+func googleAIUltraRedirectCode(rawURL, state string) (string, error) {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return "", fmt.Errorf("Missing authorization code")
+	}
+	query := parsed.Query()
+	if query.Get("state") != state {
+		return "", fmt.Errorf("Sign-in state mismatch")
+	}
+	if errParam := query.Get("error"); errParam != "" {
+		if errParam == "access_denied" {
+			return "", fmt.Errorf("Sign-in was canceled")
+		}
+		return "", fmt.Errorf("Google sign-in failed: %s", errParam)
+	}
+	code := query.Get("code")
+	if code == "" {
+		return "", fmt.Errorf("Missing authorization code")
+	}
+	return code, nil
+}

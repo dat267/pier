@@ -8,12 +8,15 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Port of packages/ai/test/google-ai-ultra-oauth.test.ts (pi v1.10.0
@@ -269,4 +272,174 @@ func TestGoogleAIUltraDpopProofShape(t *testing.T) {
 	if !ecdsa.Verify(public, digest[:], r, s) {
 		t.Fatal("the DPoP signature does not verify")
 	}
+}
+
+func googleAIUltraTestIDToken(t *testing.T, claims map[string]any) string {
+	t.Helper()
+	payload, err := json.Marshal(claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "e30." + base64.RawURLEncoding.EncodeToString(payload) + ".signature"
+}
+
+// pi v1.10.0 e456b5e5d (auth/oauth/google-ai-ultra.ts finishSignIn): the
+// exchange sends the PKCE verifier and the plan's scope, and the credential
+// keeps the DPoP key.
+func TestGoogleAIUltraCompleteSignIn(t *testing.T) {
+	var form url.Values
+	var dpop string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		form, _ = url.ParseQuery(string(body))
+		dpop = r.Header.Get("DPoP")
+		w.Header().Set("content-type", "application/json")
+		_, _ = io.WriteString(w, `{"access_token":"access","refresh_token":"refresh","expires_in":3599,`+
+			`"scope":"openid email profile https://www.googleapis.com/auth/generative-language.peruserquota",`+
+			`"id_token":`+strconvQuote(googleAIUltraTestIDToken(t, map[string]any{
+			"iss": "https://accounts.google.com", "aud": "app-client", "nonce": "nonce-1",
+			"exp": time.Now().Add(time.Hour).Unix(),
+		}))+`}`)
+	}))
+	defer server.Close()
+	previous := googleAIUltraTokenURLValue
+	googleAIUltraTokenURLValue = server.URL
+	defer func() { googleAIUltraTokenURLValue = previous }()
+
+	key, err := createGoogleAIUltraDpopKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	credential, err := completeGoogleAIUltraSignIn(context.Background(), GoogleAIUltraClient{ClientID: "app-client", ClientSecret: "app-secret"},
+		"4/0Aabc", googleAIUltraSignInSession{Verifier: "verifier-1", Nonce: "nonce-1", DpopKey: key, RedirectURI: "http://localhost:1234/oauth2callback"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if form.Get("grant_type") != "authorization_code" || form.Get("code") != "4/0Aabc" ||
+		form.Get("code_verifier") != "verifier-1" || form.Get("redirect_uri") != "http://localhost:1234/oauth2callback" ||
+		form.Get("client_id") != "app-client" || form.Get("client_secret") != "app-secret" {
+		t.Fatalf("form = %v", form)
+	}
+	if dpop == "" {
+		t.Error("the exchange carried no DPoP proof")
+	}
+	if credential.Access != "access" || credential.Refresh != "refresh" {
+		t.Fatalf("credential = %+v", credential)
+	}
+	if _, ok := credential.Extra[googleAIUltraDpopKeyKey]; !ok {
+		t.Error("the credential does not keep the DPoP key")
+	}
+	if credential.Expires <= time.Now().UnixMilli() {
+		t.Errorf("expires = %d, want in the future", credential.Expires)
+	}
+}
+
+// pi v1.10.0 e456b5e5d: the granted scope and the ID token are checked.
+func TestGoogleAIUltraCompleteSignInRejectsBadAnswers(t *testing.T) {
+	validToken := func(claims map[string]any) string { return googleAIUltraTestIDToken(t, claims) }
+	for _, test := range []struct {
+		name   string
+		status int
+		body   string
+		want   string
+	}{
+		{
+			name:   "missing scope",
+			status: http.StatusOK,
+			body: `{"access_token":"a","refresh_token":"r","scope":"openid email profile","id_token":"` + validToken(map[string]any{
+				"iss": "https://accounts.google.com", "aud": "app-client", "nonce": "nonce-1", "exp": time.Now().Add(time.Hour).Unix(),
+			}) + `"}`,
+			want: "Google did not grant access to the Google AI Ultra plan",
+		},
+		{
+			name:   "token exchange failed",
+			status: http.StatusBadRequest,
+			body:   `{"error":"invalid_grant"}`,
+			want:   "Google sign-in failed: 400 invalid_grant",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(test.status)
+				_, _ = io.WriteString(w, test.body)
+			}))
+			defer server.Close()
+			previous := googleAIUltraTokenURLValue
+			googleAIUltraTokenURLValue = server.URL
+			defer func() { googleAIUltraTokenURLValue = previous }()
+
+			key, err := createGoogleAIUltraDpopKey()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = completeGoogleAIUltraSignIn(context.Background(), GoogleAIUltraClient{ClientID: "app-client"},
+				"code", googleAIUltraSignInSession{Verifier: "v", Nonce: "nonce-1", DpopKey: key})
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("err = %v, want %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestGoogleAIUltraCheckIDToken(t *testing.T) {
+	now := time.Now().Unix()
+	valid := map[string]any{"iss": "https://accounts.google.com", "aud": "app-client", "nonce": "nonce-1", "exp": now + 3600}
+	for _, test := range []struct {
+		name   string
+		mutate func(map[string]any)
+	}{
+		{"wrong issuer", func(c map[string]any) { c["iss"] = "https://evil.example" }},
+		{"wrong audience", func(c map[string]any) { c["aud"] = "other-client" }},
+		{"wrong nonce", func(c map[string]any) { c["nonce"] = "other" }},
+		{"expired", func(c map[string]any) { c["exp"] = now - 3600 }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			claims := map[string]any{}
+			for key, value := range valid {
+				claims[key] = value
+			}
+			test.mutate(claims)
+			if err := googleAIUltraCheckIDToken(googleAIUltraTestIDToken(t, claims), "nonce-1", "app-client"); err == nil {
+				t.Fatal("the ID token was accepted")
+			}
+		})
+	}
+	if err := googleAIUltraCheckIDToken(googleAIUltraTestIDToken(t, valid), "nonce-1", "app-client"); err != nil {
+		t.Fatalf("valid ID token rejected: %v", err)
+	}
+	if err := googleAIUltraCheckIDToken("", "nonce-1", "app-client"); err == nil || !strings.Contains(err.Error(), "no ID token") {
+		t.Fatalf("missing ID token: %v", err)
+	}
+}
+
+// pi v1.10.0 e456b5e5d: the pasted URL must carry this sign-in's state, and
+// its errors map to the flow's messages.
+func TestGoogleAIUltraRedirectCode(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"state mismatch", "http://localhost:1/oauth2callback?code=4%2F0Aabc", "Sign-in state mismatch"},
+		{"other state", "http://localhost:1/oauth2callback?code=4%2F0Aabc&state=someone-else", "Sign-in state mismatch"},
+		{"denied", "http://localhost:1/oauth2callback?state=s1&error=access_denied", "Sign-in was canceled"},
+		{"other error", "http://localhost:1/oauth2callback?state=s1&error=server_error", "Google sign-in failed: server_error"},
+		{"missing code", "http://localhost:1/oauth2callback?state=s1", "Missing authorization code"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := googleAIUltraRedirectCode(test.raw, "s1")
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("err = %v, want %q", err, test.want)
+			}
+		})
+	}
+	code, err := googleAIUltraRedirectCode("http://localhost:1/oauth2callback?state=s1&code=4%2F0Aabc", "s1")
+	if err != nil || code != "4/0Aabc" {
+		t.Fatalf("code = %q, %v", code, err)
+	}
+}
+
+func strconvQuote(value string) string {
+	encoded, _ := MarshalJSON(value)
+	return string(encoded)
 }
