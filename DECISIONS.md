@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D862)
+# Deliberate divergences from pi (D1–D863)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -6841,3 +6841,18 @@ fails. The port strips the carriage return alone.
 
 Tests: `TestFindKeepsWhitespaceInFileNames`.
 
+
+### D863
+
+**Every expandable card in the export ignores a click on a link it contains.**
+
+`0e1e3fc81` ("convert OSC 8 hyperlinks in HTML export tool output") added
+`||event.target.closest('a')` to the click handler of the `ansi-rendered` tool
+card, because that card's body can now hold an anchor. The port applies the same
+guard to the template's four other expandable toggles: the plain tool-output
+preview and full body, the skill invocation card, the compaction card and the
+system prompt preview. The skill card renders its body through `safeMarkedParse`,
+so a link there would otherwise follow the link and collapse the card in one
+click; the others escape their body, so the guard only keeps the rule uniform.
+`TestExportTemplateDoesNotToggleOnLinkClicks` requires every toggle in
+`coding/interactive/exporthtml/template.js` to carry it.

@@ -731,7 +731,8 @@ func TestAnsiToHTMLConvertsOSC8Hyperlinks(t *testing.T) {
 
 // A click on a link inside an expandable tool result must not toggle the card:
 // the reader is following the link, not collapsing the output
-// (export-html/tool-renderer.ts and template.js, v1.6.0, #12052).
+// (export-html/tool-renderer.ts and template.js, v1.6.0, #12052). The pin guards
+// only the ansi-rendered card; the port guards every toggle (D863).
 func TestExportTemplateDoesNotToggleOnLinkClicks(t *testing.T) {
 	data, err := os.ReadFile("exporthtml/template.js")
 	if err != nil {
