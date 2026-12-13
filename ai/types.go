@@ -26,6 +26,7 @@ const (
 	APIAnthropicMessages            KnownApi = "anthropic-messages"
 	APIBedrockConverse              KnownApi = "bedrock-converse-stream"
 	APIGoogleGenerativeAI           KnownApi = "google-generative-ai"
+	APIGoogleInteractions           KnownApi = "google-interactions"
 	APIGoogleVertex                 KnownApi = "google-vertex"
 	APIPiMessages                   KnownApi = "pi-messages"
 	APIOpenAIDecisions              KnownApi = "openai-decisions"
