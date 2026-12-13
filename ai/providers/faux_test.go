@@ -530,6 +530,50 @@ func TestFauxExactEventOrderForFixedSizeChunks(t *testing.T) {
 	}
 }
 
+func TestFauxStreamsPartialToolCallArguments(t *testing.T) {
+	// pi v1.10.0 (23b38e60d) packages/ai/src/providers/faux.ts
+	// streamWithDeltas builds a ToolCallArgumentsStream and sets
+	// partial.content[index].arguments = toolArguments.append(chunk) before
+	// pushing each toolcall_delta, so a consumer sees the arguments grow
+	// (f715a15c1). Read the push-time snapshot, not the live message the
+	// producer keeps mutating.
+	core := NewFauxCore(FauxOptions{TokenSizeMin: 1, TokenSizeMax: 1})
+	core.SetResponses([]FauxResponseStep{{Message: FauxAssistantMessage(
+		ai.ContentList{FauxToolCall("echo", json.RawMessage(`{"text":"hi","count":12}`), "tool-1")},
+		FauxMessageOptions{StopReason: ai.StopToolUse},
+	)}})
+	stream := core.Stream(core.GetModel(""), ai.NormalizeContext(ai.Context{Messages: []ai.Message{fauxUserMsg("hi", 1)}}), nil)
+
+	var partials []string
+	for {
+		event, ok := stream.NextSnapshot(context.Background())
+		if !ok {
+			break
+		}
+		if event.Type != ai.EventToolcallDelta {
+			continue
+		}
+		call, ok := event.Partial.Content[event.ContentIndex].(ai.ToolCall)
+		if !ok {
+			t.Fatalf("delta partial block = %T", event.Partial.Content[event.ContentIndex])
+		}
+		partials = append(partials, string(call.Arguments))
+	}
+	if len(partials) < 2 {
+		t.Fatalf("deltas = %d; want > 1", len(partials))
+	}
+	if partials[len(partials)-1] == `{}` {
+		t.Fatalf("delta snapshots never show the streamed arguments: %v", partials)
+	}
+	var args map[string]any
+	if err := json.Unmarshal([]byte(partials[len(partials)-1]), &args); err != nil {
+		t.Fatalf("last partial %q: %v", partials[len(partials)-1], err)
+	}
+	if args["text"] != "hi" || args["count"] != float64(12) {
+		t.Fatalf("last partial args = %v", args)
+	}
+}
+
 func TestFauxStreamsMultipleToolCalls(t *testing.T) {
 	core := NewFauxCore(FauxOptions{})
 	core.SetResponses([]FauxResponseStep{{Message: FauxAssistantMessage(

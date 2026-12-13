@@ -711,12 +711,18 @@ func (c *FauxCore) streamWithDeltas(
 			if err != nil {
 				argsJSON = []byte("null")
 			}
+			// Partial arguments come from the same parser real providers use, so a
+			// consumer sees them grow (faux.ts streamWithDeltas).
+			var streamed ai.ToolCallArgumentsStream
 			for _, chunk := range fauxSplitStringByTokenSize(string(argsJSON), c.minTokenSize, c.maxTokenSize) {
 				fauxScheduleChunk(chunk, c.tokensPerSecond())
 				if ctxErrOf(ctx) != nil {
 					fauxEndAborted(stream, partial)
 					return
 				}
+				partialBlock := partial.Content[index].(ai.ToolCall)
+				partialBlock.Arguments = streamed.Append(chunk)
+				partial.Content[index] = partialBlock
 				stream.Push(ai.AssistantMessageEvent{Type: ai.EventToolcallDelta, ContentIndex: index, Delta: chunk, Partial: partial})
 			}
 			partialBlock := partial.Content[index].(ai.ToolCall)
