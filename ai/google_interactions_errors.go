@@ -88,9 +88,11 @@ type googleInteractionsRateLimit struct {
 func ClassifyGoogleInteractionsError(status int, headers http.Header, body, modelID string) GoogleInteractionsError {
 	parsed := parseGoogleInteractionsErrorBody(body)
 	message := func(hint string) string {
-		parts := []string{strconv.Itoa(status), parsed.message}
-		if hint != "" {
-			parts = append(parts, hint)
+		parts := make([]string, 0, 3)
+		for _, part := range []string{strconv.Itoa(status), parsed.message, hint} {
+			if part != "" {
+				parts = append(parts, part)
+			}
 		}
 		return strings.Join(parts, " ")
 	}

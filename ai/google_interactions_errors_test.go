@@ -147,3 +147,25 @@ func TestClassifyGoogleInteractionsError(t *testing.T) {
 		}
 	})
 }
+
+// pi v1.10.0 e456b5e5d (api/google-interactions-errors.ts classifyGoogleInteractionsError):
+// the message joins status, body text and hint, dropping empty parts, so an
+// empty body and an empty hint leave no double or trailing space.
+func TestClassifyGoogleInteractionsErrorJoinsNonEmptyParts(t *testing.T) {
+	cases := []struct {
+		status int
+		body   string
+		want   string
+	}{
+		{status: 400, body: "", want: "400"},
+		{status: 401, body: "", want: "401 " + googleInteractionsSignInAgain},
+		{status: 402, body: "", want: "402 Your Google account does not have an eligible Google AI Ultra plan. " +
+			"Upgrade at " + googleInteractionsUpgradeURL + ", or use a Gemini API key."},
+	}
+	for _, testCase := range cases {
+		got := ClassifyGoogleInteractionsError(testCase.status, http.Header{}, testCase.body, "gemini-4-hydrogen")
+		if got.Message != testCase.want {
+			t.Errorf("status %d body %q: message = %q, want %q", testCase.status, testCase.body, got.Message, testCase.want)
+		}
+	}
+}
