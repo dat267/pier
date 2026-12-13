@@ -949,9 +949,17 @@ func (s *AgentSession) emitQueueUpdate() {
 	s.emit(event)
 }
 
-// willRetryAfterAgentEnd: retry policy enabled, attempts remain, and the last
-// assistant error is retryable (context overflow is not).
+// willRetryAfterAgentEnd: the run was not aborted, the retry policy is enabled,
+// attempts remain, and the last assistant error is retryable (context overflow is
+// not).
 func (s *AgentSession) willRetryAfterAgentEnd(event *agent.AgentEvent) bool {
+	// An abort requested for this run makes the failure final (upstream
+	// `if (this._agentRunAbortRequested) return false`,
+	// core/agent-session.ts:1293): the abort arrives between the error message
+	// and agent_end, so the cancelled assistant message alone does not tell.
+	if s.runAbortRequested() {
+		return false
+	}
 	settings := s.retrySettings()
 	if settings == nil || !settings.Enabled {
 		return false
@@ -975,6 +983,15 @@ func (s *AgentSession) willRetryAfterAgentEnd(event *agent.AgentEvent) bool {
 		}
 	}
 	return false
+}
+
+// runAbortRequested reports whether the current run was aborted (upstream
+// _agentRunAbortRequested, cleared when a run starts).
+func (s *AgentSession) runAbortRequested() bool {
+	state := s.prompt()
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	return state.abortRequested
 }
 
 // Steer queues a steering message (drained after the current turn). The queue

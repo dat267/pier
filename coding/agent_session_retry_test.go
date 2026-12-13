@@ -470,3 +470,28 @@ func TestRetrySuccessAfterLengthStop(t *testing.T) {
 		t.Fatalf("attempt = %d, want the counter reset", session.RetryAttempt())
 	}
 }
+
+// pi v1.10.0 23b38e60d core/agent-session.ts:1292-1297: _willRetryAfterAgentEnd
+// reports false for a run whose abort was requested, checked before the retry
+// policy, so a failure the user cancelled never schedules a retry.
+func TestWillRetryAfterAgentEndIgnoresAbortedRun(t *testing.T) {
+	session := retrySession(t, &ai.RetryPolicy{Enabled: true, MaxRetries: 3, BaseDelayMS: 1}, erroringStreamFn(0, ""))
+	errorMessage := "server overloaded"
+	failed := &ai.AssistantMessage{
+		API: ai.APIAnthropicMessages, Provider: "anthropic", Model: "m",
+		StopReason: ai.StopError, ErrorMessage: &errorMessage,
+	}
+	event := &agent.AgentEvent{Type: agent.AgentEnd, Messages: []ai.Message{failed}}
+	if !session.willRetryAfterAgentEnd(event) {
+		t.Fatal("control: a retryable error without an abort must report a retry")
+	}
+
+	state := session.prompt()
+	state.mu.Lock()
+	state.abortRequested = true
+	state.mu.Unlock()
+
+	if session.willRetryAfterAgentEnd(event) {
+		t.Fatal("an aborted run reported a retry")
+	}
+}
