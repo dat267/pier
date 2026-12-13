@@ -676,3 +676,38 @@ func TestConvertOpenAICompletionsMessagesReplaysReasoningOpaque(t *testing.T) {
 		t.Fatalf("unexpected reasoning field: %s", mustMarshalJSON(assistant))
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) api/openai-completions.ts assigns the
+// routing preference only `if (Object.keys(compat.openRouterRouting).length > 0)`,
+// so an empty routing object (the resolved compat default) sends no `provider`
+// member. The port tested the pointer, so a model.compat.openRouterRouting of
+// `{}` in a user's models.json sent `"provider":{}`.
+func TestOpenAICompletionsOmitsEmptyProviderRouting(t *testing.T) {
+	build := func(routing *OpenRouterRouting) map[string]json.RawMessage {
+		model := testOpenAIModel()
+		model.Compat = &ModelCompat{OpenAICompletions: &OpenAICompletionsCompat{OpenRouterRouting: routing}}
+		params, err := BuildOpenAICompletionsParams(model, TranscriptContext{Messages: []Message{
+			&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+		}}, nil, nil, CacheRetentionNone, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := MarshalJSON(params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var members map[string]json.RawMessage
+		if err := json.Unmarshal(encoded, &members); err != nil {
+			t.Fatal(err)
+		}
+		return members
+	}
+
+	if members := build(&OpenRouterRouting{}); members["provider"] != nil {
+		t.Fatalf("empty routing sent provider = %s", members["provider"])
+	}
+	members := build(&OpenRouterRouting{RequireParameters: new(true)})
+	if string(members["provider"]) != `{"require_parameters":true}` {
+		t.Fatalf("provider = %s", members["provider"])
+	}
+}

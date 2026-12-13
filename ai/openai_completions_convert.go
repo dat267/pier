@@ -791,9 +791,12 @@ func BuildOpenAICompletionsParams(model *Model, context TranscriptContext, optio
 		}
 	}
 
-	// OpenRouter provider routing preferences.
+	// OpenRouter provider routing preferences, sent only when they name at least
+	// one preference (upstream `Object.keys(...).length > 0`).
 	if model.Compat != nil && model.Compat.OpenAICompletions != nil && model.Compat.OpenAICompletions.OpenRouterRouting != nil {
-		params.ProviderRouting = mustMarshalJSON(model.Compat.OpenAICompletions.OpenRouterRouting)
+		if routing := mustMarshalJSON(model.Compat.OpenAICompletions.OpenRouterRouting); string(routing) != "{}" {
+			params.ProviderRouting = routing
+		}
 	}
 	// Vercel AI Gateway routing preferences.
 	if model.Compat != nil && model.Compat.OpenAICompletions != nil && model.Compat.OpenAICompletions.VercelGatewayRouting != nil {
