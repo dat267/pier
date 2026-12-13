@@ -129,10 +129,19 @@ func ParseFrontmatter(content string) ParsedFrontmatter {
 			// YAML folds a plain scalar that continues on more-indented lines
 			// (yaml's parse, which utils/frontmatter.ts reads the block with),
 			// so a wrapped description keeps its text.
-			if tail, next := yamlPlainScalarContinuation(lines, index+1, yamlIndentWidth(rawLine)); tail != "" {
-				value += tail
-				index = next
+			if yamlMappingStart(value) {
+				// `description: a: b`: yaml reads a nested mapping in a compact
+				// mapping and throws.
+				result.Err = "Nested mappings are not allowed in compact mappings"
 			}
+			tail, next, nested := yamlPlainScalarContinuation(lines, index+1, yamlIndentWidth(rawLine))
+			if nested {
+				result.Err = "Nested mappings are not allowed in compact mappings"
+			}
+			if tail != "" {
+				value += tail
+			}
+			index = max(index, next)
 		}
 		if _, duplicate := result.Frontmatter[key]; duplicate {
 			// yaml's `parse` throws "Map keys must be unique", and both
@@ -210,7 +219,7 @@ func yamlIndentWidth(line string) int {
 // key's own block starts instead of a continuation. It returns the folded tail
 // with its leading separator, and the last content line it consumed so the
 // caller's loop skips it.
-func yamlPlainScalarContinuation(lines []string, start int, keyIndent int) (string, int) {
+func yamlPlainScalarContinuation(lines []string, start int, keyIndent int) (string, int, bool) {
 	var folded strings.Builder
 	last := start - 1
 	blanks := 0
@@ -239,7 +248,10 @@ func yamlPlainScalarContinuation(lines []string, start int, keyIndent int) (stri
 			continue
 		}
 		if yamlMappingStart(content) {
-			break
+			// A mapping line under a key that already has an inline value is the
+			// nested mapping yaml refuses ("Nested mappings are not allowed in
+			// compact mappings"), so the file is rejected.
+			return folded.String(), last, true
 		}
 		if blanks == 0 {
 			folded.WriteByte(' ')
@@ -250,7 +262,7 @@ func yamlPlainScalarContinuation(lines []string, start int, keyIndent int) (stri
 		blanks = 0
 		last = index
 	}
-	return folded.String(), last
+	return folded.String(), last, false
 }
 
 // yamlMappingStart reports a line that begins a mapping entry, `key:` followed

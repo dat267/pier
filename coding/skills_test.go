@@ -696,3 +696,31 @@ func TestParseFrontmatterFoldsMultiLineQuotedScalars(t *testing.T) {
 		}
 	}
 }
+
+// yaml rejects a plain scalar that continues into a mapping, with "Nested
+// mappings are not allowed in compact mappings", and core/skills.ts drops the
+// file on that throw; the port folded the text and loaded the skill
+// (pi v1.10.0 23b38e60d utils/frontmatter.ts).
+func TestParseFrontmatterRejectsANestedMappingAfterAnInlineValue(t *testing.T) {
+	for _, block := range []string{
+		"description: a\n  b: c",
+		"description: a: b",
+	} {
+		parsed := ParseFrontmatter("---\n" + block + "\n---\nbody")
+		if parsed.Err == "" {
+			t.Fatalf("%q must be rejected as invalid YAML", block)
+		}
+	}
+	// A key without an inline value still opens a nested mapping, and a URL or a
+	// time is not one.
+	for _, block := range []string{
+		"metadata:\n  description: nested",
+		"description: see https://example.com/a",
+		"description: 12:30",
+	} {
+		parsed := ParseFrontmatter("---\n" + block + "\n---\nbody")
+		if parsed.Err != "" {
+			t.Fatalf("%q must stay valid: %s", block, parsed.Err)
+		}
+	}
+}
