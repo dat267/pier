@@ -814,3 +814,40 @@ func TestConvertGoogleMessagesKeepsAURLSafeThoughtSignature(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) keeps the Gemini SDK's
+// throwIfStreamErrorChunk (@google/genai dist: a chunk parsed as a JSON object
+// with an `error` object whose numeric code is 400..599 throws
+// ApiError(`got status: ${status}. ${JSON.stringify(chunk)}`)), so a mid-stream
+// error chunk reaches the caller as that message. The port skipped chunks it
+// could not turn into candidates, so a server error mid-stream was reported as
+// "Google stream ended without a finish reason", losing the provider's reason.
+func TestStreamGoogleReportsAMidStreamErrorChunk(t *testing.T) {
+	chunks := []string{
+		`{"candidates":[{"content":{"role":"model","parts":[{"text":"partial"}]}}]}`,
+		`{"error":{"code":503,"status":"UNAVAILABLE","message":"The model is overloaded."}}`,
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, chunk := range chunks {
+			_, _ = w.Write([]byte("data: " + chunk + "\n\n"))
+		}
+	}))
+	defer server.Close()
+
+	model := testGoogleModel()
+	model.BaseURL = server.URL
+	stream := StreamGoogleGenerativeAI(model, NormalizeContext(Context{
+		Messages: []Message{&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1}},
+	}), &GoogleOptions{APIKey: "k"})
+	msg, err := stream.Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg.StopReason != StopError || msg.ErrorMessage == nil {
+		t.Fatalf("message = %+v", msg)
+	}
+	want := `got status: UNAVAILABLE. {"error":{"code":503,"status":"UNAVAILABLE","message":"The model is overloaded."}}`
+	if *msg.ErrorMessage != want {
+		t.Fatalf("errorMessage =\n%s\nwant:\n%s", *msg.ErrorMessage, want)
+	}
+}

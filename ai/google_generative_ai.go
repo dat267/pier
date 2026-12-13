@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -666,6 +667,9 @@ func iterateGoogleChunks(ctx context.Context, body io.Reader, emit func(chunk *g
 		if data == "" || data == "[DONE]" {
 			return nil
 		}
+		if err := googleStreamErrorChunk(data); err != nil {
+			return err
+		}
 		var chunk googleChunk
 		if json.Unmarshal(json.RawMessage(data), &chunk) == nil {
 			chunk.Raw = json.RawMessage(data)
@@ -690,6 +694,53 @@ func iterateGoogleChunks(ctx context.Context, body io.Reader, emit func(chunk *g
 		return process(event.Data)
 	}
 	return nil
+}
+
+// googleStreamErrorChunk ports the SDK's throwIfStreamErrorChunk: a chunk that
+// parses as a JSON object holding an `error` object with a numeric code from 400
+// to 599 is an ApiError, not a candidate, so the stream fails with
+// `got status: ${status}. ${JSON.stringify(chunk)}`. The message is what the
+// caller sees, because the ApiError carries no body for the formatter to add.
+func googleStreamErrorChunk(data string) error {
+	trimmed := []byte(data)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil
+	}
+	var envelope struct {
+		Error json.RawMessage `json:"error"`
+	}
+	if json.Unmarshal(trimmed, &envelope) != nil || len(envelope.Error) == 0 {
+		return nil
+	}
+	errorValue := bytes.TrimSpace(envelope.Error)
+	if len(errorValue) == 0 || errorValue[0] != '{' {
+		return nil
+	}
+	var detail struct {
+		Code   *float64 `json:"code"`
+		Status any      `json:"status"`
+	}
+	if json.Unmarshal(errorValue, &detail) != nil || detail.Code == nil {
+		return nil
+	}
+	code := *detail.Code
+	// `typeof code === "number" && code >= 400 && code < 600`, so a 3xx or a
+	// code outside the range stays a candidate-less chunk.
+	if code != math.Trunc(code) || code < 400 || code >= 600 {
+		return nil
+	}
+	status := "undefined"
+	if detail.Status != nil {
+		status = JSValueToString(detail.Status)
+	}
+	encoded, err := canonicalJavaScriptJSON(trimmed)
+	if err != nil {
+		encoded = trimmed
+	}
+	return &ProviderError{
+		Status:  int(code),
+		Message: "got status: " + status + ". " + string(encoded),
+	}
 }
 
 // StreamGoogleGenerativeAISimple maps reasoning levels onto the Google
