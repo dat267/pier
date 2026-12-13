@@ -139,7 +139,7 @@ func EnvAPIKeyProvider(spec EnvAPIKeyProviderSpec) *ai.Provider {
 // API-key auth (upstream's per-provider *.ts factories).
 var ThinProviderSpecs = []EnvAPIKeyProviderSpec{
 	{ID: "ant-ling", Name: "Ant Ling", BaseURL: "https://api.ant-ling.com/v1", EnvVars: []string{"ANT_LING_API_KEY"}, Completions: true},
-	{ID: "baseten", Name: "Baseten", BaseURL: "https://inference.baseten.co/v1", EnvVars: []string{"BASETEN_API_KEY"}, Completions: true},
+	{ID: "baseten", Name: "Baseten", BaseURL: "https://inference.baseten.co/v1", EnvVars: []string{"BASETEN_API_KEY"}, Completions: true, SystemOneClassifier: true},
 	{ID: "cerebras", Name: "Cerebras", BaseURL: "https://api.cerebras.ai/v1", EnvVars: []string{"CEREBRAS_API_KEY"}, Completions: true},
 	{ID: "deepseek", Name: "DeepSeek", BaseURL: "https://api.deepseek.com", EnvVars: []string{"DEEPSEEK_API_KEY"}, Completions: true},
 	{ID: "fireworks", Name: "Fireworks", BaseURL: "https://api.fireworks.ai/inference", EnvVars: []string{"FIREWORKS_API_KEY"}, Anthropic: true, Completions: true},
@@ -153,7 +153,7 @@ var ThinProviderSpecs = []EnvAPIKeyProviderSpec{
 	{ID: "moonshotai-cn", Name: "Moonshot AI CN", BaseURL: "https://api.moonshot.cn/v1", AuthName: "Moonshot AI API key", EnvVars: []string{"MOONSHOT_API_KEY"}, Completions: true},
 	{ID: "nvidia", Name: "NVIDIA", BaseURL: "https://integrate.api.nvidia.com/v1", EnvVars: []string{"NVIDIA_API_KEY"}, Completions: true},
 	{ID: "opencode", Name: "OpenCode Zen", AuthName: "OpenCode API key", EnvVars: []string{"OPENCODE_API_KEY"}, Anthropic: true, Google: true, Completions: true, Responses: true, OpenCode: true, SystemOneClassifier: true},
-	{ID: "opencode-go", Name: "OpenCode Go", AuthName: "OpenCode API key", EnvVars: []string{"OPENCODE_API_KEY"}, Anthropic: true, Google: true, Completions: true, Responses: true, OpenCode: true},
+	{ID: "opencode-go", Name: "OpenCode Go", AuthName: "OpenCode API key", EnvVars: []string{"OPENCODE_API_KEY"}, Anthropic: true, Google: true, Completions: true, Responses: true, OpenCode: true, SystemOneClassifier: true},
 	{ID: "openrouter", Name: "OpenRouter", BaseURL: "https://openrouter.ai/api/v1", EnvVars: []string{"OPENROUTER_API_KEY"}, Anthropic: true, Completions: true, SystemOneClassifier: true},
 	{ID: "qwen-token-plan", Name: "Qwen Token Plan Team", BaseURL: "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1", EnvVars: []string{"QWEN_TOKEN_PLAN_TEAM_API_KEY", "QWEN_TOKEN_PLAN_API_KEY"}, Completions: true},
 	{ID: "qwen-token-plan-cn", Name: "Qwen Token Plan Team CN", BaseURL: "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1", AuthName: "Qwen Token Plan Team CN API key", EnvVars: []string{"QWEN_TOKEN_PLAN_TEAM_CN_API_KEY", "QWEN_TOKEN_PLAN_CN_API_KEY"}, Completions: true},
@@ -256,16 +256,16 @@ func GoogleVertexProvider() *ai.Provider {
 // GitHubCopilotProvider builds the built-in GitHub Copilot provider
 // (upstream githubCopilotProvider). OAuth model filtering by the credential's
 // available model ids is ported; the OAuth login flow is not.
-// copilotSystemOneClassifier adds the version prefix Copilot requires for System
-// One: it serves it at /v1/systemone while its chat APIs have no version prefix,
-// and the login replaces the catalog base URL with the account's endpoint, so the
-// prefix is added per request (pi v1.5.2 providers/github-copilot.ts
-// copilotSystemOne).
-type copilotSystemOneClassifier struct {
+// copilotV1Classifier adds the version prefix Copilot requires for its
+// classifier APIs: it serves them at /v1/systemone and /v1/decisions while its
+// chat APIs have no version prefix, and the login replaces the catalog base URL
+// with the account's endpoint, so the prefix is added per request (pi v1.5.2
+// providers/github-copilot.ts copilotV1).
+type copilotV1Classifier struct {
 	inner ai.ProviderClassifier
 }
 
-func (c copilotSystemOneClassifier) Classify(model *ai.Model, classifierContext ai.ClassifierContext, options *ai.ClassifierOptions) *ai.ClassifierResult {
+func (c copilotV1Classifier) Classify(model *ai.Model, classifierContext ai.ClassifierContext, options *ai.ClassifierOptions) *ai.ClassifierResult {
 	if model != nil {
 		copied := *model
 		copied.BaseURL = strings.TrimRight(copied.BaseURL, "/") + "/v1"
@@ -288,7 +288,8 @@ func GitHubCopilotProvider() *ai.Provider {
 		// providers/github-copilot.ts).
 		Models: append(ai.GetBuiltinModels("github-copilot"), ai.GetBuiltinClassifierModels("github-copilot")...),
 		Classifiers: map[string]ai.ProviderClassifier{
-			ai.APITypeSafeSystemOne: copilotSystemOneClassifier{inner: ai.TypeSafeSystemOne{}},
+			ai.APIOpenAIDecisions:   copilotV1Classifier{inner: ai.OpenAIDecisions{}},
+			ai.APITypeSafeSystemOne: copilotV1Classifier{inner: ai.TypeSafeSystemOne{}},
 		},
 		FilterModels: func(models []*ai.Model, credential *ai.Credential) []*ai.Model {
 			available := copilotCredentialModelIDs(credential, ai.CopilotAvailableModelKey)

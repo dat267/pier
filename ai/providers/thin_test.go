@@ -521,3 +521,36 @@ func TestGitHubCopilotGatesClassifiersOnTheirOwnList(t *testing.T) {
 		t.Fatalf("chat filter on a null member = %d, want all %d unfiltered", len(got), len(all))
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) providers/baseten.ts and
+// providers/opencode-go.ts each register `typesafe-system-one`, and their
+// classifier catalogs ship models for it. The port's specs left the flag off, so
+// those builtin classifier models were neither offered nor classifiable.
+func TestProvidersOfferTheSystemOneClassifiersThePinDeclares(t *testing.T) {
+	cases := map[string]string{
+		"baseten":     "decision-models/baseten-bison-latest",
+		"opencode-go": "jev-1.14",
+	}
+	providers := map[string]*ai.Provider{}
+	for _, provider := range BuiltinProviders() {
+		providers[provider.ID] = provider
+	}
+	for id, wantModel := range cases {
+		provider, ok := providers[id]
+		if !ok {
+			t.Fatalf("provider %s is not built", id)
+		}
+		if _, ok := provider.GetClassifierImplementations()[ai.APITypeSafeSystemOne]; !ok {
+			t.Errorf("%s has no typesafe-system-one classifier: %v", id, provider.GetClassifierImplementations())
+		}
+		var found bool
+		for _, model := range provider.GetClassifierModels() {
+			if model.ID == wantModel {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s offers no %s classifier model", id, wantModel)
+		}
+	}
+}

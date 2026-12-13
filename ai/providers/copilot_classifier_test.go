@@ -76,3 +76,53 @@ func TestGitHubCopilotClassifierPrefersTheVersionedPath(t *testing.T) {
 		t.Fatalf("path = %q, want /v1/systemone", path)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) providers/github-copilot.ts registers both
+// classifier APIs the account serves, `copilotV1(openAIDecisionsApi())` and
+// `copilotV1(typesafeSystemOneApi())`, and the classifier catalog ships
+// `gpt-6-luna-decisions` (api openai-decisions) for this provider. The port
+// registered only the System One implementation, so that builtin model failed
+// with "has no classifier implementation".
+func TestGitHubCopilotClassifiesItsDecisionsModel(t *testing.T) {
+	provider := GitHubCopilotProvider()
+	implementations := provider.GetClassifierImplementations()
+	classifier, ok := implementations[ai.APIOpenAIDecisions]
+	if !ok {
+		t.Fatalf("classifiers = %v; want openai-decisions", implementations)
+	}
+	var model *ai.Model
+	for _, candidate := range provider.GetClassifierModels() {
+		if candidate.API == ai.APIOpenAIDecisions {
+			model = candidate
+		}
+	}
+	if model == nil {
+		t.Fatal("the Copilot provider offers no openai-decisions model")
+	}
+
+	paths := make(chan string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths <- r.URL.Path
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"answers":[{"type":"predicate","name":"approved","probability":0.9}]}`)
+	}))
+	defer server.Close()
+
+	requestModel := *model
+	requestModel.BaseURL = server.URL
+	result := classifier.Classify(&requestModel, ai.ClassifierContext{
+		State:     []byte(`{"text":"hello"}`),
+		Questions: []ai.ClassifierQuestion{{Name: "approved", Type: "bool"}},
+	}, &ai.ClassifierOptions{APIKey: "secret"})
+	if result.StopReason != ai.ClassifierStopStop {
+		message := ""
+		if result.ErrorMessage != nil {
+			message = *result.ErrorMessage
+		}
+		t.Fatalf("classification = %+v (%s)", result, message)
+	}
+	if path := <-paths; path != "/v1/decisions" {
+		t.Fatalf("path = %q, want /v1/decisions", path)
+	}
+}
