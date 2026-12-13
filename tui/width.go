@@ -524,6 +524,22 @@ func couldBeEmoji(segment string) bool {
 		utf8.RuneCountInString(segment) > 2
 }
 
+// simpleVisibleWidth is the column width of printable ASCII, box drawing
+// (U+2500..U+257F) and block elements (U+2580..U+259F), each one column, or ok
+// false for anything else (upstream v1.10.0 1b1a70069 simpleVisibleWidth).
+// Combining marks, joiners and wide characters still take the grapheme walk.
+func simpleVisibleWidth(text string) (int, bool) {
+	width := 0
+	for _, r := range text {
+		if (r >= 0x20 && r <= 0x7e) || (r >= 0x2500 && r <= 0x259f) {
+			width++
+			continue
+		}
+		return 0, false
+	}
+	return width, true
+}
+
 // isPrintableASCII reports whether every byte is printable ASCII.
 func isPrintableASCII(text string) bool {
 	for index := range len(text) {
@@ -720,6 +736,11 @@ var widthCache sync.Map
 // count the map; the bound is best-effort under concurrent eviction.
 var widthCacheEntries atomic.Int64
 
+// widthSegmentations counts grapheme walks, so a test can assert the simple
+// fast path without timing it (D671's counter pattern): framed rows must not
+// segment.
+var widthSegmentations atomic.Int64
+
 // widthCacheEntryCount counts the memoized entries.
 func widthCacheEntryCount() int {
 	count := 0
@@ -760,8 +781,8 @@ func VisibleWidth(text string) int {
 	if text == "" {
 		return 0
 	}
-	if isPrintableASCII(text) {
-		return len(text)
+	if width, ok := simpleVisibleWidth(text); ok {
+		return width
 	}
 
 	if cached, ok := widthCache.Load(text); ok {
@@ -781,11 +802,12 @@ func VisibleWidth(text string) int {
 	// walk off the per-frame path (D164): wrapping, padding and painting measure
 	// every visible line of every frame, and the walk costs a decode plus two
 	// range searches per character.
-	if isPrintableASCII(clean) {
-		widthCacheStore(text, len(clean))
-		return len(clean)
+	if width, ok := simpleVisibleWidth(clean); ok {
+		widthCacheStore(text, width)
+		return width
 	}
 	total := 0
+	widthSegmentations.Add(1)
 	for _, segment := range segmentGraphemes(clean) {
 		total += graphemeWidth(segment)
 	}

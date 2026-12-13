@@ -493,3 +493,46 @@ func TestWidthCacheCapHoldsUnderConcurrentEviction(t *testing.T) {
 		t.Fatalf("cache holds %d entries, want at most cap+batch (%d)", entries, widthCacheCap+widthCacheEvictBatch)
 	}
 }
+
+// framedWidthProbeLine is a distinct framed transcript row (the #12869 shape).
+func framedWidthProbeLine(index int) string {
+	return "\x1b[31m│ row " + fmt.Sprintf("%04d", index) + " │\x1b[0m"
+}
+
+// pi v1.10.0 1b1a70069 (utils.ts simpleVisibleWidth): box drawing and block
+// elements are one column each and take the simple fast path, so a framed row
+// measures without a grapheme walk even when the whole-line cache misses.
+func TestVisibleWidthBoxDrawingTakesTheFastPath(t *testing.T) {
+	var blocks strings.Builder
+	for code := rune(0x2500); code <= 0x259f; code++ {
+		blocks.WriteRune(code)
+	}
+	if got := VisibleWidth(blocks.String()); got != 160 {
+		t.Fatalf("box drawing and block elements = %d columns, want 160", got)
+	}
+	if got := VisibleWidth("╭─╮\t█░"); got != 8 {
+		t.Fatalf("framed tab line = %d columns, want 8", got)
+	}
+	if got := VisibleWidth("\x1b]8;;https://example.com\x07│link│\x1b]8;;\x07"); got != 6 {
+		t.Fatalf("OSC link line = %d columns, want 6", got)
+	}
+
+	widthSegmentations.Store(0)
+	for index := range 1024 {
+		if got := VisibleWidth(framedWidthProbeLine(index)); got != 12 {
+			t.Fatalf("framed row %d = %d columns, want 12", index, got)
+		}
+	}
+	if got := widthSegmentations.Load(); got != 0 {
+		t.Fatalf("%d distinct framed rows took the grapheme walk", got)
+	}
+}
+
+// BenchmarkVisibleWidthFramedLineMiss measures distinct framed rows, which miss
+// the whole-line cache (the #12869 shape).
+func BenchmarkVisibleWidthFramedLineMiss(b *testing.B) {
+	b.ReportAllocs()
+	for i := 0; b.Loop(); i++ {
+		VisibleWidth(framedWidthProbeLine(i))
+	}
+}
