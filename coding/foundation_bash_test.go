@@ -260,6 +260,33 @@ func TestLocalShellOperationsTimeout(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) core/tools/bash.ts createLocalShellOperations.exec
+// reads `options.env ?? getShellEnv()`: the per-call environment replaces the
+// inherited one, and only an absent one falls back to the process env. pier
+// declared BashExecOptions.Env with that promise and then ignored it, reading
+// only the construction-time Env, so a caller's environment never reached the
+// child.
+func TestLocalShellOperationsUsesPerCallEnvironment(t *testing.T) {
+	if _, err := os.Stat("/bin/sh"); err != nil {
+		t.Skip("no shell available")
+	}
+	t.Setenv("PIER_TEST_INHERITED", "inherited")
+	dir := t.TempDir()
+	ops := CreateLocalBashOperations("", nil)
+	code, err := ops.Exec(ctxpkg.Background(),
+		`printf %s "$PIER_TEST_PER_CALL:$PIER_TEST_INHERITED" > env.txt`, dir,
+		BashExecOptions{Env: []string{"PIER_TEST_PER_CALL=per-call"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code == nil || *code != 0 {
+		t.Fatalf("exit = %v", code)
+	}
+	if got := string(readFileBytes(t, filepath.Join(dir, "env.txt"))); got != "per-call:" {
+		t.Fatalf("child env = %q, want the per-call variable and no inherited one", got)
+	}
+}
+
 func TestTempFileID(t *testing.T) {
 	seen := map[string]bool{}
 	for range 64 {

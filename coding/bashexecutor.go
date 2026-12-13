@@ -444,6 +444,11 @@ func (o *localShellOperations) Exec(ctx context.Context, command, cwd string, ex
 	}
 
 	baseEnv := o.options.Env
+	// Upstream reads the per-call `options.env` and falls back to getShellEnv(),
+	// so a caller's environment replaces the construction-time one.
+	if execOptions.Env != nil {
+		baseEnv = execOptions.Env
+	}
 	if baseEnv == nil {
 		baseEnv = shellEnv(nil, true)
 	}
