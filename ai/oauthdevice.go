@@ -615,7 +615,9 @@ func parseKimiTokenResponse(body map[string]any, operation string) (*kimiTokenRe
 	access, _ := body["access_token"].(string)
 	refresh, _ := body["refresh_token"].(string)
 	expiresIn, hasExpires := body["expires_in"].(float64)
-	if access == "" || refresh == "" || !hasExpires || expiresIn <= 0 {
+	// Number.isFinite: an out-of-range JSON number latches to ±Infinity (D839),
+	// and an infinite lifetime pinned the credential's expiry to MaxInt64.
+	if access == "" || refresh == "" || !hasExpires || math.IsNaN(expiresIn) || math.IsInf(expiresIn, 0) || expiresIn <= 0 {
 		encoded, _ := MarshalJSON(body)
 		return nil, fmt.Errorf("Kimi Code token %s response missing fields: %s", operation, encoded)
 	}

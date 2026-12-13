@@ -622,3 +622,18 @@ func TestOAuthResponseToleratesOutOfRangeNumbers(t *testing.T) {
 		t.Fatalf("meta body = %v, want the access token", body)
 	}
 }
+
+// pi v1.10.0 23b38e60d auth/oauth/kimi-coding.ts parseTokenResponse gates
+// expires_in with Number.isFinite, so a number JSON.parse latches to +Infinity
+// (an out-of-range literal, D839) rejects the response instead of being
+// accepted. Accepting it wrote an expiry of math.MaxInt64, so the credential
+// never refreshed again.
+func TestParseKimiTokenResponseRejectsNonFiniteExpiry(t *testing.T) {
+	body, ok := ParseJavaScriptRecord([]byte(`{"access_token":"a","refresh_token":"r","expires_in":1e400}`))
+	if !ok {
+		t.Fatal("the record did not decode; the fixture must reach the field gate")
+	}
+	if _, err := parseKimiTokenResponse(body, "refresh"); err == nil {
+		t.Fatal("an infinite expires_in was accepted, want the missing-fields error")
+	}
+}
