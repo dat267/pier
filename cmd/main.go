@@ -1188,8 +1188,13 @@ func installBrowserOpener() {
 }
 
 // providerTokenForMCP resolves the token of a `/login` provider for an MCP
-// server with `auth: { provider }` (upstream's providerToken callback). It
-// returns the provider's API key or OAuth access token.
+// server with `auth: { provider }` (upstream's providerToken callback,
+// model-registry.ts:198 getApiKeyForProvider). It reports the provider's API key
+// and nothing else: upstream reads `?.auth.apiKey`, so an OAuth provider, whose
+// auth resolves to headers, yields no token here. A credential that cannot be
+// read or refreshed is an error rather than a silent empty token, which is the
+// deliberate difference D384 records (upstream swallows it and lets the server
+// answer 401).
 func providerTokenForMCP(runtime *coding.ModelRuntime, provider string) (string, error) {
 	if runtime == nil {
 		return "", nil
