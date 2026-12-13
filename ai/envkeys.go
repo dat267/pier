@@ -3,7 +3,6 @@ package ai
 import (
 	"os"
 	"path/filepath"
-	"sync"
 )
 
 // Port of env-api-keys.ts.
@@ -153,31 +152,20 @@ func hasEnv(name string, env ProviderEnv) bool {
 	return ok
 }
 
-var (
-	adcCacheMu    sync.Mutex
-	adcCacheValue bool
-	adcCacheSet   bool
-)
-
 // hasVertexAdcCredentials checks for Google Application Default Credentials:
 // GOOGLE_APPLICATION_CREDENTIALS (explicit or env), else the default
-// ~/.config/gcloud/application_default_credentials.json path.
+// ~/.config/gcloud/application_default_credentials.json path. The default path
+// is checked on every call, as the reference's existsSync is: a login that
+// writes the file while pier runs must be visible to the next resolution.
 func hasVertexAdcCredentials(env ProviderEnv) bool {
 	if path, ok := GetProviderEnvValue("GOOGLE_APPLICATION_CREDENTIALS", env); ok {
 		return fileExists(path)
-	}
-	adcCacheMu.Lock()
-	defer adcCacheMu.Unlock()
-	if adcCacheSet {
-		return adcCacheValue
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return false
 	}
-	adcCacheValue = fileExists(filepath.Join(home, ".config", "gcloud", "application_default_credentials.json"))
-	adcCacheSet = true
-	return adcCacheValue
+	return fileExists(filepath.Join(home, ".config", "gcloud", "application_default_credentials.json"))
 }
 
 func fileExists(path string) bool {
