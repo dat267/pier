@@ -597,3 +597,35 @@ func TestMatchGlobMatchesMinimatch(t *testing.T) {
 		}
 	}
 }
+
+// minimatch 11.0.9 turns a class that holds only a dot into a literal dot, but
+// not when `nocase` makes it a case-folding matcher: then the class counts as a
+// wildcard for the leading-dot rule, so `[.]a` does not match `.a` with `dot`
+// off. `[.]` alone and `.[.]`/`[.][.]` against ".." match in both modes.
+func TestMatchGlobLiteralDotClassUnderNocase(t *testing.T) {
+	for _, tc := range []struct {
+		pattern, value string
+		nocase, dot    bool
+		want           bool
+	}{
+		{"[.]a", ".a", true, false, false},
+		{"[.]a", ".a", false, false, true},
+		{"[.]a", ".a", true, true, true},
+		{"[.]*", ".git", true, false, false},
+		{"[.]*", ".git", true, true, true},
+		{"[.]", ".", true, false, true},
+		{".[.]", "..", true, false, true},
+		{"[.][.]", "..", true, false, true},
+	} {
+		var got bool
+		if tc.dot {
+			got = MatchGlobDot(tc.pattern, tc.value, tc.nocase)
+		} else {
+			got = MatchGlob(tc.pattern, tc.value, tc.nocase)
+		}
+		if got != tc.want {
+			t.Errorf("MatchGlob(%q, %q, nocase=%v, dot=%v) = %v, want %v",
+				tc.pattern, tc.value, tc.nocase, tc.dot, got, tc.want)
+		}
+	}
+}

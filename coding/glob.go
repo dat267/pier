@@ -703,8 +703,10 @@ func isDotSegment(segment string) bool {
 
 // matchGlobSegment matches one pattern segment against one value segment.
 func matchGlobSegment(pattern, value string, nocase bool, dot bool) bool {
-	// minimatch's parser turns a class that holds only a dot into a literal dot.
-	if rest, ok := strings.CutPrefix(pattern, "[.]"); ok {
+	// minimatch's parser turns a class that holds only a dot into a literal dot,
+	// except under nocase, where the class stays a case-folding matcher and so
+	// counts as a wildcard for the leading-dot rule below (minimatch 11.0.9).
+	if rest, ok := strings.CutPrefix(pattern, "[.]"); ok && !nocase {
 		pattern = "." + rest
 	}
 	// A wildcard segment needs at least one character (only a trailing-separator

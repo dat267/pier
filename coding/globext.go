@@ -276,9 +276,12 @@ type globExtSim struct {
 
 // restricted reports whether a wildcard may not match at index i; inside a
 // negated sub-pattern it never applies, since the negation itself can not
-// match a leading dot.
+// match a leading dot. The reference runs a "." or ".." value through a Sim
+// whose `dots` flag is set whatever the `dot` option, so those two segments
+// never match a wildcard; `dot` only decides whether a leading dot is
+// restricted, which the caller folds into dotStart.
 func (sim globExtSim) restricted(i int, top bool) bool {
-	return top && !sim.dot && (sim.dots || (sim.dotStart && i == 0))
+	return top && (sim.dots || (sim.dotStart && i == 0))
 }
 
 func (sim globExtSim) add(state *globExtState, node *globExtNode, i int, top bool) {
@@ -396,7 +399,9 @@ func matchGlobExt(start *globExtNode, value []rune, dot bool, nocase bool) bool 
 	if text := string(value); text == "." || text == ".." {
 		sim.dots = true
 	} else {
-		sim.dotStart = value[0] == '.'
+		// The reference picks its dot restriction by the option: a leading dot
+		// is restricted only while `dot` is off (its non-dot Sim has dotStart).
+		sim.dotStart = !dot && value[0] == '.'
 	}
 	state := newGlobExtState()
 	sim.add(state, start, 0, true)
