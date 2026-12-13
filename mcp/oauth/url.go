@@ -59,15 +59,33 @@ func lowercaseHost(url *url.URL) *url.URL {
 }
 
 // whatwgSerialize returns the WHATWG serialization the reference gets from
-// `new URL(value).href`: the host lowercased, the scheme's default port dropped,
-// and a path (the root at minimum) always present. parseWHATWGURL leaves those
-// three alone so D276's spelling rule holds for component-only readers; a caller
-// that stores or compares the string uses this.
+// `new URL(value).href`: the host lowercased and normalized, the scheme's
+// default port dropped, and a path (the root at minimum) always present.
+// parseWHATWGURL leaves those alone so D276's spelling rule holds for
+// component-only readers; a caller that stores or compares the string uses this.
 func whatwgSerialize(value *url.URL) string {
 	if value == nil {
 		return ""
 	}
 	serialized := *lowercaseHost(value)
+	// `new URL` normalizes the host while parsing, not only its case: a legacy
+	// IPv4 spelling collapses to dotted quad, an IPv6 literal is compressed (and
+	// an IPv4-mapped one written in hex groups), and a non-ASCII host becomes its
+	// punycode A-label (normalizeURLHost, D703). Without this a resource_metadata
+	// header or an origin fallback kept a form the reference never produces, and a
+	// non-ASCII host kept a percent-encoded host that no URL reader expects.
+	if hostname := serialized.Hostname(); hostname != "" {
+		normalized := normalizeURLHost(hostname)
+		if normalized != hostname {
+			if strings.Contains(normalized, ":") {
+				normalized = "[" + normalized + "]"
+			}
+			serialized.Host = normalized
+			if port := serialized.Port(); port != "" {
+				serialized.Host += ":" + port
+			}
+		}
+	}
 	// Every WHATWG *special* scheme drops its default port, not just http and
 	// https (D766): ws is 80, wss is 443 and ftp is 21. A non-special scheme
 	// keeps the port it was given.

@@ -180,6 +180,33 @@ func TestBuildAuthorizationServerDiscoveryUrlsSerializesLikeWHATWG(t *testing.T)
 	}
 }
 
+// pi v1.10.0 23b38e60d: `new URL(value).href` normalizes the host as well as
+// lowercasing it — a legacy IPv4 spelling collapses to dotted quad, an IPv4-mapped
+// IPv6 literal takes its hex form, and a non-ASCII host becomes its punycode
+// A-label. whatwgSerialize applied only the lowercasing, so a resource_metadata
+// header or an origin fallback carrying one of those spellings was stored in a
+// form the reference never produces (and, for a non-ASCII host, with a
+// percent-encoded host).
+func TestWhatwgSerializeNormalizesTheHost(t *testing.T) {
+	for _, testCase := range []struct {
+		input string
+		want  string
+	}{
+		{"http://2130706433/meta", "http://127.0.0.1/meta"},
+		{"http://é.example/meta", "http://xn--9ca.example/meta"},
+		{"http://[::ffff:127.0.0.1]/meta", "http://[::ffff:7f00:1]/meta"},
+		{"https://MCP.example:443/meta", "https://mcp.example/meta"},
+	} {
+		parsed, err := parseWHATWGURL(testCase.input)
+		if err != nil {
+			t.Fatalf("%q: %v", testCase.input, err)
+		}
+		if got := whatwgSerialize(parsed); got != testCase.want {
+			t.Errorf("%q: got %q, want %q", testCase.input, got, testCase.want)
+		}
+	}
+}
+
 // TestDiscoverOAuthServerInfoSerializesTheOriginFallback pins D765.
 // discovery.ts:190 falls back to `String(new URL("/", serverUrl))`, which is the
 // WHATWG serialization: the host is lowercased, the scheme's default port is
