@@ -111,11 +111,12 @@ func RunAuthLogin(appName string, args []string, terminal LoginTerminal, agentDi
 		Notify:      handler.notify,
 		GetDeviceID: getDeviceID,
 	}
+	label := signedInLabel(provider)
 	if _, err := runtime.Login(provider.ID, authType, interaction); err != nil {
 		var syncErr *CredentialSynchronizationError
 		switch {
 		case errors.As(err, &syncErr):
-			terminal.Error(FormatCLIError(fmt.Sprintf("Logged in to %s, but local model state could not be synchronized: %s", provider.Name, err.Error())))
+			terminal.Error(FormatCLIError(fmt.Sprintf("%s, but local model state could not be synchronized: %s", label, err.Error())))
 		case errors.Is(err, context.Canceled) || err.Error() == AuthLoginCancelledMessage:
 			terminal.Error(FormatCLIError("Login cancelled."))
 		default:
@@ -125,7 +126,7 @@ func RunAuthLogin(appName string, args []string, terminal LoginTerminal, agentDi
 	}
 
 	if authType == ai.CredentialOAuth {
-		terminal.Write(fmt.Sprintf("Logged in to %s. Credentials saved to %s", provider.Name, filepath.Join(agentDir, "auth.json")))
+		terminal.Write(fmt.Sprintf("%s. Credentials saved to %s", label, filepath.Join(agentDir, "auth.json")))
 	} else {
 		terminal.Write(fmt.Sprintf("Saved API key for %s. Credentials saved to %s", provider.Name, filepath.Join(agentDir, "auth.json")))
 	}
@@ -134,6 +135,17 @@ func RunAuthLogin(appName string, args []string, terminal LoginTerminal, agentDi
 		configureRadiusMcpServerAfterLogin(provider, terminal, agentDir)
 	}
 	return 0
+}
+
+// signedInLabel is the reference's
+// `provider.auth.oauth?.signedInLabel ?? `Logged in to ${provider.name}“
+// (pi v1.10.0 e456b5e5d cli/auth-login.ts). The port's OAuthAuth documents its
+// empty label as the same fallback, so an empty field takes it.
+func signedInLabel(provider *ai.Provider) string {
+	if provider.Auth.OAuth != nil && provider.Auth.OAuth.SignedInLabel != "" {
+		return provider.Auth.OAuth.SignedInLabel
+	}
+	return "Logged in to " + provider.Name
 }
 
 // selectLoginAuthType is the reference's selectAuthType: an account login unless

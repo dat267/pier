@@ -296,3 +296,27 @@ func TestAuthLoginListsProviderIDsInUTF16Order(t *testing.T) {
 		t.Fatalf("errors = %q, want it to end with %q", joined, want)
 	}
 }
+
+// pi v1.10.0 e456b5e5d (cli/auth-login.ts): a successful account sign-in uses
+// the OAuth method's signed-in label, and the provider's "Logged in to <name>"
+// when it sets none. Both the success line and the credential-sync failure
+// line use it.
+func TestAuthLoginUsesTheSignedInLabel(t *testing.T) {
+	withLabel := &ai.Provider{
+		Name: "Google AI Ultra",
+		Auth: ai.ProviderAuth{OAuth: &ai.OAuthAuth{SignedInLabel: "Google AI Ultra plan connected"}},
+	}
+	if got := signedInLabel(withLabel); got != "Google AI Ultra plan connected" {
+		t.Fatalf("label = %q", got)
+	}
+
+	withoutLabel := &ai.Provider{Name: "Anthropic", Auth: ai.ProviderAuth{OAuth: &ai.OAuthAuth{}}}
+	if got := signedInLabel(withoutLabel); got != "Logged in to Anthropic" {
+		t.Fatalf("label = %q", got)
+	}
+
+	apiKeyOnly := &ai.Provider{Name: "OpenAI"}
+	if got := signedInLabel(apiKeyOnly); got != "Logged in to OpenAI" {
+		t.Fatalf("label = %q", got)
+	}
+}
