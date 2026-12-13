@@ -620,31 +620,23 @@ func TestAuthLockFollowsSymlinkedAliases(t *testing.T) {
 	}
 }
 
-// pi v1.4.0 (4a080252), core/auth-storage.ts spreads the parsed document
-// during modify. For a valid JSON array this retains its enumerable entries
-// ("0", "1", ...) instead of silently replacing the whole document.
+// pi v1.4.0 (4a080252), core/auth-storage.ts modify spreads the parsed
+// document, and parseStorageData only JSON.parses it (still true in v1.10.0
+// 23b38e60d), so a valid JSON array root reaches the spread and its enumerable
+// entries ("0", "1", ...) survive the write instead of the whole document
+// being replaced. The earlier form tolerated a rejected mutation, so a port
+// that refused the document passed while leaving the provider unwritten.
 func TestAuthStorageArrayRootIsNotDiscardedByMutation(t *testing.T) {
 	const initial = `["preserve-me"]`
 	path := filepath.Join(t.TempDir(), "auth.json")
 	writeAuthFile(t, path, initial)
 	storage := NewAuthStorage(path)
-	_, err := storage.Modify(ctxpkg.Background(), "openai", func(*ai.Credential) (*ai.Credential, error) {
+	if _, err := storage.Modify(ctxpkg.Background(), "openai", func(*ai.Credential) (*ai.Credential, error) {
 		return &ai.Credential{Type: ai.CredentialAPIKey, APIKey: &ai.ApiKeyCredential{Key: "synthetic-key"}}, nil
-	})
-	if err != nil {
-		got, readErr := os.ReadFile(path)
-		if readErr != nil {
-			t.Fatal(readErr)
-		}
-		if string(got) != initial {
-			t.Fatalf("rejected mutation changed auth.json: %s", got)
-		}
-		return
+	}); err != nil {
+		t.Fatalf("modify of an array-rooted document = %v; upstream spreads its entries", err)
 	}
-	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := readFileBytes(t, path)
 	var document map[string]json.RawMessage
 	if err := json.Unmarshal(got, &document); err != nil {
 		t.Fatalf("mutated auth.json is invalid: %v", err)
