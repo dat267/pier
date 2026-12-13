@@ -1817,16 +1817,28 @@ func DefaultSessionDir(cwd string, agentDir string) string {
 		agentDir = DefaultAgentDir()
 	}
 	resolvedCwd := ResolvePath(cwd, "", PathInputOptions{})
-	safe := "--" + strings.TrimLeft(resolvedCwd, "/\\") + "--"
-	safe = strings.Map(func(r rune) rune {
+	dir := filepath.Join(agentDir, "sessions", sessionDirSafePath(resolvedCwd))
+	_ = EnsurePrivateSessionDir(dir)
+	return dir
+}
+
+// sessionDirSafePath encodes a resolved cwd as its session folder name: exactly
+// one leading separator is dropped, then every separator and the drive colon
+// becomes '-' (core/session-manager.ts getDefaultSessionDirPath). A UNC cwd
+// therefore keeps its second leading backslash, as a dash.
+func sessionDirSafePath(resolvedCwd string) string {
+	if strings.HasPrefix(resolvedCwd, "/") {
+		resolvedCwd = resolvedCwd[1:]
+	} else if strings.HasPrefix(resolvedCwd, `\`) {
+		resolvedCwd = resolvedCwd[1:]
+	}
+	safe := strings.Map(func(r rune) rune {
 		if r == '/' || r == '\\' || r == ':' {
 			return '-'
 		}
 		return r
-	}, safe)
-	dir := filepath.Join(agentDir, "sessions", safe)
-	_ = EnsurePrivateSessionDir(dir)
-	return dir
+	}, "--"+resolvedCwd+"--")
+	return safe
 }
 
 // IsDefaultSessionDirOfAnyProject reports whether dir is a per-cwd folder inside

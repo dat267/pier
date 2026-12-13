@@ -746,3 +746,21 @@ func TestNonStringTimestampHeaderKeepsSessionValid(t *testing.T) {
 		t.Fatalf("loaded %d entries, want 1: a numeric header timestamp invalidated the session", len(branch))
 	}
 }
+
+// pi v1.10.0 23b38e60d (core/session-manager.ts getDefaultSessionDirPath):
+// exactly one leading separator is stripped before the separators and the
+// drive colon become '-', so a UNC cwd keeps its second leading backslash as a
+// dash.
+func TestSessionDirSafePathStripsOneLeadingSeparator(t *testing.T) {
+	cases := map[string]string{
+		"/home/x":           "--home-x--",
+		"\\\\server\\share": "---server-share--",
+		"C:\\work":          "--C--work--",
+		"/a:b/c":            "--a-b-c--",
+	}
+	for cwd, want := range cases {
+		if got := sessionDirSafePath(cwd); got != want {
+			t.Errorf("sessionDirSafePath(%q) = %q, want %q", cwd, got, want)
+		}
+	}
+}
