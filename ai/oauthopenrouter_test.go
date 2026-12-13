@@ -244,8 +244,34 @@ func TestOpenRouterCallbackServerErrors(t *testing.T) {
 	}
 	body, _ := io.ReadAll(response.Body)
 	response.Body.Close()
-	if response.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "authorization was denied") {
+	// The reference's shared callback handler words every page, so OpenRouter
+	// says "<provider> authorization failed." like the other providers
+	// (auth/oauth/callback-server.ts: `\`${providerName} authorization failed.\``).
+	if response.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "OpenRouter authorization failed.") {
 		t.Fatalf("status = %d body = %q", response.StatusCode, body)
+	}
+	if !strings.Contains(string(body), "nope") {
+		t.Fatalf("denied page dropped the description: %q", body)
+	}
+	// A callback that arrives while the exchange holds the claim is refused by
+	// the shared wording (callback-server.ts: "This sign-in has already been
+	// handled.").
+	claimed, err := StartOpenRouterCallbackServer(context.Background(), "/oauth/callback/claimed", "verifier")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer claimed.Close()
+	if !claimed.claim() {
+		t.Fatal("claim() refused a fresh callback")
+	}
+	duplicate, err := http.Get(claimed.CallbackURL + "?code=again")
+	if err != nil {
+		t.Fatal(err)
+	}
+	duplicateBody, _ := io.ReadAll(duplicate.Body)
+	duplicate.Body.Close()
+	if duplicate.StatusCode != http.StatusConflict || !strings.Contains(string(duplicateBody), "This sign-in has already been handled.") {
+		t.Fatalf("duplicate status = %d body = %q", duplicate.StatusCode, duplicateBody)
 	}
 	_, err = callback.WaitForCredential()
 	if err == nil || err.Error() != "OpenRouter authorization failed: nope" {
@@ -264,9 +290,47 @@ func TestOpenRouterCallbackServerErrors(t *testing.T) {
 	}
 	body, _ = io.ReadAll(response.Body)
 	response.Body.Close()
-	if response.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "returned no authorization code") {
+	if response.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "Missing authorization code.") {
 		t.Fatalf("status = %d body = %q", response.StatusCode, body)
 	}
+	// A non-GET request is not the callback route.
+	post, err := http.Post(callback2.CallbackURL+"?code=x", "text/plain", strings.NewReader(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	postBody, _ := io.ReadAll(post.Body)
+	post.Body.Close()
+	if post.StatusCode != http.StatusNotFound || !strings.Contains(string(postBody), "Callback route not found.") {
+		t.Fatalf("post status = %d body = %q", post.StatusCode, postBody)
+	}
+	// A failed exchange serves the shared "sign-in failed" page.
+	failServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.WriteHeader(http.StatusUnauthorized)
+		_, _ = writer.Write([]byte(`{"error_description":"bad code"}`))
+	}))
+	defer failServer.Close()
+	withOpenRouterTokenURL(t, failServer.URL, func() {
+		callback3, err := StartOpenRouterCallbackServer(context.Background(), "/oauth/callback/failed", "verifier")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer callback3.Close()
+		exchanged, err := http.Get(callback3.CallbackURL + "?code=bad")
+		if err != nil {
+			t.Fatal(err)
+		}
+		exchangedBody, _ := io.ReadAll(exchanged.Body)
+		exchanged.Body.Close()
+		if exchanged.StatusCode != http.StatusBadGateway || !strings.Contains(string(exchangedBody), "OpenRouter sign-in failed.") {
+			t.Fatalf("exchange status = %d body = %q", exchanged.StatusCode, exchangedBody)
+		}
+		if !strings.Contains(string(exchangedBody), "bad code") {
+			t.Fatalf("exchange page dropped the detail: %q", exchangedBody)
+		}
+		if _, err := callback3.WaitForCredential(); err == nil {
+			t.Fatal("failed exchange did not settle with an error")
+		}
+	})
 	callback2.CancelWait()
 	if credential, err := callback2.WaitForCredential(); credential != nil || err != nil {
 		t.Fatalf("credential = %+v err = %v", credential, err)

@@ -253,37 +253,37 @@ func StartOpenRouterCallbackServer(ctx context.Context, callbackPath, verifier s
 			writeCallbackPage(writer, status, html)
 		}
 		if request.Method != http.MethodGet {
-			sendHTML(http.StatusNotFound, OAuthErrorHTML("OAuth callback route not found.", ""))
+			sendHTML(http.StatusNotFound, OAuthErrorHTML("Callback route not found.", ""))
 			return
 		}
 		if callback.isUsed() {
-			sendHTML(http.StatusConflict, OAuthErrorHTML("This OAuth callback has already been used.", ""))
+			sendHTML(http.StatusConflict, OAuthErrorHTML("This sign-in has already been handled.", ""))
 			return
 		}
 		query := request.URL.Query()
 		if oauthError := query.Get("error"); oauthError != "" {
 			description := cmp.Or(query.Get("error_description"), oauthError)
-			sendHTML(http.StatusBadRequest, OAuthErrorHTML("OpenRouter authorization was denied.", description))
+			sendHTML(http.StatusBadRequest, OAuthErrorHTML("OpenRouter authorization failed.", description))
 			finish(nil, fmt.Errorf("OpenRouter authorization failed: %s", description))
 			return
 		}
 		code := query.Get("code")
 		if code == "" {
-			sendHTML(http.StatusBadRequest, OAuthErrorHTML("OpenRouter returned no authorization code.", ""))
+			sendHTML(http.StatusBadRequest, OAuthErrorHTML("Missing authorization code.", ""))
 			return
 		}
 		// Check and claim in one step: handlers run concurrently, so two
 		// callbacks that both passed the check above must not both exchange
 		// (upstream's single-threaded check and claim cannot interleave).
 		if !callback.claim() {
-			sendHTML(http.StatusConflict, OAuthErrorHTML("This OAuth callback has already been used.", ""))
+			sendHTML(http.StatusConflict, OAuthErrorHTML("This sign-in has already been handled.", ""))
 			return
 		}
 
 		credential, exchangeErr := ExchangeOpenRouterAuthorizationCode(ctx, code, verifier)
 		if exchangeErr != nil {
 			message := exchangeErr.Error()
-			sendHTML(http.StatusBadGateway, OAuthErrorHTML("OpenRouter key exchange failed.", message))
+			sendHTML(http.StatusBadGateway, OAuthErrorHTML("OpenRouter sign-in failed.", message))
 			finish(nil, exchangeErr)
 			return
 		}
