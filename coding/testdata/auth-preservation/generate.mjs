@@ -1,11 +1,11 @@
 // Regenerate from the repository root (read-only upstream):
 // node coding/testdata/auth-preservation/generate.mjs ./pi > coding/testdata/auth-preservation/golden.json
-// pi v1.5.0 (f9a26365), core/auth-storage.ts AuthStorage.modify/delete.
-import {execFileSync} from 'node:child_process';
+// core/auth-storage.ts AuthStorage.modify/delete (verified against pi v1.5.0 f9a26365).
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {requirePin} from '../../../scripts/pi_pin.mjs';
 const root=resolve(process.argv[2] ?? './pi');
-if (!execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).startsWith('867444aa')) throw Error('requires pi v1.8.0 (867444aa)');
+requirePin(root);
 const {AuthStorage,InMemoryAuthStorageBackend}=await import(pathToFileURL(resolve(root,'packages/coding-agent/src/core/auth-storage.ts')));
 const cases=[
  {name:'future-type',initial:'{"known":{"type":"api_key","key":"synthetic-known","vendor":{"z":1,"a":"<keep>"}},"future":{"type":"future","opaque":"synthetic-future"}}'},

@@ -229,10 +229,10 @@ reference:
 	echo "      check it out with: git -C pi checkout --detach $pin_tag" >&2
 	exit 1
 
-# Only fixtures that print a golden.json to stdout are covered. The ones that
-# rewrite their own file in place (internal/highlight, word-diff) are verified by
-# running them and expecting a clean `git status`, and angle-html needs a temp
-# install of its marked version.
+# A fixture with a golden.json is compared to that file on stdout. The rest run
+# against the pin and must leave the tree unchanged; one that prints JSON is
+# compared to its sibling fixture too. Generators resolve the reference's npm
+# packages from ./pi, so no temporary install is needed.
 #
 # Verify every committed Node golden still regenerates from the pinned ./pi.
 goldens:

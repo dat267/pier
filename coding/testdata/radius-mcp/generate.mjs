@@ -3,17 +3,15 @@
 // pi v1.5.0 (f9a26365), interactive-mode.ts offerRadiusMcpServer and
 // extensions/mcp/config.ts addMcpServerConfig. Execute the actual method with
 // a minimal host instead of importing the interactive app and native helpers.
-import { execFileSync } from "node:child_process";
 import { registerHooks, stripTypeScriptTypes } from "node:module";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { requirePin } from "../../../scripts/pi_pin.mjs";
 
 const root = path.resolve(process.argv[2] ?? "./pi");
-if (!execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).startsWith("867444aa")) {
-  throw new Error("requires pinned pi v1.8.0 (867444aa)");
-}
+requirePin(root);
 // Load the pin's sources: the installed workspace packages are published
 // bundles, and the installed pi-mcp lacks exports its own source has.
 registerHooks({ resolve(specifier, context, next) {

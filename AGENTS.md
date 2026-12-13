@@ -11,7 +11,7 @@ Project rules for coding agents. Where things live:
 
 ## Upstream parity
 
-- `./pi` is the pinned upstream implementation (v1.8.0, `867444aa`); pier is a
+- `./pi` is the pinned upstream implementation (v1.10.0, `23b38e60d`); pier is a
   near-identical Go port. To preserve behavior, read its TypeScript, not an
   installed bundle; `just reference` verifies the pin. D-rows and test comments
   cite the revision they were verified against, so older ones name v1.4.0 on
@@ -45,11 +45,11 @@ Packages mirror upstream: `ai`, `agent`, `coding` (including `interactive`),
 
 ## Tests
 
-- One unit test file per production unit, named after it: `read.go` gets
-  `read_test.go`, and a sibling scenario or parity case becomes a table entry or
-  a subtest there instead of a new `_test.go` file. Fuzz targets, benchmarks,
-  build-tagged tests and `testdata/` keep their own files, and a package keeps
-  one `TestMain`.
+- One unit test file per production unit, named after it: `tui/render.go` gets
+  `tui/render_test.go`, and a sibling scenario or parity case becomes a table
+  entry or a subtest there instead of a new `_test.go` file. Fuzz targets,
+  benchmarks, build-tagged tests and `testdata/` keep their own files, and a
+  package keeps one `TestMain`.
 - `internal/docscheck/testfiles.txt` lists every `*_test.go` file; the docs
   check compares it exactly, so adding a file needs its line and a merge or
   deletion drops one. A new file is therefore a reviewed decision, not a
@@ -65,11 +65,11 @@ Packages mirror upstream: `ai`, `agent`, `coding` (including `interactive`),
 ```sh
 go test -count=1 ./coding -run TestName     # targeted: the local default
 just testfiles                              # rewrite the test-file manifest
-go test -short ./...                        # skips slower real-binary PTY tests
+go test -short ./...                        # skips the PTY tests and the lockcall/uiblock scans
 just check                                  # CI: gofmt, go mod tidy, vet, go fix, whole-tree tests
 just cross                                  # CI: cross-build and vet every CI target
 just fetch-reference                        # clone the pinned ./pi plus the pre-pin commit the easter fixtures render (gitignored)
-just goldens                                # every node golden regenerates from ./pi
+just goldens                                # regenerate every node golden from ./pi, or name the gap
 ```
 
 `internal/docscheck` tests the root documents: D-rows unique, ascending and
@@ -83,19 +83,19 @@ Static analysis uses only the Go toolchain: `gofmt`, `go vet` and `go fix`
 third-party linter, its config or its suppression comments.
 
 Go 1.27 is required. Builds and releases set `CGO_ENABLED=0`; the race gate
-needs cgo enabled (CI runs `just test-race`). CI runs the race gate on linux/amd64
-and cross-builds `windows/{amd64,arm64}`, `linux/arm64`, `android/arm64`, and
-`darwin/{amd64,arm64}`. CI also runs the `just test-stress` command (the most concurrent
-packages shuffled, on one CPU and four) and `just test-isolated` (every test
-alone and twice in its process, so none relies on global state such as the
-theme that another test set, or leaves state that breaks its own rerun). Treat race-only failures as bugs, and
+needs cgo enabled (CI runs `go test -race -count=2 ./...`). CI runs the race gate
+on linux/amd64 and cross-builds `windows/{amd64,arm64}`, `linux/arm64`,
+`android/arm64`, and `darwin/{amd64,arm64}`. CI also runs the same commands as
+`just test-stress` (the most concurrent packages shuffled, on one CPU and four)
+and `just test-isolated` (every test alone and twice in its process, so none
+relies on global state such as the theme that another test set, or leaves state
+that breaks its own rerun). Treat race-only failures as bugs, and
 call no func value with a mutex held (`internal/lockcall`). PTY tests use
 `$PIER_TEST_BIN`, then `bin/pier`, then a temporary build. The goldens
 generators import the reference's packages, so `just goldens` needs `npm ci` and
-`npm run build` inside `./pi` once; CI does that after `just fetch-reference`. CI also runs
-`just fetch-reference` and `just goldens` (after `npm ci` and `npm run build` in
-`./pi`, which the generators import), so a fixture that no longer regenerates
-from the pin fails the push and not just a local run.
+`npm run build` inside `./pi` once. CI runs `just fetch-reference`, those two
+commands and then `just goldens`, so a fixture that no longer regenerates from
+the pin fails the push and not just a local run.
 
 Windows-only files (`//go:build windows`) are cross-built and cross-vetted by
 `just cross`, but CI never runs their tests: no runner and no wine. A change to
@@ -115,7 +115,7 @@ change touches concurrency, cancellation, or shutdown, because those take
 seconds rather than minutes. Run the full gate yourself only when CI cannot see
 the change, or when a failure needs the whole-tree context to reproduce.
 
-A behaviour only the screen shows (a frame that keeps ticking, a notice block, a footer line) is checked live, not argued from code: `tmux` is installed, so run the real binary in a detached session, drive it with `tmux send-keys`, read the screen with `tmux capture-pane -p -S -200`, and kill the session afterwards. Export `TMUX_TMPDIR` to a private `chmod 700` directory first: this machine's `/tmp/tmux-1000` has loose permissions, and there every command except `new-session` fails. Point `PI_CODING_AGENT_DIR` at a temp directory, so a live check leaves no session behind in the real agent directory. That is how a backgrounded tool call's frame was confirmed to keep ticking with live output and then stop; no unit test shows it, because the tick lives in the render loop. CI has no tmux, so a live check supplements the tests and never replaces one.
+A behaviour only the screen shows (a frame that keeps ticking, a notice block, a footer line) is checked live, not argued from code: `tmux` is installed, so run the real binary in a detached session, drive it with `tmux send-keys`, read the screen with `tmux capture-pane -p -S -200`, and kill the session afterwards. Put `TMUX_TMPDIR` in a private `chmod 700` directory first: a shared `/tmp/tmux-<uid>` that another user created makes every command except `new-session` fail. Point `PI_CODING_AGENT_DIR` at a temp directory, so a live check leaves no session behind in the real agent directory. That is how a backgrounded tool call's frame was confirmed to keep ticking with live output and then stop; no unit test shows it, because the tick lives in the render loop. CI has no tmux, so a live check supplements the tests and never replaces one.
 
 Keep tests quick: small fixtures, allocation checks instead of loops, fake
 sleeps, and never launch the developer's editor. Tests must use temporary agent
@@ -168,13 +168,15 @@ value-shaped loops on the UI thread.
   a random id or a temp path, freeze it in the generator (`coding/testdata/
   session-roundtrip/generate.mjs` patches `Date` and redirects `node:crypto`),
   so a diff means a real change.
-  `just goldens` runs every generator with no arguments: one whose fixture is
-  named `golden.json` is compared on stdout, one named otherwise is run and
-  must leave the tree unchanged, and one that cannot run offline is named as
-  uncovered. A fixture whose reference implementation changed shape before the
-  port caught up is named the same way, from the `unported` list in the recipe,
-  so the gap is visible instead of failing every run: `openrouter-images` is the
-  only entry, and removing it is the last step of that port (`TODO.md`).
+  `just goldens` runs every generator: one whose fixture is named `golden.json`
+  is invoked with `./pi` and its stdout compared to that file, one named
+  otherwise is run without arguments and must leave the tree unchanged (its
+  stdout is compared too when it is JSON), and one that cannot run offline is
+  named as uncovered. A fixture whose reference implementation changed shape
+  before the port caught up is named the same way, from the `unported` list in
+  the recipe, so the gap is visible instead of failing every run:
+  `openrouter-images` is the only entry, and removing it is the last step of
+  that port (`TODO.md`).
   A `scripts/gen_*.mjs` whose output is a committed Go source rather
   than a testdata fixture is compared the same way, so a hand-edited table
   (`ai/bedrock_wire_schema.go`, `internal/highlight/lang_order.go`) fails the gate.

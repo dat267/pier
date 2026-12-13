@@ -57,7 +57,7 @@ that *silently changed a value* and is fixed (D741).
 ## `openrouter-images` still uses the pre-v1.8.0 chat-completions shape
 
 **Reproduce.** `node --experimental-strip-types ai/testdata/openrouter-images/generate.mjs ./pi > /tmp/oi.json`
-fails with `Provider returned no images` under the v1.8.0 pin. The reference
+fails with `Provider returned no images` under the v1.10.0 pin. The reference
 replaced the implementation with `POST {baseUrl}/images` (`c80b089fb`,
 `api/openrouter-images.ts`): the request sends `{model, prompt, response_format:
 "b64_json", aspect_ratio?, resolution?, input_references?}` and the response is
