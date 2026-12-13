@@ -595,3 +595,42 @@ func capturedText(context ai.TranscriptContext) string {
 	}
 	return builder.String()
 }
+
+// pi v1.10.0 23b38e60d core/agent-session.ts:4215 looks the target up and
+// returns the leaf no-op before it requires a model for summarization. The port
+// required the model first, so navigating to the entry that is already the leaf
+// with summarize on a session without a model threw instead of returning, and an
+// unknown target reported the model error instead of the entry error.
+func TestNavigateTreeChecksTheTargetBeforeTheModel(t *testing.T) {
+	manager := sessionWithBranch(t)
+	session, err := NewAgentSession(&SessionConfig{Cwd: t.TempDir(), Sessions: manager, StreamFn: stubStreamFn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if session.HasModel() {
+		t.Fatal("the fixture must have no model")
+	}
+	leaf := manager.GetLeafID()
+	if leaf == nil {
+		t.Fatal("the fixture has no leaf")
+	}
+	label := "checkpoint"
+	labelID, err := manager.AppendLabelChange(*leaf, &label)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A label entry is not a user or custom message, so selecting it leaves the
+	// leaf where it is: the no-op path.
+	result, err := session.NavigateTree(ctxpkg.Background(), labelID, NavigateTreeOptions{Summarize: true})
+	if err != nil {
+		t.Fatalf("no-op navigation without a model = %v", err)
+	}
+	if result.Cancelled || result.SummaryEntry != nil || result.EditorText != "" {
+		t.Fatalf("no-op result = %+v", result)
+	}
+	// An unknown target names the entry, not the missing model.
+	if _, err := session.NavigateTree(ctxpkg.Background(), "no-such-entry", NavigateTreeOptions{Summarize: true}); err == nil ||
+		err.Error() != "Entry no-such-entry not found" {
+		t.Fatalf("unknown target error = %v, want the entry error", err)
+	}
+}

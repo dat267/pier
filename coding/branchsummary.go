@@ -486,9 +486,6 @@ func (s *AgentSession) NavigateTree(ctx context.Context, targetID string, option
 	if leaf := s.Sessions.GetLeafID(); leaf != nil {
 		oldLeafID = *leaf
 	}
-	if options.Summarize && !s.HasModel() {
-		return nil, errors.New("No model available for summarization")
-	}
 	targetEntry := s.Sessions.GetEntry(targetID)
 	if targetEntry == nil {
 		return nil, fmt.Errorf("Entry %s not found", targetID)
@@ -502,6 +499,11 @@ func (s *AgentSession) NavigateTree(ctx context.Context, targetID string, option
 	// return its text for the editor.
 	if targetID == oldLeafID && newLeafID == targetID {
 		return &NavigateTreeResult{}, nil
+	}
+	// Checked after the target and the no-op, as navigateTree does: selecting the
+	// leaf needs no model, and an unknown target reports the entry.
+	if options.Summarize && !s.HasModel() {
+		return nil, errors.New("No model available for summarization")
 	}
 
 	// Set up the branch-summary abort controller (upstream sets it for the whole
