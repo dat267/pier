@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -185,6 +186,23 @@ func TestDiffWordsRandomCorpus(t *testing.T) {
 // diffWords compares UTF-16 units, so U+3000 and U+2000 share no suffix and
 // U+2000 and U+2001 share no prefix); expected values come from running
 // jsdiff on these inputs in Node.
+// Reference: pi v1.10.0 23b38e60d modes/interactive/components/diff.ts
+// renderIntraLineDiff compares UTF-16 units one at a time, so a truncated
+// multibyte tail just ends the shared indentation. The port decoded the rune
+// from the first line and sliced the second by that width, which panicked when
+// the second line ended inside a character.
+func TestRenderIntraLineDiffToleratesTruncatedUTF8(t *testing.T) {
+	oldContent := "  \u4e2d x"
+	newContent := "  \xe4\xb8"
+	if got := commonIndentPrefix(oldContent, newContent); got != "  " {
+		t.Fatalf("commonIndentPrefix = %q, want the two shared spaces", got)
+	}
+	removedLine, addedLine := RenderIntraLineDiff(oldContent, newContent)
+	if !strings.HasPrefix(removedLine, "  ") || !strings.HasPrefix(addedLine, "  ") {
+		t.Fatalf("intra-line diff lost the shared indent: %q / %q", removedLine, addedLine)
+	}
+}
+
 func TestDiffWordsKeepsMultibyteWhitespaceWhole(t *testing.T) {
 	for _, tc := range []struct {
 		name, old, new string

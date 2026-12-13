@@ -445,11 +445,17 @@ type RenderDiffOptions struct {
 }
 
 // commonIndentPrefix returns the leading whitespace both lines share, in bytes.
+// The reference compares one UTF-16 unit at a time, so a line that ends inside
+// a character simply stops the shared indent; decoding the rune from both lines
+// keeps that, and avoids slicing a by a width b may not have.
 func commonIndentPrefix(a, b string) string {
 	index := 0
 	for index < len(a) && index < len(b) {
 		r, size := decodeRuneAt(a, index)
-		if string(r) != b[index:index+size] || !tui.IsWhitespaceChar(string(r)) {
+		if !tui.IsWhitespaceChar(string(r)) {
+			break
+		}
+		if other, otherSize := decodeRuneAt(b, index); other != r || otherSize != size {
 			break
 		}
 		index += size
