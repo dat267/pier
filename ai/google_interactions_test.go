@@ -409,3 +409,79 @@ func TestStreamGoogleInteractionsRetryPolicy(t *testing.T) {
 		t.Fatalf("per-minute content = %+v", message.Content)
 	}
 }
+
+// pi v1.10.0 e456b5e5d (api/google-interactions.ts stream): the retry closure
+// reports every response through onResponse, successes included.
+func TestStreamGoogleInteractionsReportsTheResponse(t *testing.T) {
+	server, _ := googleInteractionsSSEServer(t, []string{
+		googleInteractionsFrame("interaction.completed", `{"event_type":"interaction.completed","interaction":{"status":"completed"}}`),
+	})
+	defer server.Close()
+	model := googleInteractionsTestModel()
+	model.BaseURL = server.URL
+
+	var responses []ProviderResponse
+	message, err := StreamGoogleInteractions(model, NormalizeContext(Context{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "Hi"}, Timestamp: 0},
+	}}), &GoogleInteractionsOptions{StreamOptions: StreamOptions{
+		Headers:    googleInteractionsTestHeaders(),
+		OnResponse: func(response ProviderResponse, _ *Model) { responses = append(responses, response) },
+	}}).Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message.StopReason != StopStop {
+		t.Fatalf("stop reason = %q", message.StopReason)
+	}
+	if len(responses) != 1 || responses[0].Status != http.StatusOK {
+		t.Fatalf("responses = %+v, want one 200", responses)
+	}
+}
+
+// pi v1.10.0 e456b5e5d (api/google-interactions.ts stream): the loop stops at
+// interaction.completed instead of reading until the body closes.
+func TestStreamGoogleInteractionsStopsAtCompleted(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("content-type", "text/event-stream")
+		for _, frame := range []string{
+			googleInteractionsFrame("step.start", `{"event_type":"step.start","index":0,"step":{"type":"model_output"}}`),
+			googleInteractionsFrame("step.delta", `{"event_type":"step.delta","index":0,"delta":{"type":"text","text":"Done"}}`),
+			googleInteractionsFrame("step.stop", `{"event_type":"step.stop","index":0}`),
+			googleInteractionsFrame("interaction.completed", `{"event_type":"interaction.completed","interaction":{"status":"completed"}}`),
+		} {
+			_, _ = io.WriteString(w, frame)
+		}
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		// Keep the connection open: the next body read must never be needed.
+		<-release
+	}))
+	defer server.Close()
+	defer close(release)
+	model := googleInteractionsTestModel()
+	model.BaseURL = server.URL
+
+	done := make(chan *AssistantMessage, 1)
+	go func() {
+		message, err := StreamGoogleInteractions(model, NormalizeContext(Context{Messages: []Message{
+			&UserMessage{Content: StringOrBlocks{Text: "Hi"}, Timestamp: 0},
+		}}), &GoogleInteractionsOptions{StreamOptions: StreamOptions{Headers: googleInteractionsTestHeaders()}}).
+			Result(context.Background())
+		if err != nil {
+			t.Error(err)
+			done <- nil
+			return
+		}
+		done <- message
+	}()
+	select {
+	case message := <-done:
+		if message == nil || message.StopReason != StopStop {
+			t.Fatalf("message = %+v", message)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the stream waited for the body to close after interaction.completed")
+	}
+}

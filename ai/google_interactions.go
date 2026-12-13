@@ -255,6 +255,9 @@ func googleInteractionsContent(content any) GoogleInteractionsContent {
 	return GoogleInteractionsContent{}
 }
 
+// errGoogleInteractionsCompleted stops the SSE loop at interaction.completed.
+var errGoogleInteractionsCompleted = errors.New("google interactions completed")
+
 // GoogleInteractionsResponseError carries the status and headers the shared
 // retry rules need; the message stays the classified text.
 type GoogleInteractionsResponseError struct {
@@ -313,6 +316,7 @@ func StreamGoogleInteractions(model *Model, transcript TranscriptContext, option
 			return
 		}
 		defer func() { _ = response.Body.Close() }()
+		reportResponse(options.OnResponse, response, model)
 
 		stream.Push(AssistantMessageEvent{Type: EventStart, Partial: output})
 		converter := &googleInteractionsStepConverter{model: model, output: output, blocks: map[int]int{}, toolArguments: map[int]*ToolCallArgumentsStream{}, emit: func(event AssistantMessageEvent) { stream.Push(event) }}
@@ -320,9 +324,17 @@ func StreamGoogleInteractions(model *Model, transcript TranscriptContext, option
 			if options.OnProviderStreamEvent != nil {
 				options.OnProviderStreamEvent(event.Raw, model)
 			}
-			return converter.handle(event)
+			if err := converter.handle(event); err != nil {
+				return err
+			}
+			if converter.status != "" {
+				// The interaction is complete; upstream stops reading here
+				// rather than waiting for the body to close.
+				return errGoogleInteractionsCompleted
+			}
+			return nil
 		})
-		if iterateErr != nil {
+		if iterateErr != nil && !errors.Is(iterateErr, errGoogleInteractionsCompleted) {
 			fail(iterateErr)
 			return
 		}
