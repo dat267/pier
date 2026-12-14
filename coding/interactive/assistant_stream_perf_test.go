@@ -28,6 +28,7 @@ func BenchmarkAssistantStream100KB(b *testing.B) {
 	b.ReportAllocs()
 	b.SetBytes(total)
 	for b.Loop() {
+		body.Reset()
 		for written := 0; written < total; written += len(delta) {
 			body.WriteString(delta)
 			update()
