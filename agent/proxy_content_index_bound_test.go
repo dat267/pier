@@ -18,7 +18,6 @@ import (
 // compromised or buggy one must not be able to exhaust the agent's memory from
 // one line of JSON.
 func TestProxyRejectsAnOutOfRangeContentIndex(t *testing.T) {
-	const answerBlocks = 10_000
 	partial := &ai.AssistantMessage{}
 	scratch := newProxyEventScratch()
 
@@ -36,8 +35,10 @@ func TestProxyRejectsAnOutOfRangeContentIndex(t *testing.T) {
 	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 1<<20 {
 		t.Fatalf("one event allocated %d bytes before the index was rejected", allocated)
 	}
-	if len(partial.Content) > answerBlocks {
-		t.Fatalf("partial grew to %d content blocks", len(partial.Content))
+	// The index is rejected before grow() materializes any slot, so the partial
+	// message never gained a block for the hostile index.
+	if got := len(partial.Content); got != 0 {
+		t.Fatalf("the rejected event left %d content blocks", got)
 	}
 }
 
