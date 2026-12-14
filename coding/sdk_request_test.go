@@ -351,11 +351,22 @@ func TestCreateAgentSessionCacheWarmerStarts(t *testing.T) {
 	if status == nil {
 		t.Fatal("cache warming status missing")
 	}
-	if status.State != "scheduled" && status.State != "refreshing" && status.State != "inactive" {
-		t.Fatalf("status = %+v", status)
+	switch status.State {
+	case "scheduled", "refreshing":
+		// A warm run is pending or in flight.
+	case "inactive":
+		// The warmer resolved the session request and declined: this fixture's
+		// model carries no cost data, so the economics are unavailable. Either
+		// earlier verdict ("waiting for first request", "cache warming
+		// disabled") means the request never reached the warmer.
+		if status.Reason == "waiting for first request" || status.Reason == "cache warming disabled" {
+			t.Fatalf("the warmer never saw the session request: %+v", status)
+		}
+	default:
+		t.Fatalf("unknown cache warming state %q", status.State)
 	}
-	// The warm run is scheduled from the session request; the economics make pi
-	// stop before spending money, so no warm request fires here.
+	// The session request ran; with the economics unavailable no warm request
+	// follows it here.
 	if prompts.Load() < 1 {
 		t.Fatalf("session prompt did not run: %d", prompts.Load())
 	}
