@@ -1,6 +1,7 @@
 package coding
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/dat267/pier/ai"
@@ -72,7 +73,7 @@ func TestBuildInitialPrompt(t *testing.T) {
 					t.Errorf("Rest[%d] = %q, want %q", i, got.Rest[i], tc.want.Rest[i])
 				}
 			}
-			if len(got.Images) != len(tc.want.Images) {
+			if !slices.Equal(got.Images, tc.want.Images) {
 				t.Errorf("Images = %#v, want %#v", got.Images, tc.want.Images)
 			}
 		})
