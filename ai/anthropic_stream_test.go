@@ -296,7 +296,6 @@ func TestStreamAnthropicAbort(t *testing.T) {
 	if msg.StopReason != StopAborted {
 		t.Fatalf("stopReason = %s; want aborted", msg.StopReason)
 	}
-	_ = msg.ErrorMessage
 }
 
 func TestStreamAnthropicSimpleMapping(t *testing.T) {
