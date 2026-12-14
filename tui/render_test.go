@@ -471,7 +471,8 @@ type releaseComponent struct {
 
 func (r *releaseComponent) WantsKeyRelease() bool { return true }
 
-// TestRendererScheduling verifies RenderNow and the throttle window.
+// TestRendererScheduling verifies RenderNow and that a request does not paint by
+// itself: it only queues a tick for the owner (requestRender, tui.ts:1033).
 func TestRendererScheduling(t *testing.T) {
 	renderer := NewRenderer(&fakeTerminal{width: 20, height: 6})
 	renders := 0
@@ -481,10 +482,13 @@ func TestRendererScheduling(t *testing.T) {
 	if renders != 1 {
 		t.Fatalf("renders = %d", renders)
 	}
-	// A plain request schedules a timer but does not render synchronously.
+	// A plain request queues a tick and does not render synchronously.
 	renderer.RequestRender(false)
 	if renders != 1 {
 		t.Fatalf("synchronous render: %d", renders)
+	}
+	if len(renderer.RenderTicks()) != 1 {
+		t.Fatalf("pending ticks = %d, want 1", len(renderer.RenderTicks()))
 	}
 	renderer.RenderNow(false)
 	if renders != 2 {
