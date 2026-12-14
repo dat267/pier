@@ -26,11 +26,9 @@ func TestStopModeSwitchesToRegularOnTranscriptExit(t *testing.T) {
 
 	app.StopMode("transcript")
 
-	current, ok := app.lifecycle.CurrentUI().(*tui.MainScreen)
-	if !ok {
+	if _, ok := app.lifecycle.CurrentUI().(*tui.MainScreen); !ok {
 		t.Fatalf("after StopMode the renderer = %T, want MainScreen", app.lifecycle.CurrentUI())
 	}
-	_ = current
 	// And with "resume-hint" the alt screen is kept (only the screen state is
 	// restored, no replay).
 }
