@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"slices"
 	"testing"
 )
 
@@ -119,14 +120,8 @@ func TestHTMLBlockEndsAtItsClosingToken(t *testing.T) {
 			if got := blocks[0].Raw; got != testCase.raw {
 				t.Errorf("html raw = %q, want %q", got, testCase.raw)
 			}
-			if got := blockKinds(blocks[1:]); len(got) != len(testCase.after) {
+			if got := blockKinds(blocks[1:]); !slices.Equal(got, testCase.after) {
 				t.Fatalf("blocks after html = %v, want %v", got, testCase.after)
-			} else {
-				for index := range got {
-					if got[index] != testCase.after[index] {
-						t.Fatalf("blocks after html = %v, want %v", got, testCase.after)
-					}
-				}
 			}
 		})
 	}
@@ -175,20 +170,8 @@ func TestHTMLBlockRawTrimsTrailingBlankLines(t *testing.T) {
 		if blocks[0].Raw != testCase.raw {
 			t.Errorf("%q: html raw = %q, want %q", testCase.src, blocks[0].Raw, testCase.raw)
 		}
-		if testCase.next == nil {
-			if len(blocks) != 1 {
-				t.Errorf("%q: blocks = %v, want only the html block", testCase.src, blockKinds(blocks))
-			}
-			continue
-		}
-		if got := blockKinds(blocks[1:]); len(got) != len(testCase.next) {
+		if got := blockKinds(blocks[1:]); !slices.Equal(got, testCase.next) {
 			t.Errorf("%q: blocks after html = %v, want %v", testCase.src, got, testCase.next)
-			continue
-		}
-		for index, want := range testCase.next {
-			if got := blockKinds(blocks[1:])[index]; got != want {
-				t.Errorf("%q: block %d after html = %v, want %v", testCase.src, index, got, want)
-			}
 		}
 	}
 }
