@@ -16,10 +16,11 @@ func TestCustomMessageContentRoundTripsRaw(t *testing.T) {
 	m := NewSessionManager(t.TempDir(), &SessionManagerOptions{SessionDir: t.TempDir(), Persist: &persist})
 	for _, content := range []string{`"hello"`, `[{"type":"text","text":"hi"}]`} {
 		id := m.AppendCustomMessageEntry("t", json.RawMessage(content), true, json.RawMessage(`{"k":1}`))
+		entries := m.GetEntries()
 		var entry *SessionEntry
-		for i := range m.GetEntries() {
-			if m.GetEntries()[i].ID == id {
-				entry = &m.GetEntries()[i]
+		for i := range entries {
+			if entries[i].ID == id {
+				entry = &entries[i]
 			}
 		}
 		if entry == nil {
@@ -46,10 +47,19 @@ func TestCustomMessageContentRoundTripsRaw(t *testing.T) {
 
 		// Re-persisting the projection must not add another escaping layer.
 		again := m.AppendCustomMessageEntry(fields.CustomType, fields.Content, fields.Display, fields.Details)
-		for i := range m.GetEntries() {
-			if m.GetEntries()[i].ID == again && string(m.GetEntries()[i].Content) != content {
-				t.Fatalf("round-trip content = %s, want %s", m.GetEntries()[i].Content, content)
+		reentries := m.GetEntries()
+		found := false
+		for i := range reentries {
+			if reentries[i].ID != again {
+				continue
 			}
+			found = true
+			if string(reentries[i].Content) != content {
+				t.Fatalf("round-trip content = %s, want %s", reentries[i].Content, content)
+			}
+		}
+		if !found {
+			t.Fatalf("re-persisted entry %s was not appended", again)
 		}
 	}
 }
