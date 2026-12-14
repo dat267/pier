@@ -118,9 +118,6 @@ func applySettingsJSON(t *testing.T, config *SettingsConfig, raw json.RawMessage
 	if len(raw) == 0 || string(raw) == "null" {
 		return
 	}
-	if string(raw) == "null" {
-		return
-	}
 	parsed := settingsConfigJSON{}
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		t.Fatalf("parse config override: %v", err)
@@ -676,8 +673,9 @@ func TestToolsSelectorFiltersAsYouType(t *testing.T) {
 	}
 }
 
-// shownToolRows reports which tool rows the selector actually renders, in order,
-// so the assertion fails if rendering ignores the filter.
+// shownToolRows reports which tool rows the selector actually renders, sorted, so
+// the assertion fails if rendering ignores the filter. The fuzzy scorer owns the
+// row order, so only the set is asserted.
 func shownToolRows(selector *ToolSettingsSelector) string {
 	rendered := strings.Join(selector.Render(100), "\n")
 	var rows []string
