@@ -657,6 +657,7 @@ coding/openbrowser_test.go
 coding/outputaccumulator_parity_test.go
 coding/outputaccumulator_spillfail_test.go
 coding/outputaccumulator_utf8_test.go
+coding/paths_bench_test.go
 coding/paths_parity_test.go
 coding/paths_test.go
 coding/paths_windows_test.go
