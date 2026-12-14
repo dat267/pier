@@ -15,12 +15,6 @@ import (
 	"github.com/dat267/pier/ai"
 )
 
-// newProjectionTestSession builds a session with enough messages that resolving
-// the projection allocates visibly. The size is a compromise: the properties
-// under test are ratios (window vs session, warm memo vs cold), so a few
-// hundred pairs discriminate as well as a few thousand while the race detector
-// — which slows the whole-materialization path ~10x — keeps the package under
-// ten seconds. Do not grow it back without re-measuring the package.
 // newTestSessionForProjection is a small persisted-free session for the
 // correctness tests.
 func newTestSessionForProjection(t *testing.T) *SessionManager {
@@ -30,6 +24,12 @@ func newTestSessionForProjection(t *testing.T) *SessionManager {
 	return NewSessionManager(t.TempDir(), &SessionManagerOptions{SessionDir: t.TempDir(), Persist: &persist})
 }
 
+// newProjectionTestSession builds a session with enough messages that resolving
+// the projection allocates visibly. The size is a compromise: the properties
+// under test are ratios (window vs session, warm memo vs cold), so a few
+// hundred pairs discriminate as well as a few thousand while the race detector
+// (which slows the whole-materialization path about ten times) keeps the package
+// under ten seconds. Do not grow it back without re-measuring the package.
 func newProjectionTestSession(t *testing.T) *SessionManager {
 	t.Helper()
 	persist := false
