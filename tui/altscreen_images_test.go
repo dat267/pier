@@ -99,8 +99,9 @@ func testAltScreenDrawsKittyImagesLast(t *testing.T) {
 	imageLine := kittyImageLine(t, 301, "AAAA")
 	terminal := &recordingTerminal{width: 40, height: 6}
 	screen := NewAltScreen(terminal, false, t.TempDir(), AltScreenOptions{})
-	component := &scriptedComponent{lines: []string{"alpha", imageLine, "beta"}}
-	screen.AddChild(component)
+	// Verbatim lines: a component that clamps by rune count cuts the placement's
+	// trailing ESC \, and the cached placement path is what must stay last.
+	screen.AddChild(&fixedLinesComponent{lines: []string{"alpha", imageLine, "beta"}})
 	screen.Start()
 	screen.RenderNow(false)
 	out := terminal.takeWrites()
@@ -113,6 +114,20 @@ func testAltScreenDrawsKittyImagesLast(t *testing.T) {
 	}
 	if transmission < alpha || transmission < beta {
 		t.Fatalf("image written before a text row: %q", out)
+	}
+
+	// The same holds for the reused upload: once the image is cached the frame
+	// carries a placement-only line, which must also come after every text row.
+	screen.Children[0].(*fixedLinesComponent).lines = []string{"alpha", imageLine, "gamma"}
+	screen.RenderNow(false)
+	out = terminal.takeWrites()
+	if !strings.Contains(out, "\x1b_Ga=p,") {
+		t.Fatalf("the cached image was not re-placed: %q", out)
+	}
+	placement := strings.Index(out, "\x1b_Ga=p,")
+	gamma := strings.Index(out, "gamma")
+	if gamma < 0 || placement < gamma {
+		t.Fatalf("the cached placement was written before a text row: %q", out)
 	}
 }
 
