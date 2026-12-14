@@ -169,8 +169,10 @@ func TestCrashRecordIdentifiesTheBuild(t *testing.T) {
 	// An unstamped build falls back to the embedded revision; a test binary has
 	// no VCS stamp, so the source default remains the documented last resort.
 	Version = "0.0.0"
-	if got := crashBuildVersion(); got != "0.0.0" && got == "" {
-		t.Fatalf("crashBuildVersion() = %q", got)
+	// Either the embedded revision or 0.0.0 itself is acceptable here; what must
+	// never happen is a crash record with no version at all.
+	if got := crashBuildVersion(); got == "" {
+		t.Fatal("an unstamped build recorded no version")
 	}
 }
 
