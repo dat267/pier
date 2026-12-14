@@ -95,11 +95,18 @@ func TestFetchWithRetryStatus(t *testing.T) {
 
 	// retryOnStatus=false returns the transient status once.
 	attempts.Store(0)
+	request, _ = http.NewRequest(http.MethodGet, server.URL, nil)
 	noStatus := false
-	response, _ = FetchWithRetry(context.Background(), request, server.Client(), FetchRetryOptions{
+	response, err = FetchWithRetry(context.Background(), request, server.Client(), FetchRetryOptions{
 		MaxRetries: &retries, RetryOnStatus: &noStatus,
 	})
-	_ = response.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusServiceUnavailable || attempts.Load() != 1 {
+		t.Fatalf("retryOnStatus=false status = %d attempts = %d, want 503 once", response.StatusCode, attempts.Load())
+	}
 }
 
 func TestFetchWithRetryTransport(t *testing.T) {
