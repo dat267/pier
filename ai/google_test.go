@@ -262,7 +262,7 @@ func TestGoogleStreamKeepsPresentButEmptyTextParts(t *testing.T) {
 		}
 		types = append(types, event.Type)
 	}
-	if got, want := joinTypes(types), "start,text_start,text_delta,text_end,toolcall_start,toolcall_delta,toolcall_end,done"; got != want {
+	if got, want := strings.Join(types, ","), "start,text_start,text_delta,text_end,toolcall_start,toolcall_delta,toolcall_end,done"; got != want {
 		t.Fatalf("events = %s, want %s", got, want)
 	}
 	message, err := stream.Result(context.Background())
@@ -275,17 +275,6 @@ func TestGoogleStreamKeepsPresentButEmptyTextParts(t *testing.T) {
 	if text, ok := message.Content[0].(TextContent); !ok || text.Text != "" {
 		t.Fatalf("first block = %+v", message.Content[0])
 	}
-}
-
-func joinTypes(types []string) string {
-	out := ""
-	for i, value := range types {
-		if i > 0 {
-			out += ","
-		}
-		out += value
-	}
-	return out
 }
 
 // pi v1.4.0 api/google-generative-ai.ts and google-shared.ts stream
