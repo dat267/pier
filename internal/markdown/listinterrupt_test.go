@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"slices"
 	"testing"
 )
 
@@ -33,7 +34,7 @@ func TestParagraphInterruptionByListMarkers(t *testing.T) {
 		if got := referenceShape(blocks); got != testCase.want {
 			t.Errorf("%q: got %s, want %s", testCase.src, got, testCase.want)
 		}
-		if got := blockKinds(blocks); len(got) != len(testCase.block) {
+		if got := blockKinds(blocks); !slices.Equal(got, testCase.block) {
 			t.Fatalf("%q: blocks %v, want %v", testCase.src, got, testCase.block)
 		}
 	}
