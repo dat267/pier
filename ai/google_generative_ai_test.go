@@ -438,7 +438,7 @@ func TestStreamGoogleGenerativeAI(t *testing.T) {
 		t.Fatalf("reasoning = %v", msg.Usage.Reasoning)
 	}
 	// The thinking block retains its signature from the first delta.
-	var thoughtPart, textPart *ThinkingContent
+	var thoughtPart *ThinkingContent
 	for _, block := range msg.Content {
 		if thinking, ok := block.(ThinkingContent); ok {
 			copy := thinking
@@ -448,7 +448,6 @@ func TestStreamGoogleGenerativeAI(t *testing.T) {
 	if thoughtPart == nil || thoughtPart.ThinkingSignature == nil || *thoughtPart.ThinkingSignature != "c2lnbmF0dXJl" {
 		t.Fatalf("thinking = %+v", thoughtPart)
 	}
-	_ = textPart
 	// The stream started with the responseId.
 	if msg.ResponseID == nil || *msg.ResponseID != "resp_1" {
 		t.Fatalf("responseId = %v", msg.ResponseID)
