@@ -576,8 +576,7 @@ func TestLoopSchedulerDayIntervalCrossesMonthEnd(t *testing.T) {
 	defer scheduler.Stop()
 	for _, days := range []int{3, 7} {
 		scheduler.Clear()
-		job, err := scheduler.Add(time.Duration(days)*24*time.Hour, "water the plants", 0)
-		if err != nil {
+		if _, err := scheduler.Add(time.Duration(days)*24*time.Hour, "water the plants", 0); err != nil {
 			t.Fatalf("Add(%d days): %v", days, err)
 		}
 		var runs []time.Time
@@ -589,7 +588,6 @@ func TestLoopSchedulerDayIntervalCrossesMonthEnd(t *testing.T) {
 			scheduler.fireDue()
 		}
 		clock = time.Date(2026, time.November, 25, 10, 0, 0, 0, time.Local)
-		_ = job
 		for index := 1; index < len(runs); index++ {
 			if want := runs[index-1].Add(time.Duration(days) * 24 * time.Hour); runs[index] != want {
 				t.Fatalf("%d days: runs %v, gap %d ends at %v, want %v", days, runs, index, runs[index], want)

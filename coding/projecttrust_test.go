@@ -312,19 +312,12 @@ func TestResolveProjectTrusted(t *testing.T) {
 	}
 
 	// A session-only selection saves nothing.
-	before, err := os.ReadFile(store.TrustPath())
-	if err != nil {
-		t.Fatal(err)
-	}
 	if err := store.Set(project, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Set(dir, nil); err != nil {
 		t.Fatal(err)
 	}
-	afterClear, _ := os.ReadFile(store.TrustPath())
-	_ = before
-	_ = afterClear
 	if trusted, err := ResolveProjectTrusted(ResolveProjectTrustedOptions{
 		Cwd: project, TrustStore: store,
 		ProjectTrustContext: ProjectTrustContext{

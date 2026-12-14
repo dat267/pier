@@ -322,7 +322,6 @@ func TestModelRuntimeStreamingRequiresAuth(t *testing.T) {
 }
 
 func TestModelRuntimeBaseURLOverride(t *testing.T) {
-	ctx := ctxpkg.Background()
 	runtime := runtimeWithProviders(t, stubProvider("alpha"))
 	base := ai.CreateProvider(ai.CreateProviderOptions{
 		ID: "alpha", Name: "alpha", BaseURL: "https://orig.example.com",
@@ -361,7 +360,6 @@ func TestModelRuntimeBaseURLOverride(t *testing.T) {
 	if model.BaseURL != "https://orig.example.com" {
 		t.Fatalf("model mutated: %+v", model)
 	}
-	_ = ctx
 }
 
 func TestCreateModelRuntimeDefaults(t *testing.T) {

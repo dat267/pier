@@ -152,8 +152,6 @@ func TestNestedCallRecorderLimits(t *testing.T) {
 
 	// The total argument budget marks the record incomplete.
 	total := NewNestedCallRecorder()
-	perCall := &ai.NestedToolCallRecord{}
-	_ = perCall
 	chunk := ai.ToolCall{ID: "c", Name: "t", Arguments: json.RawMessage(`"` + strings.Repeat("a", NestedCallLimits.MaxArgumentBytesPerCall-10) + `"`)}
 	for range 5 {
 		total.Start(chunk)

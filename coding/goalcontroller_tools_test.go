@@ -82,8 +82,7 @@ func TestGoalContinuationReachesTheModel(t *testing.T) {
 			secondContext = append([]ai.Message{}, transcript.Messages...)
 			// Complete the goal through its real tool path so the unbudgeted
 			// round loop ends here.
-			if snapshot := session.GoalController().Snapshot().Goal; snapshot != nil {
-				_ = snapshot
+			if session.GoalController().Snapshot().Goal != nil {
 				params := json.RawMessage(`{"status":"complete"}`)
 				tool := session.control.Tools["set_goal"].Tool
 				_, _ = tool.Execute(context.Background(), "complete", params, func(agent.AgentToolResult) {})

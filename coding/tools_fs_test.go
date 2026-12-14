@@ -281,11 +281,14 @@ func TestPathResolutionVariants(t *testing.T) {
 		t.Skip("asserts POSIX path semantics")
 	}
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "Capture d'écran.png"), []byte("x"), 0o644)
-
-	// Curly-quote fallback.
-	resolved := ResolveReadPath("'Capture d'écran.png'", dir)
-	_ = resolved
+	// A macOS screenshot names its file with U+2019; the user types the ASCII
+	// apostrophe.
+	if err := os.WriteFile(filepath.Join(dir, "Capture d\u2019écran.png"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := ResolveReadPath("Capture d'écran.png", dir); !strings.HasSuffix(got, "Capture d\u2019écran.png") {
+		t.Fatalf("curly-quote fallback = %q; want the U+2019 file", got)
+	}
 	// Direct path.
 	if got := ResolveToCwd("a/b.txt", dir); !strings.HasSuffix(got, filepath.Join("a", "b.txt")) {
 		t.Fatalf("resolveToCwd = %q", got)
