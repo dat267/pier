@@ -161,10 +161,13 @@ func TestSwitchSessionUpdatesFooterCwd(t *testing.T) {
 // so the idle-round launcher must be rewired or /goal resume would stop
 // starting a run after /new, /resume or /fork.
 func TestSwitchSessionRewiresGoalStartWork(t *testing.T) {
-	app, cleanup := newTestApp(t)
+	// The goal feature is off by default (D496), so the controller only exists
+	// in a session created with it enabled; without that this case skipped every
+	// assertion it makes.
+	app, cleanup := newTestAppWithGoalFeature(t)
 	defer cleanup()
 
-	if controller := app.session.GoalController(); controller != nil && !controller.StartWorkWired() {
+	if controller := app.session.GoalController(); controller == nil || !controller.StartWorkWired() {
 		t.Fatal("goal launcher not wired at construction")
 	}
 	target := makePersistedSession(t, t.TempDir(), "from the other session")
@@ -173,7 +176,7 @@ func TestSwitchSessionRewiresGoalStartWork(t *testing.T) {
 	}
 	controller := app.session.GoalController()
 	if controller == nil {
-		t.Skip("goals are disabled for this session")
+		t.Fatal("the switch dropped the goal controller")
 	}
 	if !controller.StartWorkWired() {
 		t.Fatal("goal launcher not rewired after a session switch")
