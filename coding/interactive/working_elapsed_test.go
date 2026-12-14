@@ -105,10 +105,7 @@ func TestWorkingIndicatorShowsElapsedAndTranscriptNotesTheRun(t *testing.T) {
 	workingClock = func() time.Time { return started.Add(83*time.Second + 400*time.Millisecond) }
 	dispatcher.HandleEvent(&coding.SessionEvent{Type: coding.SessionAgentSettled})
 	if got := renderedText(transcript.Chat.Render(80)); !strings.Contains(got, "1m 23s · ↑70k ↓4.2k") || len(finishedNotices(got)) != 1 {
-		t.Fatalf("transcript = %q, want the worked-for notice for the whole period", got)
-	}
-	if len(finishedNotices(renderedText(transcript.Chat.Render(80)))) != 1 {
-		t.Fatal("the working period added more than one notice")
+		t.Fatalf("transcript = %q, want one worked-for notice for the whole period", got)
 	}
 	// D416: the notice ends with the local time the period finished.
 	finished := started.Add(83*time.Second + 400*time.Millisecond).Format("15:04")
