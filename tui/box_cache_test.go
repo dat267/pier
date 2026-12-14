@@ -67,16 +67,18 @@ func TestBoxCacheInvalidatesOnBackgroundAndWidth(t *testing.T) {
 	first := strings.Join(box.Render(20), "\n")
 
 	box.SetBgFn(func(text string) string { return "B" + text })
-	if second := strings.Join(box.Render(20), "\n"); second == first || !strings.Contains(second, "B") {
+	second := strings.Join(box.Render(20), "\n")
+	if second == first || !strings.Contains(second, "B") {
 		t.Fatalf("background change not picked up: %q", second)
 	}
 
 	if narrowed := box.Render(30); len(narrowed) == 0 {
 		t.Fatal("width change produced no lines")
 	}
-	// Returning to the previous width must not serve the stale (narrow) cache.
-	if again := strings.Join(box.Render(20), "\n"); again != strings.Join(box.Render(20), "\n") {
-		t.Fatal("inconsistent render at the same width")
+	// Returning to the previous width must not serve the stale (narrow) cache:
+	// the frame must match the one width 20 produced before the width changed.
+	if again := strings.Join(box.Render(20), "\n"); again != second {
+		t.Fatalf("width 20 after width 30 = %q, want %q", again, second)
 	}
 }
 
