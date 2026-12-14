@@ -283,9 +283,9 @@ func TestMainScreenCapacity(t *testing.T) {
 
 // A height change normally forces a full repaint to keep the viewport aligned.
 // Under Termux the software keyboard toggles the height on every show/hide, and
-// a repaint per toggle storms the scrollback, so the port skips it there. That
-// divergence is deliberate (README, tui main-screen renderer); the golden test
-// neutralizes TERMUX_VERSION so it still asserts upstream's stream.
+// a repaint per toggle storms the scrollback, so the port skips it there. D864
+// records the divergence; the golden test neutralizes TERMUX_VERSION so it still
+// asserts upstream's stream.
 func TestMainScreenTermuxHeightChange(t *testing.T) {
 	render := func(t *testing.T) []string {
 		t.Helper()

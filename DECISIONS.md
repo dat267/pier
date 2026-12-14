@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D863)
+# Deliberate divergences from pi (D1–D864)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -6856,3 +6856,16 @@ so a link there would otherwise follow the link and collapse the card in one
 click; the others escape their body, so the guard only keeps the rule uniform.
 `TestExportTemplateDoesNotToggleOnLinkClicks` requires every toggle in
 `coding/interactive/exporthtml/template.js` to carry it.
+
+### D864
+
+**A Termux height change does not repaint the main screen.**
+
+`tui-main-screen.ts` treats a changed terminal height as a reason for a full
+repaint, which keeps the viewport aligned. Under Termux the software keyboard
+toggles the height on every show and hide, so a repaint per toggle pushes a
+screenful into the scrollback each time. The port skips the repaint when
+`TERMUX_VERSION` is set and writes only the rows that changed; elsewhere the
+upstream repaint stands. `TestMainScreenTermuxHeightChange` pins both sides, and
+the main-screen golden neutralizes `TERMUX_VERSION` so it still compares
+upstream's stream.
