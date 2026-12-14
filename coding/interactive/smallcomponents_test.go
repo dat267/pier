@@ -65,9 +65,7 @@ func TestSummaryBlocksFollowOutputPad(t *testing.T) {
 // padding it carried before (upstream #10557, which extended outputPad from chat messages to
 // every transcript block).
 func TestToolOutputFollowsOutputPad(t *testing.T) {
-	useBuiltinPierThemeForTest(t)
-	InitTheme("dark", false)
-	t.Cleanup(func() { SetRegisteredThemes(nil) })
+	outputPadTheme(t)
 
 	definition := builtinToolRenderers["bash"]
 	render := func(padding int) []string {
