@@ -35,18 +35,19 @@ func TestHighlightCodeFallsBackForUnknownLanguage(t *testing.T) {
 	}
 }
 
-// Every line of a multi-line fence is styled and returned in order.
+// Every line of a multi-line fence is styled and returned in order. The styling
+// is the subject: stripping it and comparing the text alone passed a
+// HighlightCode that returned the source unformatted.
 func TestHighlightCodeStylesEveryLine(t *testing.T) {
-	highlightThemeFixture(t)
+	theme := highlightThemeFixture(t)
 
 	got := HighlightCode("a\nb", "go")
-	if len(got) != 2 {
-		t.Fatalf("lines = %d, want 2", len(got))
+	want := []string{theme.Fg("text", "a"), theme.Fg("text", "b")}
+	if !slices.Equal(got, want) {
+		t.Fatalf("highlighted lines = %q, want each line in the default foreground %q", got, want)
 	}
-	for i, line := range got {
-		if coding.StripAnsi(line) != []string{"a", "b"}[i] {
-			t.Fatalf("line %d = %q", i, coding.StripAnsi(line))
-		}
+	if text := coding.StripAnsi(strings.Join(got, "\n")); text != "a\nb" {
+		t.Fatalf("highlighting changed the text: %q", text)
 	}
 }
 
