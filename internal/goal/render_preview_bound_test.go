@@ -5,12 +5,6 @@ import (
 	"testing"
 )
 
-type previewTestTheme struct{}
-
-func (previewTestTheme) Fg(_ string, text string) string { return text }
-func (previewTestTheme) Bg(_ string, text string) string { return text }
-func (previewTestTheme) Bold(text string) string         { return text }
-
 // A collapsed goal card must stay small whatever the objective's line shape:
 // capping the newline count alone leaves one long line unbounded, and
 // tui.Text.Render then emits one output line per width band. 1 MB on a single
@@ -22,7 +16,7 @@ func TestGoalPreviewBoundsALongLine(t *testing.T) {
 		"short lines": strings.Repeat("line\n", 100000),
 	}
 	for name, objective := range cases {
-		lines := RenderSetGoalRenderCall(objective, previewTestTheme{}, false).Render(80)
+		lines := RenderSetGoalRenderCall(objective, stubTheme{}, false).Render(80)
 		if len(lines) > 40 {
 			t.Fatalf("%s: collapsed card rendered %d lines, want <= 40", name, len(lines))
 		}
