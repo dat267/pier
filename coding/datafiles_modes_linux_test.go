@@ -89,8 +89,10 @@ func TestGlobalSettingsFileUsesPrivateMode(t *testing.T) {
 	}
 }
 
-// pi v1.4.0 packages/coding-agent/src/core/auth-storage.ts requests mode
-// 0700 only while creating a missing auth parent; an existing public dir stays public.
+// D296-D300: a private auth file in a world-writable directory can be replaced,
+// so the auth parent is hardened to 0700 whether it was just created or already
+// existed (pi v1.4.0 packages/coding-agent/src/core/auth-storage.ts asks only
+// for a mode on creation).
 func TestAuthStorageHardensExistingParentDirectory(t *testing.T) {
 	oldMask := syscall.Umask(0)
 	defer syscall.Umask(oldMask)
