@@ -173,23 +173,27 @@ func TestFooterDataProviderTrimsHEALLikeStringTrim(t *testing.T) {
 }
 
 // ResolveGitBranch mirrors the reference's `result.stdout.trim()`
-// (footer-data-provider.ts:57), so a trailing BOM is stripped and a NEL kept.
+// (footer-data-provider.ts:57), so a trailing BOM is stripped and a NEL kept. A
+// git stub writes both, since a real repository cannot name a branch either way.
 func TestResolveGitBranchUsesStringTrim(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git is not installed")
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX git test stub")
 	}
-	cases := []struct{ name, want string }{
-		{"plain", "main"},
-	}
-	repo := t.TempDir()
-	if err := exec.Command("git", "init", "-q", "-b", "main", repo).Run(); err != nil {
-		t.Skip("git init -b failed")
-	}
-	// git writes the branch itself, so this pins the ordinary path plus the
-	// NEL/BOM characters reaching the same trim.
-	for _, c := range cases {
-		if got := ResolveGitBranch(repo); got != c.want {
-			t.Fatalf("%s: branch = %q, want %q", c.name, got, c.want)
-		}
+	for _, c := range []struct{ name, output, want string }{
+		{"trailing BOM is JavaScript whitespace", "main\357\273\277\n", "main"},
+		{"trailing NEL is not", "main\302\205\n", "main\u0085"},
+		{"plain", "main\n", "main"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			stubDir := t.TempDir()
+			stub := filepath.Join(stubDir, "git")
+			if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf '"+c.output+"'\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			if got := ResolveGitBranch(t.TempDir()); got != c.want {
+				t.Fatalf("branch = %q, want %q", got, c.want)
+			}
+		})
 	}
 }
