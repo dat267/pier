@@ -246,7 +246,7 @@ func TestAgentLoopTruncatedToolCallsFail(t *testing.T) {
 	}
 	// The failure text explains the token limit.
 	text := toolResult.Content[0].(ai.TextContent).Text
-	if !contains(text, "output token limit") {
+	if !strings.Contains(text, "output token limit") {
 		t.Fatalf("text = %q", text)
 	}
 	// tool_execution_start/end still emitted.
@@ -512,15 +512,6 @@ func TestAgentLoopContinueRunsFromContext(t *testing.T) {
 			t.Fatal("continue must not re-emit context messages")
 		}
 	}
-}
-
-func contains(s, sub string) bool {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return true
-		}
-	}
-	return false
 }
 
 // TestRunAgentLoopFailsWhenTheStreamEndsWithoutATerminalEvent pins pi v1.5.2
