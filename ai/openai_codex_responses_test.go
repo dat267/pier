@@ -860,7 +860,7 @@ func TestCodexUsageLimitCodeFoldsASCIIOnly(t *testing.T) {
 func TestCodexPinsTheRequestEffortToTheInitialBaseline(t *testing.T) {
 	model := codexModel("")
 	model.Compat = &ModelCompat{OpenAIResponses: &OpenAIResponsesCompat{SupportsMidConvoEffort: new(true)}}
-	high, low := "high", "low"
+	high := "high"
 	reply := func(level *string, text string, timestamp int64) *AssistantMessage {
 		return &AssistantMessage{
 			Content: ContentList{TextContent{Text: text}}, API: APIOpenAICodexResponses,
@@ -928,5 +928,4 @@ func TestCodexPinsTheRequestEffortToTheInitialBaseline(t *testing.T) {
 	if got := efforts(inputItems(body)); len(got) != 0 {
 		t.Fatalf("configuration updates = %v, want none", got)
 	}
-	_ = low
 }
