@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -24,7 +25,7 @@ func seedFixture(t *testing.T) (path string, entries []FileEntry) {
 	}
 	dir := t.TempDir()
 	path = filepath.Join(dir, "session.jsonl")
-	if err := os.WriteFile(path, []byte(strings2Join(lines)), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, line := range lines {
@@ -33,14 +34,6 @@ func seedFixture(t *testing.T) (path string, entries []FileEntry) {
 		}
 	}
 	return path, entries
-}
-
-func strings2Join(lines []string) string {
-	out := ""
-	for _, l := range lines {
-		out += l + "\n"
-	}
-	return out
 }
 
 func waitForSeed(t *testing.T, m *SessionManager) {
