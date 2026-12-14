@@ -112,7 +112,7 @@ func TestConsumeSseStreamAcceptsLoneCRAfterLineTerminators(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			for _, reader := range []io.Reader{
 				strings.NewReader(testCase.body),
-				&oneByteReader{data: testCase.body},
+				iotest.OneByteReader(strings.NewReader(testCase.body)),
 			} {
 				var events []SseEvent
 				err := ConsumeSseStream(reader, ConsumeSseOptions{
@@ -136,19 +136,4 @@ func TestConsumeSseStreamAcceptsLoneCRAfterLineTerminators(t *testing.T) {
 			}
 		})
 	}
-}
-
-// oneByteReader delivers one byte per Read, so a terminator split across reads
-// is exercised the way a network chunk boundary splits it.
-type oneByteReader struct {
-	data string
-}
-
-func (r *oneByteReader) Read(p []byte) (int, error) {
-	if r.data == "" {
-		return 0, io.EOF
-	}
-	p[0] = r.data[0]
-	r.data = r.data[1:]
-	return 1, nil
 }

@@ -5,25 +5,8 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
-
-// oneByteReader returns one byte per Read so the SSE splitter is driven at the
-// worst possible chunk boundaries.
-type oneByteReader struct {
-	data []byte
-}
-
-func (r *oneByteReader) Read(p []byte) (int, error) {
-	if len(r.data) == 0 {
-		return 0, io.EOF
-	}
-	if len(p) == 0 {
-		return 0, nil
-	}
-	p[0] = r.data[0]
-	r.data = r.data[1:]
-	return 1, nil
-}
 
 func scanAll(reader io.Reader) ([]string, error) {
 	scanner := newSSEScanner(reader)
@@ -47,7 +30,7 @@ func FuzzSSELineSplitter(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, input string) {
 		want, wantErr := scanAll(strings.NewReader(input))
-		got, gotErr := scanAll(&oneByteReader{data: []byte(input)})
+		got, gotErr := scanAll(iotest.OneByteReader(strings.NewReader(input)))
 		if (wantErr != nil) != (gotErr != nil) {
 			t.Fatalf("input %q: one-shot err = %v, byte-at-a-time err = %v", input, wantErr, gotErr)
 		}
