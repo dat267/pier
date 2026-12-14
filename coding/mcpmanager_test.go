@@ -308,7 +308,7 @@ func TestMcpToolNamesIgnoreToolListOrder(t *testing.T) {
 		t.Fatalf("tools = %v / %v", forward, reversed)
 	}
 	for _, name := range forward {
-		if !strings.HasSuffix(name, "_") && !isHashedMcpToolName(name) {
+		if !isHashedMcpToolName(name) {
 			t.Errorf("name %q kept the plain name; both colliding tools must be hashed", name)
 		}
 	}
