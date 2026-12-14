@@ -35,7 +35,6 @@ func TestClientInitializesBeforeExposingServerInformation(t *testing.T) {
 	if len(messages) != 2 {
 		t.Fatalf("messages = %s", jsonNormalize(t, messages))
 	}
-	_ = server
 	wantRequest := map[string]any{
 		"jsonrpc": "2.0", "id": float64(1), "method": "initialize",
 		"params": map[string]any{
