@@ -646,12 +646,11 @@ func TestAutocompleteFDStopsWhenOnlyADescendantHoldsThePipe(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	results := walkDirectoryWithFd(ctx, dir, stub, "", 10, 2, false)
+	_ = walkDirectoryWithFd(ctx, dir, stub, "", 10, 2, false)
 	elapsed := time.Since(start)
 	if elapsed > time.Second {
 		t.Fatalf("walk took %v; a descendant holding stdout must not stall the walk", elapsed.Round(10*time.Millisecond))
 	}
 	// fd itself succeeded, so its own listing is a legitimate result; only the
 	// stall is under test here.
-	_ = results
 }
