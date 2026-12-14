@@ -3,6 +3,7 @@ package interactive
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/dat267/pier/coding"
@@ -70,7 +71,7 @@ func TestTreeSearchCacheMatchesUncachedFiltering(t *testing.T) {
 			fresh.filterMode = mode
 			fresh.searchQuery = query
 			fresh.ApplyFilter()
-			if cold := treeIDs(fresh.filteredNodes); len(cold) != len(warm) || (len(cold) > 0 && cold[0] != warm[0]) {
+			if cold := treeIDs(fresh.filteredNodes); !slices.Equal(cold, warm) {
 				t.Fatalf("mode %q query %q: cached=%v uncached=%v", mode, query, warm, cold)
 			}
 		}
