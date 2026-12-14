@@ -81,7 +81,6 @@ func TestSessionFileRoundTripsReferenceBytes(t *testing.T) {
 					t.Fatalf("line %d differs:\n got %s\nwant %s", index+1, have, want)
 				}
 			}
-			t.Fatal("rewritten session differs from the reference bytes")
 		})
 	}
 
