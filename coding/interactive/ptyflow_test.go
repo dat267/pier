@@ -201,7 +201,7 @@ func TestTranscriptScrollsWithoutStalling(t *testing.T) {
 
 	scroll := app.transcriptScrollView
 	if scroll == nil {
-		t.Skip("no transcript scroll view in this renderer")
+		t.Fatal("no transcript scroll view: CreateChatViewport always builds one and Init stores it")
 	}
 
 	// Wait for the loop to apply the events first. That is a state signal, where waiting on the
