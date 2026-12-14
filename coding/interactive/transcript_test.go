@@ -122,7 +122,6 @@ func TestTranscriptSpecialMessages(t *testing.T) {
 	}
 }
 
-// TestTranscriptStatusLines covers showStatus/showManagedToolStatus.
 // TestTranscriptThemedLinesFollowTheTheme pins the stale-color class: the
 // status/error/warning lines re-evaluate their theme color on the next render
 // (upstream renders them through ThemedText). The system theme receiving the
@@ -161,6 +160,7 @@ func TestTranscriptThemedLinesFollowTheTheme(t *testing.T) {
 	}
 }
 
+// TestTranscriptStatusLines covers showStatus/showManagedToolStatus.
 func TestTranscriptStatusLines(t *testing.T) {
 	renderer, _ := newTranscriptTestRenderer(t, false)
 
