@@ -72,8 +72,6 @@ func TestFindCutPoint(t *testing.T) {
 func TestFindCutPointNeverSplitsToolResult(t *testing.T) {
 	m := NewSessionManager("/tmp", &SessionManagerOptions{Persist: new(false)})
 	m.AppendMessage(createUserMessage(strings.Repeat("u", 2000))) // big turn
-	entries := m.GetEntries()
-	userEntry := entries[0]
 
 	// Assistant with a tool call + result: the cut must include the whole
 	// tool pair (cut points exclude tool results).
@@ -89,13 +87,28 @@ func TestFindCutPointNeverSplitsToolResult(t *testing.T) {
 	})
 	all := m.GetEntries()
 
-	// Tiny budget: cut must land ON the first user entry (a valid cut point),
-	// never between the assistant and its result.
+	// A tiny budget cannot be met by any cut point, because the trailing tool
+	// result alone exceeds it. compaction.ts findCutPoint then keeps the tool
+	// call that precedes it (`cutPoints.find(c => c >= i) ?? cutPoints[last]`),
+	// so the summary never separates a call from its result.
 	result := FindCutPoint(all, 0, len(all), 10)
-	if result.FirstKeptEntryIndex < 0 {
-		t.Fatal("cut point must exist")
+	if result.FirstKeptEntryIndex != 1 {
+		t.Fatalf("cut index = %d, want the assistant tool call at 1", result.FirstKeptEntryIndex)
 	}
-	_ = userEntry
+	messages := SessionEntryToContextMessages(&all[result.FirstKeptEntryIndex])
+	if len(messages) != 1 {
+		t.Fatalf("cut entry yields %d messages, want the tool call", len(messages))
+	}
+	call, ok := messages[0].(*ai.AssistantMessage)
+	if !ok || len(call.Content) != 1 {
+		t.Fatalf("cut landed on %T, want the tool call", messages[0])
+	}
+	if toolCall, ok := call.Content[0].(ai.ToolCall); !ok || toolCall.ID != "c1" {
+		t.Fatalf("cut landed on %+v, want the c1 tool call", call.Content)
+	}
+	if got := all[result.FirstKeptEntryIndex+1].Type; got != "message" {
+		t.Fatalf("entry after the cut = %q, want the tool result", got)
+	}
 }
 
 // compaction.ts cutPointMessage: user, assistant, bash-execution, custom,
