@@ -106,7 +106,8 @@ func TestApplyExifOrientation(t *testing.T) {
 //
 // Both come from reading a length that cannot be that large. The port reads it
 // unsigned and bounds-checks the chunk, so a malformed WebP reports orientation
-// 1 and returns promptly. Keeping the port's answer is a deliberate divergence:
+// 1 and returns promptly. Keeping the port's answer is a deliberate divergence
+// (D415):
 // an unreadable orientation leaves the image unrotated, while the reference's
 // signed arithmetic can hang the process on a truncated file.
 func TestExifWebPChunkSizeWithHighBitSet(t *testing.T) {
