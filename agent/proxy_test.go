@@ -114,8 +114,6 @@ func TestProxyTrimsLikeJSTrim(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			body := "data: " + testCase.pad + `{"type":"start"}` + testCase.pad + "\n\n" +
 				"data: {\"type\":\"done\",\"reason\":\"stop\"}\n\n"
-			request := httptest.NewRequest(http.MethodPost, "/api/stream", nil)
-			_ = request
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "text/event-stream")
 				_, _ = io.WriteString(w, body)
