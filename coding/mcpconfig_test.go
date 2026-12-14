@@ -406,10 +406,6 @@ func TestValidateMcpOAuthClientRegistration(t *testing.T) {
 		{`{"clientRegistration":"auto"}`, ``},
 	}
 	for _, testCase := range cases {
-		var oauthValue any
-		if err := json.Unmarshal([]byte(testCase.raw), &oauthValue); err != nil {
-			t.Fatal(err)
-		}
 		var raw any
 		if err := json.Unmarshal([]byte(`{"url":"https://a.example/mcp","oauth":`+testCase.raw+`}`), &raw); err != nil {
 			t.Fatal(err)
