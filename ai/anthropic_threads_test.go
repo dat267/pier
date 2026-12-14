@@ -470,8 +470,7 @@ func TestAnthropicMessageThreadsCreatesThenContinues(t *testing.T) {
 	messages := []Message{threadTestUser("first")}
 	messages, _ = h.say(t, messages, threadTurn{})
 	messages = append(messages, threadTestUser("second"))
-	messages, result := h.say(t, messages, threadTurn{})
-	_ = messages
+	_, result := h.say(t, messages, threadTurn{})
 
 	if result.StopReason != StopStop {
 		t.Fatalf("stop reason = %q", result.StopReason)
