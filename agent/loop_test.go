@@ -181,11 +181,16 @@ func TestAgentLoopToolCallsAndResults(t *testing.T) {
 		ai.ToolCall{ID: "tc1", Name: "echo", Arguments: json.RawMessage(`{"text":"hi"}`)},
 	}, ai.StopToolUse)
 	followUp := createAssistantMessage(ai.ContentList{ai.TextContent{Text: "done"}}, ai.StopStop)
-	streamFn, calls := mockStreamFn(assistant, followUp)
+	scripted, calls := mockStreamFn(assistant, followUp)
+	var transcripts []ai.TranscriptContext
+	streamFn := func(model *ai.Model, providerContext ai.TranscriptContext, options *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+		transcripts = append(transcripts, providerContext)
+		return scripted(model, providerContext, options)
+	}
 
 	config := &AgentLoopConfig{Model: createModel(), ConvertToLlm: defaultConvertToLlm}
 	stream := AgentLoop(nil, []ai.Message{createUserMessage("run")}, AgentContext{Tools: []AgentTool{tool}}, config, streamFn)
-	events, messages := drainAgentStream(t, stream)
+	_, messages := drainAgentStream(t, stream)
 
 	if !toolCalled {
 		t.Fatal("tool not executed")
@@ -206,7 +211,17 @@ func TestAgentLoopToolCallsAndResults(t *testing.T) {
 		t.Fatalf("tool text = %q", text)
 	}
 	// The second LLM call sees the tool result in its transcript.
-	_ = events
+	if len(transcripts) != 2 {
+		t.Fatalf("provider requests = %d, want 2", len(transcripts))
+	}
+	second := transcripts[1].Messages
+	if len(second) == 0 {
+		t.Fatal("the second request carried no transcript")
+	}
+	if last, ok := second[len(second)-1].(*ai.ToolResultMessage); !ok || last.ToolName != "echo" ||
+		last.ToolCallID != "tc1" || last.IsError {
+		t.Fatalf("second request ended with %#v, want the echo tool result", second[len(second)-1])
+	}
 }
 
 func TestAgentLoopTruncatedToolCallsFail(t *testing.T) {
