@@ -69,14 +69,12 @@ func TestBuildParamsThinkingBudgetAndDisabled(t *testing.T) {
 	}
 }
 
-func TestBuildParamsToolUseAndCacheBreakpoint(t *testing.T) {
+func TestBuildParamsWithoutToolsSendsNoTools(t *testing.T) {
 	model := testAnthropicModel()
-	tool := Tool{Name: "read_file", Description: "Reads a file", Parameters: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}`)}
 	params := build(t, model, []Message{
 		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
 	}, &AnthropicOptions{})
 
-	_ = tool
 	if len(params.Tools) != 0 {
 		t.Fatalf("tools = %+v", params.Tools)
 	}
