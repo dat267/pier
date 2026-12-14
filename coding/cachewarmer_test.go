@@ -458,13 +458,16 @@ func TestSessionCacheWarmingWiring(t *testing.T) {
 	if err := session.Prompt(ctxpkg.Background(), "hello", &PromptOptions{SessionID: session.SessionID()}); err != nil {
 		t.Fatal(err)
 	}
-	if status := session.GetCacheWarmingStatus(); status == nil || (status.State != "scheduled" && status.State != "refreshing" && status.State != "inactive") {
-		t.Fatalf("status = %+v", status)
+	if status := session.GetCacheWarmingStatus(); status.State != "scheduled" {
+		t.Fatalf("status = %+v, want warming restarted from the prompted request", status)
 	}
 
 	// Settling the run stops warming in streaming mode; here the mode is idle so
 	// the run stays scheduled until the context changes.
 	session.CacheWarmer.OnAgentSettled()
+	if status := session.GetCacheWarmingStatus(); status.State != "scheduled" {
+		t.Fatalf("idle-mode warming after settle = %+v, want it still scheduled", status)
+	}
 
 	// The mode setter reconciles (the warmer reads the settings-backed mode,
 	// which the settings write updates before the reconcile).
