@@ -378,8 +378,8 @@ func TestModelSelectorRefreshKeepsTheSelectedModel(t *testing.T) {
 	// A query whose matches put the wanted model below the first row.
 	component.searchInput.SetValue("gpt")
 	component.filterModels("gpt")
-	if len(component.filteredModels) < 2 {
-		t.Skipf("fixture lists %d matches", len(component.filteredModels))
+	if len(component.filteredModels) != 2 {
+		t.Fatalf("filter %q matched %d of the fixture's 3 models; want its two gpt entries", "gpt", len(component.filteredModels))
 	}
 	component.selectedIndex = 1
 	wanted := component.filteredModels[1].model
