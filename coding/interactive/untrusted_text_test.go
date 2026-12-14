@@ -87,7 +87,7 @@ func TestChatErrorCannotEmitTerminalControls(t *testing.T) {
 }
 
 func TestStatusCannotEmitTerminalControls(t *testing.T) {
-	theme := newRendererTestTheme(t)
+	newRendererTestTheme(t)
 	renderer := NewTranscriptRenderer(&tui.Container{}, nil, nil, nil, nil)
 	renderer.ShowStatus("working" + unsafeClearScreen + "now")
 	rendered := strings.Join(renderer.Chat.Render(80), "\n")
@@ -97,5 +97,4 @@ func TestStatusCannotEmitTerminalControls(t *testing.T) {
 	if text := coding.StripAnsi(rendered); !strings.Contains(text, "workingnow") {
 		t.Fatalf("status text lost: %q", text)
 	}
-	_ = theme
 }
