@@ -458,11 +458,7 @@ func TestLoginGoogleAIUltraRejectsForeignState(t *testing.T) {
 
 	oauth := CreateGoogleAIUltraOAuth(GoogleAIUltraClient{ClientID: "app-client", ClientSecret: "app-secret"})
 	run := func(paste func(redirectURI string) string) error {
-		interaction := &AuthInteraction{
-			Ctx:    context.Background(),
-			Notify: func(AuthEvent) {},
-			Prompt: func(prompt AuthPrompt) (string, error) { return "", nil },
-		}
+		interaction := &AuthInteraction{Ctx: context.Background()}
 		authURL := ""
 		interaction.Notify = func(event AuthEvent) {
 			if event.Type == AuthEventAuthURL {
