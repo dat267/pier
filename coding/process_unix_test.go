@@ -30,10 +30,9 @@ func TestDetachedCommandRunsInItsOwnSession(t *testing.T) {
 	}
 	pid := cmd.Process.Pid
 	guard := newProcessTreeGuard(pid)
-	defer func() {
-		guard.Kill()
-		_ = cmd.Wait()
-	}()
+	// The single Wait below reaps the command; a second one in this cleanup
+	// would race it when the timeout branch fires.
+	defer guard.Kill()
 
 	sid, err := unix.Getsid(pid)
 	if err != nil {
@@ -52,8 +51,8 @@ func TestDetachedCommandRunsInItsOwnSession(t *testing.T) {
 	}
 
 	guard.Kill()
-	done := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(done) }()
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
