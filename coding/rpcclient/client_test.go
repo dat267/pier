@@ -20,8 +20,6 @@ import (
 	"github.com/dat267/pier/cmd"
 )
 
-// TestRPCClientFakeServer is the child process for the subprocess tests. It
-// speaks the RPC JSONL protocol on stdin/stdout.
 func TestRPCClientSignalExitPeer(t *testing.T) {
 	if os.Getenv("PIER_RPC_SIGNAL_EXIT_PEER") != "1" {
 		t.Skip("signal-exit peer only runs as a child process")
@@ -63,6 +61,8 @@ func TestRPCClientStopSignalPeer(t *testing.T) {
 	_ = os.Stdout.Sync()
 }
 
+// TestRPCClientFakeServer is the child process for the subprocess tests. It
+// speaks the RPC JSONL protocol on stdin/stdout.
 func TestRPCClientFakeServer(t *testing.T) {
 	if os.Getenv("PIER_RPC_CLIENT_FAKE") != "1" {
 		t.Skip("fake server only runs as a child process")
