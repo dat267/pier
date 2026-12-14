@@ -89,9 +89,6 @@ func proxyContext() ai.TranscriptContext {
 	}}
 }
 
-// pi v1.4.0 agent/src/proxy.ts uses JS array properties; a negative index
-// is invisible in serialized content. D252 rejects it as a protocol error
-// rather than indexing a Go slice and crashing the process.
 // TestProxyTrimsLikeJSTrim pins the payload trim to JavaScript's String.trim
 // (proxy.ts:184 `line.slice(6).trim()`). Go's strings.TrimSpace uses
 // unicode.IsSpace, which additionally strips U+0085 (NEL) and omits U+FEFF (BOM):
@@ -138,6 +135,9 @@ func TestProxyTrimsLikeJSTrim(t *testing.T) {
 	}
 }
 
+// pi v1.4.0 agent/src/proxy.ts uses JS array properties; a negative index
+// is invisible in serialized content. D252 rejects it as a protocol error
+// rather than indexing a Go slice and crashing the process.
 func TestProxyRejectsNegativeContentIndex(t *testing.T) {
 	for _, eventType := range []string{"text_start", "text_delta", "text_end", "thinking_start", "thinking_delta", "thinking_end", "toolcall_start", "toolcall_delta", "toolcall_end"} {
 		t.Run(eventType, func(t *testing.T) {
