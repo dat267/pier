@@ -17,7 +17,7 @@ var errTestExport = errors.New("disk full")
 
 // Exporting a long session re-chains and re-marshals every entry, which froze
 // the UI for hundreds of milliseconds. The work must reach the owner loop with
-// the export done off it (D-row in DECISIONS.md).
+// the export done off it (D441/D442).
 func TestExportCommandRunsOffTheOwnerLoop(t *testing.T) {
 	InitTheme("dark", false)
 	wiring, session, _ := newCommandTestWiring(t)
