@@ -288,12 +288,7 @@ func TestExportSessionToHTML(t *testing.T) {
 		t.Error("export document does not apply the CJK-friendly emStrong override")
 	}
 	// Decode the embedded payload and check the session data round-trips.
-	start := strings.Index(document, `<script id="session-data" type="application/json">`) + len(`<script id="session-data" type="application/json">`)
-	end := strings.Index(document[start:], "</script>")
-	payload, err := base64.StdEncoding.DecodeString(document[start : start+end])
-	if err != nil {
-		t.Fatalf("decode payload: %v", err)
-	}
+	payload := []byte(decodeExportPayload(t, document))
 	var data struct {
 		Header  json.RawMessage `json:"header"`
 		Entries []struct {
@@ -791,13 +786,7 @@ func TestExportPrerendersMcpToolCards(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
-	start := strings.Index(string(document), `<script id="session-data" type="application/json">`)
-	start += len(`<script id="session-data" type="application/json">`)
-	end := strings.Index(string(document[start:]), "</script>")
-	payload, err := base64.StdEncoding.DecodeString(string(document)[start : start+end])
-	if err != nil {
-		t.Fatalf("decode payload: %v", err)
-	}
+	payload := []byte(decodeExportPayload(t, string(document)))
 	var data struct {
 		RenderedTools map[string]struct {
 			CallHTML            string `json:"callHtml"`
