@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,8 +18,12 @@ func sseServer(t *testing.T, events []string, capture func(r *http.Request, body
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if capture != nil {
-			body := make([]byte, r.ContentLength)
-			_, _ = r.Body.Read(body)
+			// io.ReadAll, not one Read sized by ContentLength: a Read may return
+			// short, and a chunked request reports -1, which make would panic on.
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Errorf("read request body: %v", err)
+			}
 			capture(r, body)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
