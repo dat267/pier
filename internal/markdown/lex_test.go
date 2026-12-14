@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -49,15 +50,8 @@ func TestLexBlockKinds(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			blocks := Lex(tc.src)
-			got := kinds(blocks)
-			if len(got) != len(tc.kinds) {
+			if got := kinds(Lex(tc.src)); !slices.Equal(got, tc.kinds) {
 				t.Fatalf("kinds = %v, want %v", got, tc.kinds)
-			}
-			for i := range got {
-				if got[i] != tc.kinds[i] {
-					t.Fatalf("kinds = %v, want %v", got, tc.kinds)
-				}
 			}
 		})
 	}
@@ -176,13 +170,8 @@ func TestParseInlineElements(t *testing.T) {
 		InlineText, InlineStrong, InlineText, InlineEmphasis, InlineText,
 		InlineStrikethrough, InlineText, InlineCode, InlineText, InlineLink,
 	}
-	if len(kinds) != len(want) {
+	if !slices.Equal(kinds, want) {
 		t.Fatalf("kinds = %v, want %v", kinds, want)
-	}
-	for i := range want {
-		if kinds[i] != want[i] {
-			t.Fatalf("kinds = %v, want %v", kinds, want)
-		}
 	}
 	link := inlines[len(inlines)-1]
 	if link.Dest != "https://x" || link.Title != "t" {
