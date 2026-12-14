@@ -50,10 +50,6 @@ func loadTruncatedLoaderGolden(t *testing.T) map[string]string {
 
 func identityFunc(text string) string { return text }
 
-func tagFunc(name string) func(string) string {
-	return func(text string) string { return "<" + name + ">" + text + "</" + name + ">" }
-}
-
 func plainSelectTheme() SelectListTheme {
 	return SelectListTheme{
 		SelectedPrefix: identityFunc,
