@@ -129,7 +129,12 @@ func TestAppReloadMCPExchangesManager(t *testing.T) {
 	}
 
 	writeMCPReloadConfig(t, app.mcpAgentDir, `{"mcpServers":{"second":{"command":"unused","exposure":"direct"}}}`)
-	manager, errors := app.mcpReloadForTest(transport)
+	app.mcpOptionsOverride = func(loaded coding.LoadedMcpConfig) coding.McpManagerOptions {
+		return coding.McpManagerOptions{Config: loaded, Cwd: app.sessionMgr.GetCwd(), CreateTransport: transport}
+	}
+	plan := app.commands.ReloadMCP()
+	manager, errors := plan.Build(context.Background())
+	plan.Apply(manager)
 	if manager == nil {
 		t.Fatal("no rebuilt manager")
 	}
@@ -146,29 +151,6 @@ func TestAppReloadMCPExchangesManager(t *testing.T) {
 	if app.mcpManager != manager {
 		t.Fatal("app still holds the old manager")
 	}
-}
-
-// mcpReloadForTest mirrors CommandWiring.ReloadMCP's body with an injectable
-// transport factory (the fake MCP server needs the registry seam).
-func (a *App) mcpReloadForTest(transportFactory func(coding.McpServerEntry, string, mcp.AuthProvider) (mcp.Transport, error)) (*coding.McpManager, []string) {
-	config := coding.LoadMcpConfig(coding.McpConfigLoadOptions{AgentDir: a.mcpAgentDir, Cwd: a.sessionMgr.GetCwd(), ProjectTrusted: true})
-	var next *coding.McpManager
-	if a.mcpManager == nil {
-		next = coding.NewMcpManagerAsync(context.Background(), a.mcpOptionsForTest(config, transportFactory))
-	} else {
-		next = coding.ReloadMCPExchange(context.Background(), a.mcpManager, func(mcpCtx context.Context, reloaded coding.LoadedMcpConfig) *coding.McpManager {
-			return coding.NewMcpManagerAsync(mcpCtx, a.mcpOptionsForTest(reloaded, transportFactory))
-		}, config, nil)
-	}
-	a.mcpManager = next
-	if next != nil {
-		a.wireMcpManager(next)
-	}
-	return next, config.Errors
-}
-
-func (a *App) mcpOptionsForTest(config coding.LoadedMcpConfig, transportFactory func(coding.McpServerEntry, string, mcp.AuthProvider) (mcp.Transport, error)) coding.McpManagerOptions {
-	return coding.McpManagerOptions{Config: config, Cwd: a.sessionMgr.GetCwd(), CreateTransport: transportFactory}
 }
 
 func writeMCPReloadConfig(t *testing.T, agentDir string, content string) {
