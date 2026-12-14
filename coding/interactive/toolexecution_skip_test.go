@@ -50,65 +50,6 @@ func TestToolExecutionUpdateReachesSkippingParent(t *testing.T) {
 	}
 }
 
-func BenchmarkToolAnimationTick(b *testing.B) {
-	SetRegisteredThemes(nil)
-	InitTheme("dark", false)
-	var sb strings.Builder
-	for range 2000 {
-		sb.WriteString("some tool output line with several words to wrap around the terminal width\n")
-	}
-	output := sb.String()
-	for _, mode := range []string{"invalidate", "tick"} {
-		b.Run(mode, func(b *testing.B) {
-			component := NewToolExecutionComponent("read", "call-1", map[string]any{"file": "x"}, ToolExecutionOptions{}, skipTestDefinition(), nil, "/tmp")
-			component.MarkExecutionStarted()
-			component.SetArgsComplete()
-			component.UpdateResult(skipTextResult(output), true)
-			component.Render(120)
-			b.ReportAllocs()
-			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
-				if mode == "tick" {
-					component.AnimationTick()
-				} else {
-					component.Invalidate()
-				}
-				_ = component.Render(120)
-			}
-		})
-	}
-}
-
-func BenchmarkBashToolAnimationTick(b *testing.B) {
-	SetRegisteredThemes(nil)
-	InitTheme("dark", false)
-	var sb strings.Builder
-	for range 2000 {
-		sb.WriteString("some tool output line with several words to wrap around the terminal width\n")
-	}
-	output := sb.String()
-	def := CreateShellRenderers("$")
-	for _, mode := range []string{"invalidate", "tick"} {
-		b.Run(mode, func(b *testing.B) {
-			component := NewToolExecutionComponent("bash", "call-1", map[string]any{"command": "ls"}, ToolExecutionOptions{}, &def, nil, "/tmp")
-			component.MarkExecutionStarted()
-			component.SetArgsComplete()
-			component.UpdateResult(skipTextResult(output), true)
-			component.Render(120)
-			b.ReportAllocs()
-			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
-				if mode == "tick" {
-					component.AnimationTick()
-				} else {
-					component.Invalidate()
-				}
-				_ = component.Render(120)
-			}
-		})
-	}
-}
-
 // TestBashElapsedLabelUpdatesOnTheNarrowTick pins the D190 correctness half: the
 // narrow tick must still make the clock-driven elapsed label update (the result
 // Text's wrap cache survives, but the box's version check re-applies the label).
