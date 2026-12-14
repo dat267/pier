@@ -28,15 +28,12 @@ func TestDockPinnedAfterScroll(t *testing.T) {
 	app.ui.RenderNow(false)
 	screen.ScrollBy(-10)
 	app.ui.RenderNow(false)
-	t.Logf("transcriptScrollView=%T layoutRoot=%T", app.transcriptScrollView, screen.LayoutRoot())
 
 	// the layout is pure: recompute it with the current scroll state
 	frame := tui.RenderLayoutFrame(screen.LayoutRoot(), 100, 30, func() {})
-	box, ok := tui.GetScrollViewBox(frame, app.transcriptScrollView)
-	if !ok {
+	if _, ok := tui.GetScrollViewBox(frame, app.transcriptScrollView); !ok {
 		t.Fatal("no transcript scroll box")
 	}
-	t.Logf("transcript box: %+v", box.Rect)
 	boxes := map[string]*tui.LayoutBox{}
 	var walk func(b *tui.LayoutBox)
 	walk = func(b *tui.LayoutBox) {
@@ -58,9 +55,7 @@ func TestDockPinnedAfterScroll(t *testing.T) {
 	}
 	walk(frame.Root)
 	for _, name := range []string{"pending", "status", "above", "editor", "below", "footer"} {
-		if box, ok := boxes[name]; ok {
-			t.Logf("%s box: %+v", name, box.Rect)
-		} else {
+		if _, ok := boxes[name]; !ok {
 			t.Errorf("%s box NOT FOUND in layout", name)
 		}
 	}
