@@ -287,8 +287,8 @@ func TestMcpResultPreviewWrapsAtTheRenderWidth(t *testing.T) {
 		}
 		// And a collapsed preview never exceeds the width.
 		for index, row := range collapsed {
-			if codingWidth(row) > width {
-				t.Errorf("width %d row %d is %d wide: %q", width, index, codingWidth(row), row)
+			if tui.VisibleWidth(row) > width {
+				t.Errorf("width %d row %d is %d wide: %q", width, index, tui.VisibleWidth(row), row)
 			}
 		}
 	}
@@ -326,11 +326,6 @@ func trimRenderedRows(lines []string) []string {
 		out[index] = strings.TrimRight(coding.StripAnsi(line), " ")
 	}
 	return out
-}
-
-// codingWidth is the visible width of a rendered row.
-func codingWidth(row string) int {
-	return len([]rune(row))
 }
 
 // TestMcpResultExpansionKeepsThePreviewInPlace is the other half of D397: the
