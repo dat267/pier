@@ -296,6 +296,64 @@ func TestAltScreenSearchOverlay(t *testing.T) {
 	}
 }
 
+// updateSearchQuery re-anchors the search to the viewport on every query change:
+// upstream (pi v1.10.0 23b38e60d packages/tui/src/tui-alt-screen.ts:580) reads
+// `selected?.segments[0]?.row ?? this.getPrimaryScrollView().scrollTop`, so with
+// no selected match the anchor follows the transcript instead of staying at the
+// row the search was opened on.
+func TestAltScreenSearchAnchorsAQueryChangeToTheCurrentViewport(t *testing.T) {
+	terminal := &recordingTerminal{width: 30, height: 6}
+	screen := NewAltScreen(terminal, false, t.TempDir(), AltScreenOptions{})
+	lines := make([]string, 40)
+	for index := range lines {
+		lines[index] = fmt.Sprintf("line %02d", index)
+	}
+	screen.AddChild(&scriptedComponent{lines: lines})
+	screen.Start()
+	defer screen.Stop(TuiStopOptions{PreserveScreen: true})
+	screen.RenderNow(false)
+
+	screen.HandleTerminalInput("\x1b[102;6u") // ctrl+shift+f opens the search
+	screen.RenderNow(false)
+	if screen.activeSearch == nil {
+		t.Fatal("search did not open")
+	}
+	// The wheel still scrolls the transcript behind the open search.
+	openedAt := screen.ViewportTop()
+	for range 12 {
+		screen.HandleTerminalInput("\x1b[<64;3;1M")
+	}
+	screen.RenderNow(false)
+	anchorRow := screen.ViewportTop()
+	if anchorRow >= openedAt {
+		t.Fatalf("viewport top %d: the wheel did not scroll up from %d", anchorRow, openedAt)
+	}
+	// The first query must select its first match at or after that row.
+	for _, character := range "line" {
+		screen.HandleTerminalInput(string(character))
+	}
+	screen.RenderNow(false)
+	search := screen.activeSearch
+	if search == nil || len(search.Matches) == 0 {
+		t.Fatalf("search state = %+v, want matches for %q", search, "line")
+	}
+	want := 0
+	for want < len(search.Matches) && len(search.Matches[want].Segments) > 0 && search.Matches[want].Segments[0].Row < anchorRow {
+		want++
+	}
+	if want == len(search.Matches) {
+		want = 0
+	}
+	if search.SelectedIndex != want {
+		selectedRow := -1
+		if search.SelectedIndex >= 0 && len(search.Matches[search.SelectedIndex].Segments) > 0 {
+			selectedRow = search.Matches[search.SelectedIndex].Segments[0].Row
+		}
+		t.Fatalf("selected match %d (row %d), want %d, the first at or after the viewport row %d",
+			search.SelectedIndex, selectedRow, want, anchorRow)
+	}
+}
+
 // pi v1.5.0 tui-alt-screen.ts uses iTerm2's default word characters, so a
 // double click keeps paths, kebab/snake tokens, dotted names and Windows paths
 // together.

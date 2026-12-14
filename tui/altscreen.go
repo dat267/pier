@@ -782,6 +782,9 @@ func (s *AltScreen) updateSearchQuery(query string) {
 	if search == nil || query == search.Query {
 		return
 	}
+	// The anchor is the selected match's row, or the current scroll top when
+	// nothing is selected (upstream `selected?.segments[0]?.row ?? scrollTop`).
+	search.AnchorRow = s.getPrimaryScrollViewLocked().ScrollTop()
 	if search.SelectedIndex >= 0 && search.SelectedIndex < len(search.Matches) {
 		if len(search.Matches[search.SelectedIndex].Segments) > 0 {
 			search.AnchorRow = search.Matches[search.SelectedIndex].Segments[0].Row
