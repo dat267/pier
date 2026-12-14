@@ -32,10 +32,8 @@ func TestEstimateAgentMessageTokens(t *testing.T) {
 		ai.ToolCall{ID: "c", Name: "read", Arguments: json.RawMessage(`{"path":"file.txt"}`)},
 	}}
 	// 20+20 chars + name + JSON args, ceil(chars/4).
-	want := (20 + 20 + len("read") + len(`{"path":"file.txt"}`) + 3) / 4
-	if want*4 < 20+20+len("read")+len(`{"path":"file.txt"}`) {
-		want++
-	}
+	chars := 20 + 20 + len("read") + len(`{"path":"file.txt"}`)
+	want := (chars + 3) / 4
 	if got := EstimateAgentMessageTokens(assistant); got != want {
 		t.Fatalf("assistant tokens = %d; want %d", got, want)
 	}
