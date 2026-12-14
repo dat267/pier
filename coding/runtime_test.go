@@ -329,7 +329,8 @@ func TestProviderAttributionHeaders(t *testing.T) {
 	if len(session) != 1 || session["x-opencode-session"] != "sess-1" {
 		t.Fatalf("session = %v", session)
 	}
-	// The client header is attribution, so it follows the telemetry toggle.
+	// The client header is attribution, so an identity with attribution turned
+	// off drops it while the session header stays.
 	if client := ai.AttributionHeaders(openCode, identity); client["x-opencode-client"] != "pi" {
 		t.Fatalf("opencode client header = %v", client)
 	}
