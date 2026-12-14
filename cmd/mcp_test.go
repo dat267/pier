@@ -143,13 +143,8 @@ func TestSetupMCPServersPrintsConnectingStatus(t *testing.T) {
 	cwd := t.TempDir()
 
 	var buf bytes.Buffer
-	restored := false
 	mcpStatusWriter = &buf
-	defer func() {
-		if !restored {
-			mcpStatusWriter = os.Stderr
-		}
-	}()
+	defer func() { mcpStatusWriter = os.Stderr }()
 
 	writeMCPConfig(t, agentDir, `{"mcpServers":{"deepwiki":{"url":"https://mcp.deepwiki.invalid/mcp"}}}`)
 	manager, _ := startMCPServers(context.Background(), nil, agentDir, cwd, false, false)
@@ -160,8 +155,8 @@ func TestSetupMCPServersPrintsConnectingStatus(t *testing.T) {
 		t.Fatalf("enabled server: got %q", buf.String())
 	}
 
-	restored = true
-	mcpStatusWriter = os.Stderr
+	// The seam stays on buf: pointing it at stderr first would leave the buffer
+	// unable to receive the line this phase asserts is absent.
 	buf.Reset()
 	writeMCPConfig(t, agentDir, `{"mcpServers":{"off":{"command":"/nonexistent/pier-mcp-test","enabled":false}}}`)
 	manager, _ = startMCPServers(context.Background(), nil, agentDir, cwd, false, false)
