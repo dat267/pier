@@ -137,8 +137,8 @@ func TestFooterDataProviderDisposeFromBranchCallbackDoesNotDeadlock(t *testing.T
 	case <-time.After(5 * time.Second):
 		t.Fatal("the branch callback never returned")
 	}
-	// The watcher must still be stopped and joined.
-	time.Sleep(100 * time.Millisecond)
+	// A second Dispose is safe and stops the watcher for the package's leak
+	// check; the first one already returned from inside the callback.
 	provider.Dispose()
 }
 
