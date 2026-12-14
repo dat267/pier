@@ -47,8 +47,14 @@ func TestLoginDialogSelect(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("the select never answered")
 	}
-	// A further key must not reach the list once it is done.
+	// A further key must not reach the list once it is done: ShowSelect clears
+	// selectList when it answers, so Enter cannot produce a second result.
 	dialog.HandleInput("\r")
+	select {
+	case extra := <-results:
+		t.Fatalf("a key after the answer produced another result: %+v", extra)
+	case <-time.After(50 * time.Millisecond):
+	}
 }
 
 // Escape cancels the whole login, which is what the select step reports as an
