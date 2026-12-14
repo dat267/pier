@@ -16,7 +16,6 @@ func sessionWithBranch(t *testing.T) *SessionManager {
 	t.Helper()
 	manager := newTestSessionManager(t)
 	manager.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "start"}})
-	parent := manager.GetEntries()[0].ID
 	manager.AppendMessage(&ai.AssistantMessage{
 		API: ai.APIAnthropicMessages, Provider: "anthropic", Model: "m",
 		Content: ai.ContentList{
@@ -35,9 +34,6 @@ func sessionWithBranch(t *testing.T) *SessionManager {
 		},
 		StopReason: ai.StopStop,
 	})
-	entries := manager.GetEntries()
-	_ = entries
-	_ = parent
 	return manager
 }
 
