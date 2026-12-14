@@ -330,7 +330,6 @@ func TestRunLoop(t *testing.T) {
 	if !foundInfo {
 		t.Fatalf("statuses = %v", statuses)
 	}
-	_ = time.Second
 }
 
 // TestCrashNoticeText covers the startup crash notice. A terminal loss is not a
