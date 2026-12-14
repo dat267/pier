@@ -401,24 +401,11 @@ func TestAnthropicOAuthSystemPrompt(t *testing.T) {
 		t.Fatalf("prompt = %q", system[1].Text)
 	}
 	// OAuth beta headers.
-	joined := ""
-	for _, b := range params.Betas {
-		joined += b + ","
-	}
-	if !contains(joined, "claude-code-20250219") || !contains(joined, "oauth-2025-04-20") {
-		t.Fatalf("betas = %v", params.Betas)
-	}
-}
-
-func contains(s, sub string) bool {
-	return len(s) >= len(sub) && (func() bool {
-		for i := 0; i+len(sub) <= len(s); i++ {
-			if s[i:i+len(sub)] == sub {
-				return true
-			}
+	for _, beta := range []string{"claude-code-20250219", "oauth-2025-04-20"} {
+		if !slices.Contains(params.Betas, beta) {
+			t.Fatalf("betas = %v, want %s", params.Betas, beta)
 		}
-		return false
-	})()
+	}
 }
 
 // TestAnthropicStrictToolSchema ports anthropic-strict-tool-schema.test.ts
