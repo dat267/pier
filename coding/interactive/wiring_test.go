@@ -704,10 +704,27 @@ func TestOAuthSelectorSearchSelectsTheBestMatch(t *testing.T) {
 	if got := selector.selectedIndex; got != 0 {
 		t.Fatalf("selected index after a query = %d, want the top row", got)
 	}
-	// Clearing the query keeps the clamp instead of resetting the row.
+	// A query that is still non-empty keeps the top row.
 	selector.HandleInput("\x7f")
 	if got := selector.selectedIndex; got != 0 {
-		t.Fatalf("selected index after deleting a character = %d, want the clamp", got)
+		t.Fatalf("selected index after deleting a character = %d, want the top row", got)
+	}
+
+	// Clearing the query keeps the clamp instead of resetting the row: inside a
+	// filtered list the user moves before the query empties, and that row must
+	// survive the clear (filterProviders' else branch).
+	clamped := NewOAuthSelectorComponent("login", []AuthSelectorProvider{
+		{ID: "openrouter", Name: "OpenRouter", AuthType: "oauth"},
+		{ID: "openai", Name: "OpenAI", AuthType: "oauth"},
+		{ID: "anthropic", Name: "Anthropic", AuthType: "oauth"},
+	}, func(id, authType string) {}, nil, "o")
+	clamped.HandleInput("\x1b[B")
+	if clamped.selectedIndex != 1 {
+		t.Fatalf("selected index inside the filtered list = %d, want 1", clamped.selectedIndex)
+	}
+	clamped.HandleInput("\x7f")
+	if got := clamped.selectedIndex; got != 1 {
+		t.Fatalf("selected index after clearing the query = %d, want the clamp to keep the row", got)
 	}
 }
 
