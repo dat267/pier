@@ -1,6 +1,9 @@
 package jsdiff
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // FuzzDiffComponentsReconstructsInputs guards the Myers port for arbitrary
 // inputs: every old token is consumed exactly once by an equal or removed run,
@@ -43,21 +46,11 @@ func FuzzDiffComponentsReconstructsInputs(f *testing.F) {
 	})
 }
 
-// splitTokens derives token slices from the fuzz input without allocating a
-// grammar: ':' separates tokens and ',,' encodes an empty token.
+// splitTokens derives token slices from the fuzz input without a grammar of its
+// own: ':' separates tokens, so adjacent separators yield empty tokens.
 func splitTokens(joined string) []string {
 	if joined == "" {
 		return nil
 	}
-	var tokens []string
-	current := ""
-	for index := 0; index < len(joined); index++ {
-		if joined[index] == ':' {
-			tokens = append(tokens, current)
-			current = ""
-			continue
-		}
-		current += string(joined[index])
-	}
-	return append(tokens, current)
+	return strings.Split(joined, ":")
 }
