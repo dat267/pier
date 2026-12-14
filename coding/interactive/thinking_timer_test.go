@@ -25,7 +25,7 @@ func renderAssistant(c *AssistantMessageComponent) string {
 // has been thinking, ticking each second, then how long it thought once a
 // later block or the end of the message arrives.
 func TestCollapsedThinkingShowsHowLongItThought(t *testing.T) {
-	_, _, _, _ = newEventTestDispatcher(t) // theme setup
+	newRendererTestTheme(t)
 	now := time.Unix(1000, 0)
 	pinThinkingClock(t, &now)
 
@@ -87,7 +87,7 @@ func TestCollapsedThinkingShowsHowLongItThought(t *testing.T) {
 // An aborted message ends its run when streaming stops, and a custom label
 // keeps its text with the time after it. Two runs time separately.
 func TestCollapsedThinkingTimesEachRun(t *testing.T) {
-	_, _, _, _ = newEventTestDispatcher(t)
+	newRendererTestTheme(t)
 	now := time.Unix(1000, 0)
 	pinThinkingClock(t, &now)
 	component := NewAssistantMessageComponent(nil, true, nil, "Pondering", 1, nil)
@@ -106,7 +106,7 @@ func TestCollapsedThinkingTimesEachRun(t *testing.T) {
 // The renderer's animator walk finds a streaming collapsed run inside the
 // transcript and its tick changes the rendered frame.
 func TestCollapsedThinkingTicksThroughTheRenderer(t *testing.T) {
-	_, _, _, _ = newEventTestDispatcher(t)
+	newRendererTestTheme(t)
 	now := time.Unix(1000, 0)
 	pinThinkingClock(t, &now)
 	component := NewAssistantMessageComponent(nil, true, nil, "", 1, nil)
