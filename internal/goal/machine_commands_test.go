@@ -465,7 +465,7 @@ func TestSetGoalBlockedOnAFinishedGoal(t *testing.T) {
 	if !result.IsError {
 		t.Fatal("blocking a finished goal must be rejected")
 	}
-	reply := derefString(result.Reply)
+	reply := replyOf(result)
 	if strings.Contains(reply, "consecutive goal rounds") {
 		t.Fatalf("reply sends the model back to work on a finished goal: %q", reply)
 	}
@@ -488,7 +488,7 @@ func TestSetGoalCompleteOnAFinishedGoal(t *testing.T) {
 	view := m.Snapshot().Goal
 	first := m.Dispatch(GoalUpdateEvent{GoalID: view.ID, Revision: view.Revision, Action: "complete"})
 	if first.IsError {
-		t.Fatalf("first complete rejected: %v", derefString(first.Reply))
+		t.Fatalf("first complete rejected: %v", replyOf(first))
 	}
 
 	view = m.Snapshot().Goal
@@ -496,7 +496,7 @@ func TestSetGoalCompleteOnAFinishedGoal(t *testing.T) {
 	if !second.IsError {
 		t.Fatal("completing a finished goal must be reported, not silently accepted")
 	}
-	reply := derefString(second.Reply)
+	reply := replyOf(second)
 	if strings.Contains(reply, "illegal transition") {
 		t.Fatalf("reply leaks the phase graph: %q", reply)
 	}
@@ -505,13 +505,6 @@ func TestSetGoalCompleteOnAFinishedGoal(t *testing.T) {
 			t.Fatalf("reply %q does not mention %q", reply, want)
 		}
 	}
-}
-
-func derefString(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
 }
 
 // /goal resume on a finished goal reached the state validator and reported
@@ -528,7 +521,7 @@ func TestGoalResumeOnAFinishedGoal(t *testing.T) {
 	if !result.IsError {
 		t.Fatal("resuming a finished goal must be rejected")
 	}
-	reply := derefString(result.Reply)
+	reply := replyOf(result)
 	if strings.Contains(reply, "illegal transition") {
 		t.Fatalf("reply leaks the phase graph: %q", reply)
 	}
