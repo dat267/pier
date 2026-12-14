@@ -39,34 +39,37 @@ func TestHasMcpDirectTools(t *testing.T) {
 }
 
 // TestNewMcpManagerAsyncConnectsInTheBackground: the constructor returns
-// before the connections settle, and WaitForDirectTools waits them out.
+// before the connections settle, and WaitForDirectTools waits them out. The
+// transport is held open so the constructor's return is what proves the
+// connect runs in the background; a synchronous constructor would block here
+// until the timeout.
 func TestNewMcpManagerAsyncConnectsInTheBackground(t *testing.T) {
 	direct := McpExposureDirect
 	config := LoadedMcpConfig{Servers: []McpServerEntry{
 		{Name: "docs", Scope: McpScopeGlobal, Config: &McpServerConfig{Command: "unused", Exposure: &direct}},
 	}}
 	started := make(chan struct{})
-	manager := NewMcpManagerAsync(context.Background(), McpManagerOptions{
-		Config: config,
-		CreateTransport: func(entry McpServerEntry, _ string, _ mcp.AuthProvider) (mcp.Transport, error) {
-			select {
-			case <-started:
-			default:
+	release := make(chan struct{})
+	constructed := make(chan *McpManager, 1)
+	go func() {
+		constructed <- NewMcpManagerAsync(context.Background(), McpManagerOptions{
+			Config: config,
+			CreateTransport: func(entry McpServerEntry, _ string, _ mcp.AuthProvider) (mcp.Transport, error) {
 				close(started)
-			}
-			_, client := newMCPFakeServerTools(t, entry.Name, []protocol.Tool{{Name: "echo"}})
-			return client, nil
-		},
-	})
-	defer func() { _ = manager.Close(context.Background()) }()
-
-	// The constructor returns while the connect is still running at least
-	// sometimes; with a direct server the wait must settle true either way.
+				<-release
+				_, client := newMCPFakeServerTools(t, entry.Name, []protocol.Tool{{Name: "echo"}})
+				return client, nil
+			},
+		})
+	}()
+	var manager *McpManager
 	select {
-	case <-started:
+	case manager = <-constructed:
 	case <-time.After(2 * time.Second):
-		t.Fatal("connect did not start in the background")
+		t.Fatal("the constructor waited for its connect instead of returning")
 	}
+	defer func() { _ = manager.Close(context.Background()) }()
+	close(release)
 	if !manager.WaitForDirectTools(context.Background(), 10*time.Second) {
 		t.Fatal("WaitForDirectTools timed out on a working server")
 	}
