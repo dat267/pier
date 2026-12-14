@@ -434,7 +434,7 @@ func TestSessionCacheWarmingWiring(t *testing.T) {
 	model := warmerModel()
 	settings := NewSettingsManagerFromFiles(t.TempDir(), t.TempDir(), SettingsManagerCreateOptions{})
 	session := newControlSession(t, model, settings)
-	warmer, manager, runs := newTestWarmer(t, session.control.Settings.GetCacheWarmingMode())
+	warmer, manager, _ := newTestWarmer(t, session.control.Settings.GetCacheWarmingMode())
 	session.CacheWarmer = warmer
 	settings.SetCacheWarmingMode(CacheWarmingIdle)
 	// The test warmer reads its mode from the holder; keep it in sync with the
@@ -476,7 +476,6 @@ func TestSessionCacheWarmingWiring(t *testing.T) {
 	if session.control.Settings.GetCacheWarmingMode() != CacheWarmingOff {
 		t.Fatal("mode must be persisted")
 	}
-	_ = runs
 }
 
 // Upstream uses toFixed(3), which rounds half away from zero.
