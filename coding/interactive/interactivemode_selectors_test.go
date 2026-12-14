@@ -154,13 +154,19 @@ func TestSelectorSlot(t *testing.T) {
 		t.Fatal("active selector not closed")
 	}
 
-	// DisposeActiveSelector does not restore the editor.
+	// DisposeActiveSelector releases the selector but leaves the editor container
+	// alone (interactive-mode.ts disposeActiveSelector only clears the token and
+	// runs dispose; the caller clears the container), so the shown component is
+	// still the selector.
 	slot.Show(func(done func()) CreatedSelector {
 		return CreatedSelector{Component: selector, Focus: focus}
 	})
 	slot.DisposeActiveSelector()
 	if slot.HasActiveSelector() {
 		t.Fatal("selector still active after dispose")
+	}
+	if len(container.Children) != 1 || container.Children[0] != tui.Component(selector) {
+		t.Fatalf("dispose swapped the container's child: %v; want the selector left in place", container.Children)
 	}
 }
 
@@ -543,11 +549,15 @@ func TestTreeNavigationSummaryIndicatorAndEscape(t *testing.T) {
 		t.Errorf("escape during the summary did not abort it: %d -> %d", before, session.abortSummary)
 	}
 
-	// Cancelled and aborted summaries clear the indicator and restore escape too.
+	// Cancelled and aborted summaries still show the indicator while the summary
+	// runs and clear it afterwards, and they restore escape too.
 	for _, result := range []*coding.NavigateTreeResult{{Cancelled: true}, {Aborted: true}} {
 		shown, cleared = nil, nil
 		session.navigateResult = result
 		selectEntry("cancelled-entry")
+		if len(shown) != 1 || shown[0] != StatusBranchSummary {
+			t.Errorf("result %+v: shown = %v, want one branch-summary indicator", *result, shown)
+		}
 		if len(cleared) != 1 || cleared[0] != StatusBranchSummary {
 			t.Errorf("result %+v: cleared = %v", *result, cleared)
 		}
