@@ -31,7 +31,11 @@ func TestChatNoticeIsBounded(t *testing.T) {
 		"many lines":    strings.Repeat("abcdef\n", 15000),
 	}
 	for name, message := range cases {
-		if lines := noticeLines(t, message); lines > 8 {
+		lines := noticeLines(t, message)
+		if lines < 1 {
+			t.Fatalf("%s: the notice rendered nothing at all", name)
+		}
+		if lines > 8 {
 			t.Fatalf("%s: notice rendered %d chat lines, want <= 8", name, lines)
 		}
 	}
