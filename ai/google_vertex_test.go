@@ -119,8 +119,6 @@ func TestResolveVertexAPIKey(t *testing.T) {
 func TestVertexStreamWithAPIKey(t *testing.T) {
 	var captured http.Request
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		body, _ := json.Marshal(map[string]any{})
-		_ = body
 		captured = *request
 		writer.Header().Set("Content-Type", "text/event-stream")
 		writer.WriteHeader(http.StatusOK)
