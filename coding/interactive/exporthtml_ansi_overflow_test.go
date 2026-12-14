@@ -1,9 +1,6 @@
 package interactive
 
-import (
-	"strings"
-	"testing"
-)
+import "testing"
 
 // Reference: pi v1.5.0 (f9a26365)
 // packages/coding-agent/src/core/export-html/ansi-to-html.ts.
@@ -33,9 +30,6 @@ func TestAnsiToHTMLKeepsStylesAcrossOutOfRangeParameter(t *testing.T) {
 	got := AnsiToHTML("\x1b[1;4mstyled\x1b[18446744073709551616mplain")
 	want := `<span style="font-weight:bold;text-decoration:underline">styled</span><span style="font-weight:bold;text-decoration:underline">plain</span>`
 	if got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-	if strings.Contains(got, "plain</span>") == false {
 		t.Errorf("got %q, want the styling to continue over the tail", got)
 	}
 }
