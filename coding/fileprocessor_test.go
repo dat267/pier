@@ -276,8 +276,8 @@ func TestProcessImageDropsASliverThatRoundsToZero(t *testing.T) {
 	if result.OK {
 		t.Fatalf("a 2000x0 target was encoded as %+v", result)
 	}
-	if !strings.Contains(result.Message, "Could not process image") && result.Message == "" {
-		t.Fatalf("message = %q, want a reported omission", result.Message)
+	if result.Message != "[Image omitted: could not be resized below the inline image size limit.]" {
+		t.Fatalf("message = %q, want the resize omission", result.Message)
 	}
 }
 
