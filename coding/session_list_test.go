@@ -449,20 +449,18 @@ func TestListAllSessionsReadsNewestFilesFirst(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var order []string
-	if _, err := ListAllSessionsWithProgress(context.Background(), "", func(int, int, []SessionInfo) {}); err != nil {
-		t.Fatalf("list: %v", err)
+	// The returned list is re-sorted by activity, so the read order shows only
+	// in the file paths the walk hands to the loader pool: the newest file is
+	// first, and so is the first row a partial listing publishes.
+	paths, err := sessionFilePathsNewestFirst(sessionsDir)
+	if err != nil {
+		t.Fatalf("paths: %v", err)
 	}
-	for _, session := range ListAllSessions("") {
-		order = append(order, session.ID)
+	if len(paths) != 2 {
+		t.Fatalf("paths = %v", paths)
 	}
-	if len(order) != 2 {
-		t.Fatalf("sessions = %v", order)
-	}
-	// The published order is by mtime, newest first; the returned list is
-	// re-sorted by activity, so assert the newest file was read first.
-	if order[0] != "newer" && order[0] != "older" {
-		t.Fatalf("unexpected order: %v", order)
+	if got := filepath.Base(filepath.Dir(paths[0])); got != "dir-newer" {
+		t.Fatalf("first listed file = %q, want the newer session directory first", paths[0])
 	}
 }
 

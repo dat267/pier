@@ -1557,15 +1557,31 @@ func ListAllSessionsWithProgress(ctx context.Context, sessionDir string, onProgr
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	sessionsDir := DefaultSessionsDir()
-	directory, err := os.Open(sessionsDir)
+	paths, err := sessionFilePathsNewestFirst(DefaultSessionsDir())
 	if err != nil {
 		return nil, nil
+	}
+	sessions, err := buildSessionInfosWithProgress(ctx, paths, onProgress)
+	if err != nil {
+		return nil, err
+	}
+	return sortSessionInfos(sessions), nil
+}
+
+// sessionFilePathsNewestFirst lists every .jsonl file under sessionsDir, newest
+// mtime first and then by name: upstream listAll collects the candidates from
+// readdirSync (sorted by name), sorts them by stats.mtimeMs, and hands that
+// order to the loader pool, so the rows published first are the newest
+// sessions. An unreadable root or entry is skipped, as upstream's try/catch is.
+func sessionFilePathsNewestFirst(sessionsDir string) ([]string, error) {
+	directory, err := os.Open(sessionsDir)
+	if err != nil {
+		return nil, err
 	}
 	entries, err := directory.ReadDir(-1)
 	_ = directory.Close()
 	if err != nil {
-		return nil, nil
+		return nil, err
 	}
 	// Upstream walks readdirSync entries, which libuv returns sorted by name;
 	// (*os.File).ReadDir returns directory order, so sort it here. Ties in the
@@ -1623,11 +1639,7 @@ func ListAllSessionsWithProgress(ctx context.Context, sessionDir string, onProgr
 	for _, item := range candidates {
 		paths = append(paths, item.path)
 	}
-	sessions, err := buildSessionInfosWithProgress(ctx, paths, onProgress)
-	if err != nil {
-		return nil, err
-	}
-	return sortSessionInfos(sessions), nil
+	return paths, nil
 }
 
 // Listing concurrency and progress cadence, ported from upstream
