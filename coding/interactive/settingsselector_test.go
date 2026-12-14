@@ -71,8 +71,6 @@ type settingsConfigJSON struct {
 
 func baseSettingsConfig(t *testing.T) SettingsConfig {
 	t.Helper()
-	reasoning := true
-	_ = reasoning
 	return SettingsConfig{
 		AutoCompact:  true,
 		DefaultModel: "anthropic/claude-sonnet-4-5",
