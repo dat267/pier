@@ -56,6 +56,7 @@ func TestModelSearchAgainstUpstreamGolden(t *testing.T) {
 		{ID: "gpt-5", Provider: "openrouter/openai", Name: "OR", HasName: true},
 		{ID: "", Provider: "p"},
 	}
+	checked := 0
 	for _, item := range items {
 		key := `{"id":"` + item.ID + `","provider":"` + item.Provider + `"`
 		if item.HasName {
@@ -68,12 +69,19 @@ func TestModelSearchAgainstUpstreamGolden(t *testing.T) {
 			if got := mustJSON(GetModelSearchText(item)); got != want {
 				t.Fatalf("%s: got %s want %s", searchKey, got, want)
 			}
+			checked++
 		}
 		if want, ok := golden[selectorKey]; ok {
 			if got := mustJSON(GetModelSelectorSearchText(item)); got != want {
 				t.Fatalf("%s: got %s want %s", selectorKey, got, want)
 			}
+			checked++
 		}
+	}
+	// Every golden line must be compared: a key the fixture no longer names
+	// would otherwise skip its assertion and leave the golden unchecked.
+	if checked != len(golden) {
+		t.Fatalf("compared %d of the golden's %d search texts", checked, len(golden))
 	}
 }
 
