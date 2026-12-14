@@ -3,6 +3,8 @@ package coding
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/dat267/pier/ai"
@@ -120,5 +122,38 @@ func TestModelsJSONForwardsEveryCompatSchemaFlag(t *testing.T) {
 			}
 			tc.check(t, models[0].Compat)
 		})
+	}
+}
+
+// jsonFieldNames lists the JSON names a struct type declares.
+func jsonFieldNames(structType reflect.Type) map[string]bool {
+	names := map[string]bool{}
+	for index := range structType.NumField() {
+		name, _, _ := strings.Cut(structType.Field(index).Tag.Get("json"), ",")
+		if name != "" && name != "-" {
+			names[name] = true
+		}
+	}
+	return names
+}
+
+// pi v1.10.0 23b38e60d providers/compat-schema.ts wraps every compat object in
+// openObject, so models.json accepts any key; one the bridge struct lacks is
+// dropped without a warning and the provider keeps its default. The table above
+// pins the keys that went missing once, this walk pins the whole surface: a
+// compat key added to ai fails here until models.json forwards it.
+func TestModelsJSONForwardsEveryAICompatKey(t *testing.T) {
+	forwarded := jsonFieldNames(reflect.TypeFor[ModelsJSONCompat]())
+	compat := reflect.TypeFor[ai.ModelCompat]()
+	for index := range compat.NumField() {
+		field := compat.Field(index)
+		if field.Type.Kind() != reflect.Pointer || field.Type.Elem().Kind() != reflect.Struct {
+			t.Fatalf("ai.ModelCompat.%s is %s, not a pointer to a compat struct", field.Name, field.Type)
+		}
+		for name := range jsonFieldNames(field.Type.Elem()) {
+			if !forwarded[name] {
+				t.Errorf("models.json drops %q: ModelsJSONCompat has no such field, so ai %s cannot be configured", name, field.Name)
+			}
+		}
 	}
 }
