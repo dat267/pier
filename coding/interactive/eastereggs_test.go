@@ -216,8 +216,6 @@ func findNonSpace(grid [][]string) (string, bool) {
 	return "", false
 }
 
-func sha256Hex(value string) string { return sha256HexBytes([]byte(value)) }
-
 func sha256HexBytes(value []byte) string {
 	sum := sha256.Sum256(value)
 	return hex.EncodeToString(sum[:])
