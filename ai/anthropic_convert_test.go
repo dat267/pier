@@ -90,7 +90,7 @@ func TestNormalizeAnthropicToolCallID(t *testing.T) {
 		t.Fatalf("astral id = %q; want id__", got)
 	}
 	// OpenAI Responses ids are 450+ chars with special characters.
-	long := "resp|" + string(make([]byte, 0)) + "abc$def"
+	long := "resp|abc$def"
 	for range 100 {
 		long += "|xyz"
 	}
