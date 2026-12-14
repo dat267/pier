@@ -172,28 +172,55 @@ func (p staticAutocompleteProvider) GetSuggestions(context.Context, []string, in
 	return &tui.AutocompleteSuggestions{Prefix: "", Items: p.items}
 }
 
-func (staticAutocompleteProvider) ApplyCompletion(lines []string, cursorLine int, cursorCol int, _ tui.AutocompleteItem, _ string) tui.CompletionResult {
-	return tui.CompletionResult{Lines: lines, CursorLine: cursorLine, CursorCol: cursorCol}
+func (p staticAutocompleteProvider) ApplyCompletion(lines []string, cursorLine int, cursorCol int, item tui.AutocompleteItem, _ string) tui.CompletionResult {
+	// Insert the suggestion at the cursor the way a real provider does, so a
+	// test can read which item the menu had selected.
+	lines[cursorLine] = lines[cursorLine][:cursorCol] + item.Value + lines[cursorLine][cursorCol:]
+	return tui.CompletionResult{Lines: lines, CursorLine: cursorLine, CursorCol: cursorCol + len(item.Value)}
 }
 
 // Reference: pi v1.5.2 custom-editor.ts routes the selection page keys to the
 // editor before any app action while the autocomplete menu is open, so a page
-// key bound to an app action still pages the menu.
+// key bound to an app action still pages the menu. The applied suggestion names
+// the row the menu reached, so a key that was simply swallowed fails here.
 func TestCustomEditorPagesOpenAutocompleteBeforeAppActions(t *testing.T) {
 	InitTheme("dark", false)
 	keybindings := NewAppKeybindingsManager(map[string][]string{"app.suspend": {"pageDown"}}, "")
-	editor := NewCustomEditor(editorTestHost{}, tui.EditorTheme{}, keybindings, CustomEditorOptions{})
-	editor.SetAutocompleteProvider(staticAutocompleteProvider{items: []tui.AutocompleteItem{
-		{Value: "alpha", Label: "alpha"},
-		{Value: "beta", Label: "beta"},
-	}})
-	editor.HandleInput("@")
-	if !editor.IsShowingAutocomplete() {
-		t.Fatal("autocomplete did not open")
+	items := make([]tui.AutocompleteItem, 10)
+	for i := range items {
+		value := "item" + strconv.Itoa(i)
+		items[i] = tui.AutocompleteItem{Value: value, Label: value}
+	}
+	openEditor := func() *CustomEditor {
+		t.Helper()
+		editor := NewCustomEditor(editorTestHost{}, tui.EditorTheme{}, keybindings, CustomEditorOptions{})
+		editor.SetAutocompleteMaxVisible(3)
+		editor.SetAutocompleteProvider(staticAutocompleteProvider{items: items})
+		editor.HandleInput("@")
+		if !editor.IsShowingAutocomplete() {
+			t.Fatal("autocomplete did not open")
+		}
+		return editor
+	}
+	apply := func(editor *CustomEditor, inputs ...string) string {
+		t.Helper()
+		for _, input := range inputs {
+			editor.HandleInput(input)
+		}
+		editor.HandleInput("\r")
+		return editor.GetText()
+	}
+
+	if got := apply(openEditor()); got != "@item0" {
+		t.Fatalf("unpaged text = %q; want the menu's first row", got)
 	}
 	called := 0
+	editor := openEditor()
 	editor.OnAction("app.suspend", func() { called++ })
-	editor.HandleInput("\x1b[6~") // pageDown
+	// pageDown moves the menu a page (3 visible rows) instead of suspending.
+	if got := apply(editor, "\x1b[6~"); got != "@item3" {
+		t.Fatalf("paged text = %q; want the menu paged to its second page", got)
+	}
 	if called != 0 {
 		t.Fatalf("app action ran while the autocomplete was open")
 	}
