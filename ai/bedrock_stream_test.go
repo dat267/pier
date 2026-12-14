@@ -51,7 +51,7 @@ func bedrockTestServer(t *testing.T, frames [][]byte, capture *http.Request, bod
 
 func bedrockEventFrame(eventType string, payload any) []byte {
 	encoded, _ := json.Marshal(payload)
-	return buildAWSEventStreamMessageFor(nil, map[string]any{
+	return buildAWSEventStreamMessage(nil, map[string]any{
 		":message-type": "event",
 		":event-type":   eventType,
 		":content-type": "application/json",

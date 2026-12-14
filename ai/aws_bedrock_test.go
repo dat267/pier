@@ -437,17 +437,12 @@ func TestMapBedrockStopReason(t *testing.T) {
 	}
 }
 
-// buildAWSEventStreamMessage encodes a test frame.
+// buildAWSEventStreamMessage encodes a test frame; t may be nil when the caller
+// only passes supported header values.
 func buildAWSEventStreamMessage(t *testing.T, headers map[string]any, payload []byte) []byte {
 	if t != nil {
 		t.Helper()
 	}
-	return buildAWSEventStreamMessageFor(t, headers, payload)
-}
-
-// buildAWSEventStreamMessageFor encodes a frame; t may be nil when the caller
-// only passes supported header values.
-func buildAWSEventStreamMessageFor(t *testing.T, headers map[string]any, payload []byte) []byte {
 	var headerBlock []byte
 	for name, value := range headers {
 		headerBlock = append(headerBlock, byte(len(name)))
