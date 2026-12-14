@@ -5,12 +5,12 @@ package interactive
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 )
 
-// Upstream external-editor.ts uses writeFileSync's default mode in a 0700 temp directory.
 // external-editor.ts reads edited text with UTF-8 replacement semantics.
 func TestExternalEditorReplacesMalformedUTF8(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir())
@@ -25,6 +25,8 @@ func TestExternalEditorReplacesMalformedUTF8(t *testing.T) {
 	}
 }
 
+// Upstream external-editor.ts creates the prompt in an mkdtempSync directory and
+// writes it with writeFileSync's default mode, so the port keeps both.
 func TestExternalEditorTempFileUsesNodeDefaultMode(t *testing.T) {
 	oldMask := syscall.Umask(0)
 	defer syscall.Umask(oldMask)
@@ -32,7 +34,7 @@ func TestExternalEditorTempFileUsesNodeDefaultMode(t *testing.T) {
 
 	previous := externalEditorRunner
 	defer func() { externalEditorRunner = previous }()
-	var mode os.FileMode
+	var mode, directoryMode os.FileMode
 	externalEditorRunner = func(command *exec.Cmd) error {
 		path := command.Args[len(command.Args)-1]
 		info, err := os.Stat(path)
@@ -40,6 +42,11 @@ func TestExternalEditorTempFileUsesNodeDefaultMode(t *testing.T) {
 			return err
 		}
 		mode = info.Mode().Perm()
+		directory, err := os.Stat(filepath.Dir(path))
+		if err != nil {
+			return err
+		}
+		directoryMode = directory.Mode().Perm()
 		return nil
 	}
 	result := EditInExternalEditor(ExternalEditorOptions{Command: "editor", Content: "prompt"})
@@ -48,6 +55,9 @@ func TestExternalEditorTempFileUsesNodeDefaultMode(t *testing.T) {
 	}
 	if mode != 0o666 {
 		t.Fatalf("editor temp file mode = %#o; want Node default %#o", mode, 0o666)
+	}
+	if directoryMode != 0o700 {
+		t.Fatalf("editor temp directory mode = %#o; want mkdtempSync's %#o", directoryMode, 0o700)
 	}
 }
 
