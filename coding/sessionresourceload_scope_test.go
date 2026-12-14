@@ -3,6 +3,8 @@ package coding
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/dat267/pier/ai"
 )
 
 // Reference: pi v1.5.0 (f9a26365) core/package-manager.ts resolve() adds the
@@ -22,10 +24,12 @@ func TestResourcePathsKeepBothScopes(t *testing.T) {
 	writeSkill(t, agentSkill, "agent-skill", "agent")
 	writeFileMkdir(t, filepath.Join(projectPrompt, "project.md"), "---\ndescription: project\n---\nBody")
 	writeFileMkdir(t, filepath.Join(agentPrompt, "agent.md"), "---\ndescription: agent\n---\nBody")
-	writeFileMkdir(t, filepath.Join(cwd, ".pi", "settings.json"),
-		`{"skills": [`+`"`+projectSkill+`"`+`], "prompts": [`+`"`+projectPrompt+`"`+`]}`)
-	writeFileMkdir(t, filepath.Join(agentDir, "settings.json"),
-		`{"skills": [`+`"`+agentSkill+`"`+`], "prompts": [`+`"`+agentPrompt+`"`+`]}`)
+	writeSettingsJSON(t, filepath.Join(cwd, ".pi", "settings.json"), map[string][]string{
+		"skills": {projectSkill}, "prompts": {projectPrompt},
+	})
+	writeSettingsJSON(t, filepath.Join(agentDir, "settings.json"), map[string][]string{
+		"skills": {agentSkill}, "prompts": {agentPrompt},
+	})
 
 	settings := NewSettingsManagerFromFiles(cwd, agentDir, SettingsManagerCreateOptions{})
 	options := resourceOptions{}
@@ -67,8 +71,9 @@ func TestResourceSettingsPathsPrecedeCLIPaths(t *testing.T) {
 	writeFileMkdir(t, filepath.Join(settingsPrompts, "shared.md"), "settings prompt")
 	writeFileMkdir(t, filepath.Join(cliPrompts, "shared.md"), "CLI prompt")
 	writeFileMkdir(t, filepath.Join(cliPrompts, "cli-only.md"), "CLI-only prompt")
-	writeFileMkdir(t, filepath.Join(cwd, ".pi", "settings.json"),
-		`{"skills": ["`+settingsSkills+`"], "prompts": ["`+settingsPrompts+`"]}`)
+	writeSettingsJSON(t, filepath.Join(cwd, ".pi", "settings.json"), map[string][]string{
+		"skills": {settingsSkills}, "prompts": {settingsPrompts},
+	})
 
 	settings := NewSettingsManagerFromFiles(cwd, agentDir, SettingsManagerCreateOptions{})
 	options := resourceOptions{
@@ -106,10 +111,12 @@ func TestPromptTemplatePathsDeduplicateAcrossScopes(t *testing.T) {
 	agentDir := t.TempDir()
 	shared := filepath.Join(t.TempDir(), "shared-prompts")
 	writeFileMkdir(t, filepath.Join(shared, "hello.md"), "Hello")
-	writeFileMkdir(t, filepath.Join(cwd, ".pi", "settings.json"),
-		`{"prompts": ["`+shared+`"]}`)
-	writeFileMkdir(t, filepath.Join(agentDir, "settings.json"),
-		`{"prompts": ["`+shared+`"]}`)
+	writeSettingsJSON(t, filepath.Join(cwd, ".pi", "settings.json"), map[string][]string{
+		"prompts": {shared},
+	})
+	writeSettingsJSON(t, filepath.Join(agentDir, "settings.json"), map[string][]string{
+		"prompts": {shared},
+	})
 
 	settings := NewSettingsManagerFromFiles(cwd, agentDir, SettingsManagerCreateOptions{})
 	loaded := (resourceOptions{}).promptTemplates(cwd, agentDir, settings, true)
@@ -119,4 +126,16 @@ func TestPromptTemplatePathsDeduplicateAcrossScopes(t *testing.T) {
 	if len(loaded.Diagnostics) != 0 {
 		t.Errorf("duplicate path produced diagnostics: %#v", loaded.Diagnostics)
 	}
+}
+
+// writeSettingsJSON writes a settings file from a map. The fixtures it replaced
+// concatenated quoted paths into a JSON string, which is valid only while a path
+// needs no escaping.
+func writeSettingsJSON(t *testing.T, path string, settings map[string][]string) {
+	t.Helper()
+	content, err := ai.MarshalJSON(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFileMkdir(t, path, string(content))
 }
