@@ -2,6 +2,7 @@ package ai
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 )
 
@@ -28,16 +29,8 @@ func TestSchemaTypesKeepsStringsFromAMixedArray(t *testing.T) {
 		{`null`, nil},
 	} {
 		got := schemaTypes(json.RawMessage(tc.schema))
-		if len(got) == 0 && len(tc.want) == 0 {
-			continue
-		}
-		if len(got) != len(tc.want) {
+		if !slices.Equal(got, tc.want) {
 			t.Fatalf("schemaTypes(%s) = %v, want %v", tc.schema, got, tc.want)
-		}
-		for i := range got {
-			if got[i] != tc.want[i] {
-				t.Fatalf("schemaTypes(%s) = %v, want %v", tc.schema, got, tc.want)
-			}
 		}
 	}
 }
