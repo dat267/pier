@@ -118,24 +118,28 @@ func TestConvertToLlmCustomRoles(t *testing.T) {
 	if len(roles) != 4 {
 		t.Fatalf("roles = %v", roles)
 	}
-	for i := 1; i < 4; i++ {
+	for i := range roles {
 		if roles[i] != "user" {
-			t.Fatalf("role %d = %s; all custom roles convert to user", i, roles[i])
+			t.Fatalf("role %d = %s; every entry converts to user", i, roles[i])
 		}
 	}
 	// Compaction summary renders with the prefix/suffix wrapper.
-	if user, ok := converted[2].(*ai.UserMessage); ok {
-		text := user.Content.Blocks[0].(ai.TextContent).Text
-		if !strings.HasPrefix(text, CompactionSummaryPrefix) || !strings.HasSuffix(text, CompactionSummarySuffix) {
-			t.Fatalf("compaction text = %q", text)
-		}
+	user, ok := converted[2].(*ai.UserMessage)
+	if !ok {
+		t.Fatalf("compaction message = %T, want a user message", converted[2])
+	}
+	text := user.Content.Blocks[0].(ai.TextContent).Text
+	if !strings.HasPrefix(text, CompactionSummaryPrefix) || !strings.HasSuffix(text, CompactionSummarySuffix) {
+		t.Fatalf("compaction text = %q", text)
 	}
 	// Bash execution rendering.
-	if user, ok := converted[1].(*ai.UserMessage); ok {
-		text := user.Content.Blocks[0].(ai.TextContent).Text
-		if !strings.HasPrefix(text, "Ran `ls -la`") || !strings.Contains(text, "```\nfile1\n```") {
-			t.Fatalf("bash text = %q", text)
-		}
+	user, ok = converted[1].(*ai.UserMessage)
+	if !ok {
+		t.Fatalf("bash message = %T, want a user message", converted[1])
+	}
+	text = user.Content.Blocks[0].(ai.TextContent).Text
+	if !strings.HasPrefix(text, "Ran `ls -la`") || !strings.Contains(text, "```\nfile1\n```") {
+		t.Fatalf("bash text = %q", text)
 	}
 }
 
