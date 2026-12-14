@@ -391,12 +391,6 @@ func TestSettingsShowSelector(t *testing.T) {
 	if selector.GetSettingsList() == nil {
 		t.Fatal("missing settings list")
 	}
-	// The cancel callback (built with the slot's done) restores the editor.
-	wiring.ShowSettingsSelector()
-	var cancel func()
-	original := wiring.ShowStatus
-	wiring.ShowStatus = original
-	_ = cancel
 	wiring.Slot.DisposeActiveSelector()
 	if wiring.Slot.HasActiveSelector() {
 		t.Fatal("dispose did not close the selector")
