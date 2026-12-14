@@ -61,10 +61,6 @@ func TestResolvePromptInputReplacesMalformedUTF8(t *testing.T) {
 	}
 }
 
-// TestPromptFileDiscoveryPrefersTheTrustedProject covers upstream's
-// discoverSystemPromptFile / discoverAppendSystemPromptFile: the project's
-// .pi file wins while the project is trusted, the agent-dir file is the
-// fallback, and neither existing means no file.
 // Reference: pi v1.4.0 (4a080252), resource-loader.ts filters only undefined
 // append inputs; an empty file remains an empty slot when sources are joined.
 func TestLoadPromptOverridesPreservesEmptyAppendFileSlots(t *testing.T) {
@@ -81,6 +77,10 @@ func TestLoadPromptOverridesPreservesEmptyAppendFileSlots(t *testing.T) {
 	}
 }
 
+// TestPromptFileDiscoveryPrefersTheTrustedProject covers upstream's
+// discoverSystemPromptFile / discoverAppendSystemPromptFile: the project's
+// .pi file wins while the project is trusted, the agent-dir file is the
+// fallback, and neither existing means no file.
 func TestPromptFileDiscoveryPrefersTheTrustedProject(t *testing.T) {
 	cwd, agentDir := t.TempDir(), t.TempDir()
 	projectSystem := filepath.Join(cwd, ConfigDirName, "SYSTEM.md")
