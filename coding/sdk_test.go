@@ -204,7 +204,7 @@ func TestToolModifiersRemainAppliedAfterSettingsReload(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := strings.Join(session.Session.GetActiveToolNames(), ","); got != "read,grep,set_goal,get_goal" {
-		t.Fatalf("initial tools = %q, want read and grep", got)
+		t.Fatalf("initial tools = %q, want read, grep and the goal tools", got)
 	}
 	writeReloadSettings(t, settingsPath, `{"defaultTools":["read","bash","inactive_tool"]}`)
 	session.Session.Reload()
@@ -398,16 +398,12 @@ func projectForZZ(blocks []ai.Content) []string {
 	return out
 }
 
-// A session whose thinking_level_change stored "" (a hand-edited or forked
-// file). The reference assigns it and skips both later `=== undefined` arms, so
-// clampThinkingLevel("") decides; pier's `!= ""` guard falls to the global
-// default instead.
 // TestCreateAgentSessionKeepsAStoredEmptyThinkingLevel covers the restore arm's
 // selector: the reference picks by `hasThinkingEntry` alone and assigns
-// existingSession.thinkingLevel as stored, so an unrecognisable value (here "")
-// is not replaced by the global default — it reaches clampThinkingLevel, which
-// resolves it to the model's first supported level. Reading the stored value to
-// decide made an empty level look absent. D727.
+// existingSession.thinkingLevel as stored (core/sdk.ts), so an unrecognisable value
+// (here "") is not replaced by the global default. It reaches clampThinkingLevel,
+// which resolves it to the model's first supported level; reading the stored value
+// to decide made an empty level look absent (D727).
 func TestCreateAgentSessionKeepsAStoredEmptyThinkingLevel(t *testing.T) {
 	tempAgentDir(t)
 	runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{
