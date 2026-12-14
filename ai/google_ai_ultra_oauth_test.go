@@ -492,9 +492,7 @@ func TestLoginGoogleAIUltraRejectsForeignState(t *testing.T) {
 // pi v1.10.0 e456b5e5d: a matching pasted URL decodes the code and uses the
 // app's client.
 func TestLoginGoogleAIUltraPastedURLExchange(t *testing.T) {
-	_, server := newGoogleAIUltraTokenServer(t, googleAIUltraTestResponse{
-		status: 400, body: `{"error":"invalid_grant"}`,
-	})
+	_, server := newGoogleAIUltraTokenServer(t)
 	defer server.Close()
 	previous := googleAIUltraTokenURLValue
 	googleAIUltraTokenURLValue = server.URL
