@@ -420,8 +420,10 @@ func TestOutputPadChangeUpdatesTheDisplayOptions(t *testing.T) {
 	}
 }
 
-// The output-padding change reaches the pending-messages container too
-// (upstream onOutputPadChange iterates chatContainer and pendingMessagesContainer).
+// The output-padding change reaches the pending-messages container and the
+// streaming assistant component (upstream onOutputPadChange iterates
+// chatContainer and pendingMessagesContainer, and the partial answer is
+// re-padded so a running turn does not keep the old padding).
 func TestApplyOutputPadUpdatesPendingMessages(t *testing.T) {
 	useBuiltinPierThemeForTest(t)
 	InitTheme("dark", false)
@@ -442,6 +444,9 @@ func TestApplyOutputPadUpdatesPendingMessages(t *testing.T) {
 	wiring.applyOutputPad(3)
 	if queued.outputPad != 3 {
 		t.Fatalf("pending message outputPad = %d; want 3", queued.outputPad)
+	}
+	if streaming.outputPad != 3 {
+		t.Fatalf("streaming component outputPad = %d; want 3", streaming.outputPad)
 	}
 }
 
