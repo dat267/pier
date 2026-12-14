@@ -96,17 +96,6 @@ func TestBackgroundFastCallIsUnchanged(t *testing.T) {
 	if got := withPolicy.started.Load(); got != 1 {
 		t.Fatalf("with a policy the tool ran %d times", got)
 	}
-	// The tool must have run exactly once, with and without the policy. Equal
-	// results hid a double execution, which is invisible for an idempotent tool
-	// and destructive for one that is not: loop schedule ran twice and armed two
-	// jobs, and loop cancel's second run reported "No scheduled job" for the job
-	// its first run had already removed.
-	if got := plain.started.Load(); got != 1 {
-		t.Fatalf("without a policy the tool ran %d times", got)
-	}
-	if got := withPolicy.started.Load(); got != 1 {
-		t.Fatalf("with a policy the tool ran %d times", got)
-	}
 	if gotPlain.isError != gotPolicy.isError {
 		t.Fatalf("isError differs: %v vs %v", gotPlain.isError, gotPolicy.isError)
 	}
