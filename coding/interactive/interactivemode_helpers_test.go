@@ -165,6 +165,17 @@ func (s *autocompleteTestSession) GetAvailableThinkingLevels() []ai.ThinkingLeve
 }
 func (s *autocompleteTestSession) PromptTemplates() []coding.PromptTemplate { return s.templates }
 
+// providerRecordingEditor stands in for an active editor that is not the
+// default one and records the provider Setup installs on it.
+type providerRecordingEditor struct {
+	tui.Component
+	provider tui.AutocompleteProvider
+}
+
+func (e *providerRecordingEditor) SetAutocompleteProvider(provider tui.AutocompleteProvider) {
+	e.provider = provider
+}
+
 // TestAutocompleteAssembly covers the base provider assembly.
 func TestAutocompleteAssembly(t *testing.T) {
 	SetCustomThemesDir(t.TempDir())
@@ -251,13 +262,16 @@ func TestAutocompleteAssembly(t *testing.T) {
 		t.Fatalf("skill commands = %v", commands)
 	}
 
-	// Setup installs the provider on both editors.
+	// Setup installs the provider on the default editor and on an active editor
+	// that is a different component (Setup's second branch).
+	active := &providerRecordingEditor{Component: editor}
+	wiring.Editor = active
 	wiring.SetupAutocompleteProvider()
 	if wiring.Provider() == nil {
 		t.Fatal("provider not installed")
 	}
-	if wiring.Provider() == nil {
-		t.Fatal("editor provider not set")
+	if active.provider == nil || active.provider != wiring.Provider() {
+		t.Fatalf("active editor provider = %v, want the installed one", active.provider)
 	}
 
 	// Disabling skill commands removes them.
