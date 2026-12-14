@@ -14,12 +14,9 @@ import (
 // capability stage has to precede anything that loads one. The rule used to be
 // a comment beside the call site.
 func TestThemeBootRejectsSourcesBeforeCapabilities(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Fatal("applying theme sources before the capability stage was allowed")
-		}
-	}()
-	NewThemeBoot().ApplySources(ThemeSources{})
+	assertPanics(t, "applying theme sources before the capability stage", func() {
+		NewThemeBoot().ApplySources(ThemeSources{})
+	})
 }
 
 // The capability stage must not replace caller-registered themes now that pier's
