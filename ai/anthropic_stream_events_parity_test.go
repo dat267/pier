@@ -173,22 +173,7 @@ func canonicalJSON(t *testing.T, raw []byte) any {
 	if err := json.Unmarshal(raw, &value); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	return sortValue(value)
-}
-
-func sortValue(value any) any {
-	switch typed := value.(type) {
-	case map[string]any:
-		for key, item := range typed {
-			typed[key] = sortValue(item)
-		}
-		return typed
-	case []any:
-		for i := range typed {
-			typed[i] = sortValue(typed[i])
-		}
-		return typed
-	default:
-		return value
-	}
+	// Marshaling the decoded value sorts every object's keys, which is the whole
+	// canonicalisation: re-walking the tree first changed nothing.
+	return value
 }
