@@ -130,7 +130,9 @@ func TestModelSelectorWiring(t *testing.T) {
 	if statuses[len(statuses)-1] != "Default model: p/a" {
 		t.Fatalf("statuses = %v", statuses)
 	}
-	_ = errors
+	if len(errors) != 0 {
+		t.Fatalf("errors = %v, want none for a selection that succeeded", errors)
+	}
 }
 
 // TestModelSelectorError covers the failing set-model path.
@@ -161,11 +163,8 @@ func TestScopedModelsWiring(t *testing.T) {
 	settings.SetEnabledModels([]string{"p/a"})
 	statuses := []string{}
 	wiring.ShowStatus = func(message string) { statuses = append(statuses, message) }
-	timers := []func(){}
-	wiring.ScheduleTimer = func(ms int, fn func()) func() {
-		timers = append(timers, fn)
-		return func() {}
-	}
+	// The selector's refresh debounce only re-arms itself, so the seam is a no-op.
+	wiring.ScheduleTimer = func(int, func()) func() { return func() {} }
 
 	wiring.ShowModelsSelector(context.Background())
 	if !wiring.Slot.HasActiveSelector() {
@@ -216,7 +215,6 @@ func TestScopedModelsWiring(t *testing.T) {
 	if patterns := settings.GetEnabledModels(); len(patterns) != 0 {
 		t.Fatalf("patterns = %v", patterns)
 	}
-	_ = timers
 }
 
 // TestSessionSelectorWiring covers the resume selector.
