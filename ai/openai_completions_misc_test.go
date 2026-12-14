@@ -197,7 +197,7 @@ func jsonContainsRaw(raw json.RawMessage, needle string) bool {
 // off level has no name to fall back to, so an absent `off` mapping omits it.
 func TestBuildChatTemplateValuesMatchesTheReference(t *testing.T) {
 	raw := func(text string) json.RawMessage { return json.RawMessage(text) }
-	mapped := func(_ ThinkingLevel, value string) *string { return new(value) }
+	mapped := func(value string) *string { return new(value) }
 	levels := func(entries map[ThinkingLevel]*string) ThinkingLevelMap {
 		if entries == nil {
 			return nil
@@ -253,7 +253,7 @@ func TestBuildChatTemplateValuesMatchesTheReference(t *testing.T) {
 		{
 			name:   "mapped level uses the mapping",
 			values: map[string]json.RawMessage{"reasoning": raw(`{"$var":"thinking.level"}`)},
-			levels: levels(map[ThinkingLevel]*string{ThinkHigh: mapped(ThinkHigh, "HIGH")}),
+			levels: levels(map[ThinkingLevel]*string{ThinkHigh: mapped("HIGH")}),
 			effort: ThinkHigh,
 			want:   map[string]any{"reasoning": "HIGH"},
 		},
@@ -273,7 +273,7 @@ func TestBuildChatTemplateValuesMatchesTheReference(t *testing.T) {
 		{
 			name:   "off with a mapping uses it",
 			values: map[string]json.RawMessage{"reasoning": raw(`{"$var":"thinking.level"}`)},
-			levels: levels(map[ThinkingLevel]*string{ThinkOff: mapped(ThinkOff, "none")}),
+			levels: levels(map[ThinkingLevel]*string{ThinkOff: mapped("none")}),
 			effort: "",
 			want:   map[string]any{"reasoning": "none"},
 		},
