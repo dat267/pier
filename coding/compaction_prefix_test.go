@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dat267/pier/agent"
 	"github.com/dat267/pier/ai"
 )
 
@@ -197,8 +196,6 @@ func TestCompactPrefixInstructionFollowsTheConversation(t *testing.T) {
 		t.Fatalf("the last message must be the update instruction: %#v", messages[3])
 	}
 }
-
-var _ = agent.AgentTool{}
 
 // An overflow recovery has no room left for the instruction, so the replay is
 // skipped instead of sending a request the window cannot hold (D419 keeps the
