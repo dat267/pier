@@ -46,16 +46,6 @@ func themeColors(doc map[string]any) map[string]any {
 	return doc["colors"].(map[string]any)
 }
 
-func mustPanic(t *testing.T, what string, run func()) {
-	t.Helper()
-	defer func() {
-		if recover() == nil {
-			t.Errorf("%s did not panic", what)
-		}
-	}()
-	run()
-}
-
 func TestThemeStyleMatchesTextStyler(t *testing.T) {
 	theme := loadStyledTheme(t, "dark", nil)
 	got := theme.Style("Ready", ThemeStyle{
@@ -77,10 +67,10 @@ func TestThemeStyleMatchesTextStyler(t *testing.T) {
 
 func TestThemeStyleRejectsUnknownAndWrongSlotTokens(t *testing.T) {
 	theme := loadStyledTheme(t, "dark", nil)
-	mustPanic(t, "unknown token", func() {
+	assertPanics(t, "unknown token", func() {
 		theme.Style("x", ThemeStyle{Fg: "notAToken"})
 	})
-	mustPanic(t, "background token as foreground", func() {
+	assertPanics(t, "background token as foreground", func() {
 		theme.Style("x", ThemeStyle{Fg: "userMessageBg"})
 	})
 }
