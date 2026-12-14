@@ -69,8 +69,7 @@ func TestRawTerminalFeedInput(t *testing.T) {
 	defer terminal.Stop()
 
 	var dispatched []string
-	var rawInterface RawInputTerminal = terminal
-	_ = rawInterface
+	var _ RawInputTerminal = terminal
 	dispatched = terminal.FeedInput([]byte("a"))
 	if strings.Join(dispatched, "") != "a" {
 		t.Fatalf("got %q", dispatched)
@@ -89,8 +88,12 @@ func TestRawTerminalFeedInput(t *testing.T) {
 	if got := terminal.FlushPendingInput(); len(got) != 0 {
 		t.Fatalf("flushed before the deadline: %q", got)
 	}
-	_ = deadline
-	time.Sleep(60 * time.Millisecond) // > the 50ms sequence timeout
+	// The deadline is the sequence timeout from the moment the byte arrived, so
+	// it must still be ahead and within the 50ms window.
+	if remaining := time.Until(deadline); remaining <= 0 || remaining > 50*time.Millisecond {
+		t.Fatalf("deadline in %v, want the 50ms sequence timeout", remaining)
+	}
+	time.Sleep(time.Until(deadline))
 	if got := terminal.FlushPendingInput(); strings.Join(got, "") != "\x1b[12" {
 		t.Fatalf("flush = %q", got)
 	}
@@ -103,5 +106,4 @@ func TestRawTerminalFeedInput(t *testing.T) {
 			t.Fatalf("negotiation response leaked: %q", dispatched)
 		}
 	}
-	_ = inW
 }
