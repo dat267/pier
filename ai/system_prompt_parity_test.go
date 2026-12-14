@@ -81,7 +81,7 @@ func TestSystemPromptHelpersMatchUpstream(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want, err := MarshalJSON(json.RawMessage(fixture.ExpectedMessage))
+			want, err := MarshalJSON(fixture.ExpectedMessage)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -97,7 +97,7 @@ func TestSystemPromptHelpersMatchUpstream(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantTools, err := MarshalJSON(json.RawMessage(fixture.ExpectedTools))
+		wantTools, err := MarshalJSON(fixture.ExpectedTools)
 		if err != nil {
 			t.Fatal(err)
 		}
