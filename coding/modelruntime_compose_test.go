@@ -216,7 +216,6 @@ func TestModelRuntimeCredentialSyncFailure(t *testing.T) {
 
 	// Recomposition fails, so the credential change is committed but the
 	// synchronization errors with the composition message.
-	store.modifyErr = nil
 	err = runtime.SetRuntimeAPIKey(ctx, "alpha", "sk-1")
 	var syncErr *CredentialSynchronizationError
 	if !errors.As(err, &syncErr) {
