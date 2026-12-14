@@ -149,9 +149,6 @@ func TestTreeSelectorCompactionMaxTokensDoesNotOverflow(t *testing.T) {
 
 // TestTreeSelectorHelpers covers the pure tree helpers.
 func TestTreeSelectorHelpers(t *testing.T) {
-	themes := []string{}
-	_ = themes
-
 	rows := []horizontalViewportRow{
 		{Gutter: "  ", Body: "0123456789", AnchorCol: 0, BodyWidth: 10, IsSelected: true},
 		{Gutter: "  ", Body: "abcdefghij", AnchorCol: 4, BodyWidth: 10},
