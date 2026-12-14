@@ -133,19 +133,36 @@ func TestAltScreenRedrawsKittyImagesAfterAResize(t *testing.T) {
 	imageLine := kittyImageLine(t, 401, "BBBB")
 	terminal := &recordingTerminal{width: 40, height: 6}
 	screen := NewAltScreen(terminal, false, t.TempDir(), AltScreenOptions{})
-	screen.AddChild(&scriptedComponent{lines: []string{"alpha", imageLine}})
+	// The lines must reach the frame intact: a component that pads and clamps by
+	// rune count cuts the placement's trailing ESC \, and then the upload can
+	// never be cached, which is the state this case has to reach.
+	screen.AddChild(&fixedLinesComponent{lines: []string{"alpha", imageLine}})
 	screen.Start()
 	screen.RenderNow(false)
-	_ = terminal.takeWrites()
+	first := terminal.takeWrites()
+	if !strings.Contains(first, "\x1b_Ga=T,f=100") {
+		t.Fatalf("the first frame did not transmit the image:\n%q", first)
+	}
+	if len(screen.uploadedKittyImages) != 1 {
+		t.Fatalf("upload cache = %d entries, want the transmitted image", len(screen.uploadedKittyImages))
+	}
 
-	// A resize forces a full redraw.
+	// A resize forces a full redraw. The transmission is kept, so the frame drops
+	// the placements and re-emits them; clearing the screen with ED 2 first would
+	// make the terminal free the data it no longer has a placement for.
 	terminal.width = 50
 	screen.RenderNow(true)
 	out := terminal.takeWrites()
-	if !strings.Contains(out, "\x1b_Ga=d") {
+	if strings.Contains(out, "\x1b[2J") {
+		t.Fatalf("the redraw cleared the screen and freed the upload it reuses:\n%q", out)
+	}
+	if !strings.Contains(out, "\x1b_Ga=d,d=a") {
 		t.Fatalf("the redraw did not delete the placed image:\n%q", out)
 	}
-	if !strings.Contains(out, "\x1b_Ga=T,f=100") {
-		t.Fatalf("the redraw did not re-emit the image:\n%q", out)
+	if strings.Contains(out, "\x1b_Ga=T,f=100") {
+		t.Fatalf("the redraw re-transmitted an uploaded image:\n%q", out)
+	}
+	if !strings.Contains(out, "\x1b_Ga=p,") {
+		t.Fatalf("the redraw did not re-place the cached image:\n%q", out)
 	}
 }

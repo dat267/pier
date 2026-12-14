@@ -2466,11 +2466,14 @@ func (s *AltScreen) doRender() {
 	if fullRedraw {
 		s.fullRedrawCount++
 		if s.imageProtocol == ImageProtocolKitty && hadUploadedKittyImages {
+			// Kitty frees image data that has no placement on ED 2, which would
+			// break the placement-only reuse below. Every row is cleared with
+			// EL 2 instead, so the uploads survive the redraw.
 			builder.WriteString(DeleteAllKittyPlacements())
 		} else {
 			builder.WriteString(s.deleteKittyImagesLocked())
+			builder.WriteString("\x1b[2J")
 		}
-		builder.WriteString("\x1b[2J")
 	} else if imagesNeedRedraw {
 		switch s.imageProtocol {
 		case "iterm2":
