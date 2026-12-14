@@ -142,7 +142,8 @@ func TestDetectTerminalCapabilities(t *testing.T) {
 		},
 		{
 			name:       "PI_HYPERLINKS 0 forces hyperlinks off without probing",
-			env:        map[string]string{"PI_HYPERLINKS": "0", "PI_IMAGE_PROTOCOL": "kitty", "PI_TRUE_COLOR": "0"},
+			env:        map[string]string{"TMUX": "/tmp/t,1,0", "PI_HYPERLINKS": "0", "PI_IMAGE_PROTOCOL": "kitty", "PI_TRUE_COLOR": "0"},
+			tmux:       true,
 			wantImages: "kitty", wantTrue: false, wantLinks: false,
 		},
 		{
@@ -171,12 +172,18 @@ func TestDetectTerminalCapabilities(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			platform := cmp.Or(testCase.platform, "linux")
 			env := func(key string) string { return testCase.env[key] }
-			got := DetectTerminalCapabilities(env, platform, func() bool { return testCase.tmux })
+			probeCalls := 0
+			got := DetectTerminalCapabilities(env, platform, func() bool {
+				probeCalls++
+				return testCase.tmux
+			})
 			if got.Images != testCase.wantImages || got.TrueColor != testCase.wantTrue || got.Hyperlinks != testCase.wantLinks {
 				t.Fatalf("caps = %+v, want images=%q trueColor=%v hyperlinks=%v", got, testCase.wantImages, testCase.wantTrue, testCase.wantLinks)
 			}
-			if testCase.name == "PI_HYPERLINKS 0 forces hyperlinks off without probing" && testCase.tmux {
-				t.Fatal("probe should not be trusted")
+			// PI_HYPERLINKS answers before any detection, so this tmux environment
+			// would probe once without the override.
+			if testCase.env["PI_HYPERLINKS"] == "0" && probeCalls != 0 {
+				t.Fatalf("PI_HYPERLINKS=0 ran the tmux probe %d times", probeCalls)
 			}
 		})
 	}
