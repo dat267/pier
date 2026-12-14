@@ -27,7 +27,8 @@ func TestTransportUnsubscribeSurvivesListenerRegistration(t *testing.T) {
 }
 
 // pi v1.4.0 transports/transport.ts iterates a live Set, so removing a later
-// listener during emit skips it. Go deliberately delivers its admitted snapshot.
+// listener during emit skips it. D312: Go deliberately delivers its admitted
+// snapshot.
 func TestTransportMessageUnsubscribeDuringDispatchUsesSnapshot(t *testing.T) {
 	client, server := CreateInMemoryTransportPair()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
