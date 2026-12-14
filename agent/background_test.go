@@ -260,7 +260,6 @@ func TestBackgroundFailedCallReportsOnce(t *testing.T) {
 // Closing the registry cancels the displaced calls, so a settled run leaves no
 // process behind and no goroutine waiting on one.
 func TestBackgroundRegistryCloseCancels(t *testing.T) {
-	run := &backgroundTestOps{release: make(chan struct{}), output: "never"}
 	registry := newBackgroundRegistry()
 	policy := &backgroundPolicy{
 		threshold:  time.Millisecond,
@@ -295,7 +294,6 @@ func TestBackgroundRegistryCloseCancels(t *testing.T) {
 	if registry.register(&backgroundCall{cancel: func() {}}) {
 		t.Fatal("a closed registry accepted a new call")
 	}
-	_ = run
 }
 
 // A nil policy never constructs a registry, so a run without a threshold pays
