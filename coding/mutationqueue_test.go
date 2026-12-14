@@ -16,12 +16,9 @@ func TestFileMutationQueueReleasesFinishedPaths(t *testing.T) {
 	want := errors.New("mutation failed")
 	for _, name := range []string{"success", "failure", "panic"} {
 		path := filepath.Join(t.TempDir(), name)
+		var recovered any
 		func() {
-			defer func() {
-				if got := recover(); got != nil && got != want {
-					t.Fatalf("panic=%v", got)
-				}
-			}()
+			defer func() { recovered = recover() }()
 			err := WithFileMutationQueue(path, func() error {
 				switch name {
 				case "failure":
@@ -35,6 +32,17 @@ func TestFileMutationQueueReleasesFinishedPaths(t *testing.T) {
 				t.Fatalf("error=%v", err)
 			}
 		}()
+		// A thrown body is rethrown, and a returning one is not; recovering
+		// without checking would let a swallowed panic pass.
+		if name == "panic" {
+			if recovered != want {
+				t.Fatalf("panic = %v, want it rethrown", recovered)
+			}
+			continue
+		}
+		if recovered != nil {
+			t.Fatalf("%s panicked: %v", name, recovered)
+		}
 	}
 	mutationQueuesMu.Lock()
 	after := len(mutationQueues)
