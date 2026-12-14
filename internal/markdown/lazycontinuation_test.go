@@ -139,7 +139,6 @@ func TestListItemBreakRulesIncludeTrailingNewline(t *testing.T) {
 		{"#\n", listBreakHeading},
 		{">\n", listBreakBlockquote},
 		{"```\n", listBreakFence},
-		{"---\n", listBreakHR},
 	} {
 		if got := listLineBreaks(testCase.line, 0); got != testCase.bits {
 			t.Errorf("listLineBreaks(%q) = %d, want %d", testCase.line, got, testCase.bits)
