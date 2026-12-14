@@ -32,17 +32,12 @@ func TestRequestRenderCoalescesIntoTicks(t *testing.T) {
 }
 
 // TestRequestRenderNeverArmsATimer pins the contract: there is no
-// internal render timer — requests only coalesce onto the tick channel, and
-// the owner paints.
+// internal render timer — a request only queues a tick, and nothing paints until
+// the owner paints. NewRenderer always creates the tick channel, so a request is
+// never dropped here; what this checks is that the request itself does no work.
 func TestRequestRenderNeverArmsATimer(t *testing.T) {
 	terminal := &fakePostTerminal{width: 40, height: 10}
 	screen := NewMainScreen(terminal, false, "")
-
-	// Without a tick channel the request is dropped (no owner to paint).
-	screen.RequestRender(false)
-	if got := screen.RenderCount(); got != 0 {
-		t.Fatalf("renders without a tick channel = %d, want 0", got)
-	}
 
 	screen.RequestRender(false)
 	if got := len(screen.RenderTicks()); got != 1 {
