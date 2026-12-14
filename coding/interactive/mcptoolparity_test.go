@@ -67,9 +67,8 @@ func TestMcpToolRenderUpstreamParity(t *testing.T) {
 		// The session hands the renderer the call's JSON (toolCall.Arguments), so the
 		// corpus keeps that shape: decoding into a map would sort the keys and hide
 		// an order difference.
-		args := json.RawMessage(spec.Args)
 		definition := mcpRenderers(spec.Label)
-		component := NewToolExecutionComponent(spec.Label, "call-1", args,
+		component := NewToolExecutionComponent(spec.Label, "call-1", spec.Args,
 			ToolExecutionOptions{}, &definition, nil, corpus.Cwd)
 		if spec.Expanded {
 			component.SetExpanded(true)

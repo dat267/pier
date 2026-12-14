@@ -66,8 +66,7 @@ func TestReadToolRenderUpstreamParity(t *testing.T) {
 		spec := corpus.Cases[label]
 		// The session hands the renderer the call's JSON (toolCall.Arguments), so
 		// the corpus keeps that shape rather than a decoded map.
-		args := json.RawMessage(spec.Args)
-		component := NewToolExecutionComponent("read", "call-1", args,
+		component := NewToolExecutionComponent("read", "call-1", spec.Args,
 			ToolExecutionOptions{ShowImages: spec.ShowImages}, &readRenderers, nil, corpus.Cwd)
 		if spec.Expanded {
 			component.SetExpanded(true)

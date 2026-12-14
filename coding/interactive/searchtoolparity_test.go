@@ -69,8 +69,7 @@ func TestSearchToolRenderUpstreamParity(t *testing.T) {
 		}
 		// The session hands the renderer the call's JSON (toolCall.Arguments), so
 		// the corpus keeps that shape rather than a decoded map.
-		args := json.RawMessage(spec.Args)
-		component := NewToolExecutionComponent(spec.Tool, "call-1", args,
+		component := NewToolExecutionComponent(spec.Tool, "call-1", spec.Args,
 			ToolExecutionOptions{}, definition, nil, corpus.Cwd)
 		if spec.Expanded {
 			component.SetExpanded(true)
