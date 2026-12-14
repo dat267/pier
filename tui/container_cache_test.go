@@ -132,7 +132,7 @@ func TestContainerRenderDetectsInPlaceChildChange(t *testing.T) {
 	}
 }
 
-// zzSliceChild is a slice-backed Component: its dynamic type is not comparable,
+// sliceBackedChild is a slice-backed Component: its dynamic type is not comparable,
 // so a Go interface == panics. The reference compares children by JavaScript
 // object identity, which is total. The transcript's preparedFrameLines is such a
 // component, and layout.go already renders those uncached for this reason.
