@@ -454,7 +454,13 @@ func TestRPCNewCommandFieldValidation(t *testing.T) {
 			`{"id":"c","type":"get_entries","since":3}`+"\n"+
 			`{"id":"d","type":"set_session_name"}`+"\n")
 	wantIDs := []string{"a", "b", "c", "d"}
-	for i, record := range rpcResponses(records) {
+	// Every command must answer: a missing response would otherwise pass, because
+	// the loop only visits the records that arrived.
+	responses := rpcResponses(records)
+	if len(responses) != len(wantIDs) {
+		t.Fatalf("responses = %d, want %d: %+v", len(responses), len(wantIDs), responses)
+	}
+	for i, record := range responses {
 		if record["success"] != false {
 			t.Fatalf("record %d should fail: %+v", i, record)
 		}
