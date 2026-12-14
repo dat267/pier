@@ -77,7 +77,8 @@ func TestAuthLogoutSelectorLabelsNonSubscriptionAccounts(t *testing.T) {
 
 // pi v1.5.2 (b4afdddf) components/oauth-selector.ts marks a preferred partner
 // provider with " ✦" (U+2726, single-width in every terminal), on the selected
-// row and the unselected ones alike.
+// row and the unselected ones alike: the marker belongs to the provider, not to
+// the selection.
 func TestAuthSelectorMarksPreferredPartners(t *testing.T) {
 	useBuiltinPierThemeForTest(t)
 	InitTheme("dark", false)
@@ -86,20 +87,38 @@ func TestAuthSelectorMarksPreferredPartners(t *testing.T) {
 		{ID: "anthropic", Name: "Anthropic", AuthType: "oauth"},
 	}
 	selector := NewOAuthSelectorComponent("login", providers, nil, nil, "")
-	text := tui.StripTerminalSequences(strings.Join(selector.Render(120), "\n"))
-	var partnerRow, otherRow string
-	for line := range strings.SplitSeq(text, "\n") {
-		switch {
-		case strings.Contains(line, "OpenRouter"):
-			partnerRow = line
-		case strings.Contains(line, "Anthropic"):
-			otherRow = line
+	rows := func() (partnerRow, otherRow string) {
+		t.Helper()
+		text := tui.StripTerminalSequences(strings.Join(selector.Render(120), "\n"))
+		for line := range strings.SplitSeq(text, "\n") {
+			switch {
+			case strings.Contains(line, "OpenRouter"):
+				partnerRow = line
+			case strings.Contains(line, "Anthropic"):
+				otherRow = line
+			}
 		}
+		return partnerRow, otherRow
 	}
+
+	partnerRow, otherRow := rows()
 	if !strings.Contains(partnerRow, "\u2726") {
-		t.Fatalf("preferred partner row has no marker: %q", partnerRow)
+		t.Fatalf("the selected partner row has no marker: %q", partnerRow)
 	}
 	if strings.Contains(otherRow, "\u2726") {
 		t.Fatalf("non-partner row carries the marker: %q", otherRow)
+	}
+
+	// Move the selection: the partner's row keeps its marker while unselected.
+	selector.HandleInput("\x1b[B")
+	partnerRow, otherRow = rows()
+	if !strings.HasPrefix(otherRow, " → ") || strings.HasPrefix(partnerRow, " → ") {
+		t.Fatalf("the selection did not move to the other row: partner %q, other %q", partnerRow, otherRow)
+	}
+	if !strings.Contains(partnerRow, "\u2726") {
+		t.Fatalf("the unselected partner row lost its marker: %q", partnerRow)
+	}
+	if strings.Contains(otherRow, "\u2726") {
+		t.Fatalf("selected non-partner row carries the marker: %q", otherRow)
 	}
 }
