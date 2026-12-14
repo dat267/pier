@@ -842,8 +842,8 @@ func TestAnsiToHTMLTrimsURLBeforeStrippingControls(t *testing.T) {
 		// JS trim removes U+FEFF, so this one IS a link.
 		{"leading BOM", "l\x1b]8;;\uFEFFhttps://example.test\x1b\\x",
 			`l<a href="https://example.test">x</a>`},
-		// A leading control with nothing after it strips to the bare URL.
-		{"control only", "l\x1b]8;;\x01 https://example.test\x1b\\x", "lx"},
+		// A URL that is only a control strips to "" and is not a link.
+		{"control only", "l\x1b]8;;\x01\x1b\\x", "lx"},
 		{"pure control prefix", "l\x1b]8;;\x01\x01https://example.test\x1b\\x",
 			`l<a href="https://example.test">x</a>`},
 		{"spaces only", "l\x1b]8;;  https://example.test\x1b\\x",
