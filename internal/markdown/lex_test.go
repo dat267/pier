@@ -424,7 +424,6 @@ func TestInlineHardBreakNeedsFollowingContent(t *testing.T) {
 		{"a\\\n\n", "text"},
 		{"a  \n", "text"},
 		{"a  \n ", "text"},
-		{"a  \n", "text"},
 		{"a  \n  ", "text"},
 		{"a  \n\n", "text"},
 		// Content follows, so the break is real.
