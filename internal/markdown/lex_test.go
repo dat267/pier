@@ -390,7 +390,7 @@ func TestLayoutTableWithPipeFreeHeader(t *testing.T) {
 		"│ 1     │",
 		"└───────┘",
 	}
-	if strings.Join(got, "|") != strings.Join(want, "|") {
+	if !slices.Equal(got, want) {
 		t.Fatalf("got %q\nwant %q", got, want)
 	}
 }
