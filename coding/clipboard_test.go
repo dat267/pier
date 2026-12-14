@@ -55,12 +55,10 @@ func TestClipboardOSC52OverrideAlsoCopiesAfterLocalSuccess(t *testing.T) {
 
 func TestClipboardCommandsShape(t *testing.T) {
 	commands := copyCommandsFor(runtime.GOOS, os.Getenv)
-	switch {
-	case len(commands) == 0:
+	if len(commands) == 0 {
+		// A remote session reaches the same table but may resolve nothing; the
+		// OSC 52 fallback covers it.
 		t.Skip("no clipboard writers available in this environment")
-	case isRemoteSessionFor(os.Getenv):
-		// OSC 52 fallback covers remote sessions; command presence is
-		// environment-dependent.
 	}
 	// Every command is a name plus optional flags; no command is empty.
 	for _, command := range commands {
