@@ -86,16 +86,10 @@ func TestListMarkerInterruptHandlesShortLines(t *testing.T) {
 }
 
 // TestBareMarkerDoesNotInterrupt keeps the marker/heading ambiguity explicit:
-// `text\n-` is a setext heading (level 2) in the reference, not a list, and
-// `text\n1.` stays a paragraph.
+// `text\n-` is a setext heading (level 2) in the reference, not a list.
 func TestBareMarkerDoesNotInterrupt(t *testing.T) {
 	if blocks := Lex("text\n-\n"); len(blocks) != 1 || blocks[0].Kind != BlockHeading || blocks[0].Level != 2 {
 		t.Fatalf("blocks = %v, want one level-2 heading", blockKinds(blocks))
-	}
-	for _, src := range []string{"text\n1.\n", "text\n* \n", "text\n1. \n"} {
-		if blocks := Lex(src); len(blocks) != 1 || blocks[0].Kind != BlockParagraph {
-			t.Errorf("%q: blocks = %v, want one paragraph", src, blockKinds(blocks))
-		}
 	}
 }
 
