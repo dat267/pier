@@ -128,9 +128,7 @@ func TestCycleThinkingLevelNull(t *testing.T) {
 }
 
 func TestCommandErrorPropagates(t *testing.T) {
-	client, _ := stubClient(t, map[string]any{
-		"get_entries": map[string]any{},
-	})
+	client := New(Options{})
 	client.sendFunc = func(command map[string]any) (*response, error) {
 		return &response{Type: "response", Command: "get_entries", Success: false, Error: "Entry not found: nope"}, nil
 	}
