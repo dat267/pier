@@ -151,17 +151,14 @@ func TestGoogleInteractionsRequestOmitsEmptyGenerationConfig(t *testing.T) {
 	}
 }
 
-func googleInteractionsSSEServer(t *testing.T, frames []string) (*httptest.Server, *[]byte) {
+func googleInteractionsSSEServer(t *testing.T, frames []string) *httptest.Server {
 	t.Helper()
-	var body []byte
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ = io.ReadAll(r.Body)
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("content-type", "text/event-stream")
 		for _, frame := range frames {
 			_, _ = io.WriteString(w, frame)
 		}
 	}))
-	return server, &body
 }
 
 func googleInteractionsFrame(event string, payload string) string {
@@ -192,7 +189,7 @@ func TestStreamGoogleInteractionsTurnsStepsIntoMessage(t *testing.T) {
 		googleInteractionsFrame("interaction.completed", `{"event_type":"interaction.completed","interaction":{"status":"requires_action","usage":{"total_tokens":184,"total_input_tokens":114,"total_cached_tokens":10,"total_output_tokens":26,"total_thought_tokens":44}}}`),
 		"event: done\ndata: [DONE]\n\n",
 	}
-	server, _ := googleInteractionsSSEServer(t, frames)
+	server := googleInteractionsSSEServer(t, frames)
 	defer server.Close()
 	model := googleInteractionsTestModel()
 	model.BaseURL = server.URL
@@ -229,7 +226,7 @@ func TestStreamGoogleInteractionsTurnsStepsIntoMessage(t *testing.T) {
 // pi v1.10.0 e456b5e5d: a stream that closes before interaction.completed is
 // an interrupted turn, not a short answer.
 func TestStreamGoogleInteractionsFailsBeforeCompleted(t *testing.T) {
-	server, _ := googleInteractionsSSEServer(t, []string{
+	server := googleInteractionsSSEServer(t, []string{
 		googleInteractionsFrame("step.start", `{"event_type":"step.start","index":0,"step":{"type":"model_output"}}`),
 		googleInteractionsFrame("step.delta", `{"event_type":"step.delta","index":0,"delta":{"type":"text","text":"Partial"}}`),
 	})
@@ -413,7 +410,7 @@ func TestStreamGoogleInteractionsRetryPolicy(t *testing.T) {
 // pi v1.10.0 e456b5e5d (api/google-interactions.ts stream): the retry closure
 // reports every response through onResponse, successes included.
 func TestStreamGoogleInteractionsReportsTheResponse(t *testing.T) {
-	server, _ := googleInteractionsSSEServer(t, []string{
+	server := googleInteractionsSSEServer(t, []string{
 		googleInteractionsFrame("interaction.completed", `{"event_type":"interaction.completed","interaction":{"status":"completed"}}`),
 	})
 	defer server.Close()
