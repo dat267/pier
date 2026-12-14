@@ -175,8 +175,7 @@ func TestDisarmedGoalsDoNotContinue(t *testing.T) {
 func TestBudgetTimePausesBeforeContinuation(t *testing.T) {
 	m, _ := testMachine()
 	m.Dispatch(SessionStartEvent{})
-	result := m.Dispatch(GoalCreateEvent{Objective: "ship it", Budget: &GoalBudget{TimeLimitMs: new(int64(1000))}})
-	_ = result
+	m.Dispatch(GoalCreateEvent{Objective: "ship it", Budget: &GoalBudget{TimeLimitMs: new(int64(1000))}})
 	now := m.Snapshot().Goal.CreatedAt + 1000
 	settle := m.Dispatch(AgentBeforeSettleEvent{Outcome: "completed", Now: now, HasNow: true})
 	if settle.Continue || m.Snapshot().Goal.BlockedReason.Code != "budget-time" {
