@@ -220,16 +220,24 @@ func TestAzureResponsesRequest(t *testing.T) {
 	}
 }
 
-func TestAzureResponsesDeploymentNameInBody(t *testing.T) {
-	var body map[string]any
+// azureBodyServer is a fake Responses endpoint that records the request body and
+// answers with a completed response.
+func azureBodyServer(t *testing.T, body *map[string]any) *httptest.Server {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		raw, _ := io.ReadAll(request.Body)
-		_ = json.Unmarshal(raw, &body)
+		_ = json.Unmarshal(raw, body)
 		writer.Header().Set("Content-Type", "text/event-stream")
 		writer.WriteHeader(http.StatusOK)
 		_, _ = writer.Write([]byte("data: {\"type\":\"response.completed\",\"response\":{\"id\":\"r1\",\"status\":\"completed\",\"output\":[],\"usage\":{\"input_tokens\":0,\"output_tokens\":0,\"total_tokens\":0}}}\n\n"))
 	}))
-	defer server.Close()
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestAzureResponsesDeploymentNameInBody(t *testing.T) {
+	var body map[string]any
+	server := azureBodyServer(t, &body)
 
 	model := &Model{
 		ID: "gpt-4o-mini", API: APIAzureOpenAIResponses, Provider: "azure-openai-responses",
@@ -255,14 +263,7 @@ func TestAzureResponsesDeploymentNameInBody(t *testing.T) {
 
 func TestAzureResponsesReasoningEffort(t *testing.T) {
 	var body map[string]any
-	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		raw, _ := io.ReadAll(request.Body)
-		_ = json.Unmarshal(raw, &body)
-		writer.Header().Set("Content-Type", "text/event-stream")
-		writer.WriteHeader(http.StatusOK)
-		_, _ = writer.Write([]byte("data: {\"type\":\"response.completed\",\"response\":{\"id\":\"r1\",\"status\":\"completed\",\"output\":[],\"usage\":{\"input_tokens\":0,\"output_tokens\":0,\"total_tokens\":0}}}\n\n"))
-	}))
-	defer server.Close()
+	server := azureBodyServer(t, &body)
 
 	model := &Model{
 		ID: "o4-mini", API: APIAzureOpenAIResponses, Provider: "azure-openai-responses",
