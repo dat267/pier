@@ -3,6 +3,7 @@ package coding
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -17,7 +18,7 @@ func openIndexOnlySession(t *testing.T) *SessionManager {
 	lines := []string{`{"type":"session","version":3,"id":"s1","timestamp":"t0","cwd":"/tmp"}`}
 	parent := ""
 	for i := range 3 {
-		id := "m" + itoa(i)
+		id := "m" + strconv.Itoa(i)
 		parentField := ""
 		if parent != "" {
 			parentField = `,"parentId":"` + parent + `"`
@@ -27,7 +28,7 @@ func openIndexOnlySession(t *testing.T) *SessionManager {
 			role = "assistant"
 		}
 		lines = append(lines, `{"type":"message","id":"`+id+`","timestamp":"t"`+parentField+
-			`,"message":{"role":"`+role+`","content":"body `+itoa(i)+`"}}`)
+			`,"message":{"role":"`+role+`","content":"body `+strconv.Itoa(i)+`"}}`)
 		parent = id
 	}
 	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
@@ -41,8 +42,6 @@ func openIndexOnlySession(t *testing.T) *SessionManager {
 	manager.waitForCacheSeed()
 	return manager
 }
-
-func itoa(i int) string { return string(rune('0' + i)) }
 
 // GetBranch("") hands out the SHARED branch cache slice, and
 // prepareCompactionWith hydrates the entries it is given in place (lazy, raw,
