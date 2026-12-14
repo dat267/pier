@@ -24,19 +24,17 @@ func TestToolUpdateListenerFailureRejectsPreparedCall(t *testing.T) {
 	prepared := &preparedToolCallValue{
 		toolCall: ai.ToolCall{ID: "tc", Name: "updates"}, tool: tool,
 	}
-	var got error
+	var recovered any
 	func() {
-		defer func() {
-			if recovered := recover(); recovered != nil {
-				got, _ = recovered.(error)
-			}
-		}()
+		defer func() { recovered = recover() }()
 		executePreparedToolCall(context.Background(), prepared, func(AgentEvent) error {
 			return wantErr
 		}, nil)
 	}()
-	if !errors.Is(got, wantErr) {
-		t.Fatalf("tool call rejection = %v, want %v", got, wantErr)
+	// Report the recovered value itself: a non-error panic leaves got nil and
+	// the failure message would name nothing.
+	if got, ok := recovered.(error); !ok || !errors.Is(got, wantErr) {
+		t.Fatalf("tool call rejection = %v, want %v", recovered, wantErr)
 	}
 }
 
