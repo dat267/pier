@@ -94,9 +94,8 @@ func TestGenerateEditDiffMergesAndSplitsWindows(t *testing.T) {
 		if strings.Contains(editDiff.Diff, " ...\n     ...") {
 			t.Errorf("far edits: doubled skip marker in\n%s", editDiff.Diff)
 		}
-		if wantDiff, first, _ := GenerateDiffString(base, next, 4); editDiff.Diff != wantDiff {
+		if wantDiff, _, _ := GenerateDiffString(base, next, 4); editDiff.Diff != wantDiff {
 			t.Errorf("far edits: diff =\n%s\nwant\n%s", editDiff.Diff, wantDiff)
-			_ = first
 		}
 		if want := GenerateUnifiedPatch("f.txt", base, next, 4); editDiff.Patch != want {
 			t.Errorf("far edits: patch =\n%s\nwant\n%s", editDiff.Patch, want)
