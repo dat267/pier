@@ -233,7 +233,7 @@ type cacheCandidate struct {
 	// changed, so the scan's prev restarts here (and its usage still counts).
 	reset bool
 	// prev is the scan state before this entry, and assistant the message as the
-	// scan reads it (usage, provider, model, timestamp — the fields
+	// scan reads it (usage, provider, served model, timestamp — the fields
 	// detectCacheMissFor uses). Detection runs later, when the price source is
 	// available, through that same helper, so this cannot drift from the scan.
 	prev      *previousRequest
@@ -356,12 +356,15 @@ func scanMessageFacts(raw json.RawMessage) messageFacts {
 }
 
 // assistantMessage is the facts as the cache scan reads a message: usage,
-// provider, model and timestamp.
+// provider, the served model and timestamp. servedModelID prefers
+// responseModel, so dropping it would key the previous request by the
+// configured id and read a differently spelled served id as a switch.
 func (f messageFacts) assistantMessage() ai.AssistantMessage {
 	message := ai.AssistantMessage{
-		Provider:  f.Provider,
-		Model:     f.Model,
-		Timestamp: f.Timestamp,
+		Provider:      f.Provider,
+		Model:         f.Model,
+		ResponseModel: f.ResponseModel,
+		Timestamp:     f.Timestamp,
 	}
 	if f.Usage != nil {
 		message.Usage = *f.Usage

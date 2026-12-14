@@ -166,3 +166,30 @@ func TestCacheMissComparesTheServedModelID(t *testing.T) {
 		t.Fatalf("missedTokens = %d, want 100000", miss.MissedTokens)
 	}
 }
+
+// The scan keys its previous request by the model that served it, not the
+// configured one (pi v1.10.0 d71e7d693, cache-stats.ts servedModelKey), so an id
+// spelled differently by the provider is not a model switch. The running state
+// rebuilt each message from its facts struct, which dropped responseModel, so
+// the incremental notice reported a switch where the full scan reported none.
+func TestCacheMissForKeepsTheServedModelOnTheScanState(t *testing.T) {
+	m := newTestSessionForProjection(t)
+	served, configured := "claude-opus-5-5", "claude-opus-5.5"
+	first := cacheStatsAssistant(1000, 4000, 0, 1)
+	first.Model, first.ResponseModel = configured, &served
+	m.AppendMessage(first)
+
+	next := cacheStatsAssistant(8000, 0, 0, 2)
+	next.Model, next.ResponseModel = configured, &served
+	want, wantOK := DetectCacheMiss(m.GetEntries(), next, cacheStatsTestPrices{})
+	got, gotOK := m.CacheMissFor(next, cacheStatsTestPrices{})
+	if !wantOK || !gotOK {
+		t.Fatalf("incremental %+v/%v, full scan %+v/%v: the miss was not counted by both", got, gotOK, want, wantOK)
+	}
+	if got.ModelChanged {
+		t.Fatalf("incremental notice reports a model switch between %q served as %q and itself", configured, served)
+	}
+	if got != want {
+		t.Fatalf("incremental %+v, full scan %+v", got, want)
+	}
+}
