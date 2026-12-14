@@ -434,7 +434,6 @@ func selectFuzzy(matches []*ai.Model, usable func(string) bool) (ModelReferenceR
 	return ModelReferenceResult{Status: "ambiguous", Candidates: tied, UsableCount: usableCount}, true
 }
 
-// bestFuzzyMatch prefers aliases over dated versions, then the latest.
 // bestFuzzyMatch prefers the lowest provider rank, then aliases over dated
 // versions, then the latest (pi v1.10.0 93b64ba7f, bestFuzzyMatch). The rank
 // keeps a fuzzy --model lookup from picking a secondary entry such as a
@@ -848,8 +847,6 @@ type ModelRuntimeSource interface {
 	GetAvailableSnapshot() []*ai.Model
 	HasConfiguredAuth(providerID string) bool
 }
-
-// cache is the last full availability listing.
 
 // ResolveModelScopeWithDiagnostics resolves patterns against the runtime.
 func ResolveModelScopeWithDiagnostics(ctx context.Context, patterns []string, runtime ModelRuntimeSource) (ResolveModelScopeResult, error) {
