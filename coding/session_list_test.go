@@ -161,7 +161,7 @@ func TestListSessionsWithProgressStopsOnCancel(t *testing.T) {
 		}
 	})
 	if err == nil {
-		t.Fatalf("a cancelled listing returned no error (read %d of 12 files)", seen)
+		t.Fatalf("a cancelled listing returned no error (read %d of 60 files)", seen)
 	}
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
