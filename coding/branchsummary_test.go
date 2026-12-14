@@ -526,11 +526,38 @@ func TestGenerateBranchSummaryOptionsCarryThePayloadReader(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(manager.Close)
-	if manager.payloadsForRead() == nil {
+	payloads := manager.payloadsForRead()
+	if payloads == nil {
 		t.Fatal("a loaded session has no payload reader to hand to the summary")
 	}
-	prepared := prepareBranchEntriesWith(manager.GetBranch(""), 100000, manager.payloadsForRead())
-	if len(prepared.Messages) != 1 {
-		t.Fatalf("prepared messages = %d, want 1", len(prepared.Messages))
+	var prompt string
+	streamFn := func(model *ai.Model, context ai.TranscriptContext, options *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+		for _, message := range context.Messages {
+			if user, ok := message.(*ai.UserMessage); ok {
+				prompt = contentTextJoinedNoSep(user.Content)
+			}
+		}
+		stream := ai.NewAssistantMessageEventStream()
+		go func() {
+			stream.Push(ai.AssistantMessageEvent{Type: ai.EventDone, Reason: ai.StopStop, Message: &ai.AssistantMessage{
+				API: ai.APIAnthropicMessages, Provider: "anthropic", Model: model.ID,
+				Content:    ai.ContentList{ai.TextContent{Text: "## Goal\nresume the branch"}},
+				StopReason: ai.StopStop,
+			}})
+		}()
+		return stream
+	}
+	model := &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 100000, MaxTokens: 8192}
+	result, err := GenerateBranchSummary(manager.GetBranch(""), GenerateBranchSummaryOptions{
+		Model: model, StreamFn: streamFn, Ctx: ctxpkg.Background(), Payloads: payloads,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(prompt, "first question") {
+		t.Fatalf("summary prompt = %q, want the loaded branch message: the option's payload reader was not used", prompt)
+	}
+	if result.Summary == "" || strings.Contains(result.Summary, "No content to summarize") {
+		t.Fatalf("summary = %q, want the summarized branch", result.Summary)
 	}
 }
