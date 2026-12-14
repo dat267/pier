@@ -224,10 +224,11 @@ func TestAppendCompactionCarriesTheCurrentSystemMessage(t *testing.T) {
 
 	id := m.AppendCompaction("summary of the session", entries[len(entries)-1].ID, 1000, nil, false, nil)
 
+	compactionEntries := m.GetEntries()
 	var compaction *SessionEntry
-	for index := range m.GetEntries() {
-		if m.GetEntries()[index].ID == id {
-			compaction = &m.GetEntries()[index]
+	for index := range compactionEntries {
+		if compactionEntries[index].ID == id {
+			compaction = &compactionEntries[index]
 		}
 	}
 	if compaction == nil || compaction.Type != "compaction" {
