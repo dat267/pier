@@ -101,41 +101,6 @@ func TestContainerWithoutSkipRendersChildrenEveryFrame(t *testing.T) {
 	}
 }
 
-func benchSkipChat(tools, outputLines int, skip bool) *Container {
-	chat := &Container{SkipUnchangedChildren: skip}
-	var sb strings.Builder
-	for range outputLines {
-		sb.WriteString("some tool output line with several words to wrap around the terminal width\n")
-	}
-	output := sb.String()
-	for range tools {
-		child := &countingVersioned{Container: &Container{}}
-		box := NewBox(2, 1, func(value string) string { return "\x1b[48;2;1;1;1m" + value + "\x1b[0m" })
-		box.AddChild(NewMouseRegion(NewText(output, 0, 0, nil), nil))
-		child.Container.AddChild(box)
-		chat.AddChild(child)
-	}
-	return chat
-}
-
-func BenchmarkChatWarmRender(b *testing.B) {
-	for _, skip := range []bool{false, true} {
-		name := "walk"
-		if skip {
-			name = "skip"
-		}
-		b.Run(name, func(b *testing.B) {
-			chat := benchSkipChat(500, 40, skip)
-			chat.Render(120)
-			b.ReportAllocs()
-			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
-				chat.Render(120)
-			}
-		})
-	}
-}
-
 // TestContainerBumpRevisionKeepsTheChildCache pins the narrow tick's signal:
 // BumpRevision makes the parent re-render the child, but the child's own cache
 // survives, so Render reuses its cached lines instead of re-flattening.
@@ -206,10 +171,8 @@ func TestWarmFrameServesTheCacheWithoutReadingChildren(t *testing.T) {
 		t.Fatalf("an unrelated mutation changed the frame:\n got %q\nwant %q", updated, first)
 	}
 
-	// A real child change reaches the frame, as long as the child reports its
-	// revision: countingVersioned deliberately does not implement
-	// RenderVersion, so it cannot signal one (which is why the identity and
-	// revision tests above use it for a different purpose).
+	// A real child change reaches the frame: the child reports its own revision,
+	// and the fast path re-renders exactly that child on the next frame.
 	direct := &Container{SkipUnchangedChildren: true}
 	text := NewText("hello", 0, 0, nil)
 	direct.AddChild(text)

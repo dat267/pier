@@ -980,6 +980,7 @@ tui/colors_golden_test.go
 tui/colors_mix_precision_test.go
 tui/colors_test.go
 tui/colorscheme_query_race_test.go
+tui/container_bench_test.go
 tui/container_cache_test.go
 tui/container_firstchange_test.go
 tui/container_reentrant_test.go
