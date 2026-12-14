@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -112,10 +113,8 @@ func messageRoles(messages []ai.Message) []string {
 func TestAgentLoopProviderContextFromTranscriptOnly(t *testing.T) {
 	initialSystem := &ai.SystemMessage{Content: ai.StringOrBlocks{Text: "Transcript prompt"}, Timestamp: 1}
 	var captured ai.TranscriptContext
-	var capturedKeys []string
 	streamFn := func(model *ai.Model, providerContext ai.TranscriptContext, options *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
 		captured = providerContext
-		capturedKeys = transcriptKeys(providerContext)
 		stream := ai.NewAssistantMessageEventStream()
 		stream.Push(ai.AssistantMessageEvent{Type: ai.EventDone, Reason: ai.StopStop,
 			Message: createAssistantMessage(ai.ContentList{ai.TextContent{Text: "done"}}, ai.StopStop)})
@@ -126,17 +125,12 @@ func TestAgentLoopProviderContextFromTranscriptOnly(t *testing.T) {
 	drainAgentStream(t, stream)
 
 	// The provider receives a transcript: no top-level prompt or tool fields.
-	if len(capturedKeys) != 1 || capturedKeys[0] != "messages" {
-		t.Fatalf("transcript keys = %v", capturedKeys)
+	if fields := reflect.VisibleFields(reflect.TypeOf(captured)); len(fields) != 1 || fields[0].Name != "Messages" {
+		t.Fatalf("transcript fields = %v, want only Messages", fields)
 	}
 	if captured.Messages[0] != ai.Message(initialSystem) {
 		t.Fatal("transcript must carry the caller's system message first")
 	}
-}
-
-func transcriptKeys(ai.TranscriptContext) []string {
-	// Go's TranscriptContext has exactly one field; assert structurally.
-	return []string{"messages"}
 }
 
 func TestAgentLoopCustomMessagesViaConvertToLlm(t *testing.T) {
