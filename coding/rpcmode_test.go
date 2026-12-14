@@ -333,8 +333,6 @@ func TestRPCEmptyQueuedMessageIsRetained(t *testing.T) {
 	}
 }
 
-// pi v1.4.0 uses null for unavailable cycles, but empty arrays for
-// collection-valued responses; neither optional data shape may disappear.
 // syncBuffer is a bytes.Buffer safe to read while RunRPCMode writes it from its
 // own goroutine. The stderr diagnostics tests poll for the boot report, so a
 // plain buffer raced under -race.
@@ -361,6 +359,8 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
+// pi v1.4.0 uses null for unavailable cycles, but empty arrays for
+// collection-valued responses; neither optional data shape may disappear.
 func TestRPCUnavailableSelections(t *testing.T) {
 	var output bytes.Buffer
 	err := RunRPCMode(context.Background(), rpcTestSession(t), RPCModeOptions{
