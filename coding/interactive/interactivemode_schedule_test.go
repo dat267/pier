@@ -322,6 +322,3 @@ func TestLoopScheduleFlushesAndPaintsOnAnimationFire(t *testing.T) {
 		t.Fatal("the loop did not re-arm after the frame fired")
 	}
 }
-
-// TestLoopScheduleFlushesAndPaintsOnAnimationFire pins the fire path: the
-// deadline clears so the next iteration re-walks.
