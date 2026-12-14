@@ -2,6 +2,7 @@ package interactive
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -19,13 +20,13 @@ func openTreeTestSession(t *testing.T, messages int) *coding.SessionManager {
 	lines := `{"type":"session","version":3,"id":"s1","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/tmp"}` + "\n"
 	parent := ""
 	for index := range messages {
-		id := "m" + string(rune('a'+index))
+		id := fmt.Sprintf("m%02d", index)
 		parentField := ""
 		if parent != "" {
 			parentField = `,"parentId":"` + parent + `"`
 		}
-		lines += `{"type":"message","id":"` + id + `","timestamp":"2026-01-01T00:00:0` + string(rune('0'+index)) + `.000Z"` + parentField +
-			`,"message":{"role":"user","content":[{"type":"text","text":"hello ` + id + `"}]}}` + "\n"
+		lines += fmt.Sprintf(`{"type":"message","id":%q,"timestamp":"2026-01-01T00:00:%02d.000Z"%s,"message":{"role":"user","content":[{"type":"text","text":"hello %s"}]}}`+"\n",
+			id, index, parentField, id)
 		parent = id
 	}
 	if err := os.WriteFile(path, []byte(lines), 0o600); err != nil {
@@ -40,7 +41,7 @@ func openTreeTestSession(t *testing.T, messages int) *coding.SessionManager {
 
 // A long session's tree decodes every entry, which is hundreds of milliseconds
 // on a real session. The open must reach the owner loop with the work done off
-// it: /tree freezes the UI otherwise (D-row pending, see DECISIONS.md).
+// it: /tree freezes the UI otherwise (D441/D442).
 func TestTreeSelectorOpenBuildsOffTheOwnerLoop(t *testing.T) {
 	InitTheme("dark", false)
 	wiring, _, _, _ := newSelectorTestWiring(t)
