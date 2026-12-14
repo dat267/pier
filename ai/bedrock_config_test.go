@@ -272,8 +272,13 @@ func TestIsAnthropicClaudeModelLowersLikeJavaScript(t *testing.T) {
 	if !IsAnthropicClaudeModel(model) {
 		t.Fatal("the name's anthropic.claude must still match")
 	}
-	// U+0130 in the id must not become a bare "i" that hides the dotless form.
-	if IsAnthropicClaudeModel(&Model{ID: "anthropic/claude", Name: ""}) != true {
+	// U+0130 in the id must not become a bare "i": toLowerCase spells it "i" +
+	// U+0307, so this id is not an anthropic.claude id, while strings.ToLower
+	// would fold it to one.
+	if IsAnthropicClaudeModel(&Model{ID: "anthrop\u0130c.claude"}) {
+		t.Fatal("U+0130 folded to a bare i")
+	}
+	if !IsAnthropicClaudeModel(&Model{ID: "anthropic/claude"}) {
 		t.Fatal("anthropic/claude must match")
 	}
 }
