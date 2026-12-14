@@ -300,7 +300,7 @@ func TestQueueToggles(t *testing.T) {
 // editor text becomes a queued follow-up (streamingBehavior followUp), the
 // editor is cleared, and the pending display is refreshed.
 func TestHandleFollowUpQueuesWhileStreaming(t *testing.T) {
-	controller, session, pending := newQueueTestController(t)
+	controller, session, _ := newQueueTestController(t)
 	session.streaming = true
 	controller.Editor.SetText("  a queued follow-up  ")
 
@@ -319,7 +319,6 @@ func TestHandleFollowUpQueuesWhileStreaming(t *testing.T) {
 	if session.cleared != 0 {
 		t.Fatal("queueing a follow-up must not clear the session queues")
 	}
-	_ = pending
 }
 
 // TestHandleFollowUpSubmitsWhenIdle: with nothing running, alt+enter acts like
