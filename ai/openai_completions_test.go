@@ -177,9 +177,14 @@ func TestBuildOpenAICompletionsParamsSamplingExtrasOverride(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enc, _ := MarshalJSON(params)
+	enc, err := MarshalJSON(params)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var probe map[string]json.RawMessage
-	json.Unmarshal(enc, &probe)
+	if err := json.Unmarshal(enc, &probe); err != nil {
+		t.Fatal(err)
+	}
 	if string(probe["temperature"]) != "0.1" {
 		t.Fatalf("sampling override = %s", probe["temperature"])
 	}
