@@ -144,9 +144,8 @@ func TestModelConfigLoad(t *testing.T) {
 	}
 	// GetProviderIDs returns a copy.
 	ids[0] = "mutated"
-	if config.GetProviderIDs()[0] != "custom" {
-		t.Fatal("GetProviderIDs order changed")
-		t.Fatal("ids were mutated")
+	if got := config.GetProviderIDs(); got[0] != "custom" {
+		t.Fatalf("GetProviderIDs returned the caller's slice: %q", got)
 	}
 }
 
