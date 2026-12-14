@@ -112,7 +112,7 @@ func TestGoalToolRenderers(t *testing.T) {
 // the built-in tool cards.
 func TestGoalCreateCardRendersMultipleLines(t *testing.T) {
 	if testing.Short() {
-		t.Skip("renders a full tool card")
+		t.Skip("short mode: renders a full tool card")
 	}
 	_ = newRendererTestTheme(t)
 	objective := "Ship the widget renderer with multiline goal boxes"
