@@ -281,6 +281,4 @@ func TestCompactCommandDuringTurnDoesNotQueueBehindIt(t *testing.T) {
 	}
 
 	close(releaseTurn)
-} // TestLoopModeTakesNoRenderLock encodes the loop invariant: the renderer has
-// no timer-mode render lock at all — input dispatch and painting share the
-// owner goroutine.
+}
