@@ -84,31 +84,14 @@ func messageJSONListAi(t *testing.T, messages []Message) []json.RawMessage {
 	return encoded
 }
 
-// canonicalCollapseJSON decodes and sorts object keys so the comparison covers
-// structure and values rather than the harness's own key order.
+// canonicalCollapseJSON decodes the messages so re-marshaling sorts object keys,
+// and the comparison covers structure and values rather than the harness's own
+// key order.
 func canonicalCollapseJSON(t *testing.T, raw []byte) any {
 	t.Helper()
 	var value any
 	if err := json.Unmarshal(raw, &value); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	var sortKeys func(any) any
-	sortKeys = func(input any) any {
-		switch typed := input.(type) {
-		case map[string]any:
-			out := make(map[string]any, len(typed))
-			for key, item := range typed {
-				out[key] = sortKeys(item)
-			}
-			return out
-		case []any:
-			for index := range typed {
-				typed[index] = sortKeys(typed[index])
-			}
-			return typed
-		default:
-			return input
-		}
-	}
-	return sortKeys(value)
+	return value
 }
