@@ -324,7 +324,7 @@ func TestFoldIgnoresLegacyBannerSettingsEntries(t *testing.T) {
 	g := createTestGoal("obj", t0, nil)
 	folded, err := FoldGoal([]CustomEntry{
 		changeEntry(OpCreate, &g, t0, nil),
-		{CustomType: "pi-goal-settings", Data: json.RawMessage(`{"bannerEnabled":true,"timestamp":` + itoa(t0+1) + `}`)},
+		{CustomType: "pi-goal-settings", Data: json.RawMessage(`{"bannerEnabled":true,"timestamp":` + strconv.FormatInt(t0+1, 10) + `}`)},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -386,8 +386,6 @@ func TestChangeEntryJSONByteParity(t *testing.T) {
 		t.Fatalf("got %s\nwant %s", data, expected)
 	}
 }
-
-func itoa(v int64) string { return strconv.FormatInt(v, 10) }
 
 // The wrappers exist to tell the model that the objective and blocker text is
 // data. Text that closes the wrapper itself would land outside it, ahead of the
