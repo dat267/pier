@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -13,7 +14,7 @@ func render(t *testing.T, src string, width int) []string {
 func TestLayoutParagraphWraps(t *testing.T) {
 	got := render(t, "one two three four\n", 8)
 	want := []string{"one two", "three", "four"}
-	if strings.Join(got, "|") != strings.Join(want, "|") {
+	if !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
@@ -35,7 +36,7 @@ func TestLayoutHeading(t *testing.T) {
 func TestLayoutCodeBlock(t *testing.T) {
 	got := render(t, "```go\nfmt.Println(\"hi\")\n```\n", 40)
 	want := []string{"```go", "  fmt.Println(\"hi\")", "```"}
-	if strings.Join(got, "|") != strings.Join(want, "|") {
+	if !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
@@ -50,7 +51,7 @@ func TestLayoutThematicBreak(t *testing.T) {
 func TestLayoutList(t *testing.T) {
 	got := render(t, "- one\n- two\n", 20)
 	want := []string{"- one", "- two"}
-	if strings.Join(got, "|") != strings.Join(want, "|") {
+	if !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
@@ -58,7 +59,7 @@ func TestLayoutList(t *testing.T) {
 func TestLayoutOrderedListNumbers(t *testing.T) {
 	got := render(t, "3. three\n4. four\n", 20)
 	want := []string{"3. three", "4. four"}
-	if strings.Join(got, "|") != strings.Join(want, "|") {
+	if !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
@@ -66,7 +67,7 @@ func TestLayoutOrderedListNumbers(t *testing.T) {
 func TestLayoutTaskList(t *testing.T) {
 	got := render(t, "- [ ] todo\n- [x] done\n", 20)
 	want := []string{"- [ ] todo", "- [x] done"}
-	if strings.Join(got, "|") != strings.Join(want, "|") {
+	if !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
@@ -74,7 +75,7 @@ func TestLayoutTaskList(t *testing.T) {
 func TestLayoutNestedListIndents(t *testing.T) {
 	got := render(t, "- a\n  - b\n", 20)
 	want := []string{"- a", "    - b"}
-	if strings.Join(got, "|") != strings.Join(want, "|") {
+	if !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
@@ -82,7 +83,7 @@ func TestLayoutNestedListIndents(t *testing.T) {
 func TestLayoutBlockquotePrefixes(t *testing.T) {
 	got := render(t, "> quoted\n> more\n", 20)
 	want := []string{"│ quoted", "│ more"}
-	if strings.Join(got, "|") != strings.Join(want, "|") {
+	if !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
@@ -96,7 +97,7 @@ func TestLayoutTableColumns(t *testing.T) {
 		"│ 1 │ 22 │",
 		"└───┴────┘",
 	}
-	if strings.Join(got, "|") != strings.Join(want, "|") {
+	if !slices.Equal(got, want) {
 		t.Fatalf("got %q\nwant %q", got, want)
 	}
 }
@@ -104,7 +105,7 @@ func TestLayoutTableColumns(t *testing.T) {
 func TestLayoutHardBreak(t *testing.T) {
 	got := render(t, "a  \nb\n", 40)
 	want := []string{"a", "b"}
-	if strings.Join(got, "|") != strings.Join(want, "|") {
+	if !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
@@ -112,7 +113,7 @@ func TestLayoutHardBreak(t *testing.T) {
 func TestLayoutBlankLineBecomesSpace(t *testing.T) {
 	got := render(t, "one\n\ntwo\n", 40)
 	want := []string{"one", "", "two"}
-	if strings.Join(got, "|") != strings.Join(want, "|") {
+	if !slices.Equal(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
