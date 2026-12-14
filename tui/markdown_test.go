@@ -314,8 +314,6 @@ func TestMarkdownNormalizesCarriageReturns(t *testing.T) {
 	}
 	for _, src := range cases {
 		want := NewMarkdown(strings.ReplaceAll(src, "\r\n", "\n"), 0, 0, theme, nil, MarkdownOptions{}).Render(24)
-		lfOnly := NewMarkdown(strings.ReplaceAll(src, "\r", "\n"), 0, 0, theme, nil, MarkdownOptions{}).Render(24)
-		_ = lfOnly
 		got := NewMarkdown(src, 0, 0, theme, nil, MarkdownOptions{}).Render(24)
 		if len(got) != len(want) {
 			t.Errorf("%q: got %d lines %q, want %d lines %q", src, len(got), got, len(want), want)
