@@ -191,7 +191,8 @@ func (s *staticRendererComponent) Invalidate()               {}
 // copy finishes after the renderer was replaced, and the failure must flash on
 // the current screen rather than a stale one or none. clipboardScreen is written
 // by every CreateInteractiveTui and read from the copier's goroutine, so this
-// also runs the unsynchronised access under -race.
+// also exercises a concurrent read under -race: it fails if the pointer stops
+// being atomic.
 func TestClipboardFailureCallbackSurvivesRendererSwap(t *testing.T) {
 	SetCustomThemesDir(t.TempDir())
 	SetRegisteredThemes(nil)
