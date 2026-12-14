@@ -49,12 +49,20 @@ func TestRPCSwitchSessionDrainsTheOutgoingWriteQueue(t *testing.T) {
 
 	client := startRPCTestWith(t, session, RPCModeOptions{ReplaceSession: rpcReplaceFactory()})
 	client.send(t, `{"id":"s","type":"switch_session","sessionPath":`+strconv.Quote(targetPath)+`}`)
-	select {
-	case record := <-client.output:
-		if record["type"] == "response" && record["id"] == "s" {
-			t.Fatalf("switch_session answered with the outgoing write still queued: %+v", record)
+	// Watch the whole window: the answer must not appear among the records the
+	// switch produces while its outgoing write is queued. One record would only
+	// cover a switch that answers first and emits nothing else.
+	deadline := time.After(200 * time.Millisecond)
+	waiting := true
+	for waiting {
+		select {
+		case record := <-client.output:
+			if record["type"] == "response" && record["id"] == "s" {
+				t.Fatalf("switch_session answered with the outgoing write still queued: %+v", record)
+			}
+		case <-deadline:
+			waiting = false
 		}
-	case <-time.After(200 * time.Millisecond):
 	}
 	unblock()
 	response := client.until(t, byResponseID("s"))
