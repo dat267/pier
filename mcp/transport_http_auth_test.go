@@ -15,9 +15,12 @@ import (
 )
 
 func TestStreamableHTTPClassifiesAuthenticationFailures(t *testing.T) {
+	const challenge = `Bearer resource_metadata="https://example.com/meta"`
 	fixture := newHTTPFixture(func(w http.ResponseWriter, r *http.Request) {
+		// Before WriteHeader, or the header never reaches the response and the
+		// challenge below is unasserted.
+		w.Header().Set("www-authenticate", challenge)
 		w.WriteHeader(http.StatusUnauthorized)
-		w.Header().Set("www-authenticate", `Bearer resource_metadata="https://example.com/meta"`)
 		_, _ = w.Write([]byte("login required"))
 	})
 	defer fixture.close(t)
@@ -32,6 +35,10 @@ func TestStreamableHTTPClassifiesAuthenticationFailures(t *testing.T) {
 	}
 	if authErr.Status != 401 || authErr.Body != "login required" {
 		t.Fatalf("authErr = %+v", authErr)
+	}
+	// pi v1.10.0 transport_http.go keeps the challenge for the auth provider.
+	if authErr.WWWAuthenticate != challenge {
+		t.Fatalf("wwwAuthenticate = %q, want %q", authErr.WWWAuthenticate, challenge)
 	}
 }
 
