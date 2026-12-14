@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -175,12 +176,19 @@ func TestAgentDeclaresToolLoadoutChanges(t *testing.T) {
 	if len(requests) != 3 {
 		t.Fatalf("requests = %v", requests)
 	}
-	// Upstream expectation: the first request carries the transcript's
-	// initial declaration; the second announces the swap; the third no change.
-	wantFirst := []string{"+first,", "-"}
-	for i, v := range wantFirst {
-		if requests[0][i] != v {
-			t.Fatalf("requests[0] = %v; want %v", requests[0], wantFirst)
+	// Upstream expectation: the first request carries the transcript's initial
+	// declaration, the second announces the swap, and the third re-sends that
+	// declaration unchanged. declareToolChanges only rewrites the system message
+	// when the executable set differs from the declaration, so a later request
+	// carries the recorded delta instead of a new one.
+	want := [][]string{
+		{"+first,", "-"},
+		{"+first,", "-", "+second,", "-first,"},
+		{"+first,", "-", "+second,", "-first,"},
+	}
+	for index := range want {
+		if !slices.Equal(requests[index], want[index]) {
+			t.Fatalf("requests[%d] = %v; want %v", index, requests[index], want[index])
 		}
 	}
 	var updates []*ai.SystemMessage
