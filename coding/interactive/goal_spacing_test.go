@@ -9,29 +9,6 @@ import (
 	"github.com/dat267/pier/internal/goal"
 )
 
-// D223: user-requested goal-card layout. The call and result share the
-// tool-execution box (pi 4a080252, components/tool-execution.ts), so verify
-// section spacing on the assembled card rather than the individual renderers.
-func TestGoalCreateCardSeparatesSections(t *testing.T) {
-	_ = newRendererTestTheme(t)
-	card := NewToolExecutionComponent("set_goal", "spacing",
-		json.RawMessage(`{"objective":"Ship the widget"}`),
-		ToolExecutionOptions{}, WithBuiltInRenderers("set_goal", nil), nil, t.TempDir())
-	card.UpdateResult(&SortToolResultContent{
-		Details: json.RawMessage(`{"goal":{"id":"g1","revision":1,"phase":"active"}}`),
-		Content: []ToolResultContent{{Type: "text", Text: "Goal created (id g1, revision 1)."}},
-	}, false)
-	lines := card.Render(80)
-	for i, line := range lines {
-		lines[i] = strings.TrimSpace(coding.StripAnsi(line))
-	}
-	got := strings.Join(lines, "\n")
-	want := "Set goal\n\nShip the widget\n\nGoal created ✓ · rev 1"
-	if !strings.Contains(got, want) {
-		t.Fatalf("goal sections need a blank line between them:\n%s", got)
-	}
-}
-
 // D223: all goal tool sections use the same spacing. Upstream pi 4a080252
 // components/tool-execution.ts mounts call and result components consecutively,
 // so the native goal renderers own the blank line at their shared boundary.
