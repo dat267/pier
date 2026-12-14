@@ -348,11 +348,17 @@ func TestSpacer(t *testing.T) {
 // entry was not measured yet); the missing ones default to zero instead of
 // indexing past the slice.
 func TestAllocateStackSizesToleratesMissingIntrinsicSizes(t *testing.T) {
-	entries := []StackLayoutEntry{{}, {}}
+	// The entries come from NewStackEntry, as production builds them: a bare
+	// StackLayoutEntry leaves MaxSize at 0, which clamps every size away and hides
+	// what the missing intrinsic became.
+	entries := []StackLayoutEntry{
+		NewStackEntry(&staticComponent{}, StackEntryOptions{}),
+		NewStackEntry(&staticComponent{}, StackEntryOptions{}),
+	}
 	available := 10
 	got := AllocateStackSizes(entries, []int{5}, &available, 0)
-	if len(got) != 2 {
-		t.Fatalf("sizes = %v, want one per entry", got)
+	if !slices.Equal(got, []int{5, 0}) {
+		t.Fatalf("sizes = %v, want {5, 0}: the measured entry keeps its size and the unmeasured one defaults to zero", got)
 	}
 }
 
