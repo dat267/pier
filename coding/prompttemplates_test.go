@@ -527,12 +527,6 @@ func TestPromptTemplateArgsMatchTheReference(t *testing.T) {
 	}
 }
 
-// Reference: pi v1.5.0 (f9a26365) core/package-manager.ts resolves project
-// resources inside `if (projectTrusted)`, and prompts are one of them
-// (`addResources("prompts", collectAutoPromptEntries(projectDirs.prompts), ...)`).
-// `prompts` is also in TRUST_REQUIRING_PROJECT_CONFIG_RESOURCES, which is what
-// raises the question.: the port gated skills, themes, MCP config and the
-// system/append prompt files but loaded the project's prompts in both states.
 func promptTemplateNames(templates []PromptTemplate) []string {
 	names := make([]string, 0, len(templates))
 	for _, template := range templates {
@@ -552,6 +546,11 @@ func writePromptTemplate(t *testing.T, dir, name string) {
 	}
 }
 
+// pi v1.5.0 (f9a26365) core/package-manager.ts resolves project resources
+// inside `if (projectTrusted)`, and prompts are one of them:
+// `addResources("prompts", collectAutoPromptEntries(projectDirs.prompts), ...)`.
+// `prompts` is also in TRUST_REQUIRING_PROJECT_CONFIG_RESOURCES, so an untrusted
+// project's commands stay unloaded while the user's own still load.
 func TestProjectPromptsRequireTrust(t *testing.T) {
 	cwd := t.TempDir()
 	agentDir := t.TempDir()
