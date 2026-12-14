@@ -128,7 +128,8 @@ func TestCacheSeedReturnsItsPagesAfterALargeSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	<-manager.cacheSeedDone
+	t.Cleanup(manager.Close)
+	waitForSeed(t, manager)
 	if got := len(manager.cacheScan.candidates); got != messages {
 		t.Fatalf("candidates = %d, want %d", got, messages)
 	}
