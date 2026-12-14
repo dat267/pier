@@ -56,8 +56,8 @@ func TestCronToolsCreateAndDelete(t *testing.T) {
 		t.Fatalf("loop = %+v (%v), want the one the tool started", job, armed)
 	}
 
-	// The tool cannot end it: only a session switch or the feature toggle can, and
-	// is in flight.
+	// The tool cannot end it: only a session switch or the feature toggle can, so
+	// the test ends it the way those paths do.
 	scheduler.Clear()
 	if _, armed := scheduler.Job(); armed {
 		t.Fatal("the loop survived Clear")
@@ -204,8 +204,9 @@ func TestGetLoopReportsTheArmedLoop(t *testing.T) {
 	}
 }
 
-// The self-paced loop re-arms itself, so a run needs no tool call; the tool's
-// only job is to make the next repetition, and it refuses a missing prompt.
+// The interval has a whole-minute floor: a sub-minute value is refused rather
+// than promoted, a schedule without a prompt is refused, and one minute fires
+// exactly one minute from the call.
 func TestScheduleWakeupClampsDelay(t *testing.T) {
 	clock := time.Date(2026, time.November, 25, 10, 0, 0, 0, time.UTC)
 	scheduler := NewLoopScheduler(func() time.Time { return clock }, nil)
