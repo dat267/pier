@@ -12,12 +12,14 @@ import (
 func BenchmarkBedrockTextStream(b *testing.B) {
 	const total = 100 << 10
 	chunk := strings.Repeat("x", 16)
-	block := &bedrockBlock{kind: "text"}
-	blocks := []*bedrockBlock{block}
-	output := &AssistantMessage{}
 	b.ReportAllocs()
 	b.SetBytes(total)
 	for b.Loop() {
+		// A fresh block per iteration: a builder kept across iterations would
+		// grow with b.N and report the average of a growing buffer.
+		block := &bedrockBlock{kind: "text"}
+		blocks := []*bedrockBlock{block}
+		output := &AssistantMessage{}
 		for written := 0; written < total; written += len(chunk) {
 			block.text.WriteString(chunk)
 			syncBedrockContent(output, blocks)
