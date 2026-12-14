@@ -233,7 +233,6 @@ func TestToolRendererShellComponent(t *testing.T) {
 	if !strings.Contains(rendered, "line") {
 		t.Fatalf("bash preview missing output: %q", rendered)
 	}
-	_ = tui.NewSpacer(1)
 }
 
 // TestShellElapsedDuration covers the running-time display for shell tools: a
