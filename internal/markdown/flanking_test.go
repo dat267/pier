@@ -1,6 +1,9 @@
 package markdown
 
-import "testing"
+import (
+	"strconv"
+	"testing"
+)
 
 // Upstream v1.4.0 b2d0da6fe (#10154): emphasis delimiters follow CommonMark's
 // flanking rules, with CJK characters counting as punctuation so markers next to
@@ -29,38 +32,41 @@ func TestEmphasisFlanking(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			blocks := Lex(tc.src)
-			var got string
-			var flat func(Inline) string
-			flat = func(in Inline) string {
-				switch in.Kind {
-				case InlineText:
-					return in.Text
-				case InlineStrong:
-					out := "S("
-					for _, child := range in.Children {
-						out += flat(child)
-					}
-					return out + ")"
-				case InlineEmphasis:
-					out := "E("
-					for _, child := range in.Children {
-						out += flat(child)
-					}
-					return out + ")"
-				}
-				return "?" + string(rune('0'+in.Kind)) + "?"
-			}
-			for _, block := range blocks {
-				for _, in := range block.Inlines {
-					got += flat(in)
-				}
-			}
-			if got != tc.want {
+			if got := flattenInlines(tc.src); got != tc.want {
 				t.Fatalf("%q = %q, want %q", tc.src, got, tc.want)
 			}
 		})
 	}
+}
+
+// flattenInlines reduces a source's inline tree to S/E/D markers around their
+// content, so a case names the shape it expects in one line. Any other kind is
+// reported by its number instead of a guessed marker.
+func flattenInlines(src string) string {
+	var flat func(Inline) string
+	flat = func(in Inline) string {
+		switch in.Kind {
+		case InlineText:
+			return in.Text
+		case InlineStrong, InlineEmphasis, InlineStrikethrough:
+			marker := map[InlineKind]string{
+				InlineStrong: "S", InlineEmphasis: "E", InlineStrikethrough: "D",
+			}[in.Kind]
+			out := marker + "("
+			for _, child := range in.Children {
+				out += flat(child)
+			}
+			return out + ")"
+		}
+		return "?" + strconv.Itoa(int(in.Kind)) + "?"
+	}
+	var got string
+	for _, block := range Lex(src) {
+		for _, in := range block.Inlines {
+			got += flat(in)
+		}
+	}
+	return got
 }
 
 // Upstream's StrictStrikethroughTokenizer (marked.ts):
@@ -80,40 +86,7 @@ func TestStrictStrikethrough(t *testing.T) {
 		{"~~a~~~~b", "~~a~~~~b"},
 	}
 	for _, tc := range cases {
-		blocks := Lex(tc.src)
-		var got string
-		var flat func(Inline) string
-		flat = func(in Inline) string {
-			switch in.Kind {
-			case InlineText:
-				return in.Text
-			case InlineStrong:
-				out := "S("
-				for _, child := range in.Children {
-					out += flat(child)
-				}
-				return out + ")"
-			case InlineEmphasis:
-				out := "E("
-				for _, child := range in.Children {
-					out += flat(child)
-				}
-				return out + ")"
-			case InlineStrikethrough:
-				out := "D("
-				for _, child := range in.Children {
-					out += flat(child)
-				}
-				return out + ")"
-			}
-			return "?"
-		}
-		for _, block := range blocks {
-			for _, in := range block.Inlines {
-				got += flat(in)
-			}
-		}
-		if got != tc.want {
+		if got := flattenInlines(tc.src); got != tc.want {
 			t.Fatalf("%q = %q, want %q", tc.src, got, tc.want)
 		}
 	}
