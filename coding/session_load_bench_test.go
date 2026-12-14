@@ -74,12 +74,10 @@ func BenchmarkLoadEntriesBuffered(b *testing.B) {
 			b.ReportAllocs()
 			b.SetBytes(int64(size))
 			for b.Loop() {
-				entries, data, fast, err := LoadEntriesFromFileBuffered(path)
+				_, _, fast, err := LoadEntriesFromFileBuffered(path)
 				if err != nil || !fast {
 					b.Fatalf("err=%v fast=%v", err, fast)
 				}
-				_ = entries
-				_ = data
 			}
 		})
 	}
