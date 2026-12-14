@@ -15,6 +15,7 @@ import (
 func TestRPCRejectsModesAndThinkingLevelsItCannotHonor(t *testing.T) {
 	session := rpcTestSession(t)
 	session.Agent.SetModel(&ai.Model{ID: "m", Provider: "test", Reasoning: true})
+	before := rpcResponseData(t, runRPCScript(t, session, `{"id":"before","type":"get_state"}`+"\n"))
 	records := rpcResponses(runRPCScript(t, session, `{"id":"steer","type":"set_steering_mode","mode":"bogus"}
 {"id":"follow","type":"set_follow_up_mode","mode":"bogus"}
 {"id":"level","type":"set_thinking_level","level":"bogus"}
@@ -39,8 +40,9 @@ func TestRPCRejectsModesAndThinkingLevelsItCannotHonor(t *testing.T) {
 			t.Fatalf("%s = %v; want the unchanged default", key, state[key])
 		}
 	}
-	if level, _ := state["thinkingLevel"].(string); level == "bogus" {
-		t.Fatal("the session adopted an invalid thinking level")
+	// The level is what it was, not merely different from the rejected value.
+	if state["thinkingLevel"] != before["thinkingLevel"] {
+		t.Fatalf("thinkingLevel = %v, want the unchanged %v", state["thinkingLevel"], before["thinkingLevel"])
 	}
 }
 
@@ -51,6 +53,7 @@ func TestRPCRejectsModesAndThinkingLevelsItCannotHonor(t *testing.T) {
 func TestRPCRejectsAnOmittedThinkingLevel(t *testing.T) {
 	session := rpcTestSession(t)
 	session.Agent.SetModel(&ai.Model{ID: "m", Provider: "test", Reasoning: true})
+	before := rpcResponseData(t, runRPCScript(t, session, `{"id":"before","type":"get_state"}`+"\n"))
 	records := rpcResponses(runRPCScript(t, session, `{"id":"none","type":"set_thinking_level"}
 {"id":"state","type":"get_state"}
 `))
@@ -61,8 +64,8 @@ func TestRPCRejectsAnOmittedThinkingLevel(t *testing.T) {
 		t.Fatalf("response 0 = %+v; want the invalid-level error", records[0])
 	}
 	state := records[1]["data"].(map[string]any)
-	if level, _ := state["thinkingLevel"].(string); level == "" {
-		t.Fatalf("thinkingLevel = %v; want the unchanged level", state["thinkingLevel"])
+	if state["thinkingLevel"] != before["thinkingLevel"] {
+		t.Fatalf("thinkingLevel = %v, want the unchanged %v", state["thinkingLevel"], before["thinkingLevel"])
 	}
 }
 
