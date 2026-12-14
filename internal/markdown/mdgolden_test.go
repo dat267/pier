@@ -138,9 +138,6 @@ func projectBlock(b *Block) any {
 		if b.Pending {
 			m["pending"] = true
 		}
-	case BlockSpace:
-		delete(m, "type")
-		m["type"] = "space"
 	}
 	return m
 }
