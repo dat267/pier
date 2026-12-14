@@ -134,13 +134,12 @@ func TestBackgroundHandleRendersInEveryFrame(t *testing.T) {
 		Details: json.RawMessage(`{"backgroundHandle":"bg-9","toolCallId":"c9","toolName":"slow_search","outputPath":"/tmp/pi-background-m.log"}`),
 	}
 	component := safeRenderResult(mcpRenderers("slow_search").RenderResult, result, ToolRenderResultOptions{}, theme, &ToolRenderContext{})
+	// The handle is a status for the model, not output, so the frame renders
+	// nothing at all rather than printing the model's instructions or a note the
+	// start notice already carries. The assertion is positive: a renderer that
+	// produced a frame here is the D538 regression.
 	if component != nil {
-		text := stripAnsiEscapes(strings.Join(component.Render(120), "\n"))
-		for _, unwanted := range []string{"bg-9", "/tmp/pi-background-m.log", "do not wait", "Moved to the background"} {
-			if strings.Contains(text, unwanted) {
-				t.Fatalf("the MCP frame shows %q:\n%s", unwanted, text)
-			}
-		}
+		t.Fatalf("the MCP frame rendered the handle:\n%s", stripAnsiEscapes(strings.Join(component.Render(120), "\n")))
 	}
 	// A tool with no result renderer takes the fallback frame, which shows the
 	// model's text only because the handle is all the result holds: the live
