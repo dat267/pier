@@ -221,43 +221,6 @@ func TestVisibleWidthStyledTextMatchesPlainText(t *testing.T) {
 	}
 }
 
-// styledWidthProbeLine builds the kind of line the render pipeline measures by
-// the thousand (a styled tool-output row) with a distinct key per iteration,
-// so the width memo — 512 entries, far fewer than a real frame touches —
-// cannot answer and the measured path is the one a large transcript keeps the
-// cache in.
-func styledWidthProbeLine(index int) string {
-	return fmt.Sprintf("\x1b[38;2;138;190;183mok  github.com/dat267/pier/coding  0.12s (line %d)\x1b[39m", index)
-}
-
-// BenchmarkVisibleWidthStyledLineMiss measures the D164 short-circuit: a styled
-// line is stripped, and printable-ASCII content answers with its byte count
-// instead of a grapheme walk.
-func BenchmarkVisibleWidthStyledLineMiss(b *testing.B) {
-	b.ReportAllocs()
-	for i := 0; b.Loop(); i++ {
-		VisibleWidth(styledWidthProbeLine(i))
-	}
-}
-
-// BenchmarkVisibleWidthStyledLineGraphemeWalk is the same line measured through
-// the walk the short-circuit replaces (segmentGraphemes allocates one string
-// header per byte, graphemeWidth decodes and range-searches per character). It
-// skips the memo, so it understates the old cost rather than overstating it.
-func BenchmarkVisibleWidthStyledLineGraphemeWalk(b *testing.B) {
-	b.ReportAllocs()
-	for i := 0; b.Loop(); i++ {
-		clean := StripTerminalSequences(styledWidthProbeLine(i))
-		total := 0
-		for _, segment := range segmentGraphemes(clean) {
-			total += graphemeWidth(segment)
-		}
-		if total == 0 {
-			b.Fatal("probe line measured zero wide")
-		}
-	}
-}
-
 // Hangul cluster rules GB7/GB8: LV joins a following V or T, while LVT joins
 // only T. hangulTypeOf tells LV from LVT by the LVT syllable's (r-0xAC00)%28.
 func TestGraphemeGroupsFollowTheHangulRules(t *testing.T) {

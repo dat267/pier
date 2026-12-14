@@ -78,15 +78,6 @@ func TestContainerRenderRebuildsOnChanges(t *testing.T) {
 	}
 }
 
-func BenchmarkContainerWarmRender(b *testing.B) {
-	container := makeWarmContainer(200)
-	container.Render(40)
-
-	for b.Loop() {
-		_ = container.Render(40)
-	}
-}
-
 // TestContainerRenderReusesPrefixOnTailChange pins the streaming fix: a change
 // to the last child must rewrite only the suffix in place, not re-flatten (and
 // re-allocate) the whole transcript. A streaming message changes only the last

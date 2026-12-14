@@ -106,19 +106,3 @@ func TestContainerRenderShrinkReleasesRemovedReferences(t *testing.T) {
 		t.Fatal("render scratch retains removed child lines")
 	}
 }
-
-func BenchmarkContainerFirstChildChange(b *testing.B) {
-	child := &changingFlatLines{lines: make([]string, 30000)}
-	for i := range child.lines {
-		child.lines[i] = "plain output with words and spaces"
-	}
-	container := &Container{}
-	container.AddChild(child)
-	container.Render(80)
-	b.ReportAllocs()
-
-	for b.Loop() {
-		child.change()
-		container.Render(80)
-	}
-}

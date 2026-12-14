@@ -971,6 +971,7 @@ tui/animatorwiring_test.go
 tui/ansi_tracker_golden_test.go
 tui/autocomplete_separator_test.go
 tui/autocompleteprovider_test.go
+tui/box_bench_test.go
 tui/box_cache_test.go
 tui/box_prepared_test.go
 tui/box_test.go
@@ -1060,6 +1061,7 @@ tui/slice_golden_test.go
 tui/slice_invariants_test.go
 tui/sliceansiorder_test.go
 tui/stack_test.go
+tui/stdinbuffer_bench_test.go
 tui/stdinbuffer_fuzz_test.go
 tui/stdinbuffer_test.go
 tui/tab_width_test.go

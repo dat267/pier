@@ -39,3 +39,28 @@ func BenchmarkChatWarmRender(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkContainerWarmRender(b *testing.B) {
+	container := makeWarmContainer(200)
+	container.Render(40)
+
+	for b.Loop() {
+		_ = container.Render(40)
+	}
+}
+
+func BenchmarkContainerFirstChildChange(b *testing.B) {
+	child := &changingFlatLines{lines: make([]string, 30000)}
+	for i := range child.lines {
+		child.lines[i] = "plain output with words and spaces"
+	}
+	container := &Container{}
+	container.AddChild(child)
+	container.Render(80)
+	b.ReportAllocs()
+
+	for b.Loop() {
+		child.change()
+		container.Render(80)
+	}
+}
