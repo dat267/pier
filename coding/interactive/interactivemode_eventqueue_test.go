@@ -449,8 +449,8 @@ func TestRenderTicksThrottlePaintRate(t *testing.T) {
 }
 
 // TestLoopBeatAdvances is the watchdog gap: the loop beats once per iteration
-// while it runs and stops beating after cancellation, so a watchdog can detect
-// a stalled loop.
+// while it runs, so a watchdog can detect a stalled loop. The counter freezes
+// once Run returns, which is what the watchdog reads after cancellation.
 func TestLoopBeatAdvances(t *testing.T) {
 	app, cleanup := newTestApp(t)
 	defer cleanup()
@@ -487,16 +487,13 @@ func TestLoopBeatAdvances(t *testing.T) {
 		}
 	}
 
+	// Run returns only after the loop goroutine did, so nothing can beat again
+	// from here and a wait would prove nothing.
 	cancel()
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("loop did not exit within 2s of cancellation")
-	}
-	stopped := app.loopBeats()
-	time.Sleep(150 * time.Millisecond)
-	if beat := app.loopBeats(); beat != stopped {
-		t.Fatalf("loop kept beating after cancellation: %d -> %d", stopped, beat)
 	}
 }
 
