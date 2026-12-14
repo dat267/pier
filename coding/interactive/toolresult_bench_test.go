@@ -1,6 +1,7 @@
 package interactive
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -26,6 +27,20 @@ func BenchmarkToolResult(b *testing.B) {
 					c.Render(80)
 				}
 			})
+		}
+	}
+}
+
+func BenchmarkToolArgsRepeat(b *testing.B) {
+	_, cleanup := newTestAppB(b)
+	defer cleanup()
+	raw := json.RawMessage(`{"path":"a.txt","content":"` + strings.Repeat("x", 1<<20) + `"}`)
+	component := NewToolExecutionComponent("write", "id", raw, ToolExecutionOptions{}, nil, nil, "")
+	b.ReportAllocs()
+	for b.Loop() {
+		for range 100 {
+			component.UpdateArgs(raw)
+			_ = component.Render(80)
 		}
 	}
 }
