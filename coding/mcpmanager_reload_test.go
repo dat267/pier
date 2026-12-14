@@ -3,6 +3,7 @@ package coding
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/mcp"
@@ -62,7 +63,7 @@ func TestReloadMCPRefreshesSameNamedTool(t *testing.T) {
 		Config: config, CreateTransport: transport,
 	})
 	defer func() { _ = manager.Close(context.Background()) }()
-	if !manager.WaitForDirectTools(context.Background(), 5e9) {
+	if !manager.WaitForDirectTools(context.Background(), 5*time.Second) {
 		t.Fatal("initial connect timed out")
 	}
 	manager.AttachSession(session)
@@ -74,7 +75,7 @@ func TestReloadMCPRefreshesSameNamedTool(t *testing.T) {
 	}
 	defer func() { _ = reloaded.Close(context.Background()) }()
 	reloaded.AttachSession(session)
-	if !reloaded.WaitForDirectTools(context.Background(), 5e9) {
+	if !reloaded.WaitForDirectTools(context.Background(), 5*time.Second) {
 		t.Fatal("reload connect timed out")
 	}
 
@@ -100,7 +101,7 @@ func TestReloadMCPRefreshesSameNamedTool(t *testing.T) {
 	}
 	defer func() { _ = withoutTool.Close(context.Background()) }()
 	withoutTool.AttachSession(session)
-	if !withoutTool.WaitForDirectTools(context.Background(), 5e9) {
+	if !withoutTool.WaitForDirectTools(context.Background(), 5*time.Second) {
 		t.Fatal("tool-removal connect timed out")
 	}
 	for _, tool := range session.State().Tools {
@@ -144,7 +145,7 @@ func TestReloadMCPCloseAndRebuild(t *testing.T) {
 	}
 	defer func() { _ = reloaded.Close(context.Background()) }()
 	reloaded.AttachSession(session)
-	if !reloaded.WaitForDirectTools(context.Background(), 5e9) {
+	if !reloaded.WaitForDirectTools(context.Background(), 5*time.Second) {
 		t.Fatal("rebuild wait timed out")
 	}
 	// AttachSession's rebuild callback already activated the new tools into
