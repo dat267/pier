@@ -34,7 +34,7 @@ func newHelpersTestWiring(t *testing.T) (*TrustCrashWiring, *coding.SettingsMana
 
 // TestTrustWarning covers the project-trust warning.
 func TestTrustWarning(t *testing.T) {
-	wiring, settings, manager := newHelpersTestWiring(t)
+	wiring, _, _ := newHelpersTestWiring(t)
 	// A trusted project renders nothing.
 	wiring.RenderProjectTrustWarningIfNeeded()
 	if len(wiring.Chat.Children) != 0 {
@@ -50,8 +50,6 @@ func TestTrustWarning(t *testing.T) {
 	if len(wiring.Chat.Children) != 0 {
 		t.Fatal("warning rendered without trust-requiring resources")
 	}
-	_ = settings
-	_ = manager
 }
 
 // TestCrashHelpers covers the crash recording and instructions.
