@@ -200,8 +200,8 @@ func TestWordNavigationTreatsASegmentWithAnyWhitespaceAsWhitespace(t *testing.T)
 //     CLAMPED slice's segment lengths, so 16 and 1000 both give 11; pier returns the
 //     position one word back from the end (6).
 //
-// Every in-range cursor agrees. This pins pier's actual answers so the difference is
-// visible rather than latent.
+// Every in-range cursor agrees. D549 records both differences; this pins pier's actual
+// answers so the divergence is visible rather than latent.
 func TestFindWordBoundsBeyondTheText(t *testing.T) {
 	for _, tc := range []struct {
 		cursor   int
