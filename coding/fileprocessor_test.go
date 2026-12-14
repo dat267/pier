@@ -135,7 +135,9 @@ func TestProcessImagePassesThroughSmallImages(t *testing.T) {
 		t.Fatalf("result = %+v", result)
 	}
 
-	// Without auto-resize the original bytes are returned with a conversion hint.
+	// Without auto-resize the original bytes are returned and nothing is hinted:
+	// image/jpg is a supported alias of image/jpeg, so no conversion happened
+	// (pi v1.10.0 image-process.ts processImage, conversionHint(normalized.convertedFrom, ...)).
 	result = ProcessImage(data, "image/jpg", &ProcessImageOptions{AutoResizeImages: new(false)})
 	if !result.OK || len(result.Hints) != 0 {
 		t.Fatalf("result = %+v", result)
