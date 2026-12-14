@@ -215,7 +215,7 @@ func TestAnthropicAuthorizeURL(t *testing.T) {
 func TestExchangeAndRefreshAnthropicToken(t *testing.T) {
 	var captured map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		raw, _ := readAll(request)
+		raw, _ := io.ReadAll(request.Body)
 		_ = json.Unmarshal(raw, &captured)
 		writer.Header().Set("Content-Type", "application/json")
 		_, _ = writer.Write([]byte(`{"access_token":"access-1","refresh_token":"refresh-1","expires_in":3600}`))
@@ -332,18 +332,6 @@ func TestAnthropicOAuthDefinition(t *testing.T) {
 	}
 	if _, err := auth.Refresh(context.Background(), nil); err == nil {
 		t.Fatal("nil credentials must be rejected on refresh")
-	}
-}
-
-func readAll(request *http.Request) ([]byte, error) {
-	buffer := make([]byte, 0, 1024)
-	chunk := make([]byte, 512)
-	for {
-		read, err := request.Body.Read(chunk)
-		buffer = append(buffer, chunk[:read]...)
-		if err != nil {
-			return buffer, nil
-		}
 	}
 }
 
