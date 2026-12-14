@@ -134,24 +134,31 @@ func TestAuthLogoutProviderOptions(t *testing.T) {
 	}
 }
 
-// TestAuthLoginCommandRouting covers the command routing.
+// TestAuthLoginCommandRouting covers the command routing: a blank reference
+// opens the authentication-method selector, and a reference with no match opens
+// the provider list pre-filled with it (upstream's showLoginProviderSelector
+// passes the reference as the initial search input).
 func TestAuthLoginCommandRouting(t *testing.T) {
 	wiring, _ := newAuthTestWiring(t)
-	statuses := []string{}
-	wiring.ShowStatus = func(message string) { statuses = append(statuses, message) }
-	authSelects := 0
-	wiring.ShowAuthSelect = func(*LoginDialogComponent, ai.AuthPrompt) (string, error) {
-		authSelects++
-		return "option", nil
+
+	wiring.HandleLoginCommand(context.Background(), "")
+	if !wiring.Slot.HasActiveSelector() {
+		t.Fatal("a blank reference opened no selector")
+	}
+	active := wiring.Slot.ActiveSelectorComponent()
+	if rendered := strings.Join(active.Render(80), "\n"); !strings.Contains(rendered, "Select authentication method") {
+		t.Fatalf("a blank reference opened %T, want the authentication-method selector", active)
 	}
 
-	// An unknown provider reference opens the provider selector (no matches ->
-	// empty status is only shown when there are no providers at all, so the
-	// selector opens).
+	wiring.Slot.DisposeActiveSelector()
 	wiring.HandleLoginCommand(context.Background(), "definitely-not-a-provider")
-	// A blank reference opens the auth-type selector.
-	wiring.HandleLoginCommand(context.Background(), "")
-	_ = authSelects
+	providers, ok := wiring.Slot.ActiveSelectorComponent().(*OAuthSelectorComponent)
+	if !ok {
+		t.Fatalf("an unknown reference opened %T, want the provider list", wiring.Slot.ActiveSelectorComponent())
+	}
+	if got := providers.searchInput.Value(); got != "definitely-not-a-provider" {
+		t.Fatalf("provider search = %q, want the reference as the initial search", got)
+	}
 }
 
 // TestAuthShowAuthPrompt covers the prompt mapping.
@@ -276,10 +283,9 @@ func TestAuthCompleteAuthentication(t *testing.T) {
 	wiring, session := newAuthTestWiring(t)
 	statuses := &messageRecorder{}
 	errorsShown := &messageRecorder{}
-	warnings := &messageRecorder{}
 	wiring.ShowStatus = statuses.add
 	wiring.ShowError = errorsShown.add
-	wiring.ShowWarning = warnings.add
+	wiring.ShowWarning = func(string) {}
 	wiring.ScheduleTimer = func(ms int, fn func()) func() { return func() {} }
 	authenticated := []string{}
 	wiring.OnAuthenticated = func(model *ai.Model, hasModel bool) {
@@ -337,7 +343,6 @@ func TestAuthCompleteAuthentication(t *testing.T) {
 	if !strings.Contains(errorsShown.last(), `no default model is configured for provider "no-default-provider"`) {
 		t.Fatalf("errors = %v", errorsShown.messages)
 	}
-	_ = warnings
 }
 
 // pi v1.4.0 interactive-mode.ts showLoginProviderSelector words the empty list
