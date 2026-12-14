@@ -217,6 +217,8 @@ func TestProxyPreservesOptionalFieldAssignmentSemantics(t *testing.T) {
 			if content.ThinkingSignature != nil {
 				t.Error("absent thinking signature did not clear previous signature")
 			}
+		default:
+			t.Fatalf("content = %T, want text or thinking", content)
 		}
 	}
 	for _, eventType := range []string{"done", "error"} {
