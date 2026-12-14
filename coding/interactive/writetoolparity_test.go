@@ -61,8 +61,7 @@ func TestWriteToolRenderUpstreamParity(t *testing.T) {
 		spec := corpus.Cases[label]
 		// The session hands the renderer the call's JSON (toolCall.Arguments), so
 		// the corpus keeps that shape rather than a decoded map.
-		args := json.RawMessage(spec.Args)
-		component := NewToolExecutionComponent("write", "call-1", args,
+		component := NewToolExecutionComponent("write", "call-1", spec.Args,
 			ToolExecutionOptions{}, &writeRenderers, nil, corpus.Cwd)
 		if spec.Expanded {
 			component.SetExpanded(true)
