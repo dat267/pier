@@ -175,7 +175,8 @@ func TestOpenRouterCallbackServer(t *testing.T) {
 			t.Fatalf("callback url = %s", callback.CallbackURL)
 		}
 
-		// A wrong method or path is refused.
+		// A wrong path is refused (the method check is in
+		// TestOpenRouterCallbackServerErrors).
 		response, err := http.Get(strings.Replace(callback.CallbackURL, "/oauth/callback/test", "/other", 1))
 		if err != nil {
 			t.Fatal(err)
