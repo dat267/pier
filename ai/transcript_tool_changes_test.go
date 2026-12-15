@@ -277,7 +277,7 @@ func TestResponsesAdditionalToolsKeepThePrefixAcrossLoads(t *testing.T) {
 		t.Fatalf("additional_tools = %v; want %v", declared, want)
 	}
 	for i := range want {
-		if strings.Join(declared[i], ",") != strings.Join(want[i], ",") {
+		if !slices.Equal(declared[i], want[i]) {
 			t.Fatalf("additional_tools = %v; want %v", declared, want)
 		}
 	}
@@ -341,7 +341,7 @@ func TestResponsesToolSearchKeepsThePrefixAfterRemoval(t *testing.T) {
 		},
 		&UserMessage{Content: StringOrBlocks{Text: "first"}, Timestamp: 1},
 	}
-	if _, tools := responsesPayload(t, model, base); strings.Join(tools, ",") != "base_tool,drop_tool" {
+	if _, tools := responsesPayload(t, model, base); !slices.Equal(tools, []string{"base_tool", "drop_tool"}) {
 		t.Fatalf("top-level tools = %v; want both initial tools", tools)
 	}
 
@@ -351,7 +351,7 @@ func TestResponsesToolSearchKeepsThePrefixAfterRemoval(t *testing.T) {
 		&SystemMessage{Content: StringOrBlocks{Text: ""}, ToolsRemoved: []ToolReference{{Name: "drop_tool"}}, Timestamp: 2},
 		&UserMessage{Content: StringOrBlocks{Text: "after removal"}, Timestamp: 3},
 	)
-	if _, tools := responsesPayload(t, model, afterRemoval); strings.Join(tools, ",") != "base_tool" {
+	if _, tools := responsesPayload(t, model, afterRemoval); !slices.Equal(tools, []string{"base_tool"}) {
 		t.Fatalf("top-level tools after the removal = %v; want [base_tool]", tools)
 	}
 
@@ -364,7 +364,7 @@ func TestResponsesToolSearchKeepsThePrefixAfterRemoval(t *testing.T) {
 			loaded = append(loaded, item.toolNames(t)...)
 		}
 	}
-	if strings.Join(loaded, ",") != "late_tool,later_tool" {
+	if !slices.Equal(loaded, []string{"late_tool", "later_tool"}) {
 		t.Fatalf("tool_search_output = %v; want the two later loads", loaded)
 	}
 }
@@ -406,7 +406,7 @@ func TestCompletionsKimiToolMessagesAnchorAfterFolding(t *testing.T) {
 		topLevel = append(topLevel, tool.Function.Name)
 	}
 	// The removal folds both leading system messages into the top-level list.
-	if strings.Join(topLevel, ",") != "base_tool" {
+	if !slices.Equal(topLevel, []string{"base_tool"}) {
 		t.Fatalf("top-level tools = %v; want [base_tool]", topLevel)
 	}
 	var anchored []string
@@ -417,7 +417,7 @@ func TestCompletionsKimiToolMessagesAnchorAfterFolding(t *testing.T) {
 			}
 		}
 	}
-	if strings.Join(anchored, ",") != "late_tool" {
+	if !slices.Equal(anchored, []string{"late_tool"}) {
 		t.Fatalf("Kimi tool messages = %v; want the later load only", anchored)
 	}
 }
@@ -451,7 +451,7 @@ func TestResponsesNoticeIgnoresTheRemovalItPrecedes(t *testing.T) {
 	if strings.Contains(tail[0].text(), "Still unavailable") {
 		t.Fatalf("notice = %q; the removal it precedes is not announced yet", tail[0].text())
 	}
-	if tail[1].Type != "additional_tools" || strings.Join(tail[1].toolNames(t), ",") != "late_tool" {
+	if tail[1].Type != "additional_tools" || !slices.Equal(tail[1].toolNames(t), []string{"late_tool"}) {
 		t.Fatalf("tail[1] = %+v; want the late_tool declaration", tail[1])
 	}
 	if !strings.Contains(tail[2].text(), "no longer available. Do not call them:\n- drop_tool") {
