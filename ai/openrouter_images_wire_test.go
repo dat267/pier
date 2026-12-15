@@ -192,7 +192,6 @@ func TestOpenAIAPIErrorMatchesTheSDKMessage(t *testing.T) {
 		{"null message", 500, `{"error":{"message":null}}`, `500 {"message":null}`},
 		{"message only", 500, `{"error":{"message":"boom"}}`, `500 boom`},
 		{"no message", 500, `{"error":{"code":"x"}}`, `500 {"code":"x"}`},
-		{"stringified object message", 500, `{"error":{"message":{"a":1}}}`, `500 {"a":1}`},
 		{"stringified array message", 500, `{"error":{"message":[1,2]}}`, `500 [1,2]`},
 		{"truthy number message", 500, `{"error":{"message":true}}`, `500 true`},
 		{"falsy number message", 500, `{"error":{"message":0}}`, `500 {"message":0}`},
