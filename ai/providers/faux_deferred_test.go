@@ -57,10 +57,6 @@ func TestFauxDeferredReturnsHandleThenScriptedResponse(t *testing.T) {
 }
 
 func TestFauxDeferredPendingFetchesReturnHandle(t *testing.T) {
-	core := NewFauxCore(FauxOptions{})
-	core.SetResponses([]FauxResponseStep{{Message: FauxAssistantMessage("final", FauxMessageOptions{})}})
-	model := core.GetModel("")
-
 	// Core with pendingFetches=1: first fetch returns the handle again.
 	deferredCore := NewFauxCore(func() FauxOptions {
 		o := FauxOptions{}
@@ -68,6 +64,7 @@ func TestFauxDeferredPendingFetchesReturnHandle(t *testing.T) {
 		return o
 	}())
 	deferredCore.SetResponses([]FauxResponseStep{{Message: FauxAssistantMessage("final", FauxMessageOptions{})}})
+	model := deferredCore.GetModel("")
 
 	submission := fauxComplete(t, deferredCore, model, ai.Context{Messages: []ai.Message{fauxUserMsg("hi", 1)}}, fauxDeferredOpts())
 	handle := submission.Deferred
