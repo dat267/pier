@@ -121,22 +121,19 @@ func TestResponsesAdditionalToolsDeclareEveryToolInPlace(t *testing.T) {
 	}
 	// The incremental notice precedes every later item, so a model does not read
 	// the latest one as the complete tool set.
-	want := []string{"additional_tools", "base prompt", "", "incremental tools update", "additional_tools", "updated guidance"}
+	want := []string{"additional_tools", "base prompt", "before", "incremental tools update", "additional_tools", "updated guidance"}
 	if len(sequence) != len(want) {
 		t.Fatalf("sequence = %q; want %q", sequence, want)
 	}
 	for i, part := range want {
-		switch part {
-		case "":
-			continue
-		case "incremental tools update":
+		if part == "incremental tools update" {
 			if !strings.Contains(sequence[i], "This is an incremental tools update.") {
 				t.Fatalf("sequence[%d] = %q; want the incremental notice", i, sequence[i])
 			}
-		default:
-			if sequence[i] != part {
-				t.Fatalf("sequence[%d] = %q; want %q (full: %q)", i, sequence[i], part, sequence)
-			}
+			continue
+		}
+		if sequence[i] != part {
+			t.Fatalf("sequence[%d] = %q; want %q (full: %q)", i, sequence[i], part, sequence)
 		}
 	}
 }
