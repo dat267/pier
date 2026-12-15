@@ -90,7 +90,7 @@ func TestColorGoldensMatchTheReference(t *testing.T) {
 		case "okhsl":
 			got := ColorToOkhsl(record.Spec.color(t))
 			if math.Abs(got.L-record.L) > tolerance || math.Abs(got.S-record.S) > tolerance {
-				t.Errorf("ColorToOkhsl(%+v) = {%v %v}, want L %v S %v", record.Spec, got.H, got.S, record.L, record.S)
+				t.Errorf("ColorToOkhsl(%+v) = {%v %v}, want L %v S %v", record.Spec, got.L, got.S, record.L, record.S)
 			}
 			if (got.S > tolerance || record.S > tolerance) && math.Abs(got.H-record.H) > tolerance {
 				t.Errorf("ColorToOkhsl(%+v) hue = %v, want %v", record.Spec, got.H, record.H)
