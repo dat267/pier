@@ -166,8 +166,6 @@ func TestOpenRouterCallbackServer(t *testing.T) {
 	defer server.Close()
 
 	withOpenRouterTokenURL(t, server.URL, func() {
-		seed := t.TempDir()
-		_ = seed
 		callback, err := StartOpenRouterCallbackServer(context.Background(), "/oauth/callback/test", "verifier-1")
 		if err != nil {
 			t.Fatal(err)
