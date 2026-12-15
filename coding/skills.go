@@ -72,6 +72,7 @@ func ParseFrontmatter(content string) ParsedFrontmatter {
 	// top-level indent; deeper mapping lines are skipped (a block scalar or a
 	// plain-scalar continuation consumes its own lines first).
 	topLevelIndent := -1
+	anchors := map[string]yamlAnchorValue{}
 	for index := 0; index < len(lines); index++ {
 		rawLine := lines[index]
 		// The reference parses this block with the real `yaml` package, which
@@ -104,10 +105,61 @@ func ParseFrontmatter(content string) ParsedFrontmatter {
 		}
 		key := strings.TrimSpace(line[:colon])
 		value := strings.TrimSpace(line[colon+1:])
+		value, anchor, tag, propertyErr := parseYAMLProperties(value)
+		if propertyErr != "" {
+			result.Err = propertyErr
+			result.Body = body
+			return result
+		}
+		record := func(value string, nonString, boolean bool) {
+			if anchor != "" {
+				anchors[anchor] = yamlAnchorValue{value: value, nonString: nonString, boolean: boolean}
+			}
+			if _, duplicate := result.Frontmatter[key]; duplicate {
+				// yaml's `parse` throws "Map keys must be unique", and both
+				// utils/frontmatter.ts callers turn that into a rejected file (D712).
+				result.Err = "Map keys must be unique"
+			}
+			result.Frontmatter[key] = value
+			if nonString {
+				result.NonStrings[key] = true
+			}
+			if boolean {
+				result.Booleans[key] = true
+			}
+		}
+		if strings.HasPrefix(value, "*") {
+			if anchor != "" || tag != "" {
+				result.Err = "An alias node must not specify any properties"
+				result.Body = body
+				return result
+			}
+			name, rest, ok := parseYAMLAlias(value)
+			if !ok {
+				result.Err = "Alias cannot be an empty string"
+				result.Body = body
+				return result
+			}
+			if rest != "" && !strings.HasPrefix(rest, "#") {
+				result.Err = "Unexpected scalar at node end"
+				result.Body = body
+				return result
+			}
+			resolved, found := anchors[name]
+			if !found {
+				result.Err = "Unresolved alias (the anchor must be set before the alias): " + name
+				result.Body = body
+				return result
+			}
+			record(resolved.value, resolved.nonString, resolved.boolean)
+			continue
+		}
 		// A block scalar continues on the following lines, so it consumes them.
 		if header, ok := parseYAMLBlockScalarHeader(value); ok {
 			blockLines, next := yamlBlockScalarLines(lines, index+1, yamlIndentWidth(rawLine), header)
-			result.Frontmatter[key] = renderYAMLBlockScalar(blockLines, header)
+			rendered := renderYAMLBlockScalar(blockLines, header)
+			nonString, boolean := classifyYAMLValue(rendered, true, tag)
+			record(rendered, nonString, boolean)
 			index = next
 			continue
 		}
@@ -143,22 +195,167 @@ func ParseFrontmatter(content string) ParsedFrontmatter {
 			}
 			index = max(index, next)
 		}
-		if _, duplicate := result.Frontmatter[key]; duplicate {
-			// yaml's `parse` throws "Map keys must be unique", and both
-			// utils/frontmatter.ts callers turn that into a rejected file (D712).
-			result.Err = "Map keys must be unique"
-		}
-		result.Frontmatter[key] = value
-		if !quoted && !yamlPlainScalarIsString(value) {
-			result.NonStrings[key] = true
-		}
-		// YAML's core schema accepts only these three spellings of true.
-		if !quoted && (value == "true" || value == "True" || value == "TRUE") {
-			result.Booleans[key] = true
-		}
+		nonString, boolean := classifyYAMLValue(value, quoted, tag)
+		record(value, nonString, boolean)
 	}
 	result.Body = body
 	return result
+}
+
+// yamlAnchorValue is the typed value an anchor names, so an alias copies both
+// the scalar text and whether the YAML parser treated it as a string.
+type yamlAnchorValue struct {
+	value     string
+	nonString bool
+	boolean   bool
+}
+
+// parseYAMLProperties strips leading YAML node properties (an anchor and/or a
+// tag, in either order) from a mapping value. The remainder is the scalar or
+// alias text.
+func parseYAMLProperties(value string) (rest, anchor, tag, err string) {
+	rest = strings.TrimLeft(value, " \t")
+	for rest != "" && (rest[0] == '&' || rest[0] == '!') {
+		end := 0
+		for end < len(rest) && rest[end] != ' ' && rest[end] != '\t' {
+			end++
+		}
+		token := rest[:end]
+		rest = strings.TrimLeft(rest[end:], " \t")
+		if token[0] == '&' {
+			if token == "&" {
+				return "", "", "", "Anchor cannot be an empty string"
+			}
+			anchor = token[1:]
+			continue
+		}
+		if token == "!" {
+			tag = token
+			continue
+		}
+		if len(token) > 1 && token[1] == '!' {
+			tag = token
+			continue
+		}
+		if strings.HasPrefix(token, "!<") && strings.HasSuffix(token, ">") {
+			tag = token
+			continue
+		}
+		// A named tag handle like !custom!foo has no resolver.
+		if strings.Contains(token[1:], "!") && !strings.HasPrefix(token, "!<") {
+			return "", "", "", "Could not resolve tag: " + token
+		}
+		tag = token
+	}
+	return rest, anchor, tag, ""
+}
+
+// parseYAMLAlias parses an alias token (`*name`) and returns the text after it,
+// trimmed of separating spaces.
+func parseYAMLAlias(value string) (name, rest string, ok bool) {
+	end := 0
+	for end < len(value) && value[end] != ' ' && value[end] != '\t' {
+		end++
+	}
+	name = value[1:end]
+	if name == "" {
+		return "", "", false
+	}
+	return name, strings.TrimSpace(value[end:]), true
+}
+
+var (
+	yamlCoreNullPattern   = regexp.MustCompile(`^(?:~|[Nn]ull|NULL)?$`)
+	yamlCoreBoolPattern   = regexp.MustCompile(`^(?:[Tt]rue|TRUE|[Ff]alse|FALSE)$`)
+	yamlCoreIntDecPattern = regexp.MustCompile(`^[-+]?[0-9]+$`)
+	yamlCoreIntHexPattern = regexp.MustCompile(`^0x[0-9a-fA-F]+$`)
+	yamlCoreIntOctPattern = regexp.MustCompile(`^0o[0-7]+$`)
+	yamlCoreFloatPattern  = regexp.MustCompile(`^[-+]?(?:\.[0-9]+|[0-9]+\.[0-9]*)$`)
+	yamlCoreFloatExp      = regexp.MustCompile(`^[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)[eE][-+]?[0-9]+$`)
+	yamlCoreFloatNaN      = regexp.MustCompile(`^(?:[-+]?\.(?:inf|Inf|INF)|\.nan|\.NaN|\.NAN)$`)
+)
+
+// yamlCoreScalarType mirrors the pinned yaml package's core schema tests, used
+// to resolve an explicit scalar tag.
+func yamlCoreScalarType(value string) string {
+	switch {
+	case yamlCoreNullPattern.MatchString(value):
+		return "null"
+	case yamlCoreBoolPattern.MatchString(value):
+		return "bool"
+	case yamlCoreIntDecPattern.MatchString(value) || yamlCoreIntHexPattern.MatchString(value) ||
+		yamlCoreIntOctPattern.MatchString(value):
+		return "int"
+	case yamlCoreFloatPattern.MatchString(value) || yamlCoreFloatExp.MatchString(value) ||
+		yamlCoreFloatNaN.MatchString(value):
+		return "float"
+	default:
+		return "str"
+	}
+}
+
+// yamlTagKind maps an explicit tag to the core scalar type it resolves. A
+// local or unknown tag resolves to a string, as the yaml package falls back to
+// the scalar's source text when a tag cannot be resolved.
+func yamlTagKind(tag string) string {
+	if tag == "" {
+		return ""
+	}
+	if strings.HasPrefix(tag, "!<") && strings.HasSuffix(tag, ">") {
+		uri := tag[2 : len(tag)-1]
+		if !strings.HasPrefix(uri, "tag:yaml.org,2002:") {
+			return "str"
+		}
+		tag = "!!" + strings.TrimPrefix(uri, "tag:yaml.org,2002:")
+	}
+	switch tag {
+	case "!!str":
+		return "str"
+	case "!!int":
+		return "int"
+	case "!!float":
+		return "float"
+	case "!!bool":
+		return "bool"
+	case "!!null":
+		return "null"
+	case "!!binary":
+		return "binary"
+	}
+	return "str"
+}
+
+// classifyYAMLValue reports the Go-side approximation of the parsed YAML
+// scalar's type. stringLike is true for quoted and block scalars; an explicit
+// scalar tag overrides the implicit core-schema resolution when its source
+// matches that tag.
+func classifyYAMLValue(value string, stringLike bool, tag string) (nonString, boolean bool) {
+	kind := yamlTagKind(tag)
+	if kind != "" {
+		if kind == "str" {
+			return false, false
+		}
+		if kind == "binary" {
+			return true, false
+		}
+		if yamlCoreScalarType(value) != kind {
+			return false, false
+		}
+		switch kind {
+		case "bool":
+			return true, value == "true" || value == "True" || value == "TRUE"
+		case "null", "int", "float":
+			return true, false
+		}
+	}
+	if stringLike {
+		return false, false
+	}
+	if yamlPlainScalarIsString(value) {
+		return false, false
+	}
+	// YAML's core schema accepts only these three spellings of true.
+	return true, value == "true" || value == "True" || value == "TRUE"
 }
 
 // yamlBlockScalarHeader is the parsed indicator of a literal or folded block

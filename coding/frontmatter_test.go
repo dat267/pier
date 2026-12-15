@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -98,6 +99,69 @@ func TestParseFrontmatterBlockScalars(t *testing.T) {
 			}
 			if parsed.Body != "Body" {
 				t.Errorf("body = %q, want %q", parsed.Body, "Body")
+			}
+		})
+	}
+}
+
+// Reference: pi v1.10.0 (23b38e60d), utils/frontmatter.ts parses the
+// frontmatter with the `yaml` package, which resolves scalar anchors and
+// aliases and strips tags. The port treated the property text as part of the
+// value and accepted an unresolved alias as a literal.
+func TestParseFrontmatterResolvesScalarAnchorsAliasesAndTags(t *testing.T) {
+	parsed := ParseFrontmatter("---\na: &x v\n---\nbody")
+	if parsed.Err != "" || parsed.Frontmatter["a"] != "v" || parsed.NonStrings["a"] {
+		t.Fatalf("anchored scalar = %+v", parsed)
+	}
+	parsed = ParseFrontmatter("---\na: &x v\nb: *x\n---\nbody")
+	if parsed.Err != "" || parsed.Frontmatter["a"] != "v" || parsed.Frontmatter["b"] != "v" {
+		t.Fatalf("alias scalar = %+v", parsed)
+	}
+	parsed = ParseFrontmatter("---\na: !!str 1\n---\nbody")
+	if parsed.Err != "" || parsed.Frontmatter["a"] != "1" || parsed.NonStrings["a"] ||
+		parsed.Booleans["a"] {
+		t.Fatalf("tagged string = %+v", parsed)
+	}
+	parsed = ParseFrontmatter("---\na: *x\n---\nbody")
+	if parsed.Err == "" || !strings.Contains(parsed.Err, "Unresolved alias") {
+		t.Fatalf("unresolved alias error = %q", parsed.Err)
+	}
+	// Types ride along with the anchored value and explicit tags.
+	for _, tc := range []struct {
+		name      string
+		block     string
+		want      string
+		nonString bool
+		boolean   bool
+		err       string
+	}{
+		{"anchor number alias", "a: &x 42\nb: *x", "42", true, false, ""},
+		{"anchor boolean alias", "a: &x true\nb: *x", "true", true, true, ""},
+		{"tag int quoted", `a: !!int "12"`, "12", true, false, ""},
+		{"tag bool quoted", `a: !!bool "true"`, "true", true, true, ""},
+		{"tag null quoted", `a: !!null ""`, "", true, false, ""},
+		{"tag float quoted", `a: !!float "1.5"`, "1.5", true, false, ""},
+		{"invalid tag value", `a: !!int "abc"`, "abc", false, false, ""},
+		{"custom tag", "a: !foo 123", "123", false, false, ""},
+		{"anchor forward alias", "a: *x\nb: &x 1", "", false, false, "Unresolved alias (the anchor must be set before the alias): x"},
+		{"alias with properties", "a: &y *x", "", false, false, "An alias node must not specify any properties"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parsed := ParseFrontmatter("---\n" + tc.block + "\n---\nbody")
+			if tc.err != "" {
+				if parsed.Err != tc.err {
+					t.Fatalf("error = %q, want %q", parsed.Err, tc.err)
+				}
+				return
+			}
+			if parsed.Err != "" {
+				t.Fatalf("unexpected error: %s", parsed.Err)
+			}
+			key := "a"
+			got := parsed.Frontmatter[key]
+			if parsed.NonStrings[key] != tc.nonString || parsed.Booleans[key] != tc.boolean || got != tc.want {
+				t.Fatalf("value=%q nonString=%v boolean=%v, want %q/%v/%v",
+					got, parsed.NonStrings[key], parsed.Booleans[key], tc.want, tc.nonString, tc.boolean)
 			}
 		})
 	}

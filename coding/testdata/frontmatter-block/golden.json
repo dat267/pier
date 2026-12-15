@@ -1231,6 +1231,195 @@
     "body": "Body"
   },
   {
+    "name": "anchor plain string",
+    "content": "---\ndescription: &x hello\n---\nBody\n",
+    "strings": {
+      "description": "hello"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "anchor and alias string",
+    "content": "---\ndescription: &x hello\nname: *x\n---\nBody\n",
+    "strings": {
+      "description": "hello",
+      "name": "hello"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "anchor alias with comment",
+    "content": "---\ndescription: &x hello\nname: *x # note\n---\nBody\n",
+    "strings": {
+      "description": "hello",
+      "name": "hello"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "anchor aliases number",
+    "content": "---\ndescription: &x 42\nname: *x\n---\nBody\n",
+    "strings": {},
+    "body": "Body"
+  },
+  {
+    "name": "anchor aliases boolean",
+    "content": "---\ndescription: &x true\nname: *x\n---\nBody\n",
+    "strings": {},
+    "body": "Body"
+  },
+  {
+    "name": "anchor aliases null",
+    "content": "---\ndescription: &x null\nname: *x\n---\nBody\n",
+    "strings": {},
+    "body": "Body"
+  },
+  {
+    "name": "anchor aliases quoted string",
+    "content": "---\ndescription: &x \"true\"\nname: *x\n---\nBody\n",
+    "strings": {
+      "description": "true",
+      "name": "true"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "anchor aliases block scalar",
+    "content": "---\ndescription: &x |\n  hi\nname: *x\n---\nBody\n",
+    "strings": {
+      "description": "hi\n",
+      "name": "hi\n"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "anchor alias overwritten",
+    "content": "---\na: &x one\nb: &x two\nc: *x\n---\nBody\n",
+    "strings": {
+      "a": "one",
+      "b": "two",
+      "c": "two"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "anchor empty alias",
+    "content": "---\ndescription: &x\nname: *x\n---\nBody\n",
+    "strings": {},
+    "body": "Body"
+  },
+  {
+    "name": "tag str number",
+    "content": "---\ndescription: !!str 1\n---\nBody\n",
+    "strings": {
+      "description": "1"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "tag str boolean",
+    "content": "---\ndescription: !!str true\n---\nBody\n",
+    "strings": {
+      "description": "true"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "tag str null",
+    "content": "---\ndescription: !!str null\n---\nBody\n",
+    "strings": {
+      "description": "null"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "tag int quoted",
+    "content": "---\ndescription: !!int \"12\"\n---\nBody\n",
+    "strings": {},
+    "body": "Body"
+  },
+  {
+    "name": "tag int hex",
+    "content": "---\ndescription: !!int 0x10\n---\nBody\n",
+    "strings": {},
+    "body": "Body"
+  },
+  {
+    "name": "tag float quoted",
+    "content": "---\ndescription: !!float \"1.5\"\n---\nBody\n",
+    "strings": {},
+    "body": "Body"
+  },
+  {
+    "name": "tag float inf",
+    "content": "---\ndescription: !!float .inf\n---\nBody\n",
+    "strings": {},
+    "body": "Body"
+  },
+  {
+    "name": "tag bool quoted",
+    "content": "---\ndescription: !!bool \"true\"\n---\nBody\n",
+    "strings": {},
+    "body": "Body"
+  },
+  {
+    "name": "tag null quoted",
+    "content": "---\ndescription: !!null \"\"\n---\nBody\n",
+    "strings": {},
+    "body": "Body"
+  },
+  {
+    "name": "tag custom string",
+    "content": "---\ndescription: !foo 123\n---\nBody\n",
+    "strings": {
+      "description": "123"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "tag non-specific string",
+    "content": "---\ndescription: ! 123\n---\nBody\n",
+    "strings": {
+      "description": "123"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "tag verbatim str",
+    "content": "---\ndescription: !<tag:yaml.org,2002:str> 1\n---\nBody\n",
+    "strings": {
+      "description": "1"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "anchor and tag either order",
+    "content": "---\ndescription: !!str &x 1\nname: &y !!str 2\nnote: *x\nother: *y\n---\nBody\n",
+    "strings": {
+      "description": "1",
+      "name": "2",
+      "note": "1",
+      "other": "2"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "invalid tag value stays string",
+    "content": "---\ndescription: !!int \"abc\"\n---\nBody\n",
+    "strings": {
+      "description": "abc"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "anchor tag empty string",
+    "content": "---\ndescription: !!str\n---\nBody\n",
+    "strings": {
+      "description": ""
+    },
+    "body": "Body"
+  },
+  {
     "name": "no frontmatter",
     "content": "Body\n",
     "strings": {},

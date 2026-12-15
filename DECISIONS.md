@@ -2156,13 +2156,15 @@ Tests: `TestSummaryFileListsCapToTheMostRecentPaths`,
 **Skill frontmatter parses a YAML subset, including block scalars.**
 
 Instead of the `yaml` package, pier parses the subset Agent Skills uses, with
-plain continuations and block scalars matching 152 generated cases. Nested
-collections are skipped, and invalid YAML reports "description is required".
+plain continuations, block scalars, and scalar anchors, aliases and explicit
+tags matching generated cases. Nested collections are skipped, an unresolved
+alias rejects the file, and invalid YAML reports "description is required".
 
 Tests: `TestParseFrontmatterBlockScalars`,
 `TestParseFrontmatterBlockScalarKeepsStringTypes`,
 `TestLoadSkillWithBlockScalarDescription`,
-`TestParseFrontmatterBlockScalarsMatchUpstream`, and
+`TestParseFrontmatterBlockScalarsMatchUpstream`,
+`TestParseFrontmatterResolvesScalarAnchorsAliasesAndTags`, and
 `TestFrontmatterFoldsAPlainScalarContinuation`.
 
 ### D381

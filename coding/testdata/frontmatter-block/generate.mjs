@@ -78,6 +78,33 @@ add("plain blank continuation", `---\ndescription: one\n\n  two\n---\n${body}`);
 add("plain two blank continuation", `---\ndescription: one\n\n\n  two\n---\n${body}`);
 add("plain trailing blank then key", `---\ndescription: one\n  two\n\nname: n\n---\n${body}`);
 add("plain url continuation", `---\ndescription: see\n  https://example.com/x\n---\n${body}`);
+// Scalar anchors, aliases and tags: yaml resolves `&x`/`*x` and explicit tags
+// on the block's scalar values.
+add("anchor plain string", `---\ndescription: &x hello\n---\n${body}`);
+add("anchor and alias string", `---\ndescription: &x hello\nname: *x\n---\n${body}`);
+add("anchor alias with comment", `---\ndescription: &x hello\nname: *x # note\n---\n${body}`);
+add("anchor aliases number", `---\ndescription: &x 42\nname: *x\n---\n${body}`);
+add("anchor aliases boolean", `---\ndescription: &x true\nname: *x\n---\n${body}`);
+add("anchor aliases null", `---\ndescription: &x null\nname: *x\n---\n${body}`);
+add("anchor aliases quoted string", `---\ndescription: &x "true"\nname: *x\n---\n${body}`);
+add("anchor aliases block scalar", `---\ndescription: &x |\n  hi\nname: *x\n---\n${body}`);
+add("anchor alias overwritten", `---\na: &x one\nb: &x two\nc: *x\n---\n${body}`);
+add("anchor empty alias", `---\ndescription: &x\nname: *x\n---\n${body}`);
+add("tag str number", `---\ndescription: !!str 1\n---\n${body}`);
+add("tag str boolean", `---\ndescription: !!str true\n---\n${body}`);
+add("tag str null", `---\ndescription: !!str null\n---\n${body}`);
+add("tag int quoted", `---\ndescription: !!int "12"\n---\n${body}`);
+add("tag int hex", `---\ndescription: !!int 0x10\n---\n${body}`);
+add("tag float quoted", `---\ndescription: !!float "1.5"\n---\n${body}`);
+add("tag float inf", `---\ndescription: !!float .inf\n---\n${body}`);
+add("tag bool quoted", `---\ndescription: !!bool "true"\n---\n${body}`);
+add("tag null quoted", `---\ndescription: !!null ""\n---\n${body}`);
+add("tag custom string", `---\ndescription: !foo 123\n---\n${body}`);
+add("tag non-specific string", `---\ndescription: ! 123\n---\n${body}`);
+add("tag verbatim str", `---\ndescription: !<tag:yaml.org,2002:str> 1\n---\n${body}`);
+add("anchor and tag either order", `---\ndescription: !!str &x 1\nname: &y !!str 2\nnote: *x\nother: *y\n---\n${body}`);
+add("invalid tag value stays string", `---\ndescription: !!int "abc"\n---\n${body}`);
+add("anchor tag empty string", `---\ndescription: !!str\n---\n${body}`);
 add("no frontmatter", body);
 const report = [];
 for (const testCase of cases) {
