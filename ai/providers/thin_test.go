@@ -344,12 +344,12 @@ func TestGitHubCopilotModelFiltering(t *testing.T) {
 		t.Fatal("no copilot models")
 	}
 	// Without a credential every catalog model is offered.
-	all := filterModelsForCredential(provider, models, nil)
+	all := ai.ApplyProviderModelFilter(provider, models, nil)
 	if len(all) != len(models) {
 		t.Fatalf("filtered = %d, want %d", len(all), len(models))
 	}
 	// A non-OAuth credential is not filtered either.
-	if got := filterModelsForCredential(provider, models, &ai.Credential{Type: ai.CredentialAPIKey}); len(got) != len(models) {
+	if got := ai.ApplyProviderModelFilter(provider, models, &ai.Credential{Type: ai.CredentialAPIKey}); len(got) != len(models) {
 		t.Fatalf("api-key filtered = %d", len(got))
 	}
 	// An OAuth credential restricts models to the account's available ids.
@@ -357,7 +357,7 @@ func TestGitHubCopilotModelFiltering(t *testing.T) {
 	credential := &ai.Credential{Type: ai.CredentialOAuth, OAuth: &ai.OAuthCredential{
 		Extra: map[string]json.RawMessage{"availableModelIds": rawIDs},
 	}}
-	filtered := filterModelsForCredential(provider, models, credential)
+	filtered := ai.ApplyProviderModelFilter(provider, models, credential)
 	if len(filtered) != 1 || filtered[0].ID != models[0].ID {
 		t.Fatalf("filtered = %+v", filtered)
 	}
@@ -365,18 +365,9 @@ func TestGitHubCopilotModelFiltering(t *testing.T) {
 	bad := &ai.Credential{Type: ai.CredentialOAuth, OAuth: &ai.OAuthCredential{
 		Extra: map[string]json.RawMessage{"availableModelIds": json.RawMessage(`"nope"`)},
 	}}
-	if got := filterModelsForCredential(provider, models, bad); len(got) != len(models) {
+	if got := ai.ApplyProviderModelFilter(provider, models, bad); len(got) != len(models) {
 		t.Fatalf("malformed filtered = %d", len(got))
 	}
-}
-
-// filterModelsForCredential applies the provider's credential-specific model
-// policy.
-func filterModelsForCredential(provider *ai.Provider, models []*ai.Model, credential *ai.Credential) []*ai.Model {
-	if provider == nil {
-		return models
-	}
-	return ai.ApplyProviderModelFilter(provider, models, credential)
 }
 
 func TestBuiltinModelsRegistration(t *testing.T) {
