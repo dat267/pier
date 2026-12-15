@@ -3,6 +3,7 @@ package tui
 import (
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -36,17 +37,17 @@ func TestStdinBufferRegularCharacters(t *testing.T) {
 	buffer, emitted, _ := collectBuffer(StdinBufferOptions{Timeout: 10})
 
 	buffer.ProcessString("a")
-	if got := emitted(); strings.Join(got, ",") != "a" {
+	if got := emitted(); !slices.Equal(got, []string{"a"}) {
 		t.Fatalf("got %q", got)
 	}
 
 	buffer.ProcessString("abc")
-	if got := emitted(); strings.Join(got, ",") != "a,a,b,c" {
+	if got := emitted(); !slices.Equal(got, []string{"a", "a", "b", "c"}) {
 		t.Fatalf("got %q", got)
 	}
 
 	buffer.ProcessString("hello 世界")
-	if got := emitted(); strings.Join(got, ",") != "a,a,b,c,h,e,l,l,o, ,世,界" {
+	if got := emitted(); !slices.Equal(got, []string{"a", "a", "b", "c", "h", "e", "l", "l", "o", " ", "世", "界"}) {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -68,7 +69,7 @@ func TestStdinBufferKeepsDelayedTerminalRepliesBuffered(t *testing.T) {
 
 	buffer.ProcessString(reply[len("\x1b]4;1;")+5:] + "x")
 	want := []string{reply, "x"}
-	if got := emitted(); strings.Join(got, "|") != strings.Join(want, "|") {
+	if got := emitted(); !slices.Equal(got, want) {
 		t.Fatalf("sequences = %q, want %q", got, want)
 	}
 }
@@ -76,7 +77,7 @@ func TestStdinBufferKeepsDelayedTerminalRepliesBuffered(t *testing.T) {
 func TestStdinBufferDiscardsCanceledTerminalReply(t *testing.T) {
 	buffer, emitted, _ := collectBuffer(StdinBufferOptions{Timeout: 10})
 	buffer.ProcessString("\x1b]11;rgb:0000\x18x")
-	if got := emitted(); strings.Join(got, "|") != "x" {
+	if got := emitted(); !slices.Equal(got, []string{"x"}) {
 		t.Fatalf("sequences after canceled reply = %q, want only following key", got)
 	}
 }
@@ -86,7 +87,7 @@ func TestStdinBufferRecoversWhenNewEscapeAbortsTerminalReply(t *testing.T) {
 	buffer.ProcessString("\x1b]11;rgb:0000")
 	buffer.ProcessString("\x1b[Ahello")
 	want := []string{"\x1b[A", "h", "e", "l", "l", "o"}
-	if got := emitted(); strings.Join(got, "|") != strings.Join(want, "|") {
+	if got := emitted(); !slices.Equal(got, want) {
 		t.Fatalf("sequences after unterminated reply = %q, want %q", got, want)
 	}
 }
@@ -104,7 +105,7 @@ func TestStdinBufferCompleteSequences(t *testing.T) {
 		"\x1bOP",
 	} {
 		buffer.ProcessString(sequence)
-		if got := emitted(); strings.Join(got, "|") != sequence {
+		if got := emitted(); !slices.Equal(got, []string{sequence}) {
 			t.Fatalf("sequence %q: got %q", sequence, got)
 		}
 		buffer.Clear()
@@ -124,7 +125,7 @@ func TestStdinBufferPartialSequences(t *testing.T) {
 		t.Fatalf("buffer = %q", buffer.GetBuffer())
 	}
 	buffer.ProcessString("20;5m")
-	if got := emitted(); strings.Join(got, "") != "\x1b[<35;20;5m" {
+	if got := emitted(); !slices.Equal(got, []string{"\x1b[<35;20;5m"}) {
 		t.Fatalf("got %q", got)
 	}
 
@@ -138,7 +139,7 @@ func TestStdinBufferPartialSequences(t *testing.T) {
 	buffer.ProcessString(";20")
 	buffer.ProcessString(";5")
 	buffer.ProcessString("m")
-	if got := emitted(); strings.Join(got, "") != "\x1b[<35;20;5m" {
+	if got := emitted(); !slices.Equal(got, []string{"\x1b[<35;20;5m"}) {
 		t.Fatalf("got %q", got)
 	}
 
@@ -155,7 +156,7 @@ func TestStdinBufferPartialSequences(t *testing.T) {
 	if got := buffer.FlushExpired(deadline.Add(-time.Millisecond)); len(got) != 0 {
 		t.Fatalf("flushed before the deadline: %q", got)
 	}
-	if got := buffer.FlushExpired(deadline); strings.Join(got, "") != "\x1b[12" {
+	if got := buffer.FlushExpired(deadline); !slices.Equal(got, []string{"\x1b[12"}) {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -175,7 +176,7 @@ func TestStdinBufferLoneEscape(t *testing.T) {
 	if got := buffer.FlushExpired(deadline.Add(-time.Millisecond)); len(got) != 0 {
 		t.Fatalf("flushed before the deadline: %q", got)
 	}
-	if got := buffer.FlushExpired(deadline); strings.Join(got, "") != "\x1b" {
+	if got := buffer.FlushExpired(deadline); !slices.Equal(got, []string{"\x1b"}) {
 		t.Fatalf("got %q", got)
 	}
 
@@ -183,7 +184,7 @@ func TestStdinBufferLoneEscape(t *testing.T) {
 	buffer.Clear()
 	resetEmitted()
 	buffer.ProcessString("\x1b")
-	if flushed := buffer.Flush(); strings.Join(flushed, "") != "\x1b" {
+	if flushed := buffer.Flush(); !slices.Equal(flushed, []string{"\x1b"}) {
 		t.Fatalf("flush = %q", flushed)
 	}
 
@@ -193,13 +194,13 @@ func TestStdinBufferLoneEscape(t *testing.T) {
 	resetEmitted()
 	buffer.ProcessString("\x1b")
 	deadline, _ = buffer.PendingTimeout()
-	if flushed := buffer.FlushExpired(deadline); strings.Join(flushed, "") != "\x1b" {
+	if flushed := buffer.FlushExpired(deadline); !slices.Equal(flushed, []string{"\x1b"}) {
 		t.Fatalf("flush = %q", flushed)
 	}
 	// The flushed sequence is returned to the consumer (dispatched by it), so
 	// only the later CR passes through OnData.
 	buffer.ProcessString("\r")
-	if got := emitted(); strings.Join(got, "|") != "\r" {
+	if got := emitted(); !slices.Equal(got, []string{"\r"}) {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -217,7 +218,7 @@ func TestStdinBufferTimeoutRecoversBatchedAltControlInput(t *testing.T) {
 		}
 		got := buffer.FlushExpired(deadline)
 		want := []string{input[:2], input[2:]}
-		if strings.Join(got, "|") != strings.Join(want, "|") {
+		if !slices.Equal(got, want) {
 			t.Fatalf("expired input = %q, want %q", got, want)
 		}
 	}
@@ -232,7 +233,7 @@ func TestStdinBufferTimeoutReparsesKeysAfterAmbiguousControlString(t *testing.T)
 	}
 	got := buffer.FlushExpired(deadline)
 	want := []string{"\x1b]", "a", "\r", "\x1b[A"}
-	if strings.Join(got, "|") != strings.Join(want, "|") {
+	if !slices.Equal(got, want) {
 		t.Fatalf("expired input = %q, want %q", got, want)
 	}
 }
@@ -241,21 +242,21 @@ func TestStdinBufferMixedContent(t *testing.T) {
 	buffer, emitted, resetEmitted := collectBuffer(StdinBufferOptions{Timeout: 10})
 
 	buffer.ProcessString("a\x1b[B")
-	if got := emitted(); strings.Join(got, "|") != "a|\x1b[B" {
+	if got := emitted(); !slices.Equal(got, []string{"a", "\x1b[B"}) {
 		t.Fatalf("got %q", got)
 	}
 
 	buffer.Clear()
 	resetEmitted()
 	buffer.ProcessString("\x1b[Bb")
-	if got := emitted(); strings.Join(got, "|") != "\x1b[B|b" {
+	if got := emitted(); !slices.Equal(got, []string{"\x1b[B", "b"}) {
 		t.Fatalf("got %q", got)
 	}
 
 	buffer.Clear()
 	resetEmitted()
 	buffer.ProcessString("ab\x1b[<0;")
-	if got := emitted(); strings.Join(got, "|") != "a|b" {
+	if got := emitted(); !slices.Equal(got, []string{"a", "b"}) {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -265,7 +266,7 @@ func TestStdinBufferKittyProtocol(t *testing.T) {
 
 	// Press and release events pass through individually.
 	buffer.ProcessString("\x1b[97u\x1b[97;1:3u")
-	if got := emitted(); strings.Join(got, "|") != "\x1b[97u|\x1b[97;1:3u" {
+	if got := emitted(); !slices.Equal(got, []string{"\x1b[97u", "\x1b[97;1:3u"}) {
 		t.Fatalf("got %q", got)
 	}
 
@@ -273,7 +274,7 @@ func TestStdinBufferKittyProtocol(t *testing.T) {
 	buffer.Clear()
 	resetEmitted()
 	buffer.ProcessString("\x1b[104u\x1b[104;1:3u\x1b[105u\x1b[105;1:3u")
-	if got := emitted(); strings.Join(got, "|") != "\x1b[104u|\x1b[104;1:3u|\x1b[105u|\x1b[105;1:3u" {
+	if got := emitted(); !slices.Equal(got, []string{"\x1b[104u", "\x1b[104;1:3u", "\x1b[105u", "\x1b[105;1:3u"}) {
 		t.Fatalf("got %q", got)
 	}
 
@@ -282,7 +283,7 @@ func TestStdinBufferKittyProtocol(t *testing.T) {
 	buffer.Clear()
 	resetEmitted()
 	buffer.ProcessString("\x1b\x1b[97;2u")
-	if got := emitted(); strings.Join(got, "|") != "\x1b|\x1b[97;2u" {
+	if got := emitted(); !slices.Equal(got, []string{"\x1b", "\x1b[97;2u"}) {
 		t.Fatalf("got %q", got)
 	}
 
@@ -290,7 +291,7 @@ func TestStdinBufferKittyProtocol(t *testing.T) {
 	buffer.Clear()
 	resetEmitted()
 	buffer.ProcessString("\x1b\x1b")
-	if got := emitted(); strings.Join(got, "|") != "\x1b\x1b" {
+	if got := emitted(); !slices.Equal(got, []string{"\x1b\x1b"}) {
 		t.Fatalf("got %q", got)
 	}
 
@@ -299,7 +300,7 @@ func TestStdinBufferKittyProtocol(t *testing.T) {
 	buffer.Clear()
 	resetEmitted()
 	buffer.ProcessString("\x1b[224uà")
-	if got := emitted(); strings.Join(got, "|") != "\x1b[224u" {
+	if got := emitted(); !slices.Equal(got, []string{"\x1b[224u"}) {
 		t.Fatalf("got %q", got)
 	}
 
@@ -308,7 +309,7 @@ func TestStdinBufferKittyProtocol(t *testing.T) {
 	resetEmitted()
 	buffer.ProcessString("\x1b[64u")
 	buffer.ProcessString("@")
-	if got := emitted(); strings.Join(got, "|") != "\x1b[64u" {
+	if got := emitted(); !slices.Equal(got, []string{"\x1b[64u"}) {
 		t.Fatalf("got %q", got)
 	}
 
@@ -316,7 +317,7 @@ func TestStdinBufferKittyProtocol(t *testing.T) {
 	buffer.Clear()
 	resetEmitted()
 	buffer.ProcessString("\x1b[97ub")
-	if got := emitted(); strings.Join(got, "|") != "\x1b[97u|b" {
+	if got := emitted(); !slices.Equal(got, []string{"\x1b[97u", "b"}) {
 		t.Fatalf("got %q", got)
 	}
 
@@ -324,7 +325,7 @@ func TestStdinBufferKittyProtocol(t *testing.T) {
 	buffer.Clear()
 	resetEmitted()
 	buffer.ProcessString("\x1b[64;3u@")
-	if got := emitted(); strings.Join(got, "|") != "\x1b[64;3u|@" {
+	if got := emitted(); !slices.Equal(got, []string{"\x1b[64;3u", "@"}) {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -338,7 +339,7 @@ func TestStdinBufferMouseEvents(t *testing.T) {
 		"\x1b[<35;20;5m",
 	} {
 		buffer.ProcessString(sequence)
-		if got := emitted(); strings.Join(got, "|") != sequence {
+		if got := emitted(); !slices.Equal(got, []string{sequence}) {
 			t.Fatalf("got %q", got)
 		}
 		buffer.Clear()
@@ -352,7 +353,7 @@ func TestStdinBufferMouseEvents(t *testing.T) {
 	buffer.ProcessString("5;1")
 	buffer.ProcessString("5;")
 	buffer.ProcessString("10m")
-	if got := emitted(); strings.Join(got, "") != "\x1b[<35;15;10m" {
+	if got := emitted(); !slices.Equal(got, []string{"\x1b[<35;15;10m"}) {
 		t.Fatalf("got %q", got)
 	}
 
@@ -360,7 +361,7 @@ func TestStdinBufferMouseEvents(t *testing.T) {
 	buffer.Clear()
 	resetEmitted()
 	buffer.ProcessString("\x1b[M abc")
-	if got := emitted(); strings.Join(got, "|") != "\x1b[M ab|c" {
+	if got := emitted(); !slices.Equal(got, []string{"\x1b[M ab", "c"}) {
 		t.Fatalf("got %q", got)
 	}
 
@@ -375,7 +376,7 @@ func TestStdinBufferMouseEvents(t *testing.T) {
 		t.Fatalf("buffer = %q", buffer.GetBuffer())
 	}
 	buffer.ProcessString("b")
-	if got := emitted(); strings.Join(got, "|") != "\x1b[M ab" {
+	if got := emitted(); !slices.Equal(got, []string{"\x1b[M ab"}) {
 		t.Fatalf("got %q", got)
 	}
 
@@ -386,7 +387,7 @@ func TestStdinBufferMouseEvents(t *testing.T) {
 	buffer.Clear()
 	resetEmitted()
 	buffer.ProcessString("\x1b[M\U0001F600a")
-	if got := emitted(); strings.Join(got, "|") != "\x1b[M\U0001F600a" {
+	if got := emitted(); !slices.Equal(got, []string{"\x1b[M\U0001F600a"}) {
 		t.Fatalf("astral legacy mouse: got %q", got)
 	}
 	if buffer.GetBuffer() != "" {
@@ -412,18 +413,15 @@ func TestStdinBufferBracketedPaste(t *testing.T) {
 
 	buffer.ProcessString("pre\x1b[200~pasted text\x1b[201~post")
 	mu.Lock()
-	joinedPastes, joinedSequences := strings.Join(pastes, "|"), strings.Join(sequences, "|")
+	gotPastes, gotSequences := append([]string(nil), pastes...), append([]string(nil), sequences...)
 	mu.Unlock()
-	if joinedPastes != "pasted text" {
-		t.Fatalf("pastes = %q", joinedPastes)
+	if !slices.Equal(gotPastes, []string{"pasted text"}) {
+		t.Fatalf("pastes = %q", gotPastes)
 	}
 	// Content before the paste start is parsed as sequences; the content after
 	// continues as normal input.
-	if !strings.HasPrefix(joinedSequences, "p|r|e") {
-		t.Fatalf("sequences = %q", joinedSequences)
-	}
-	if !strings.HasSuffix(joinedSequences, "p|o|s|t") {
-		t.Fatalf("sequences = %q", joinedSequences)
+	if !slices.Equal(gotSequences, []string{"p", "r", "e", "p", "o", "s", "t"}) {
+		t.Fatalf("sequences = %q", gotSequences)
 	}
 
 	// Paste content with escape-like data is not parsed.
@@ -432,13 +430,13 @@ func TestStdinBufferBracketedPaste(t *testing.T) {
 	mu.Unlock()
 	buffer.ProcessString("\x1b[200~\x1b[Bnot parsed\x1b[201~")
 	mu.Lock()
-	joinedPastes, joinedSequences = strings.Join(pastes, "|"), strings.Join(sequences, "|")
+	gotPastes, gotSequences = append([]string(nil), pastes...), append([]string(nil), sequences...)
 	mu.Unlock()
-	if joinedPastes != "\x1b[Bnot parsed" {
-		t.Fatalf("pastes = %q", joinedPastes)
+	if !slices.Equal(gotPastes, []string{"\x1b[Bnot parsed"}) {
+		t.Fatalf("pastes = %q", gotPastes)
 	}
-	if joinedSequences != "" {
-		t.Fatalf("sequences = %q", joinedSequences)
+	if len(gotSequences) != 0 {
+		t.Fatalf("sequences = %q", gotSequences)
 	}
 }
 
@@ -497,7 +495,7 @@ func TestStdinBufferHighByteConversion(t *testing.T) {
 	// A single byte > 127 converts to ESC + (byte - 128).
 	buffer.Process([]byte{0xE9}) // é
 	time.Sleep(20 * time.Millisecond)
-	if got := emitted(); strings.Join(got, "|") != "\x1bi" {
+	if got := emitted(); !slices.Equal(got, []string{"\x1bi"}) {
 		t.Fatalf("got %q", got)
 	}
 }
