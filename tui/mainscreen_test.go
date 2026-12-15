@@ -609,7 +609,10 @@ func TestMainScreenRedrawsAnImageAnOverlayHid(t *testing.T) {
 		Columns: 2, HasColumns: true, Rows: reach, HasRows: true,
 		ImageID: 93, HasImageID: true, MoveCursor: &moveCursor,
 	})
-	filler := make([]string, 30)
+	// Keep the image's lower edge at the top of the five visible rows: the
+	// global tallest-image height grows as other tests register images, so the
+	// filler length must grow with reach instead of being fixed at 30 lines.
+	filler := make([]string, reach+27)
 	for i := range filler {
 		filler[i] = "Line " + strconv.Itoa(i)
 	}
