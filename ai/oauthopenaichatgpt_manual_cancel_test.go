@@ -31,8 +31,7 @@ func TestOpenAIChatGPTLoginCancelsTheManualPromptWhenTheCallbackWins(t *testing.
 	promptStarted := make(chan struct{})
 	promptCancelled := make(chan struct{})
 	var authorizeURL string
-	var authorizeMu chan struct{} = make(chan struct{}, 1)
-	identified := make(chan string, 1)
+	authorizeMu := make(chan struct{}, 1)
 
 	type loginResult struct {
 		credential *OAuthCredential
@@ -103,7 +102,6 @@ func TestOpenAIChatGPTLoginCancelsTheManualPromptWhenTheCallbackWins(t *testing.
 	}
 	select {
 	case <-promptCancelled:
-		identified <- "ok"
 	case <-time.After(5 * time.Second):
 		t.Fatal("the manual prompt was not cancelled when the callback completed the login")
 	}
