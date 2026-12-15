@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,7 +53,7 @@ func TestReadPiMessagesCRLFBoundarySplitAcrossReads(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read events: %v", err)
 	}
-	if strings.Join(deltas, ",") != "one,two" {
+	if !slices.Equal(deltas, []string{"one", "two"}) {
 		t.Fatalf("deltas = %v, want [one two]", deltas)
 	}
 }
@@ -621,7 +622,7 @@ func TestPiMessagesJoinsMultiLineDataFields(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read events: %v", err)
 	}
-	if strings.Join(deltas, ",") != "hi" {
+	if !slices.Equal(deltas, []string{"hi"}) {
 		t.Fatalf("deltas = %v, want [hi]", deltas)
 	}
 
@@ -634,7 +635,7 @@ func TestPiMessagesJoinsMultiLineDataFields(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("read events with a comment: %v", err)
 	}
-	if strings.Join(deltas, ",") != "a" {
+	if !slices.Equal(deltas, []string{"a"}) {
 		t.Fatalf("deltas = %v, want [a]", deltas)
 	}
 }
