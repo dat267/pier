@@ -248,10 +248,7 @@ func StartRadiusCallbackServer(ctx context.Context, expectedState string, comple
 	mux := http.NewServeMux()
 	mux.HandleFunc(RadiusCallbackPath, func(writer http.ResponseWriter, request *http.Request) {
 		sendPage := func(status int, html string) {
-			writer.Header().Set("content-type", "text/html; charset=utf-8")
-			writer.Header().Set("cache-control", "no-store")
-			writer.WriteHeader(status)
-			_, _ = writer.Write([]byte(html))
+			writeCallbackPage(writer, status, html)
 		}
 		query := request.URL.Query()
 		// callback-server.ts answers 404 for any non-GET before it reads the
