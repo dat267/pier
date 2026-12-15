@@ -1,7 +1,7 @@
 package tui
 
 import (
-	"strings"
+	"slices"
 	"testing"
 )
 
@@ -30,7 +30,7 @@ func TestWrapClosedHyperlinkDoesNotReopen(t *testing.T) {
 	close := "\x1b]8;;\x07"
 	lines := WrapTextWithAnsi(open+"abc"+close+"def", 3)
 	want := []string{open + "abc" + close, "def"}
-	if strings.Join(lines, "|") != strings.Join(want, "|") {
+	if !slices.Equal(lines, want) {
 		t.Fatalf("lines = %q, want %q", lines, want)
 	}
 }
