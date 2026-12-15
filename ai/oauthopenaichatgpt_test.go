@@ -51,8 +51,12 @@ func TestOpenAIChatGPTAuthorizationFlowURL(t *testing.T) {
 	if !strings.Contains(query.Get("scope"), OpenAIChatGPTDirectTokenScope) {
 		t.Fatalf("scope = %q", query.Get("scope"))
 	}
-	if query.Get("state") != flow.State || query.Get("code_challenge") != "" && !strings.Contains(flow.URL, "code_challenge=") {
-		t.Fatalf("state/challenge mismatch: %s", flow.URL)
+	if query.Get("state") != flow.State {
+		t.Fatalf("state = %q, want %q: %s", query.Get("state"), flow.State, flow.URL)
+	}
+	if query.Get("code_challenge") == "" || query.Get("code_challenge_method") != "S256" {
+		t.Fatalf("code_challenge/method = %q/%q, want a PKCE challenge: %s",
+			query.Get("code_challenge"), query.Get("code_challenge_method"), flow.URL)
 	}
 }
 
