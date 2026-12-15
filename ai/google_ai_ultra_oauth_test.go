@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"math/big"
 	"net"
 	"net/http"
@@ -81,10 +82,9 @@ func newGoogleAIUltraCredential(t *testing.T) *OAuthCredential {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &OAuthCredential{OAuthCredentials: OAuthCredentials{
+	return &OAuthCredential{
 		Access: "old", Refresh: "refresh-token", Expires: 0,
-		Extra: map[string]json.RawMessage{"dpopKey": raw},
-	}}
+		Extra: map[string]json.RawMessage{"dpopKey": raw}}
 }
 
 func newGoogleAIUltraTokenServer(t *testing.T, responses ...googleAIUltraTestResponse) (*googleAIUltraTokenServer, *httptest.Server) {
@@ -397,9 +397,7 @@ func TestGoogleAIUltraCheckIDToken(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			claims := map[string]any{}
-			for key, value := range valid {
-				claims[key] = value
-			}
+			maps.Copy(claims, valid)
 			test.mutate(claims)
 			if err := googleAIUltraCheckIDToken(googleAIUltraTestIDToken(t, claims), "nonce-1", "app-client"); err == nil {
 				t.Fatal("the ID token was accepted")

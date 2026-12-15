@@ -565,15 +565,13 @@ func TestVertexStreamReportsAnErrorResponseToOnResponse(t *testing.T) {
 	stream := StreamGoogleVertex(model, TranscriptContext{Messages: []Message{
 		&UserMessage{Content: StringOrBlocks{Text: "hello"}, Timestamp: 1},
 	}}, &GoogleVertexOptions{
-		GoogleOptions: GoogleOptions{
-			APIKey:     "AIzaSyRealKey",
-			MaxRetries: &zeroRetries,
-			OnResponse: func(response ProviderResponse, got *Model) {
-				if got != model {
-					t.Errorf("onResponse model = %p", got)
-				}
-				responses = append(responses, response)
-			},
+		APIKey:     "AIzaSyRealKey",
+		MaxRetries: &zeroRetries,
+		OnResponse: func(response ProviderResponse, got *Model) {
+			if got != model {
+				t.Errorf("onResponse model = %p", got)
+			}
+			responses = append(responses, response)
 		},
 		Project:  "test-project",
 		Location: "us-central1",

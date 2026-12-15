@@ -17,9 +17,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"math/big"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -270,7 +272,7 @@ func refreshGoogleAIUltra(ctx context.Context, client GoogleAIUltraClient, crede
 	// nonce (and none at all after sign-in) gets use_dpop_nonce with a fresh
 	// nonce. A clock more than 10 s ahead of Google's gets invalid_dpop_proof;
 	// the retry takes the proof time from the response's Date header.
-	for retry := 0; retry < 2; retry++ {
+	for range 2 {
 		if body.Error == "use_dpop_nonce" && nonce != "" && proof.Nonce != nonce {
 			proof.Nonce = nonce
 		} else if body.Error == "invalid_dpop_proof" && proof.Iat == 0 && serverTime != 0 {
@@ -292,9 +294,7 @@ func refreshGoogleAIUltra(ctx context.Context, client GoogleAIUltraClient, crede
 	next.Access = body.AccessToken
 	next.Expires = googleAIUltraAccessExpiry(body)
 	next.Extra = map[string]json.RawMessage{}
-	for name, value := range credential.Extra {
-		next.Extra[name] = value
-	}
+	maps.Copy(next.Extra, credential.Extra)
 	// Keep Google's newest nonce, else the one this request just used.
 	dpopNonce := nonce
 	if dpopNonce == "" {
@@ -366,13 +366,7 @@ func completeGoogleAIUltraSignIn(ctx context.Context, client GoogleAIUltraClient
 	if status != 200 || body.AccessToken == "" || body.RefreshToken == "" {
 		return nil, fmt.Errorf("%s", describeGoogleAIUltraTokenError("Google sign-in failed", status, body))
 	}
-	granted := false
-	for _, scope := range strings.Split(body.Scope, " ") {
-		if scope == googleAIUltraQuotaScope {
-			granted = true
-			break
-		}
-	}
+	granted := slices.Contains(strings.Split(body.Scope, " "), googleAIUltraQuotaScope)
 	if !granted {
 		return nil, fmt.Errorf("Google did not grant access to the Google AI Ultra plan. Try signing in again.")
 	}
@@ -383,12 +377,11 @@ func completeGoogleAIUltraSignIn(ctx context.Context, client GoogleAIUltraClient
 	if err != nil {
 		return nil, err
 	}
-	return &OAuthCredential{OAuthCredentials: OAuthCredentials{
+	return &OAuthCredential{
 		Access:  body.AccessToken,
 		Refresh: body.RefreshToken,
 		Expires: googleAIUltraAccessExpiry(body),
-		Extra:   map[string]json.RawMessage{googleAIUltraDpopKeyKey: rawKey},
-	}}, nil
+		Extra:   map[string]json.RawMessage{googleAIUltraDpopKeyKey: rawKey}}, nil
 }
 
 // googleAIUltraCheckIDToken checks the ID token's issuer, audience, expiry and

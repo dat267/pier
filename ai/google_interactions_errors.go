@@ -255,7 +255,7 @@ func parseGoogleInteractionsErrorBody(body string) googleInteractionsErrorBody {
 	jsonText := trimmed
 	if !strings.HasPrefix(trimmed, "{") && !strings.HasPrefix(trimmed, "[") {
 		jsonText = ""
-		for _, line := range strings.Split(trimmed, "\n") {
+		for line := range strings.SplitSeq(trimmed, "\n") {
 			if strings.HasPrefix(line, "data:") {
 				jsonText = strings.TrimSpace(line[len("data:"):])
 				break

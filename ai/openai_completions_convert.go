@@ -3,6 +3,7 @@ package ai
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/dat267/pier/internal/jsnum"
@@ -206,9 +207,9 @@ func ConvertOpenAICompletionsMessages(
 			var preservedReasoningOpaque *completionsThinkingSignature
 			replayedField := ""
 			if preservedReasoningDetails == nil {
-				for i := len(signatures) - 1; i >= 0; i-- {
-					if signatures[i] != nil && signatures[i].kind == "opaque" {
-						preservedReasoningOpaque = signatures[i]
+				for _, signature := range slices.Backward(signatures) {
+					if signature != nil && signature.kind == "opaque" {
+						preservedReasoningOpaque = signature
 						break
 					}
 				}

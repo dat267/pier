@@ -112,7 +112,7 @@ func TestGoogleInteractionsRequestShape(t *testing.T) {
 		Messages: []Message{&UserMessage{Content: StringOrBlocks{Text: "Hi"}, Timestamp: 0}},
 	})
 	request := BuildGoogleInteractionsRequest(model, context, &GoogleInteractionsOptions{
-		StreamOptions: StreamOptions{MaxTokens: &maxTokens},
+		MaxTokens:     &maxTokens,
 		ThinkingLevel: &level, ToolChoice: &toolChoice,
 	})
 	encoded, err := MarshalJSON(request)
@@ -195,7 +195,7 @@ func TestStreamGoogleInteractionsTurnsStepsIntoMessage(t *testing.T) {
 	model.BaseURL = server.URL
 
 	message, err := StreamGoogleInteractions(model, googleInteractionsReplayContext(AssistantMessage{API: APIGoogleInteractions}), &GoogleInteractionsOptions{
-		StreamOptions: StreamOptions{Headers: googleInteractionsTestHeaders()},
+		Headers: googleInteractionsTestHeaders(),
 	}).Result(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -238,7 +238,7 @@ func TestStreamGoogleInteractionsFailsBeforeCompleted(t *testing.T) {
 	message, err := StreamGoogleInteractions(model, NormalizeContext(Context{Messages: []Message{
 		&UserMessage{Content: StringOrBlocks{Text: "Hi"}, Timestamp: 0},
 	}}), &GoogleInteractionsOptions{
-		StreamOptions: StreamOptions{Headers: googleInteractionsTestHeaders(), MaxRetries: &maxRetries},
+		Headers: googleInteractionsTestHeaders(), MaxRetries: &maxRetries,
 	}).Result(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -272,8 +272,8 @@ func TestStreamGoogleInteractionsSimpleSendsThinkingLevel(t *testing.T) {
 		Tools:        []Tool{*full},
 		Messages:     []Message{&UserMessage{Content: StringOrBlocks{Text: "Hi"}, Timestamp: 0}},
 	}), &SimpleStreamOptions{
-		StreamOptions: StreamOptions{Headers: googleInteractionsTestHeaders(), MaxRetries: &maxRetries, Temperature: &temperature},
-		Reasoning:     ThinkMinimal,
+		Headers: googleInteractionsTestHeaders(), MaxRetries: &maxRetries, Temperature: &temperature,
+		Reasoning: ThinkMinimal,
 	}).Result(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -328,7 +328,7 @@ func TestStreamGoogleInteractionsHeaderTimeout(t *testing.T) {
 	message, err := StreamGoogleInteractions(model, NormalizeContext(Context{Messages: []Message{
 		&UserMessage{Content: StringOrBlocks{Text: "Hi"}, Timestamp: 0},
 	}}), &GoogleInteractionsOptions{
-		StreamOptions: StreamOptions{Headers: googleInteractionsTestHeaders(), TimeoutMs: &timeout, MaxRetries: &maxRetries},
+		Headers: googleInteractionsTestHeaders(), TimeoutMs: &timeout, MaxRetries: &maxRetries,
 	}).Result(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -373,7 +373,7 @@ func TestStreamGoogleInteractionsRetryPolicy(t *testing.T) {
 		message, err := StreamGoogleInteractions(model, NormalizeContext(Context{Messages: []Message{
 			&UserMessage{Content: StringOrBlocks{Text: "Hi"}, Timestamp: 0},
 		}}), &GoogleInteractionsOptions{
-			StreamOptions: StreamOptions{Headers: googleInteractionsTestHeaders(), MaxRetries: &maxRetries},
+			Headers: googleInteractionsTestHeaders(), MaxRetries: &maxRetries,
 		}).Result(context.Background())
 		if err != nil {
 			t.Fatal(err)
@@ -420,10 +420,9 @@ func TestStreamGoogleInteractionsReportsTheResponse(t *testing.T) {
 	var responses []ProviderResponse
 	message, err := StreamGoogleInteractions(model, NormalizeContext(Context{Messages: []Message{
 		&UserMessage{Content: StringOrBlocks{Text: "Hi"}, Timestamp: 0},
-	}}), &GoogleInteractionsOptions{StreamOptions: StreamOptions{
+	}}), &GoogleInteractionsOptions{
 		Headers:    googleInteractionsTestHeaders(),
-		OnResponse: func(response ProviderResponse, _ *Model) { responses = append(responses, response) },
-	}}).Result(context.Background())
+		OnResponse: func(response ProviderResponse, _ *Model) { responses = append(responses, response) }}).Result(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -464,7 +463,7 @@ func TestStreamGoogleInteractionsStopsAtCompleted(t *testing.T) {
 	go func() {
 		message, err := StreamGoogleInteractions(model, NormalizeContext(Context{Messages: []Message{
 			&UserMessage{Content: StringOrBlocks{Text: "Hi"}, Timestamp: 0},
-		}}), &GoogleInteractionsOptions{StreamOptions: StreamOptions{Headers: googleInteractionsTestHeaders()}}).
+		}}), &GoogleInteractionsOptions{Headers: googleInteractionsTestHeaders()}).
 			Result(context.Background())
 		if err != nil {
 			t.Error(err)
