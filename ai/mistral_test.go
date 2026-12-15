@@ -311,9 +311,6 @@ func TestMistralMessagesIsAnArrayEvenWhenEmpty(t *testing.T) {
 	if !strings.Contains(string(encoded), `"messages":[]`) {
 		t.Fatalf("wire = %s; want an empty messages array", encoded)
 	}
-	if !strings.Contains(string(encoded), `"messages":null`) {
-		t.Logf("the empty form is pinned: %s", encoded)
-	}
 }
 
 // Reference: pi v1.4.0 (4a080252), api/mistral-conversations.ts stream,
