@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -513,14 +514,9 @@ func TestDeviceFlowAuthDefinitions(t *testing.T) {
 
 func readForm(t *testing.T, request *http.Request) url.Values {
 	t.Helper()
-	raw := make([]byte, 0, 1024)
-	chunk := make([]byte, 512)
-	for {
-		read, err := request.Body.Read(chunk)
-		raw = append(raw, chunk[:read]...)
-		if err != nil {
-			break
-		}
+	raw, err := io.ReadAll(request.Body)
+	if err != nil {
+		t.Fatalf("read form: %v", err)
 	}
 	values, err := url.ParseQuery(string(raw))
 	if err != nil {
