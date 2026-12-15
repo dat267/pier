@@ -120,9 +120,7 @@ func TestTerminalQueriesResolveTheOldestPendingQueryFirst(t *testing.T) {
 			second <- color
 		}
 	}()
-	for i := 0; i < 20000 && terminal.writeCount() < 2; i++ {
-		time.Sleep(50 * time.Microsecond)
-	}
+	waitForWritesAfter(t, terminal, 1)
 
 	q.ConsumeInput("\x1b]11;#0a0000\x07")
 	q.ConsumeInput("\x1b]11;#0b0000\x07")
