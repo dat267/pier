@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/dat267/pier/ai"
@@ -78,7 +79,7 @@ func TestAzureStreamsResolveEndpointAndDeployment(t *testing.T) {
 	if !json.Valid(inner.payload) || string(inner.payload) != `{"replaced":true}` {
 		t.Fatalf("the caller's hook did not win: %s", inner.payload)
 	}
-	if wantDeployment := `"model":"my-deployment"`; !contains(seen, wantDeployment) {
+	if wantDeployment := `"model":"my-deployment"`; !strings.Contains(seen, wantDeployment) {
 		t.Fatalf("the caller's hook saw %s, want it to contain %s", seen, wantDeployment)
 	}
 }
@@ -135,13 +136,4 @@ func TestWithPayloadModelKeepsTheRestByteForByte(t *testing.T) {
 			}
 		})
 	}
-}
-
-func contains(haystack, needle string) bool {
-	for i := 0; i+len(needle) <= len(haystack); i++ {
-		if haystack[i:i+len(needle)] == needle {
-			return true
-		}
-	}
-	return false
 }
