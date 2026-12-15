@@ -2,7 +2,6 @@ package ai
 
 import (
 	"context"
-	"strings"
 	"testing"
 )
 
@@ -18,18 +17,12 @@ func TestProviderFetchDeferredWithoutSupportReturnsAnError(t *testing.T) {
 	model := provider.GetModelsOfType("chat")[0]
 	stream := provider.FetchDeferred(model, &DeferredHandle{Provider: "plain", ModelID: "m", ID: "r1"}, nil)
 	message, err := stream.Result(context.Background())
-	if err == nil && message != nil && message.ErrorMessage != nil &&
-		strings.Contains(*message.ErrorMessage, "does not support deferred responses") {
-		return
+	if err != nil {
+		t.Fatalf("err = %v, want the error in the message", err)
 	}
-	if err != nil && strings.Contains(err.Error(), "does not support deferred responses") {
-		return
-	}
-	if message != nil && message.StopReason != StopError {
-		t.Fatalf("message = %+v, err = %v; want the deferred-support error", message, err)
-	}
-	if message == nil && err == nil {
-		t.Fatal("no error reported for an unsupported deferred fetch")
+	if message == nil || message.StopReason != StopError || message.ErrorMessage == nil ||
+		*message.ErrorMessage != `Provider plain does not support deferred responses for "openai-completions"` {
+		t.Fatalf("message = %+v, want the deferred-support error", message)
 	}
 }
 
