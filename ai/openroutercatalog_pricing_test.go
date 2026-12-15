@@ -102,13 +102,6 @@ func TestOpenRouterModelCostBuildsPromptTiers(t *testing.T) {
 //
 // Reference: pi v1.5.2 (b4afdddf) providers/openrouter-api.ts openRouterCost.
 func TestOpenRouterModelCostKeepsATierWithANullThreshold(t *testing.T) {
-	pricing := openRouterPricing{
-		Prompt: rawPrice("0.000001"),
-		Overrides: []openRouterPricingOverride{
-			// Explicit null on the wire: a tier at threshold 0.
-			{MinPromptTokens: nil, Prompt: rawPrice("0.000005")},
-		},
-	}
 	// A raw decode, so the JSON spelling is what the production path sees.
 	raw := []byte(`{"prompt":"0.000001","overrides":[{"min_prompt_tokens":null,"prompt":"0.000005"}]}`)
 	var decoded openRouterPricing
@@ -122,5 +115,4 @@ func TestOpenRouterModelCostKeepsATierWithANullThreshold(t *testing.T) {
 	if cost.Tiers[0].InputTokensAbove != 0 || cost.Tiers[0].Input != 5 {
 		t.Fatalf("tier = %+v, want threshold 0 and input 5", cost.Tiers[0])
 	}
-	_ = pricing
 }
