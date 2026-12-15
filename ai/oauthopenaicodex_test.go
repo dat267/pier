@@ -454,9 +454,6 @@ func withCodexURLs(t *testing.T, base string, run func()) {
 	run()
 }
 
-// TestOpenAICodexCallbackPortInUse pins the paste fallback: the fixed port is
-// shared with the Codex CLI, so when it is held the server reports no callback
-// and the login falls back to the pasted redirect URL (openai-codex.ts).
 // Matches pinned pi/packages/ai/src/auth/oauth/callback-server.ts, which aborts
 // the concurrent manual prompt when a browser callback wins.
 func TestLoginOpenAICodexCallbackUnblocksManualPrompt(t *testing.T) {
@@ -523,6 +520,9 @@ func TestLoginOpenAICodexCallbackUnblocksManualPrompt(t *testing.T) {
 	}
 }
 
+// TestOpenAICodexCallbackPortInUse pins the paste fallback: the fixed port is
+// shared with the Codex CLI, so when it is held the server reports no callback
+// and the login falls back to the pasted redirect URL (openai-codex.ts).
 func TestOpenAICodexCallbackPortInUse(t *testing.T) {
 	useFreeOAuthCallbackPort(t)
 	host := oauthCallbackHost()
