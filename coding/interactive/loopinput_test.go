@@ -24,6 +24,11 @@ func startLoopApp(t *testing.T, app *App) func() {
 		app.Run(ctx)
 	}()
 	waitForConditionWithin(t, func() bool { return app.lifecycle.IsInitialized() }, 6*time.Second)
+	// Wait for the run loop's first beat before handing out the app: tests post
+	// callbacks to the renderer queue, and Init's RenderNow drains that queue
+	// before runLoop installs StartWork, which can run a submission on the owner
+	// while the event queue has no consumer.
+	waitForConditionWithin(t, func() bool { return app.runner != nil && app.runner.LoopBeats() > 0 }, 6*time.Second)
 	return func() {
 		cancel()
 		select {
