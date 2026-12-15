@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -19,10 +20,10 @@ type imagesResultProbe struct {
 	Timestamp int64 `json:"timestamp"`
 }
 
-// Reference: pi v1.4.0 (4a080252), api/openrouter-images.ts buildParams and
-// onPayload handling plus the AssistantImages shape (the params object literal
-// fixes the body member order, a replacement is sent as-is, and output blocks
-// carry their type discriminator with the OpenRouter construction order).
+// Reference: pi v1.10.0 (23b38e60d), api/openrouter-images.ts and
+// api/openrouter-chat-images.ts: request bodies, payload replacement, HTTP
+// error formatting, retries, response hooks, output blocks and usage, all
+// replayed from the pinned modules through images.ts generateImages.
 // Regenerate: node --experimental-strip-types testdata/openrouter-images/generate.mjs ../pi > testdata/openrouter-images/golden.json
 func TestOpenRouterImagesWireMatchesUpstream(t *testing.T) {
 	data, err := os.ReadFile("testdata/openrouter-images/golden.json")
@@ -30,16 +31,25 @@ func TestOpenRouterImagesWireMatchesUpstream(t *testing.T) {
 		t.Fatal(err)
 	}
 	var fixtures []struct {
-		Name        string            `json:"name"`
-		Model       ImagesModel       `json:"model"`
-		Input       []json.RawMessage `json:"input"`
-		Replacement json.RawMessage   `json:"replacement"`
-		Path        string            `json:"path"`
-		Body        string            `json:"body"`
-		Result      string            `json:"result"`
+		Name      string            `json:"name"`
+		Model     ImagesModel       `json:"model"`
+		Input     []json.RawMessage `json:"input"`
+		NoRequest bool              `json:"noRequest"`
+		Options   *struct {
+			AspectRatio string `json:"aspectRatio"`
+			Size        string `json:"size"`
+			MaxRetries  *int   `json:"maxRetries"`
+		} `json:"options"`
+		Replacement json.RawMessage `json:"replacement"`
+		Path        string          `json:"path"`
+		Body        string          `json:"body"`
+		Attempts    int             `json:"attempts"`
+		Statuses    []int           `json:"statuses"`
+		Result      string          `json:"result"`
 		Fail        *struct {
-			Status int    `json:"status"`
-			Body   string `json:"body"`
+			Status  int               `json:"status"`
+			Body    string            `json:"body"`
+			Headers map[string]string `json:"headers"`
 		} `json:"fail"`
 		Response json.RawMessage `json:"response"`
 	}
@@ -48,14 +58,21 @@ func TestOpenRouterImagesWireMatchesUpstream(t *testing.T) {
 	}
 	for _, fixture := range fixtures {
 		t.Run(fixture.Name, func(t *testing.T) {
-			bodies := make(chan string, 1)
-			paths := make(chan string, 1)
+			var mu sync.Mutex
+			var bodies, paths []string
+			attempts := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				b, _ := io.ReadAll(r.Body)
-				bodies <- string(b)
-				paths <- r.URL.Path
+				mu.Lock()
+				attempts++
+				bodies = append(bodies, string(b))
+				paths = append(paths, r.URL.Path)
+				mu.Unlock()
 				w.Header().Set("Content-Type", "application/json")
 				if fixture.Fail != nil {
+					for name, value := range fixture.Fail.Headers {
+						w.Header().Set(name, value)
+					}
 					w.WriteHeader(fixture.Fail.Status)
 					io.WriteString(w, fixture.Fail.Body)
 					return
@@ -64,7 +81,7 @@ func TestOpenRouterImagesWireMatchesUpstream(t *testing.T) {
 					w.Write(fixture.Response)
 					return
 				}
-				io.WriteString(w, `{"id":"r","choices":[{"message":{"content":"ok","images":[{"image_url":"data:image/png;base64,QUJD"}]}}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
+				io.WriteString(w, `{"id":"r","data":[{"b64_json":"QUJD","media_type":"image/png"}],"choices":[{"message":{"content":"ok","images":[{"image_url":"data:image/png;base64,QUJD"}]}}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`)
 			}))
 			defer server.Close()
 			model := fixture.Model
@@ -87,7 +104,13 @@ func TestOpenRouterImagesWireMatchesUpstream(t *testing.T) {
 				}
 			}
 			var payloadModel, responseModel *Model
+			var statuses []int
 			options := &ImagesOptions{APIKey: "token"}
+			if fixture.Options != nil {
+				options.AspectRatio = fixture.Options.AspectRatio
+				options.Size = fixture.Options.Size
+				options.MaxRetries = fixture.Options.MaxRetries
+			}
 			options.OnPayload = func(_ json.RawMessage, hooked *Model) json.RawMessage {
 				payloadModel = hooked
 				if len(fixture.Replacement) == 0 {
@@ -95,36 +118,48 @@ func TestOpenRouterImagesWireMatchesUpstream(t *testing.T) {
 				}
 				return fixture.Replacement
 			}
-			options.OnResponse = func(_ ProviderResponse, hooked *Model) { responseModel = hooked }
-			result := OpenRouterImages{}.GenerateImages(&model, ImagesContext{Input: input}, options)
-			if fixture.Fail == nil && result.StopReason != ImagesStopStop {
-				t.Fatalf("result = %+v", result)
+			options.OnResponse = func(response ProviderResponse, hooked *Model) {
+				responseModel = hooked
+				statuses = append(statuses, response.Status)
 			}
-			hookModels := map[string]*Model{"onPayload": payloadModel}
-			// pi v1.7.0 also reports failed attempts to onResponse (onErrorResponse).
-			if fixture.Fail == nil {
-				hookModels["onResponse"] = responseModel
+			result := OpenRouterImagesProvider().GenerateImages(&model, ImagesContext{Input: input}, options)
+			mu.Lock()
+			gotAttempts, gotBodies, gotPaths := attempts, append([]string(nil), bodies...), append([]string(nil), paths...)
+			mu.Unlock()
+			if gotAttempts != fixture.Attempts {
+				t.Errorf("attempts = %d, want %d", gotAttempts, fixture.Attempts)
 			}
-			for name, hooked := range hookModels {
-				if hooked == nil {
-					t.Fatalf("%s model was not passed", name)
+			if !slices.Equal(statuses, fixture.Statuses) {
+				t.Errorf("onResponse statuses = %v, want %v", statuses, fixture.Statuses)
+			}
+			if fixture.NoRequest {
+				if payloadModel != nil || responseModel != nil {
+					t.Errorf("hooks ran for a request that failed validation: payload=%v response=%v", payloadModel, responseModel)
 				}
-				if hooked.ID != model.ID || hooked.Name != model.Name || hooked.API != model.API ||
-					hooked.Provider != model.Provider || hooked.BaseURL != model.BaseURL {
-					t.Errorf("%s model = %+v, want %+v", name, hooked, model)
+			} else {
+				hookModels := map[string]*Model{"onPayload": payloadModel, "onResponse": responseModel}
+				for name, hooked := range hookModels {
+					if hooked == nil {
+						t.Fatalf("%s model was not passed", name)
+					}
+					if hooked.ID != model.ID || hooked.Name != model.Name || hooked.API != model.API ||
+						hooked.Provider != model.Provider || hooked.BaseURL != model.BaseURL {
+						t.Errorf("%s model = %+v, want %+v", name, hooked, model)
+					}
+					// The reference hands the image model itself to the hook, so the
+					// fields it can read beyond identity must match too.
+					if !reflect.DeepEqual(hooked.Cost, model.Cost) || !slices.Equal(hooked.Input, model.Input) ||
+						!reflect.DeepEqual(hooked.Headers, model.Headers) {
+						t.Errorf("%s model input/cost/headers = %+v/%+v/%+v, want %+v/%+v/%+v",
+							name, hooked.Input, hooked.Cost, hooked.Headers, model.Input, model.Cost, model.Headers)
+					}
 				}
-				// The reference hands the image model itself to the hook, so the
-				// fields it can read beyond identity must match too.
-				if !reflect.DeepEqual(hooked.Cost, model.Cost) || !slices.Equal(hooked.Input, model.Input) {
-					t.Errorf("%s model input/cost = %+v/%+v, want %+v/%+v",
-						name, hooked.Input, hooked.Cost, model.Input, model.Cost)
+				if len(gotPaths) == 0 || gotPaths[len(gotPaths)-1] != fixture.Path {
+					t.Errorf("path = %v, want %s", gotPaths, fixture.Path)
 				}
-			}
-			if got := <-paths; got != fixture.Path {
-				t.Errorf("path = %s, want %s", got, fixture.Path)
-			}
-			if got := <-bodies; got != fixture.Body {
-				t.Errorf("body = %s\nwant   %s", got, fixture.Body)
+				if len(gotBodies) == 0 || gotBodies[len(gotBodies)-1] != fixture.Body {
+					t.Errorf("body = %s\nwant   %s", gotBodies, fixture.Body)
+				}
 			}
 			var probe imagesResultProbe
 			if err := json.Unmarshal([]byte(fixture.Result), &probe); err != nil {
@@ -152,10 +187,10 @@ func TestOpenRouterImagesUsageSaturatesHugeFiniteCounts(t *testing.T) {
 	}))
 	defer server.Close()
 	model := ImagesModel{
-		ID: "image-model", API: KnownImagesApiOpenRouter, Provider: "openrouter",
+		ID: "image-model", API: KnownImagesApiOpenRouterChat, Provider: "openrouter",
 		BaseURL: server.URL, Output: []string{"image"},
 	}
-	result := (OpenRouterImages{}).GenerateImages(&model,
+	result := (OpenRouterChatImages{}).GenerateImages(&model,
 		ImagesContext{Input: []ImagesInputContent{TextContent{Text: "x"}}},
 		&ImagesOptions{APIKey: "token"})
 	if result.Usage == nil {
@@ -217,24 +252,48 @@ func TestOpenAIAPIErrorMatchesTheSDKMessage(t *testing.T) {
 	}
 }
 
-// pi v1.7.0 openrouter-images.ts: image_config from aspectRatio/size and the
-// formatOpenRouterError wording.
+// pi v1.10.0 (23b38e60d), api/openrouter-images.ts buildParams and
+// api/openrouter-images-shared.ts parseOpenRouterError.
 func TestOpenRouterImagesConfigAndErrorFormat(t *testing.T) {
 	model := ImagesModel{ID: "m"}
-	params := buildOpenRouterImagesParams(&model, ImagesContext{}, &ImagesOptions{AspectRatio: "16:9", Size: "2K"})
+	params, err := buildOpenRouterImagesParams(&model, ImagesContext{Input: []ImagesInputContent{
+		TextContent{Text: "  first  "}, TextContent{Text: "second"},
+	}}, &ImagesOptions{AspectRatio: "16:9", Size: "2K"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	encoded, _ := MarshalJSON(params)
-	if want := `"image_config":{"aspect_ratio":"16:9","image_size":"2K"}`; !strings.Contains(string(encoded), want) {
-		t.Fatalf("payload %s lacks %s", encoded, want)
+	if want := `{"model":"m","prompt":"first  \n\nsecond","response_format":"b64_json","aspect_ratio":"16:9","resolution":"2K"}`; string(encoded) != want {
+		t.Fatalf("payload = %s, want %s", encoded, want)
 	}
-	encoded, _ = MarshalJSON(buildOpenRouterImagesParams(&model, ImagesContext{}, nil))
-	if strings.Contains(string(encoded), "image_config") {
-		t.Fatalf("payload %s sent image_config without options", encoded)
+	params, err = buildOpenRouterImagesParams(&model, ImagesContext{Input: []ImagesInputContent{TextContent{Text: "cat"}}}, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	message := "  boom "
-	if got := (&openRouterChoiceError{Message: &message}).format(); got != "boom" {
-		t.Fatalf("message = %q", got)
+	encoded, _ = MarshalJSON(params)
+	if want := `{"model":"m","prompt":"cat","response_format":"b64_json"}`; string(encoded) != want {
+		t.Fatalf("payload = %s, want %s", encoded, want)
 	}
-	if got := (&openRouterChoiceError{Code: []byte("429")}).format(); got != "Provider error (429)" {
-		t.Fatalf("code = %q", got)
+	if _, err := buildOpenRouterImagesParams(&model, ImagesContext{Input: []ImagesInputContent{
+		ImageContent{MimeType: "image/png", Data: "QUJD"},
+	}}, nil); err == nil || err.Error() != "Image generation request requires a text prompt" {
+		t.Fatalf("image-only error = %v", err)
+	}
+	for _, testCase := range []struct {
+		raw  string
+		want string
+	}{
+		{`{"message":"  boom "}`, "boom"},
+		{`{"message":"  ","code":429}`, "Provider error (429)"},
+		{`{"code":"  rate limit  "}`, "Provider error (rate limit)"},
+		{`{"code":"  "}`, ""},
+		{`{"code":true}`, ""},
+		{`{"code":null}`, ""},
+		{`"nope"`, ""},
+		{`{"message":5,"code":"x"}`, "Provider error (x)"},
+	} {
+		if got := parseOpenRouterErrorRaw(json.RawMessage(testCase.raw)); got != testCase.want {
+			t.Errorf("parseOpenRouterErrorRaw(%s) = %q, want %q", testCase.raw, got, testCase.want)
+		}
 	}
 }

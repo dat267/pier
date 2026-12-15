@@ -172,17 +172,13 @@ value-shaped loops on the UI thread.
   is invoked with `./pi` and its stdout compared to that file, one named
   otherwise is run without arguments and must leave the tree unchanged (its
   stdout is compared too when it is JSON), and one that cannot run offline is
-  named as uncovered. A fixture whose reference implementation changed shape
-  before the port caught up is named the same way, from the `unported` list in
-  the recipe, so the gap is visible instead of failing every run:
-  `openrouter-images` is the only entry, and removing it is the last step of
-  that port (`TODO.md`).
+  named as uncovered.
   A `scripts/gen_*.mjs` whose output is a committed Go source rather
   than a testdata fixture is compared the same way, so a hand-edited table
   (`ai/bedrock_wire_schema.go`, `internal/highlight/lang_order.go`) fails the gate.
-  The catalog generators run the same way, so `ai/models_catalog.json` and the
-  three classifier catalogs cannot drift from the pin; `ai/image_catalog.json`
-  stays out until the `/images` port lands (`TODO.md`).
+  The catalog generators run the same way, so `ai/models_catalog.json`,
+  `ai/image_catalog.json` and the three classifier catalogs cannot drift from
+  the pin.
   `scripts/gen_wordbreak.py` writes `tui/wordbreak_table.go` from a Unicode 17.0.0
   UCD directory this repo does not vendor, so `just goldens` lists it as not
   covered; set `WORD_BREAK_UCD` to that directory to check it. Its table is

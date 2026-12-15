@@ -18,8 +18,11 @@ var imageCatalogJSON []byte
 // ImagesApi names an image-generation API implementation.
 type ImagesApi = string
 
-// KnownImagesApiOpenRouter is the only image API upstream ships.
+// KnownImagesApiOpenRouter is OpenRouter's POST /images API.
 const KnownImagesApiOpenRouter ImagesApi = "openrouter-images"
+
+// KnownImagesApiOpenRouterChat is OpenRouter's legacy chat-completions image API.
+const KnownImagesApiOpenRouterChat ImagesApi = "openrouter-chat-images"
 
 // ImagesStopReason explains why image generation ended.
 type ImagesStopReason = string
@@ -208,6 +211,7 @@ type ImagesProvider struct {
 	inflight  *imagesRefreshAttempt
 	refreshFn func() ([]*ImagesModel, error)
 	generate  ProviderImages
+	apis      map[string]ProviderImages
 }
 
 // ImageProviderOptions configure CreateImagesProvider.
@@ -220,7 +224,10 @@ type ImageProviderOptions struct {
 	// RefreshModels fetches the current list for dynamic providers. Concurrent
 	// calls share one in-flight fetch.
 	RefreshModels func() ([]*ImagesModel, error)
-	API           ProviderImages
+	// API is one implementation for all models; ByAPI dispatches on model.api
+	// for mixed-API providers.
+	API   ProviderImages
+	ByAPI map[string]ProviderImages
 }
 
 // CreateImagesProvider builds an image provider from parts (upstream
@@ -237,6 +244,7 @@ func CreateImagesProvider(options ImageProviderOptions) *ImagesProvider {
 		models:    options.Models,
 		refreshFn: options.RefreshModels,
 		generate:  options.API,
+		apis:      options.ByAPI,
 	}
 }
 
@@ -279,9 +287,20 @@ func (p *ImagesProvider) RefreshModels() error {
 	return err
 }
 
-// GenerateImages delegates to the API implementation.
+// GenerateImages delegates to the API implementation, or to the per-API map
+// entry matching model.api.
 func (p *ImagesProvider) GenerateImages(model *ImagesModel, context ImagesContext, options *ImagesOptions) *AssistantImages {
-	return p.generate.GenerateImages(model, context, options)
+	if p.generate != nil {
+		return p.generate.GenerateImages(model, context, options)
+	}
+	if len(p.apis) > 0 {
+		implementation := p.apis[model.API]
+		if implementation == nil {
+			return imagesError(model, fmt.Sprintf("Provider %s has no image generation implementation for \"%s\"", p.ID, model.API), options)
+		}
+		return implementation.GenerateImages(model, context, options)
+	}
+	return imagesError(model, fmt.Sprintf("Provider %s does not support image generation", model.Provider), options)
 }
 
 // ImagesModels is the runtime collection of image providers (upstream
@@ -434,7 +453,7 @@ func (m *ImagesModels) GenerateImages(model *ImagesModel, context ImagesContext,
 	if provider == nil {
 		return imagesError(model, fmt.Sprintf("Unknown provider: %s", model.Provider), options)
 	}
-	if provider.generate == nil {
+	if provider.generate == nil && len(provider.apis) == 0 {
 		return imagesError(model, fmt.Sprintf("Provider %s does not support image generation", model.Provider), options)
 	}
 	resolution, err := m.GetAuth(model.Provider, &AuthResolutionOverrides{

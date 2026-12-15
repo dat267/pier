@@ -244,16 +244,7 @@ goldens:
 	checked=0
 	failed=0
 	notcovered=""
-	# Fixtures whose reference implementation changed shape and is not ported yet.
-	# Their committed golden was generated from an older pin, so it cannot
-	# regenerate; name the gap instead of failing every run or hand-editing it.
-	# Removing the entry is the last step of the port (see TODO.md).
-	unported="ai/testdata/openrouter-images/generate.mjs"
 	while IFS= read -r gen; do
-		if [[ " $unported " == *" $gen "* ]]; then
-			notcovered+="$(dirname "$gen"):unported "
-			continue
-		fi
 		golden="$(dirname "$gen")/golden.json"
 		if [[ ! -f "$golden" ]]; then
 			# A generator whose fixture has another name (fixtures.json,
@@ -327,8 +318,6 @@ goldens:
 
 	# Catalog JSON is generated from the pin's provider data, and none of the loops
 	# above reaches it: a stale or hand-edited table there fails no other check.
-	# image_catalog.json stays out until the /images port lands (TODO.md), because
-	# the pin labels its models with an API the port does not implement yet.
 	check_catalog() {
 		local gen="$1" target="$2"
 		shift 2
@@ -345,6 +334,7 @@ goldens:
 		fi
 	}
 	check_catalog scripts/gen_catalog.py ai/models_catalog.json
+	check_catalog scripts/gen_image_catalog.py ai/image_catalog.json
 	check_catalog scripts/gen_classifier_catalog.py ai/classifier_catalog.json openai-decisions
 	check_catalog scripts/gen_classifier_catalog.py ai/typesafe_classifier_catalog.json typesafe-system-one
 	check_catalog scripts/gen_classifier_catalog.py ai/cloudflare_classifier_catalog.json cloudflare-workers-ai-system-one

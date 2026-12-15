@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -171,7 +172,7 @@ func TestImagesModelsGenerateImagesAuth(t *testing.T) {
 	defer server.Close()
 
 	model := &ImagesModel{
-		ID: "flux", Name: "FLUX", API: KnownImagesApiOpenRouter, Provider: "openrouter",
+		ID: "flux", Name: "FLUX", API: KnownImagesApiOpenRouterChat, Provider: "openrouter",
 		BaseURL: server.URL, Input: []string{"text", "image"}, Output: []string{"image", "text"},
 		Cost: ModelCost{Input: 1000000, Output: 2000000, CacheRead: 500000, CacheWrite: 2000000},
 	}
@@ -179,7 +180,7 @@ func TestImagesModelsGenerateImagesAuth(t *testing.T) {
 	registry.SetProvider(CreateImagesProvider(ImageProviderOptions{
 		ID: "openrouter", Models: []*ImagesModel{model},
 		Auth: ProviderAuth{APIKey: EnvApiKeyAuth("OpenRouter API key", []string{"OPENROUTER_API_KEY"})},
-		API:  OpenRouterImages{},
+		API:  OpenRouterChatImages{},
 	}))
 
 	result := registry.GenerateImages(model, ImagesContext{Input: []ImagesInputContent{
@@ -248,7 +249,7 @@ func TestImagesModelsGenerateImagesAuth(t *testing.T) {
 }
 
 func TestImagesModelsGenerateImagesErrors(t *testing.T) {
-	model := &ImagesModel{ID: "flux", API: KnownImagesApiOpenRouter, Provider: "openrouter",
+	model := &ImagesModel{ID: "flux", API: KnownImagesApiOpenRouterChat, Provider: "openrouter",
 		BaseURL: "https://example.invalid", Output: []string{"image"}}
 
 	// An unknown provider is reported as an error result, not a panic.
@@ -260,7 +261,7 @@ func TestImagesModelsGenerateImagesErrors(t *testing.T) {
 	}
 
 	// A missing API key is reported by the API implementation.
-	registry.SetProvider(CreateImagesProvider(ImageProviderOptions{ID: "openrouter", API: OpenRouterImages{}}))
+	registry.SetProvider(CreateImagesProvider(ImageProviderOptions{ID: "openrouter", API: OpenRouterChatImages{}}))
 	result = registry.GenerateImages(model, ImagesContext{}, nil)
 	if result.StopReason != ImagesStopError || result.ErrorMessage == nil ||
 		!strings.Contains(*result.ErrorMessage, "No API key for provider: openrouter") {
@@ -309,6 +310,77 @@ func TestOpenRouterImagesProviderFactory(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d), api/openrouter-images.ts and
+// api/openrouter-chat-images.ts both build their parameters before
+// postJsonRequest checks the API key, and a provider without an implementation
+// for model.api reports a missing-image-api result.
+func TestOpenRouterImagesProviderValidatesBeforeAuthAndDispatches(t *testing.T) {
+	provider := OpenRouterImagesProvider()
+	model := &ImagesModel{ID: "m", Provider: "openrouter", API: KnownImagesApiOpenRouter, BaseURL: "https://example.invalid"}
+	result := provider.GenerateImages(model, ImagesContext{Input: []ImagesInputContent{
+		ImageContent{MimeType: "image/png", Data: "QUJD"},
+	}}, nil)
+	if result.StopReason != ImagesStopError || result.ErrorMessage == nil ||
+		*result.ErrorMessage != "Image generation request requires a text prompt" {
+		t.Fatalf("prompt validation result = %+v", result)
+	}
+	result = provider.GenerateImages(model, ImagesContext{Input: []ImagesInputContent{TextContent{Text: "cat"}}}, nil)
+	if result.StopReason != ImagesStopError || result.ErrorMessage == nil ||
+		*result.ErrorMessage != "No API key for provider: openrouter" {
+		t.Fatalf("missing key result = %+v", result)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	result = provider.GenerateImages(model, ImagesContext{Input: []ImagesInputContent{TextContent{Text: "cat"}}},
+		&ImagesOptions{Ctx: ctx})
+	if result.StopReason != ImagesStopAborted {
+		t.Fatalf("aborted result = %+v", result)
+	}
+	missing := provider.GenerateImages(&ImagesModel{ID: "m", Provider: "openrouter", API: "other"}, ImagesContext{}, nil)
+	if missing.StopReason != ImagesStopError || missing.ErrorMessage == nil ||
+		*missing.ErrorMessage != `Provider openrouter has no image generation implementation for "other"` {
+		t.Fatalf("missing api result = %+v", missing)
+	}
+	encoded, err := MarshalJSON(missing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `"stopReason":"error","errorMessage":"Provider openrouter has no image generation implementation for \"other\"","timestamp":`; !strings.Contains(string(encoded), want) {
+		t.Fatalf("wrapper error order = %s", encoded)
+	}
+}
+
+// pi v1.10.0 (23b38e60d), api/openrouter-images.ts and
+// api/openrouter-chat-images.ts resolve the endpoint under the base URL after
+// stripping trailing slashes.
+func TestOpenRouterImagesEndpointTrailingSlash(t *testing.T) {
+	var paths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"b64_json":"QUJD","media_type":"image/png"}],"choices":[{"message":{"images":[{"image_url":"data:image/png;base64,QUJD"}]}}]}`))
+	}))
+	defer server.Close()
+	model := &ImagesModel{ID: "m", Provider: "openrouter", API: KnownImagesApiOpenRouter,
+		BaseURL: server.URL + "/api/v1///", Output: []string{"image"}}
+	result := (OpenRouterImages{}).GenerateImages(model, ImagesContext{Input: []ImagesInputContent{
+		TextContent{Text: "cat"},
+	}}, &ImagesOptions{APIKey: "k"})
+	if result.StopReason != ImagesStopStop {
+		t.Fatalf("images result = %+v", result)
+	}
+	model.API = KnownImagesApiOpenRouterChat
+	result = (OpenRouterChatImages{}).GenerateImages(model, ImagesContext{Input: []ImagesInputContent{
+		TextContent{Text: "cat"},
+	}}, &ImagesOptions{APIKey: "k"})
+	if result.StopReason != ImagesStopStop {
+		t.Fatalf("chat images result = %+v", result)
+	}
+	if !slices.Equal(paths, []string{"/api/v1/images", "/api/v1/chat/completions"}) {
+		t.Fatalf("paths = %v", paths)
+	}
+}
+
 // staticCredentialStore wraps the in-memory store with one stored credential.
 func staticCredentialStore(providerID, key string) CredentialStore {
 	store := NewInMemoryCredentialStore()
@@ -319,24 +391,31 @@ func staticCredentialStore(providerID, key string) CredentialStore {
 }
 
 // The image catalog comes from the same pi v1.5.0 generator output as the chat
-// catalog (packages/ai/src/providers/data, IMAGE_MODELS entries), so refreshed
-// models are present and every entry still carries the provider and api pier
-// resolves with.
+// catalog (packages/ai/src/providers/data, IMAGE_MODELS entries). pi v1.10.0
+// (23b38e60d) splits OpenRouter models across the /images and legacy
+// chat-images APIs, so every entry must carry one of the two known APIs and
+// both APIs must be represented.
 func TestImageCatalogCarriesTheV150Refresh(t *testing.T) {
 	model := GetBuiltinImageModel("openrouter", "sourceful/riverflow-v2.6-pro")
 	if model == nil {
 		t.Fatal("riverflow-v2.6-pro missing from the image catalog")
 	}
-	if model.Provider != "openrouter" || model.API != KnownImagesApiOpenRouter || model.Name == "" {
+	if model.Provider != "openrouter" || model.Name == "" {
 		t.Fatalf("model = %+v", model)
 	}
 	if flux := GetBuiltinImageModel("openrouter", "black-forest-labs/flux-3-image"); flux == nil {
 		t.Fatal("flux-3-image missing from the image catalog")
 	}
+	seen := map[string]int{}
 	for _, candidate := range GetBuiltinImageModels("openrouter") {
-		if candidate.Provider != "openrouter" || candidate.API != KnownImagesApiOpenRouter {
+		if candidate.Provider != "openrouter" ||
+			(candidate.API != KnownImagesApiOpenRouter && candidate.API != KnownImagesApiOpenRouterChat) {
 			t.Fatalf("entry %q = provider %q api %q", candidate.ID, candidate.Provider, candidate.API)
 		}
+		seen[candidate.API]++
+	}
+	if seen[KnownImagesApiOpenRouter] == 0 || seen[KnownImagesApiOpenRouterChat] == 0 {
+		t.Fatalf("image APIs = %v, want both /images and chat-images models", seen)
 	}
 }
 

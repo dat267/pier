@@ -1,7 +1,8 @@
 [
   {
-    "name": "default",
+    "name": "images-default",
     "model": {
+      "type": "image",
       "id": "google/gemini-2.5-flash-image",
       "name": "Gemini Image",
       "api": "openrouter-images",
@@ -33,14 +34,33 @@
         "mimeType": "image/png"
       }
     ],
-    "path": "/api/v1/chat/completions",
-    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a cat\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,QUJD\"}}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
-    "responded": true,
-    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"r\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}"
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"a cat\",\"response_format\":\"b64_json\",\"input_references\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,QUJD\"}}]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"ZmFrZS1wbmc=\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"usage\":{\"input\":12,\"output\":4175,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":4187,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0.041,\"totalFromProvider\":true}}}",
+    "response": {
+      "created": 1790885807,
+      "data": [
+        {
+          "b64_json": "ZmFrZS1wbmc=",
+          "media_type": "image/png"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 12,
+        "completion_tokens": 4175,
+        "total_tokens": 4187,
+        "cost": 0.041
+      }
+    }
   },
   {
-    "name": "multi-image",
+    "name": "images-multi-image",
     "model": {
+      "type": "image",
       "id": "google/gemini-2.5-flash-image",
       "name": "Gemini Image",
       "api": "openrouter-images",
@@ -77,14 +97,90 @@
         "mimeType": "image/jpeg"
       }
     ],
-    "path": "/api/v1/chat/completions",
-    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"two pictures\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,QUJD\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jpeg;base64,REVG\"}}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
-    "responded": true,
-    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"r\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}"
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"two pictures\",\"response_format\":\"b64_json\",\"aspect_ratio\":\"16:9\",\"resolution\":\"2K\",\"input_references\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,QUJD\"}},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jpeg;base64,REVG\"}}]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"ZmFrZS1wbmc=\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"usage\":{\"input\":12,\"output\":4175,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":4187,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0.041,\"totalFromProvider\":true}}}",
+    "options": {
+      "aspectRatio": "16:9",
+      "size": "2K"
+    },
+    "response": {
+      "created": 1790885807,
+      "data": [
+        {
+          "b64_json": "ZmFrZS1wbmc=",
+          "media_type": "image/png"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 12,
+        "completion_tokens": 4175,
+        "total_tokens": 4187,
+        "cost": 0.041
+      }
+    }
   },
   {
-    "name": "image-only",
+    "name": "images-text-only",
     "model": {
+      "type": "image",
+      "id": "google/gemini-2.5-flash-image",
+      "name": "Gemini Image",
+      "api": "openrouter-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image",
+        "text"
+      ],
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "no picture"
+      }
+    ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"no picture\",\"response_format\":\"b64_json\"}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"ZmFrZS1wbmc=\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"usage\":{\"input\":12,\"output\":4175,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":4187,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0.041,\"totalFromProvider\":true}}}",
+    "response": {
+      "created": 1790885807,
+      "data": [
+        {
+          "b64_json": "ZmFrZS1wbmc=",
+          "media_type": "image/png"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 12,
+        "completion_tokens": 4175,
+        "total_tokens": 4187,
+        "cost": 0.041
+      }
+    }
+  },
+  {
+    "name": "images-image-only",
+    "model": {
+      "type": "image",
       "id": "google/gemini-2.5-flash-image",
       "name": "Gemini Image",
       "api": "openrouter-images",
@@ -112,48 +208,30 @@
         "mimeType": "image/png"
       }
     ],
-    "path": "/api/v1/chat/completions",
-    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,QUJD\"}}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
-    "responded": true,
-    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"r\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}"
+    "attempts": 0,
+    "statuses": [],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"Image generation request requires a text prompt\"}",
+    "noRequest": true,
+    "response": {
+      "created": 1790885807,
+      "data": [
+        {
+          "b64_json": "ZmFrZS1wbmc=",
+          "media_type": "image/png"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 12,
+        "completion_tokens": 4175,
+        "total_tokens": 4187,
+        "cost": 0.041
+      }
+    }
   },
   {
-    "name": "text-only",
+    "name": "images-unicode-text",
     "model": {
-      "id": "google/gemini-2.5-flash-image",
-      "name": "Gemini Image",
-      "api": "openrouter-images",
-      "provider": "openrouter",
-      "baseUrl": "https://invalid.test/api/v1",
-      "input": [
-        "text",
-        "image"
-      ],
-      "output": [
-        "image",
-        "text"
-      ],
-      "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
-        "cacheWrite": 0
-      }
-    },
-    "input": [
-      {
-        "type": "text",
-        "text": "no picture"
-      }
-    ],
-    "path": "/api/v1/chat/completions",
-    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"no picture\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
-    "responded": true,
-    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"r\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}"
-  },
-  {
-    "name": "unicode-text",
-    "model": {
+      "type": "image",
       "id": "google/gemini-2.5-flash-image",
       "name": "Gemini Image",
       "api": "openrouter-images",
@@ -185,14 +263,33 @@
         "mimeType": "image/png"
       }
     ],
-    "path": "/api/v1/chat/completions",
-    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"emoji 😀🚀 astral 𝒜 cjk 日本語 \\\"quoted\\\" \\\\backslash\\nsecond line\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,QUJD\"}}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
-    "responded": true,
-    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"r\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}"
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"emoji 😀🚀 astral 𝒜 cjk 日本語 \\\"quoted\\\" \\\\backslash\\nsecond line\",\"response_format\":\"b64_json\",\"input_references\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,QUJD\"}}]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"ZmFrZS1wbmc=\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"usage\":{\"input\":12,\"output\":4175,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":4187,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0.041,\"totalFromProvider\":true}}}",
+    "response": {
+      "created": 1790885807,
+      "data": [
+        {
+          "b64_json": "ZmFrZS1wbmc=",
+          "media_type": "image/png"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 12,
+        "completion_tokens": 4175,
+        "total_tokens": 4187,
+        "cost": 0.041
+      }
+    }
   },
   {
-    "name": "payload-replacement",
+    "name": "images-payload-replacement",
     "model": {
+      "type": "image",
       "id": "google/gemini-2.5-flash-image",
       "name": "Gemini Image",
       "api": "openrouter-images",
@@ -224,10 +321,1316 @@
         "mimeType": "image/png"
       }
     ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"replacement\",\"prompt\":\"changed\",\"response_format\":\"b64_json\",\"z\":1,\"a\":2}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"ZmFrZS1wbmc=\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"usage\":{\"input\":12,\"output\":4175,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":4187,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0.041,\"totalFromProvider\":true}}}",
+    "response": {
+      "created": 1790885807,
+      "data": [
+        {
+          "b64_json": "ZmFrZS1wbmc=",
+          "media_type": "image/png"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 12,
+        "completion_tokens": 4175,
+        "total_tokens": 4187,
+        "cost": 0.041
+      }
+    },
+    "replacement": {
+      "model": "replacement",
+      "prompt": "changed",
+      "response_format": "b64_json",
+      "z": 1,
+      "a": 2
+    }
+  },
+  {
+    "name": "images-auth-error",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-2.5-flash-image",
+      "name": "Gemini Image",
+      "api": "openrouter-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image",
+        "text"
+      ],
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "a cat"
+      }
+    ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"a cat\",\"response_format\":\"b64_json\"}",
+    "attempts": 1,
+    "statuses": [
+      401
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"401: {\\\"error\\\":{\\\"message\\\":\\\"no key\\\"}}\"}",
+    "fail": {
+      "status": 401,
+      "body": "{\"error\":{\"message\":\"no key\"}}"
+    }
+  },
+  {
+    "name": "images-text-error",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-2.5-flash-image",
+      "name": "Gemini Image",
+      "api": "openrouter-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image",
+        "text"
+      ],
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "a cat"
+      }
+    ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"a cat\",\"response_format\":\"b64_json\"}",
+    "attempts": 1,
+    "statuses": [
+      403
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"403: nope\"}",
+    "fail": {
+      "status": 403,
+      "body": "nope"
+    }
+  },
+  {
+    "name": "images-empty-error",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-2.5-flash-image",
+      "name": "Gemini Image",
+      "api": "openrouter-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image",
+        "text"
+      ],
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "a car"
+      }
+    ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"a car\",\"response_format\":\"b64_json\"}",
+    "attempts": 1,
+    "statuses": [
+      400
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"OpenRouter Images returned 400\"}",
+    "fail": {
+      "status": 400,
+      "body": ""
+    }
+  },
+  {
+    "name": "images-retry-header",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-2.5-flash-image",
+      "name": "Gemini Image",
+      "api": "openrouter-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image",
+        "text"
+      ],
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "a cat"
+      }
+    ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"a cat\",\"response_format\":\"b64_json\"}",
+    "attempts": 2,
+    "statuses": [
+      500,
+      500
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"500: {\\\"error\\\":{\\\"message\\\":\\\"busy\\\"}}\"}",
+    "options": {
+      "maxRetries": 1
+    },
+    "fail": {
+      "status": 500,
+      "body": "{\"error\":{\"message\":\"busy\"}}",
+      "headers": {
+        "retry-after-ms": "0"
+      }
+    }
+  },
+  {
+    "name": "images-empty-data",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-2.5-flash-image",
+      "name": "Gemini Image",
+      "api": "openrouter-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image",
+        "text"
+      ],
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "a cat"
+      }
+    ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"a cat\",\"response_format\":\"b64_json\"}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"Provider returned no images\"}",
+    "response": {
+      "data": []
+    }
+  },
+  {
+    "name": "images-data-url",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-2.5-flash-image",
+      "name": "Gemini Image",
+      "api": "openrouter-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image",
+        "text"
+      ],
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "a cat"
+      }
+    ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"a cat\",\"response_format\":\"b64_json\"}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"image\",\"mimeType\":\"image/webp\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1}",
+    "response": {
+      "data": [
+        {
+          "b64_json": "data:image/webp;base64,QUJD"
+        }
+      ]
+    }
+  },
+  {
+    "name": "images-media-type-trimmed",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-2.5-flash-image",
+      "name": "Gemini Image",
+      "api": "openrouter-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image",
+        "text"
+      ],
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "a cat"
+      }
+    ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"a cat\",\"response_format\":\"b64_json\"}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"image\",\"mimeType\":\"image/jpeg\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1}",
+    "response": {
+      "data": [
+        {
+          "b64_json": "QUJD",
+          "media_type": "  image/jpeg  "
+        }
+      ]
+    }
+  },
+  {
+    "name": "images-missing-media-type",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-2.5-flash-image",
+      "name": "Gemini Image",
+      "api": "openrouter-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image",
+        "text"
+      ],
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "a cat"
+      }
+    ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"a cat\",\"response_format\":\"b64_json\"}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"Provider returned an image without a media type\"}",
+    "response": {
+      "data": [
+        {
+          "b64_json": "ZmFrZS1wbmc=",
+          "media_type": "image/png"
+        },
+        {
+          "b64_json": "ZmFrZS1wbmc="
+        }
+      ]
+    }
+  },
+  {
+    "name": "images-blank-media-type",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-2.5-flash-image",
+      "name": "Gemini Image",
+      "api": "openrouter-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image",
+        "text"
+      ],
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "a cat"
+      }
+    ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"a cat\",\"response_format\":\"b64_json\"}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"Provider returned an image without a media type\"}",
+    "response": {
+      "data": [
+        {
+          "b64_json": "QUJD",
+          "media_type": "   "
+        }
+      ]
+    }
+  },
+  {
+    "name": "images-non-image-items",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-2.5-flash-image",
+      "name": "Gemini Image",
+      "api": "openrouter-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image",
+        "text"
+      ],
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "a cat"
+      }
+    ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"a cat\",\"response_format\":\"b64_json\"}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1}",
+    "response": {
+      "data": [
+        null,
+        {
+          "b64_json": ""
+        },
+        {
+          "b64_json": 5
+        },
+        {
+          "b64_json": "QUJD",
+          "media_type": "image/png"
+        }
+      ]
+    }
+  },
+  {
+    "name": "images-response-error",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-2.5-flash-image",
+      "name": "Gemini Image",
+      "api": "openrouter-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image",
+        "text"
+      ],
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "a cat"
+      }
+    ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"a cat\",\"response_format\":\"b64_json\"}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"Resolution not supported\"}",
+    "response": {
+      "error": {
+        "message": "  Resolution not supported  "
+      }
+    }
+  },
+  {
+    "name": "images-response-error-code",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-2.5-flash-image",
+      "name": "Gemini Image",
+      "api": "openrouter-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image",
+        "text"
+      ],
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "a cat"
+      }
+    ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"a cat\",\"response_format\":\"b64_json\"}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"Provider error (503)\"}",
+    "response": {
+      "error": {
+        "code": 503,
+        "message": "   "
+      }
+    }
+  },
+  {
+    "name": "images-unexpected-response",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-2.5-flash-image",
+      "name": "Gemini Image",
+      "api": "openrouter-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image",
+        "text"
+      ],
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "a cat"
+      }
+    ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"a cat\",\"response_format\":\"b64_json\"}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"Provider returned an unexpected response\"}",
+    "response": [
+      1,
+      2
+    ]
+  },
+  {
+    "name": "images-usage-byok",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-2.5-flash-image",
+      "name": "Gemini Image",
+      "api": "openrouter-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image",
+        "text"
+      ],
+      "cost": {
+        "input": 1,
+        "output": 2,
+        "cacheRead": 0.5,
+        "cacheWrite": 3,
+        "imageOutput": 10
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "a cat"
+      }
+    ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"a cat\",\"response_format\":\"b64_json\"}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"usage\":{\"input\":70,\"output\":50,\"cacheRead\":20,\"cacheWrite\":10,\"reasoning\":5,\"imageOutput\":40,\"totalTokens\":190,\"cost\":{\"input\":0.00007,\"output\":0.00042,\"cacheRead\":0.000009999999999999999,\"cacheWrite\":0.00003,\"total\":0.35,\"totalFromProvider\":true}}}",
+    "response": {
+      "data": [
+        {
+          "b64_json": "QUJD",
+          "media_type": "image/png"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 100,
+        "completion_tokens": 50,
+        "prompt_tokens_details": {
+          "cached_tokens": 30,
+          "cache_write_tokens": 10
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": 5,
+          "image_tokens": 40
+        },
+        "total_tokens": 190,
+        "cost": 0.25,
+        "is_byok": true,
+        "cost_details": {
+          "upstream_inference_cost": 0.1,
+          "upstream_inference_prompt_cost": 0.04,
+          "upstream_inference_completions_cost": 0.06
+        }
+      }
+    }
+  },
+  {
+    "name": "images-usage-report-cost",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-2.5-flash-image",
+      "name": "Gemini Image",
+      "api": "openrouter-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image",
+        "text"
+      ],
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "a cat"
+      }
+    ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"a cat\",\"response_format\":\"b64_json\"}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"usage\":{\"input\":12,\"output\":4175,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":4187,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0.041,\"totalFromProvider\":true}}}",
+    "response": {
+      "data": [
+        {
+          "b64_json": "QUJD",
+          "media_type": "image/png"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 12,
+        "completion_tokens": 4175,
+        "total_tokens": 4187,
+        "cost": 0.041,
+        "is_byok": false
+      }
+    }
+  },
+  {
+    "name": "images-usage-negative",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-2.5-flash-image",
+      "name": "Gemini Image",
+      "api": "openrouter-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image",
+        "text"
+      ],
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "a cat"
+      }
+    ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"a cat\",\"response_format\":\"b64_json\"}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"usage\":{\"input\":10,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":20,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}",
+    "response": {
+      "data": [
+        {
+          "b64_json": "QUJD",
+          "media_type": "image/png"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 10,
+        "completion_tokens": -4,
+        "prompt_tokens_details": {
+          "cached_tokens": -2,
+          "cache_write_tokens": -3
+        },
+        "completion_tokens_details": {
+          "reasoning_tokens": -1,
+          "image_tokens": -5
+        },
+        "total_tokens": 20
+      }
+    }
+  },
+  {
+    "name": "images-ignores-response-id",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-2.5-flash-image",
+      "name": "Gemini Image",
+      "api": "openrouter-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image",
+        "text"
+      ],
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "a cat"
+      }
+    ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"a cat\",\"response_format\":\"b64_json\"}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1}",
+    "response": {
+      "id": "resp-1",
+      "data": [
+        {
+          "b64_json": "QUJD",
+          "media_type": "image/png"
+        }
+      ]
+    }
+  },
+  {
+    "name": "images-usage-null",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-2.5-flash-image",
+      "name": "Gemini Image",
+      "api": "openrouter-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image",
+        "text"
+      ],
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "a cat"
+      }
+    ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"a cat\",\"response_format\":\"b64_json\"}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1}",
+    "response": {
+      "data": [
+        {
+          "b64_json": "QUJD",
+          "media_type": "image/png"
+        }
+      ],
+      "usage": null
+    }
+  },
+  {
+    "name": "images-usage-malformed",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-2.5-flash-image",
+      "name": "Gemini Image",
+      "api": "openrouter-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image",
+        "text"
+      ],
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "a cat"
+      }
+    ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"a cat\",\"response_format\":\"b64_json\"}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"usage\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":0,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0.5,\"totalFromProvider\":true}}}",
+    "response": {
+      "data": [
+        {
+          "b64_json": "QUJD",
+          "media_type": "image/png"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": "12",
+        "completion_tokens": true,
+        "prompt_tokens_details": "x",
+        "completion_tokens_details": {
+          "reasoning_tokens": "5",
+          "image_tokens": -5
+        },
+        "total_tokens": "20",
+        "is_byok": "yes",
+        "cost": 0.5
+      }
+    }
+  },
+  {
+    "name": "images-no-retry-default",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-2.5-flash-image",
+      "name": "Gemini Image",
+      "api": "openrouter-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image",
+        "text"
+      ],
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "a cat"
+      }
+    ],
+    "path": "/api/v1/images",
+    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"prompt\":\"a cat\",\"response_format\":\"b64_json\"}",
+    "attempts": 1,
+    "statuses": [
+      500
+    ],
+    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"500: {\\\"error\\\":{\\\"message\\\":\\\"busy\\\"}}\"}",
+    "fail": {
+      "status": 500,
+      "body": "{\"error\":{\"message\":\"busy\"}}",
+      "headers": {
+        "retry-after-ms": "0"
+      }
+    }
+  },
+  {
+    "name": "chat-default",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "Generate a dog"
+      }
+    ],
     "path": "/api/v1/chat/completions",
-    "body": "{\"model\":\"replacement\",\"messages\":[{\"role\":\"user\",\"content\":\"changed\"}],\"stream\":false,\"modalities\":[\"image\"],\"metadata\":{\"z\":\"1\",\"a\":\"2\"},\"custom\":{\"z\":1,\"a\":2}}",
-    "responded": true,
-    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"r\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Generate a dog\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[{\"type\":\"text\",\"text\":\"Here is your image.\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"ZmFrZS1wbmc=\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"img-1\",\"usage\":{\"input\":12,\"output\":34,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":46,\"cost\":{\"input\":1.7999999999999997e-7,\"output\":0.00000102,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0.0000012,\"totalFromProvider\":false}}}",
+    "response": {
+      "id": "img-1",
+      "usage": {
+        "prompt_tokens": 12,
+        "completion_tokens": 34,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "choices": [
+        {
+          "finish_reason": "stop",
+          "message": {
+            "content": "Here is your image.",
+            "images": [
+              {
+                "image_url": "data:image/png;base64,ZmFrZS1wbmc="
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "chat-image-only-output",
+    "model": {
+      "type": "image",
+      "id": "black-forest-labs/flux.2-pro",
+      "name": "FLUX.2 Pro",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "Generate a dog"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"black-forest-labs/flux.2-pro\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Generate a dog\"}]}],\"stream\":false,\"modalities\":[\"image\"]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"black-forest-labs/flux.2-pro\",\"output\":[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"ZmFrZS1wbmc=\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"img-2\"}",
+    "response": {
+      "id": "img-2",
+      "choices": [
+        {
+          "finish_reason": "stop",
+          "message": {
+            "content": null,
+            "images": [
+              {
+                "image_url": "data:image/png;base64,ZmFrZS1wbmc="
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "chat-image-config",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "A landscape"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A landscape\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"],\"image_config\":{\"aspect_ratio\":\"16:9\",\"image_size\":\"2K\"}}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[{\"type\":\"text\",\"text\":\"Here is your image.\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"ZmFrZS1wbmc=\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"img-1\",\"usage\":{\"input\":12,\"output\":34,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":46,\"cost\":{\"input\":1.7999999999999997e-7,\"output\":0.00000102,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0.0000012,\"totalFromProvider\":false}}}",
+    "options": {
+      "aspectRatio": "16:9",
+      "size": "2K"
+    },
+    "response": {
+      "id": "img-1",
+      "usage": {
+        "prompt_tokens": 12,
+        "completion_tokens": 34,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "choices": [
+        {
+          "finish_reason": "stop",
+          "message": {
+            "content": "Here is your image.",
+            "images": [
+              {
+                "image_url": "data:image/png;base64,ZmFrZS1wbmc="
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "chat-image-input",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "make blue"
+      },
+      {
+        "type": "image",
+        "data": "QUJD",
+        "mimeType": "image/jpeg"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"make blue\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/jpeg;base64,QUJD\"}}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[{\"type\":\"text\",\"text\":\"Here is your image.\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"ZmFrZS1wbmc=\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"img-1\",\"usage\":{\"input\":12,\"output\":34,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":46,\"cost\":{\"input\":1.7999999999999997e-7,\"output\":0.00000102,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0.0000012,\"totalFromProvider\":false}}}",
+    "response": {
+      "id": "img-1",
+      "usage": {
+        "prompt_tokens": 12,
+        "completion_tokens": 34,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "choices": [
+        {
+          "finish_reason": "stop",
+          "message": {
+            "content": "Here is your image.",
+            "images": [
+              {
+                "image_url": "data:image/png;base64,ZmFrZS1wbmc="
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "chat-payload-replacement",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "Generate a dog"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"replacement\",\"messages\":[{\"role\":\"user\",\"content\":\"changed\"}],\"stream\":false,\"modalities\":[\"image\"],\"z\":1,\"a\":2}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[{\"type\":\"text\",\"text\":\"Here is your image.\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"ZmFrZS1wbmc=\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"img-1\",\"usage\":{\"input\":12,\"output\":34,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":46,\"cost\":{\"input\":1.7999999999999997e-7,\"output\":0.00000102,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0.0000012,\"totalFromProvider\":false}}}",
+    "response": {
+      "id": "img-1",
+      "usage": {
+        "prompt_tokens": 12,
+        "completion_tokens": 34,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "choices": [
+        {
+          "finish_reason": "stop",
+          "message": {
+            "content": "Here is your image.",
+            "images": [
+              {
+                "image_url": "data:image/png;base64,ZmFrZS1wbmc="
+              }
+            ]
+          }
+        }
+      ]
+    },
     "replacement": {
       "model": "replacement",
       "messages": [
@@ -240,22 +1643,17 @@
       "modalities": [
         "image"
       ],
-      "metadata": {
-        "z": "1",
-        "a": "2"
-      },
-      "custom": {
-        "z": 1,
-        "a": 2
-      }
+      "z": 1,
+      "a": 2
     }
   },
   {
-    "name": "auth-error",
+    "name": "chat-finish-reason-error",
     "model": {
-      "id": "google/gemini-2.5-flash-image",
-      "name": "Gemini Image",
-      "api": "openrouter-images",
+      "type": "image",
+      "id": "openai/gpt-5-image",
+      "name": "GPT-5 Image",
+      "api": "openrouter-chat-images",
       "provider": "openrouter",
       "baseUrl": "https://invalid.test/api/v1",
       "input": [
@@ -263,42 +1661,476 @@
         "image"
       ],
       "output": [
-        "image",
-        "text"
+        "text",
+        "image"
       ],
       "cost": {
-        "input": 0,
-        "output": 0,
-        "cacheRead": 0,
+        "input": 10,
+        "output": 10,
+        "cacheRead": 1.25,
         "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
       }
     },
     "input": [
       {
         "type": "text",
-        "text": "a cat"
-      },
-      {
-        "type": "image",
-        "data": "QUJD",
-        "mimeType": "image/png"
+        "text": "A compass rose"
       }
     ],
     "path": "/api/v1/chat/completions",
-    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a cat\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,QUJD\"}}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
-    "responded": true,
-    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"401: {\\\"message\\\":\\\"no key\\\"}\"}",
+    "body": "{\"model\":\"openai/gpt-5-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"openai/gpt-5-image\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"responseId\":\"gen-err-1\",\"usage\":{\"input\":12,\"output\":556,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":568,\"cost\":{\"input\":0.00012000000000000002,\"output\":0.00556,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":true}},\"errorMessage\":\"Provider finish_reason: error\"}",
+    "response": {
+      "id": "gen-err-1",
+      "usage": {
+        "prompt_tokens": 12,
+        "completion_tokens": 556,
+        "cost": 0,
+        "is_byok": false,
+        "cost_details": {
+          "upstream_inference_cost": 0.00568,
+          "upstream_inference_prompt_cost": 0.00012,
+          "upstream_inference_completions_cost": 0.00556
+        }
+      },
+      "choices": [
+        {
+          "finish_reason": "error",
+          "native_finish_reason": null,
+          "message": {
+            "role": "assistant",
+            "content": null
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "chat-native-finish-reason",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "A compass rose"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"responseId\":\"gen-native\",\"errorMessage\":\"Provider finish_reason: error (native_finish_reason: IMAGE_SAFETY)\"}",
+    "response": {
+      "id": "gen-native",
+      "choices": [
+        {
+          "finish_reason": "error",
+          "native_finish_reason": "IMAGE_SAFETY",
+          "message": {
+            "role": "assistant",
+            "content": null
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "chat-finish-end",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "A compass rose"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"gen-end\"}",
+    "response": {
+      "id": "gen-end",
+      "choices": [
+        {
+          "finish_reason": "end",
+          "message": {
+            "content": "ok"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "chat-no-choices",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "A compass rose"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"responseId\":\"gen-empty\",\"errorMessage\":\"Provider returned no choices\"}",
+    "response": {
+      "id": "gen-empty",
+      "error": {
+        "message": null,
+        "code": null
+      },
+      "choices": []
+    }
+  },
+  {
+    "name": "chat-no-choices-with-error",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "A compass rose"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"responseId\":\"gen-empty-err\",\"errorMessage\":\"Top-level error\"}",
+    "response": {
+      "id": "gen-empty-err",
+      "error": {
+        "message": "Top-level error",
+        "code": 503
+      },
+      "choices": []
+    }
+  },
+  {
+    "name": "chat-choice-error-falls-back",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "A compass rose"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"responseId\":\"gen-choice-err\",\"errorMessage\":\"Top-level error\"}",
+    "response": {
+      "id": "gen-choice-err",
+      "error": {
+        "code": 503,
+        "message": "Top-level error"
+      },
+      "choices": [
+        {
+          "finish_reason": "error",
+          "error": {
+            "message": "   ",
+            "code": ""
+          },
+          "message": {
+            "role": "assistant",
+            "content": null
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "chat-choice-error-code",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "A compass rose"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"Provider error (429)\"}",
+    "response": {
+      "choices": [
+        {
+          "error": {
+            "code": 429
+          },
+          "message": {
+            "content": null
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "chat-choice-not-record",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "A compass rose"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"bad\"}",
+    "response": {
+      "error": {
+        "message": "bad"
+      },
+      "choices": [
+        null
+      ]
+    }
+  },
+  {
+    "name": "chat-http-error",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "A compass rose"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      401
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"401: {\\\"error\\\":{\\\"message\\\":\\\"no key\\\"}}\"}",
     "fail": {
       "status": 401,
       "body": "{\"error\":{\"message\":\"no key\"}}"
     }
   },
   {
-    "name": "text-error",
+    "name": "chat-text-error",
     "model": {
-      "id": "google/gemini-2.5-flash-image",
-      "name": "Gemini Image",
-      "api": "openrouter-images",
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
       "provider": "openrouter",
       "baseUrl": "https://invalid.test/api/v1",
       "input": [
@@ -306,42 +2138,44 @@
         "image"
       ],
       "output": [
-        "image",
-        "text"
+        "text",
+        "image"
       ],
       "cost": {
-        "input": 0,
-        "output": 0,
+        "input": 0.015,
+        "output": 0.03,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
       }
     },
     "input": [
       {
         "type": "text",
-        "text": "a cat"
-      },
-      {
-        "type": "image",
-        "data": "QUJD",
-        "mimeType": "image/png"
+        "text": "A compass rose"
       }
     ],
     "path": "/api/v1/chat/completions",
-    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a cat\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,QUJD\"}}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
-    "responded": true,
-    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"403 nope\"}",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      403
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"403: nope\"}",
     "fail": {
       "status": 403,
       "body": "nope"
     }
   },
   {
-    "name": "empty-error",
+    "name": "chat-empty-error",
     "model": {
-      "id": "google/gemini-2.5-flash-image",
-      "name": "Gemini Image",
-      "api": "openrouter-images",
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
       "provider": "openrouter",
       "baseUrl": "https://invalid.test/api/v1",
       "input": [
@@ -349,42 +2183,44 @@
         "image"
       ],
       "output": [
-        "image",
-        "text"
+        "text",
+        "image"
       ],
       "cost": {
-        "input": 0,
-        "output": 0,
+        "input": 0.015,
+        "output": 0.03,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
       }
     },
     "input": [
       {
         "type": "text",
-        "text": "a cat"
-      },
-      {
-        "type": "image",
-        "data": "QUJD",
-        "mimeType": "image/png"
+        "text": "A compass rose"
       }
     ],
     "path": "/api/v1/chat/completions",
-    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a cat\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,QUJD\"}}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
-    "responded": true,
-    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"400 status code (no body)\"}",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      400
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"OpenRouter Images returned 400\"}",
     "fail": {
       "status": 400,
       "body": ""
     }
   },
   {
-    "name": "no-id",
+    "name": "chat-http-error-retry",
     "model": {
-      "id": "google/gemini-2.5-flash-image",
-      "name": "Gemini Image",
-      "api": "openrouter-images",
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
       "provider": "openrouter",
       "baseUrl": "https://invalid.test/api/v1",
       "input": [
@@ -392,57 +2228,51 @@
         "image"
       ],
       "output": [
-        "image",
-        "text"
+        "text",
+        "image"
       ],
       "cost": {
-        "input": 0,
-        "output": 0,
+        "input": 0.015,
+        "output": 0.03,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
       }
     },
     "input": [
       {
         "type": "text",
-        "text": "a cat"
-      },
-      {
-        "type": "image",
-        "data": "QUJD",
-        "mimeType": "image/png"
+        "text": "A compass rose"
       }
     ],
     "path": "/api/v1/chat/completions",
-    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a cat\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,QUJD\"}}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
-    "responded": true,
-    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}",
-    "response": {
-      "choices": [
-        {
-          "message": {
-            "content": "ok",
-            "images": [
-              {
-                "image_url": "data:image/png;base64,QUJD"
-              }
-            ]
-          }
-        }
-      ],
-      "usage": {
-        "prompt_tokens": 1,
-        "completion_tokens": 1,
-        "total_tokens": 2
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 2,
+    "statuses": [
+      500,
+      500
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"500: {\\\"error\\\":{\\\"message\\\":\\\"Upstream error\\\"}}\"}",
+    "options": {
+      "maxRetries": 1
+    },
+    "fail": {
+      "status": 500,
+      "body": "{\"error\":{\"message\":\"Upstream error\"}}",
+      "headers": {
+        "retry-after-ms": "0"
       }
     }
   },
   {
-    "name": "empty-id",
+    "name": "chat-unexpected-response",
     "model": {
-      "id": "google/gemini-2.5-flash-image",
-      "name": "Gemini Image",
-      "api": "openrouter-images",
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
       "provider": "openrouter",
       "baseUrl": "https://invalid.test/api/v1",
       "input": [
@@ -450,49 +2280,586 @@
         "image"
       ],
       "output": [
-        "image",
-        "text"
+        "text",
+        "image"
       ],
       "cost": {
-        "input": 0,
-        "output": 0,
+        "input": 0.015,
+        "output": 0.03,
         "cacheRead": 0,
         "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
       }
     },
     "input": [
       {
         "type": "text",
-        "text": "a cat"
-      },
-      {
-        "type": "image",
-        "data": "QUJD",
-        "mimeType": "image/png"
+        "text": "A compass rose"
       }
     ],
     "path": "/api/v1/chat/completions",
-    "body": "{\"model\":\"google/gemini-2.5-flash-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"a cat\"},{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,QUJD\"}}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
-    "responded": true,
-    "result": "{\"api\":\"openrouter-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-2.5-flash-image\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"QUJD\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"\",\"usage\":{\"input\":1,\"output\":1,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":2,\"cost\":{\"input\":0,\"output\":0,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0,\"totalFromProvider\":false}}}",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"Provider returned an unexpected response\"}",
+    "response": "nope"
+  },
+  {
+    "name": "chat-null-body",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "A compass rose"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"Provider returned an unexpected response\"}",
+    "response": null
+  },
+  {
+    "name": "chat-usage-byok-false",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "A compass rose"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"ZmFrZS1wbmc=\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"gen-ok-1\",\"usage\":{\"input\":15,\"output\":1290,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":1305,\"cost\":{\"input\":2.25e-7,\"output\":0.0000387,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0.042,\"totalFromProvider\":true}}}",
     "response": {
-      "id": "",
+      "id": "gen-ok-1",
+      "usage": {
+        "prompt_tokens": 15,
+        "completion_tokens": 1290,
+        "cost": 0.042,
+        "is_byok": false,
+        "cost_details": null
+      },
       "choices": [
         {
+          "finish_reason": "stop",
           "message": {
-            "content": "ok",
+            "content": null,
             "images": [
               {
-                "image_url": "data:image/png;base64,QUJD"
+                "image_url": "data:image/png;base64,ZmFrZS1wbmc="
               }
             ]
           }
         }
+      ]
+    }
+  },
+  {
+    "name": "chat-usage-reasoning-image-tokens",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3-pro-image",
+      "name": "Gemini 3 Pro Image",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
       ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 2,
+        "output": 12,
+        "imageOutput": 120,
+        "cacheRead": 0.2,
+        "cacheWrite": 0.375
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "A compass rose"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"google/gemini-3-pro-image\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3-pro-image\",\"output\":[{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"ZmFrZS1wbmc=\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"gen-reasoning-1\",\"usage\":{\"input\":15,\"output\":2290,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":1000,\"imageOutput\":1120,\"totalTokens\":2305,\"cost\":{\"input\":0.000029999999999999997,\"output\":0.14844,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0.14847,\"totalFromProvider\":false}}}",
+    "response": {
+      "id": "gen-reasoning-1",
       "usage": {
-        "prompt_tokens": 1,
-        "completion_tokens": 1,
-        "total_tokens": 2
+        "prompt_tokens": 15,
+        "completion_tokens": 2290,
+        "completion_tokens_details": {
+          "reasoning_tokens": 1000,
+          "image_tokens": 1120
+        }
+      },
+      "choices": [
+        {
+          "finish_reason": "stop",
+          "message": {
+            "content": null,
+            "images": [
+              {
+                "image_url": "data:image/png;base64,ZmFrZS1wbmc="
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "chat-image-object-url",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "A compass rose"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[{\"type\":\"image\",\"mimeType\":\"image/jpeg\",\"data\":\"REVG\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"gen-obj\"}",
+    "response": {
+      "id": "gen-obj",
+      "choices": [
+        {
+          "finish_reason": "stop",
+          "message": {
+            "content": null,
+            "images": [
+              {
+                "image_url": {
+                  "url": "data:image/jpeg;base64,REVG"
+                }
+              },
+              {
+                "image_url": "https://example.com/remote.png"
+              },
+              {
+                "image_url": 5
+              },
+              null
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "chat-unicode-text",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "emoji 😀🚀 astral 𝒜 cjk 日本語 \"quoted\" \\backslash\nsecond line"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"emoji 😀🚀 astral 𝒜 cjk 日本語 \\\"quoted\\\" \\\\backslash\\nsecond line\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[{\"type\":\"text\",\"text\":\"Here is your image.\"},{\"type\":\"image\",\"mimeType\":\"image/png\",\"data\":\"ZmFrZS1wbmc=\"}],\"stopReason\":\"stop\",\"timestamp\":1,\"responseId\":\"img-1\",\"usage\":{\"input\":12,\"output\":34,\"cacheRead\":0,\"cacheWrite\":0,\"reasoning\":0,\"totalTokens\":46,\"cost\":{\"input\":1.7999999999999997e-7,\"output\":0.00000102,\"cacheRead\":0,\"cacheWrite\":0,\"total\":0.0000012,\"totalFromProvider\":false}}}",
+    "response": {
+      "id": "img-1",
+      "usage": {
+        "prompt_tokens": 12,
+        "completion_tokens": 34,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "choices": [
+        {
+          "finish_reason": "stop",
+          "message": {
+            "content": "Here is your image.",
+            "images": [
+              {
+                "image_url": "data:image/png;base64,ZmFrZS1wbmc="
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "chat-empty-id",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "A compass rose"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"}],\"stopReason\":\"stop\",\"timestamp\":1}",
+    "response": {
+      "id": "",
+      "choices": [
+        {
+          "finish_reason": "stop",
+          "message": {
+            "content": "ok"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "chat-non-string-id",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "A compass rose"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"}],\"stopReason\":\"stop\",\"timestamp\":1}",
+    "response": {
+      "id": 123,
+      "choices": [
+        {
+          "finish_reason": "stop",
+          "message": {
+            "content": "ok"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "chat-usage-null",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "A compass rose"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[{\"type\":\"text\",\"text\":\"ok\"}],\"stopReason\":\"stop\",\"timestamp\":1}",
+    "response": {
+      "choices": [
+        {
+          "finish_reason": "stop",
+          "message": {
+            "content": "ok"
+          }
+        }
+      ],
+      "usage": null
+    }
+  },
+  {
+    "name": "chat-message-not-record",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "A compass rose"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      200
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[],\"stopReason\":\"stop\",\"timestamp\":1}",
+    "response": {
+      "choices": [
+        {
+          "finish_reason": "stop",
+          "message": "oops"
+        }
+      ]
+    }
+  },
+  {
+    "name": "chat-no-retry-default",
+    "model": {
+      "type": "image",
+      "id": "google/gemini-3.1-flash-image-preview",
+      "name": "Gemini 3.1 Flash Image Preview",
+      "api": "openrouter-chat-images",
+      "provider": "openrouter",
+      "baseUrl": "https://invalid.test/api/v1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "output": [
+        "text",
+        "image"
+      ],
+      "cost": {
+        "input": 0.015,
+        "output": 0.03,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "headers": {
+        "HTTP-Referer": "https://example.com"
+      }
+    },
+    "input": [
+      {
+        "type": "text",
+        "text": "A compass rose"
+      }
+    ],
+    "path": "/api/v1/chat/completions",
+    "body": "{\"model\":\"google/gemini-3.1-flash-image-preview\",\"messages\":[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"A compass rose\"}]}],\"stream\":false,\"modalities\":[\"image\",\"text\"]}",
+    "attempts": 1,
+    "statuses": [
+      500
+    ],
+    "result": "{\"api\":\"openrouter-chat-images\",\"provider\":\"openrouter\",\"model\":\"google/gemini-3.1-flash-image-preview\",\"output\":[],\"stopReason\":\"error\",\"timestamp\":1,\"errorMessage\":\"500: {\\\"error\\\":{\\\"message\\\":\\\"Upstream error\\\"}}\"}",
+    "fail": {
+      "status": 500,
+      "body": "{\"error\":{\"message\":\"Upstream error\"}}",
+      "headers": {
+        "retry-after-ms": "0"
       }
     }
   }

@@ -59,7 +59,9 @@ func TestRemoteCatalogCompatSurvivesModelStore(t *testing.T) {
 	}
 }
 
-// Source-generated pi v1.4.0 (4a080252) models-store.ts rewrite fixtures.
+// Source-generated pi v1.4.0 (4a080252) models-store.ts rewrite fixtures; the
+// image request follows pi v1.10.0 (23b38e60d) api/openrouter-images.ts POST
+// /images.
 // Regenerate: node coding/testdata/models-store/generate.mjs ./pi > coding/testdata/models-store/golden.json
 func TestModelsStorePreservesSharedImageModels(t *testing.T) {
 	raw, err := os.ReadFile("testdata/models-store/golden.json")
@@ -146,7 +148,7 @@ func TestModelsStorePreservesSharedImageModels(t *testing.T) {
 			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = io.WriteString(w, `{"id":"r","choices":[{"message":{"content":null,"images":[{"image_url":{"url":"data:image/png;base64,AA=="}}]}}]}`)
+				_, _ = io.WriteString(w, `{"data":[{"b64_json":"data:image/png;base64,AA=="}]}`)
 			}))
 			defer server.Close()
 			image.BaseURL = server.URL
