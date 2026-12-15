@@ -192,6 +192,7 @@ func TestDiffWordsRandomCorpus(t *testing.T) {
 // from the first line and sliced the second by that width, which panicked when
 // the second line ended inside a character.
 func TestRenderIntraLineDiffToleratesTruncatedUTF8(t *testing.T) {
+	newRendererTestTheme(t)
 	oldContent := "  \u4e2d x"
 	newContent := "  \xe4\xb8"
 	if got := commonIndentPrefix(oldContent, newContent); got != "  " {
