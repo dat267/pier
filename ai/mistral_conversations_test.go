@@ -158,9 +158,6 @@ func TestMistralMessageConversion(t *testing.T) {
 	}
 
 	// Tool results get the upstream text forms.
-	toolResultText := func(text string, hasImages, supportsImages, isError bool) string {
-		return buildMistralToolResultText(text, hasImages, supportsImages, isError)
-	}
 	cases := []struct {
 		text           string
 		hasImages      bool
@@ -180,8 +177,8 @@ func TestMistralMessageConversion(t *testing.T) {
 		{"out", true, false, false, "out\n[tool image omitted: model does not support images]"},
 	}
 	for _, testCase := range cases {
-		if got := toolResultText(testCase.text, testCase.hasImages, testCase.supportsImages, testCase.isError); got != testCase.want {
-			t.Errorf("toolResultText(%q, %v, %v, %v) = %q, want %q", testCase.text, testCase.hasImages,
+		if got := buildMistralToolResultText(testCase.text, testCase.hasImages, testCase.supportsImages, testCase.isError); got != testCase.want {
+			t.Errorf("buildMistralToolResultText(%q, %v, %v, %v) = %q, want %q", testCase.text, testCase.hasImages,
 				testCase.supportsImages, testCase.isError, got, testCase.want)
 		}
 	}
