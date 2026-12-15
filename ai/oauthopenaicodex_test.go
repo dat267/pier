@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -422,15 +423,11 @@ func TestOpenAICodexOAuthDefinition(t *testing.T) {
 
 func readBody(t *testing.T, request *http.Request) string {
 	t.Helper()
-	buffer := make([]byte, 0, 512)
-	chunk := make([]byte, 256)
-	for {
-		read, err := request.Body.Read(chunk)
-		buffer = append(buffer, chunk[:read]...)
-		if err != nil {
-			return string(buffer)
-		}
+	raw, err := io.ReadAll(request.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
 	}
+	return string(raw)
 }
 
 // withCodexURLs points the Codex endpoints at a test server.
