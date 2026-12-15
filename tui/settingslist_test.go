@@ -131,11 +131,8 @@ func TestSettingsListAgainstUpstreamGolden(t *testing.T) {
 	search.HandleInput("\x7f")
 	checkInputGolden(t, golden, "settings search-cleared", search.Render(60))
 
-	cycle := makeList(SettingsListOptions{}, 4)
-	cycle.HandleInput("\r")
 	changes = nil
-	// The change was recorded before resetting; re-run to capture it.
-	cycle = makeList(SettingsListOptions{}, 4)
+	cycle := makeList(SettingsListOptions{}, 4)
 	cycle.HandleInput("\r")
 	checkInputGolden(t, golden, "settings cycle", mustJSON(cycle.Render(40)[0]))
 	checkInputGolden(t, golden, "settings cycle-changes", changes)
