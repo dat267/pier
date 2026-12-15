@@ -84,15 +84,15 @@ func TestFormatProgramStatusTruncatesTheMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// program-status.ts MAX_MESSAGE_BYTES is 2048; the literal keeps the bound
-	// pinned when the port's constant changes.
-	if len(decoded) > 2048 {
-		t.Fatalf("decoded message = %d bytes, want at most 2048", len(decoded))
+	// program-status.ts MAX_MESSAGE_BYTES is 2048 and truncateUtf8 keeps the
+	// first 2048 bytes, so a 4000-byte message reaches the cap.
+	if len(decoded) != 2048 {
+		t.Fatalf("decoded message = %d bytes, want 2048", len(decoded))
 	}
 	// The spec's 2732-byte limit applies to the encoded message: 2048 decoded bytes encode
 	// to exactly 2732 base64 characters.
-	if len(encoded) > 2732 {
-		t.Fatalf("encoded message = %d bytes, want at most 2732", len(encoded))
+	if len(encoded) != 2732 {
+		t.Fatalf("encoded message = %d bytes, want 2732", len(encoded))
 	}
 }
 
