@@ -359,8 +359,10 @@ func TestStreamGoogleTextDeltasAvoidPrefixCopies(t *testing.T) {
 	}
 	allocated := after.TotalAlloc - before.TotalAlloc
 	t.Logf("streaming %d bytes of Google text allocated %d bytes", len(want), allocated)
-	if allocated > uint64(len(want))*64 {
-		t.Fatalf("streaming %d bytes allocated %d bytes, want less than %d", len(want), allocated, len(want)*64)
+	// The race detector adds allocator overhead here; keep headroom above it
+	// while staying below the repeated-prefix implementation's ~256x copy cost.
+	if allocated > uint64(len(want))*128 {
+		t.Fatalf("streaming %d bytes allocated %d bytes, want less than %d", len(want), allocated, len(want)*128)
 	}
 }
 
