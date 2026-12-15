@@ -197,7 +197,6 @@ func TestXaiDeviceCodeFlow(t *testing.T) {
 	})
 
 	// Error responses map to the upstream messages.
-	t.Setenv("noop", "1")
 	failServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		switch request.URL.Path {
