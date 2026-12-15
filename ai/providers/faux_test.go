@@ -476,11 +476,8 @@ func TestFauxStreamsDeltas(t *testing.T) {
 		}
 	}
 
-	contains := func(list []string, want string) bool {
-		return slices.Contains(list, want)
-	}
 	for _, want := range []string{"thinking_start", "thinking_delta", "text_start", "text_delta", "toolcall_start", "toolcall_delta", "toolcall_end"} {
-		if !contains(events, want) {
+		if !slices.Contains(events, want) {
 			t.Fatalf("events missing %s: %v", want, events)
 		}
 	}
