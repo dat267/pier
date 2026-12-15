@@ -176,9 +176,10 @@ value-shaped loops on the UI thread.
   A `scripts/gen_*.mjs` whose output is a committed Go source rather
   than a testdata fixture is compared the same way, so a hand-edited table
   (`ai/bedrock_wire_schema.go`, `internal/highlight/lang_order.go`) fails the gate.
-  The catalog generators run the same way, so `ai/models_catalog.json`,
-  `ai/image_catalog.json` and the three classifier catalogs cannot drift from
-  the pin.
+  The five catalog generators are not part of `just goldens`: upstream's
+  `catalog/generate.ts` fetches live models.dev and OpenRouter data, so their
+  output changes when upstream prices or model lists change, not only with the
+  pin. Regenerate all five with the scripts above when updating the pin.
   `scripts/gen_wordbreak.py` writes `tui/wordbreak_table.go` from a Unicode 17.0.0
   UCD directory this repo does not vendor, so `just goldens` lists it as not
   covered; set `WORD_BREAK_UCD` to that directory to check it. Its table is

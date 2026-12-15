@@ -316,33 +316,11 @@ goldens:
 		"scripts/gen_bedrock_wire.mjs ai/bedrock_wire_schema.go" \
 		"scripts/gen_language_order.mjs internal/highlight/lang_order.go")
 
-	# Catalog JSON is generated from the pin's provider data, and none of the loops
-	# above reaches it: a stale or hand-edited table there fails no other check.
-	check_catalog() {
-		local gen="$1" target="$2"
-		shift 2
-		checked=$((checked + 1))
-		if ! python3 "$gen" ./pi "$@" >"$tmp/catalog.json" 2>"$tmp/err"; then
-			echo "error: $gen" >&2
-			sed -n '1,5p' "$tmp/err" >&2
-			failed=$((failed + 1))
-			return
-		fi
-		# The upstream generator stamps the manifest's generatedAt with the
-		# current clock, so the committed timestamp can never match a fresh
-		# regeneration byte for byte. Compare every other line exactly.
-		sed '/^ "generatedAt": /d' "$target" >"$tmp/catalog.target"
-		sed '/^ "generatedAt": /d' "$tmp/catalog.json" >"$tmp/catalog.gen"
-		if ! cmp -s "$tmp/catalog.gen" "$tmp/catalog.target"; then
-			echo "drift: $target does not match $gen" >&2
-			failed=$((failed + 1))
-		fi
-	}
-	check_catalog scripts/gen_catalog.py ai/models_catalog.json
-	check_catalog scripts/gen_image_catalog.py ai/image_catalog.json
-	check_catalog scripts/gen_classifier_catalog.py ai/classifier_catalog.json openai-decisions
-	check_catalog scripts/gen_classifier_catalog.py ai/typesafe_classifier_catalog.json typesafe-system-one
-	check_catalog scripts/gen_classifier_catalog.py ai/cloudflare_classifier_catalog.json cloudflare-workers-ai-system-one
+	# Catalog JSON is not compared here: upstream's catalog/generate.ts fetches
+	# live models.dev and OpenRouter feeds, so fresh output changes whenever a
+	# price or model list changes, not only when the pin moves. Regenerate the
+	# five catalogs with the scripts in AGENTS.md when updating the pin.
+	notcovered="$notcovered scripts/gen_catalog.py:ai/models_catalog.json:live-model-data scripts/gen_image_catalog.py:ai/image_catalog.json:live-model-data scripts/gen_classifier_catalog.py:ai/classifier_catalog.json:live-model-data scripts/gen_classifier_catalog.py:ai/typesafe_classifier_catalog.json:live-model-data scripts/gen_classifier_catalog.py:ai/cloudflare_classifier_catalog.json:live-model-data "
 
 	# gen_wordbreak.py also writes a committed Go source, but it reads a UCD
 	# directory this repo does not vendor (Unicode 17.0.0, six files), so it cannot
