@@ -439,6 +439,7 @@ func TestDecodePrintableKeyRejectsControlCodepoints(t *testing.T) {
 	}{
 		{"\x1b[27;2;32~", " "},
 		{"\x1b[160;2u", "\u00a0"},
+		{"\x1b[126;2u", "~"},
 	} {
 		if got, ok := DecodePrintableKey(entry.data); !ok || got != entry.want {
 			t.Fatalf("DecodePrintableKey(%q) = %q,%v want %q", entry.data, got, ok, entry.want)
