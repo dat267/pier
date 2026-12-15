@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -299,8 +300,8 @@ func TestRadiusEndpointsResolveFromGatewayOrigin(t *testing.T) {
 	if _, err := LoadRadiusGatewayConfig(context.Background(), gateway, ""); err != nil {
 		t.Fatalf("load catalog: %v", err)
 	}
-	if got, want := strings.Join(paths, ","), "/v1/oauth,/v1/oauth/token,/v1/oauth/device,/v1/config"; got != want {
-		t.Fatalf("request paths = %q, want %q", got, want)
+	if !slices.Equal(paths, []string{"/v1/oauth", "/v1/oauth/token", "/v1/oauth/device", "/v1/config"}) {
+		t.Fatalf("request paths = %q, want %q", paths, []string{"/v1/oauth", "/v1/oauth/token", "/v1/oauth/device", "/v1/config"})
 	}
 }
 
