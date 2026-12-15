@@ -319,7 +319,7 @@ func TestImageCellSizingITerm2(t *testing.T) {
 			ImageOptions{MaxWidthCells: &maxWidth}, &ImageDimensions{WidthPx: 615, HeightPx: 86})
 		lines := image.Render(62)
 		wantLast := "\x1b[4A\x1b]1337;File=inline=1;size=3;width=60;height=auto:AAAA\x07"
-		if len(lines) != 5 || lines[0] != "" || lines[3] != "" || lines[4] != wantLast {
+		if len(lines) != 5 || lines[0] != "" || lines[1] != "" || lines[2] != "" || lines[3] != "" || lines[4] != wantLast {
 			t.Fatalf("lines = %q", lines)
 		}
 	})
