@@ -13,14 +13,25 @@ import (
 // commandCodeExcludedIDs are the ids the extension never surfaces
 // (UNAVAILABLE_IDS + DOMINATED_IDS).
 var commandCodeExcludedIDs = map[string]bool{
+	"claude-sonnet-5-5":                   true,
 	"claude-sonnet-5":                     true,
 	"claude-sonnet-4-6":                   true,
+	"claude-fable-5-2":                    true,
 	"claude-fable-5-1":                    true,
 	"claude-fable-5":                      true,
+	"claude-opus-5-5":                     true,
 	"claude-opus-5":                       true,
 	"claude-opus-4-8":                     true,
 	"claude-opus-4-7":                     true,
+	"claude-haiku-5-5":                    true,
 	"claude-haiku-4-5-20251001":           true,
+	"gpt-6-astra":                         true,
+	"gpt-6.2-astra":                       true,
+	"gpt-6.2-sol":                         true,
+	"gpt-6.1-sol":                         true,
+	"gpt-6.1-terra":                       true,
+	"gpt-6-sol":                           true,
+	"gpt-6-luna":                          true,
 	"gpt-5.6-terra":                       true,
 	"gpt-5.5":                             true,
 	"gpt-5.4":                             true,
@@ -30,9 +41,11 @@ var commandCodeExcludedIDs = map[string]bool{
 	"google/gemini-3.5-flash":             true,
 	"google/gemini-3.5-flash-lite":        true,
 	"google/gemini-3.1-flash-lite":        true,
+	"google/gemini-4-argon":               true,
+	"google/gemini-4-carbon":              true,
+	"google/gemini-4-neon":                true,
 	"sakana/fugu-ultra":                   true,
 	"meta/muse-spark-1.1":                 true,
-	"thinkingmachines/tinker-70b":         true,
 	"zai-org/GLM-5.2-Fast":                true,
 	"MiniMaxAI/MiniMax-M2.7":              true,
 	"zai-org/GLM-5":                       true,
@@ -58,6 +71,9 @@ var commandCodeExcludedIDs = map[string]bool{
 	"Qwen/Qwen3.8-Max-0902":               true,
 	"moonshotai/Kimi-K2.6":                true,
 	"tencent/hy3-paid":                    true,
+	"tencent/hy4":                         true,
+	"tencent/hy4-flash":                   true,
+	"meta/muse-ember":                     true,
 }
 
 func TestExtensionProvidersRegistered(t *testing.T) {
@@ -90,8 +106,8 @@ func TestExtensionProvidersRegistered(t *testing.T) {
 // TestHyperCatalog covers the Charm Hyper catalog invariants.
 func TestHyperCatalog(t *testing.T) {
 	models := hyperModels()
-	if len(models) != 11 {
-		t.Fatalf("hyper models = %d, want 11", len(models))
+	if len(models) != 19 {
+		t.Fatalf("hyper models = %d, want 19", len(models))
 	}
 	byID := map[string]*ai.Model{}
 	for _, model := range models {
@@ -133,8 +149,8 @@ func TestHyperCatalog(t *testing.T) {
 // TestCommandCodeCatalog covers the Command Code routing and exclusions.
 func TestCommandCodeCatalog(t *testing.T) {
 	models := commandCodeModels()
-	if len(models) != 25 {
-		t.Fatalf("commandcode models = %d, want 25", len(models))
+	if len(models) != 45 {
+		t.Fatalf("commandcode models = %d, want 45", len(models))
 	}
 	byID := map[string]*ai.Model{}
 	for _, model := range models {
