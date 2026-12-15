@@ -328,7 +328,12 @@ goldens:
 			failed=$((failed + 1))
 			return
 		fi
-		if ! cmp -s "$tmp/catalog.json" "$target"; then
+		# The upstream generator stamps the manifest's generatedAt with the
+		# current clock, so the committed timestamp can never match a fresh
+		# regeneration byte for byte. Compare every other line exactly.
+		sed '/^ "generatedAt": /d' "$target" >"$tmp/catalog.target"
+		sed '/^ "generatedAt": /d' "$tmp/catalog.json" >"$tmp/catalog.gen"
+		if ! cmp -s "$tmp/catalog.gen" "$tmp/catalog.target"; then
 			echo "drift: $target does not match $gen" >&2
 			failed=$((failed + 1))
 		fi

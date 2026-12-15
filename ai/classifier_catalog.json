@@ -1,8 +1,8 @@
 {
  "_meta": {
-  "generatedAt": "2026-12-13T06:01:35.209Z",
+  "generatedAt": "2026-12-15T11:48:26.799Z",
   "schemaVersion": 6,
-  "upstreamManifestSHA256": "43a3d8a6cc8985acb623876c975eec7637c7b2cac6106782d624f93bd0800278"
+  "upstreamManifestSHA256": "cc3d7b78012435981f20c0ddcec0efcaa3f04507d5ba86013620372d5a23eed3"
  },
  "providers": {
   "github-copilot": {

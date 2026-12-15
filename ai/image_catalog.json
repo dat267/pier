@@ -2155,6 +2155,37 @@
     "provider": "openrouter",
     "type": "image"
    },
+   "recraft/remove-background": {
+    "api": "openrouter-images",
+    "baseUrl": "https://openrouter.ai/api/v1",
+    "cost": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "imageOutput": 2.39521,
+     "input": 0,
+     "output": 0
+    },
+    "id": "recraft/remove-background",
+    "input": [
+     "image"
+    ],
+    "inputLimits": {
+     "images": {
+      "resize": {
+       "jpegQuality": 80,
+       "maxBytes": 4718592,
+       "maxHeight": 2000,
+       "maxWidth": 2000
+      }
+     }
+    },
+    "name": "Recraft: Remove Background",
+    "output": [
+     "image"
+    ],
+    "provider": "openrouter",
+    "type": "image"
+   },
    "sourceful/riverflow-v2-fast": {
     "api": "openrouter-images",
     "baseUrl": "https://openrouter.ai/api/v1",
