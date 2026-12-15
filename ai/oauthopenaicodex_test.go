@@ -605,11 +605,19 @@ func TestAtobDecodeRejectsTheURLSafeAlphabet(t *testing.T) {
 			t.Fatalf("atobDecode(%q) decoded; atob throws on the URL-safe alphabet", urlSafe)
 		}
 	}
-	// The standard alphabet, including "+" and "/", still decodes.
-	for _, standard := range []string{"AA-A", "AA+A", "AA/A", "AA_A"} {
-		_, wantOK := atobDecode(standard)
-		if strings.ContainsAny(standard, "-_") && wantOK {
-			t.Fatalf("atobDecode(%q) decoded; atob rejects - and _", standard)
+	// The standard alphabet, including "+" and "/", still decodes; "-" and "_"
+	// do not.
+	for _, testCase := range []struct {
+		payload string
+		ok      bool
+	}{
+		{"AA+A", true},
+		{"AA/A", true},
+		{"AA-A", false},
+		{"AA_A", false},
+	} {
+		if _, ok := atobDecode(testCase.payload); ok != testCase.ok {
+			t.Fatalf("atobDecode(%q) ok = %v, want %v", testCase.payload, ok, testCase.ok)
 		}
 	}
 	// A token whose JWT payload is URL-safe must not yield an account id. The
