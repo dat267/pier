@@ -153,6 +153,9 @@ func TestResolveCloudflareModel(t *testing.T) {
 	if !strings.Contains(unchanged.BaseURL, "{CLOUDFLARE_ACCOUNT_ID}") {
 		t.Fatalf("baseUrl = %s", unchanged.BaseURL)
 	}
+	if unchanged != model {
+		t.Fatalf("an unchanged base URL must return the same model: %+v", unchanged)
+	}
 
 	// An env member PRESENT but empty substitutes the empty string, because
 	// cloudflare-stream.ts:11-13 is `env[A] ?? "{A}"` — a nullish check, not a
