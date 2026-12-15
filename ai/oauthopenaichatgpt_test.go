@@ -269,13 +269,8 @@ func TestOpenAIChatGPTCredentialSplitsScopesOnJavaScriptWhitespace(t *testing.T)
 			if err := json.Unmarshal(credential.Extra["scopes"], &scopes); err != nil {
 				t.Fatal(err)
 			}
-			if len(scopes) != len(testCase.want) {
+			if !slices.Equal(scopes, testCase.want) {
 				t.Fatalf("scopes = %q, want %q", scopes, testCase.want)
-			}
-			for index, scope := range testCase.want {
-				if scopes[index] != scope {
-					t.Fatalf("scopes = %q, want %q", scopes, testCase.want)
-				}
 			}
 		})
 	}
