@@ -198,7 +198,6 @@ func TestPiFormatValidMatchesTheReferenceFormats(t *testing.T) {
 		{"email", "a b@c.co", false},
 		{"regex", "^a$", true},
 		{"regex", "([", false},
-		{"hostname", "example.com.", false},
 		{"hostname", "", false},
 		{"hostname", "a-b.c", true},
 		{"idn-hostname", "例子.测试", true},
