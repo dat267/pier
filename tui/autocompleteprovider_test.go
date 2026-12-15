@@ -525,17 +525,24 @@ func TestFileCompletionAppendsAfterTrailingSlash(t *testing.T) {
 	}
 
 	provider := NewCombinedAutocompleteProvider(nil, root, "")
-	for _, prefix := range []string{"sub/../", "sub/deep/../", "./sub/../"} {
-		suggestions := provider.GetSuggestions(context.Background(), []string{prefix}, 0, len(prefix), true)
+	for _, tc := range []struct {
+		prefix string
+		want   []string
+	}{
+		{"sub/../", []string{"sub/../sub/"}},
+		{"sub/deep/../", []string{"sub/deep/../deep/", "sub/deep/../one.txt"}},
+		{"./sub/../", []string{"./sub/../sub/"}},
+	} {
+		suggestions := provider.GetSuggestions(context.Background(), []string{tc.prefix}, 0, len(tc.prefix), true)
 		if suggestions == nil {
-			t.Fatalf("%s: no suggestions", prefix)
+			t.Fatalf("%s: no suggestions", tc.prefix)
 		}
 		var got []string
 		for _, item := range suggestions.Items {
 			got = append(got, item.Value)
 		}
-		if strings.Contains(strings.Join(got, " "), "//") {
-			t.Fatalf("%s: suggested %q; a trailing slash must not be doubled", prefix, got)
+		if !slices.Equal(got, tc.want) {
+			t.Fatalf("%s: suggested %q; want %q", tc.prefix, got, tc.want)
 		}
 	}
 }
