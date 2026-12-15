@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -291,7 +292,7 @@ func TestFederationTokenCache(t *testing.T) {
 	exchanges := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		exchanges++
-		_, _ = w.Write([]byte(`{"access_token":"tok` + string(rune('0'+exchanges)) + `","expires_in":100}`))
+		_, _ = w.Write([]byte(`{"access_token":"tok` + strconv.Itoa(exchanges) + `","expires_in":100}`))
 	}))
 	defer server.Close()
 	now := time.Unix(1_000_000, 0)
