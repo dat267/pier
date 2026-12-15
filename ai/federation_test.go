@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -138,7 +139,7 @@ func TestExchangeFederationTokenErrors(t *testing.T) {
 		t.Fatal("a 401 must fail")
 	}
 	var identityError *WorkloadIdentityError
-	if !errorsAs(err, &identityError) || identityError.Status != 401 || identityError.RequestID != "req-1" {
+	if !errors.As(err, &identityError) || identityError.Status != 401 || identityError.RequestID != "req-1" {
 		t.Fatalf("err = %+v", err)
 	}
 	if !strings.Contains(identityError.Message, "Workload identity page") ||
@@ -312,14 +313,6 @@ func TestFederationTokenCache(t *testing.T) {
 	if err != nil || third != "tok2" || exchanges != 2 {
 		t.Fatalf("token = %q, exchanges = %d, %v", third, exchanges, err)
 	}
-}
-
-func errorsAs(err error, target **WorkloadIdentityError) bool {
-	identity, ok := err.(*WorkloadIdentityError)
-	if ok {
-		*target = identity
-	}
-	return ok
 }
 
 func TestBuildAnthropicRequestFederationBearer(t *testing.T) {
