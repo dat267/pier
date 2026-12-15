@@ -377,13 +377,9 @@ func TestRadiusProviderDefaultGatewayBaseline(t *testing.T) {
 	if len(models) == 0 {
 		t.Fatal("default gateway must ship the generated baseline catalog")
 	}
-	byID := map[string]*Model{}
-	for _, model := range models {
-		byID[model.ID] = model
-	}
 	first := models[0]
-	if byID[first.ID] == nil {
-		t.Fatalf("baseline models = %d, missing %q", len(models), first.ID)
+	if first.ID == "" {
+		t.Fatalf("first baseline model has no id: %+v", first)
 	}
 	if first.Provider != "radius" || first.API != APIPiMessages {
 		t.Fatalf("first baseline model = %+v", first)
