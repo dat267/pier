@@ -112,7 +112,6 @@ func TestOpenRouterUsageAccountingDecodes(t *testing.T) {
 // validity check and leaves the catalog total untouched. The port's `== nil` test
 // treated both as null, so an absent member replaced the total with the parts sum.
 func TestOpenRouterCostDistinguishesAbsentFromNull(t *testing.T) {
-	byok := true
 	cases := []struct {
 		name string
 		raw  string
@@ -145,7 +144,6 @@ func TestOpenRouterCostDistinguishesAbsentFromNull(t *testing.T) {
 			if usage.Cost.Total != test.want {
 				t.Fatalf("total = %v, want %v", usage.Cost.Total, test.want)
 			}
-			_ = byok
 		})
 	}
 }
