@@ -3,6 +3,7 @@ package ai
 import (
 	"encoding/json"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -93,13 +94,13 @@ func replaceLoneSurrogateEscapes(text string) string {
 			out.WriteByte(char)
 			continue
 		}
-		unit, ok := parseHexUnit(text[index+2 : index+6])
-		if !ok {
+		unit, err := strconv.ParseUint(text[index+2:index+6], 16, 32)
+		if err != nil {
 			out.WriteByte(char)
 			continue
 		}
 		if unit >= 0xd800 && unit < 0xdc00 && index+11 < len(text) && text[index+6] == '\\' && text[index+7] == 'u' {
-			if low, ok := parseHexUnit(text[index+8 : index+12]); ok && low >= 0xdc00 && low < 0xe000 {
+			if low, err := strconv.ParseUint(text[index+8:index+12], 16, 32); err == nil && low >= 0xdc00 && low < 0xe000 {
 				out.WriteString(text[index : index+12])
 				index += 11
 				continue
@@ -114,22 +115,4 @@ func replaceLoneSurrogateEscapes(text string) string {
 		index += 5
 	}
 	return out.String()
-}
-
-func parseHexUnit(text string) (uint32, bool) {
-	var value uint32
-	for index := 0; index < len(text); index++ {
-		char := text[index]
-		switch {
-		case char >= '0' && char <= '9':
-			value = value<<4 | uint32(char-'0')
-		case char >= 'a' && char <= 'f':
-			value = value<<4 | uint32(char-'a'+10)
-		case char >= 'A' && char <= 'F':
-			value = value<<4 | uint32(char-'A'+10)
-		default:
-			return 0, false
-		}
-	}
-	return value, true
 }
