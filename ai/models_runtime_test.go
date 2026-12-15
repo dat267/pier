@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -446,11 +447,11 @@ func TestCalculateCostImageOutput(t *testing.T) {
 func TestCreateProviderMergesModelsOncePerPublish(t *testing.T) {
 	baseline := make([]*Model, 300)
 	for i := range baseline {
-		baseline[i] = &Model{ID: "base-" + itoa(i), Provider: "p", API: APIAnthropicMessages, Type: "chat"}
+		baseline[i] = &Model{ID: "base-" + strconv.Itoa(i), Provider: "p", API: APIAnthropicMessages, Type: "chat"}
 	}
 	fetched := make([]*Model, 5000)
 	for i := range fetched {
-		fetched[i] = &Model{ID: "dyn-" + itoa(i), Provider: "p", API: APIAnthropicMessages, Type: "chat"}
+		fetched[i] = &Model{ID: "dyn-" + strconv.Itoa(i), Provider: "p", API: APIAnthropicMessages, Type: "chat"}
 	}
 	provider := CreateProvider(CreateProviderOptions{
 		ID: "p", Auth: ProviderAuth{}, Models: baseline,
@@ -482,19 +483,6 @@ func TestCreateProviderMergesModelsOncePerPublish(t *testing.T) {
 	if twenty > 10*one+(20*time.Millisecond) {
 		t.Fatalf("20 reads = %v, one read = %v: the catalog is re-merged per read", twenty, one)
 	}
-}
-
-// itoa avoids pulling strconv into this test file's imports for one call.
-func itoa(value int) string {
-	if value == 0 {
-		return "0"
-	}
-	var digits []byte
-	for value > 0 {
-		digits = append([]byte{byte('0' + value%10)}, digits...)
-		value /= 10
-	}
-	return string(digits)
 }
 
 // TestCreateProviderGetterSeesTheCurrentBaseline covers a ModelsGetter that
