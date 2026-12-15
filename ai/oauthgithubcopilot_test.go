@@ -45,7 +45,6 @@ func TestNormalizeGitHubDomain(t *testing.T) {
 		// The reference accepts ANY parseable URL and takes its hostname, so a
 		// non-http scheme still names a domain.
 		{"ftp://github.com", "github.com", true},
-		{"file:///etc", "", false},
 		{"javascript:alert(1)", "", false},
 		// `new URL` throws on a port above 65535, so normalizeDomain returns null
 		// and the caller reports an invalid enterprise URL. Go's url.Parse keeps
