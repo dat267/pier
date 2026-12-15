@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -42,7 +43,7 @@ func FuzzMarkdownTransformIncrementalMatchesFull(f *testing.F) {
 			got := streamed.Render(40)
 			fresh := NewMarkdown(source[:n], 1, 0, mdTestTheme(), nil, MarkdownOptions{Transform: transform})
 			want := fresh.Render(40)
-			if strings.Join(got, "\n") != strings.Join(want, "\n") {
+			if !slices.Equal(got, want) {
 				t.Fatalf("prefix %d/%d:\n got %q\nwant %q", n, len(source), got, want)
 			}
 		}
