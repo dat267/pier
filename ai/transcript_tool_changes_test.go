@@ -2,6 +2,7 @@ package ai
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -190,8 +191,8 @@ func TestResponsesRedefinitionIsNotAnnouncedAsRemoval(t *testing.T) {
 	if items[0].Type != "additional_tools" {
 		t.Fatalf("first item = %+v", items[0])
 	}
-	if descriptions := items[0].toolNames(t); len(descriptions) != 1 || descriptions[0] != "base_tool" {
-		t.Fatalf("declared = %v", descriptions)
+	if names := items[0].toolNames(t); !slices.Equal(names, []string{"base_tool"}) {
+		t.Fatalf("declared = %v", names)
 	}
 	if notice := items[3].text(); !strings.Contains(notice, "latest definition replaces the earlier one") {
 		t.Fatalf("notice = %q", notice)
