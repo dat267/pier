@@ -408,10 +408,13 @@ func TestSystemMessageKeepsToolWithLoneSurrogate(t *testing.T) {
 // The same rule reaches a tool's constrained-sampling config.
 func TestToolConstrainedSamplingAcceptsLoneSurrogate(t *testing.T) {
 	raw := json.RawMessage(`{"name":"c","description":"x","parameters":{"type":"object"},` +
-		`"constrainedSampling":{"type":"json_schema","strict":"prefer"}}`)
+		`"constrainedSampling":{"type":"grammar","variants":{"v":"\ud83d"}}}`)
 	var tool Tool
 	if err := json.Unmarshal(raw, &tool); err != nil {
-		t.Fatalf("tool with constrained sampling: %v", err)
+		t.Fatalf("tool with a lone surrogate in its constrained sampling failed: %v", err)
+	}
+	if tool.ConstrainedSampling.Config == nil || tool.ConstrainedSampling.Config.Variants["v"] == "" {
+		t.Fatalf("tool constrained sampling = %+v, want the variant kept", tool.ConstrainedSampling)
 	}
 	var cfg ConstrainedSamplingConfig
 	if err := json.Unmarshal([]byte(`{"type":"grammar","variants":{"v":"\ud83d"}}`), &cfg); err != nil {
