@@ -135,7 +135,7 @@ func TestOAuthRegistrationRequestMatchesUpstream(t *testing.T) {
 func TestOAuthFlowURLsUseTheWHATWGSerialization(t *testing.T) {
 	metadata := &AuthorizationServerMetadata{
 		TokenEndpoint:          "HTTPS://AUTH.EXAMPLE:443/token",
-		RegistrationEndpoint:   ptrTo("HTTPS://AUTH.EXAMPLE:443/register"),
+		RegistrationEndpoint:   new("HTTPS://AUTH.EXAMPLE:443/register"),
 		AuthorizationEndpoint:  "HTTPS://AUTH.EXAMPLE:443/authorize",
 		ResponseTypesSupported: []string{"code"},
 	}
@@ -143,12 +143,10 @@ func TestOAuthFlowURLsUseTheWHATWGSerialization(t *testing.T) {
 		var requests []flowRequest
 		fetch := capturingFetch(t, &requests, `{"access_token":"at","token_type":"Bearer"}`)
 		if _, err := ExchangeAuthorizationCode(context.Background(), "https://auth.example", ExchangeOptions{
-			TokenRequestOptions: TokenRequestOptions{
-				Metadata:          metadata,
-				ClientInformation: &OAuthClientInformationFull{OAuthClientInformation: OAuthClientInformation{ClientID: "cid"}},
-				Fetch:             fetch,
-			},
-			Code: "c", CodeVerifier: "v", RedirectURL: "http://127.0.0.1/cb",
+			Metadata:          metadata,
+			ClientInformation: &OAuthClientInformationFull{ClientID: "cid"},
+			Fetch:             fetch,
+			Code:              "c", CodeVerifier: "v", RedirectURL: "http://127.0.0.1/cb",
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -185,7 +183,8 @@ func TestOAuthFlowURLsUseTheWHATWGSerialization(t *testing.T) {
 	})
 }
 
-func ptrTo(value string) *string { return &value }
+//go:fix inline
+func ptrTo(value string) *string { return new(value) }
 
 var challengePattern = regexp.MustCompile(`code_challenge=[^&]+`)
 

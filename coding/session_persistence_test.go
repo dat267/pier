@@ -271,7 +271,7 @@ func TestFailedFirstWriteKeepsTheFileAbsent(t *testing.T) {
 // made FlushWrites' diagnostic differ from run to run.
 func TestFlushWritesReportsFailuresInPathOrder(t *testing.T) {
 	var want string
-	for iteration := 0; iteration < 50; iteration++ {
+	for iteration := range 50 {
 		manager := &SessionManager{}
 		for _, path := range []string{"d.jsonl", "b.jsonl", "a.jsonl", "c.jsonl"} {
 			manager.recordWriteResult(path, "append", errors.New("disk full"))

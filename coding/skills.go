@@ -409,11 +409,12 @@ func yamlQuoteClosed(value string) bool {
 // folding each break into one space (YAML's folding for quoted scalars). It
 // reports the last line it consumed and whether the quote was closed at all.
 func yamlQuotedScalarContinuation(lines []string, value string, start int) (string, int, bool) {
-	joined := value
+	var joined strings.Builder
+	joined.WriteString(value)
 	for index := start; index < len(lines); index++ {
-		joined += " " + strings.TrimSpace(lines[index])
-		if yamlQuoteClosed(joined) {
-			return joined, index, true
+		joined.WriteString(" " + strings.TrimSpace(lines[index]))
+		if yamlQuoteClosed(joined.String()) {
+			return joined.String(), index, true
 		}
 	}
 	return "", 0, false

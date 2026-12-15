@@ -554,7 +554,7 @@ func (s *MainScreen) doRender() {
 	firstChanged := -1
 	lastChanged := -1
 	maxLines := max(len(newLines), len(s.previousLines))
-	for i := 0; i < maxLines; i++ {
+	for i := range maxLines {
 		oldPresent := i < len(s.previousLines)
 		newPresent := i < len(newLines)
 		if oldPresent && newPresent && s.previousLines[i] == newLines[i] {

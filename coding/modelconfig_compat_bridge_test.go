@@ -128,8 +128,8 @@ func TestModelsJSONForwardsEveryCompatSchemaFlag(t *testing.T) {
 // jsonFieldNames lists the JSON names a struct type declares.
 func jsonFieldNames(structType reflect.Type) map[string]bool {
 	names := map[string]bool{}
-	for index := range structType.NumField() {
-		name, _, _ := strings.Cut(structType.Field(index).Tag.Get("json"), ",")
+	for field := range structType.Fields() {
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 		if name != "" && name != "-" {
 			names[name] = true
 		}
@@ -145,8 +145,7 @@ func jsonFieldNames(structType reflect.Type) map[string]bool {
 func TestModelsJSONForwardsEveryAICompatKey(t *testing.T) {
 	forwarded := jsonFieldNames(reflect.TypeFor[ModelsJSONCompat]())
 	compat := reflect.TypeFor[ai.ModelCompat]()
-	for index := range compat.NumField() {
-		field := compat.Field(index)
+	for field := range compat.Fields() {
 		if field.Type.Kind() != reflect.Pointer || field.Type.Elem().Kind() != reflect.Struct {
 			t.Fatalf("ai.ModelCompat.%s is %s, not a pointer to a compat struct", field.Name, field.Type)
 		}
