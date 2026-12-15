@@ -253,8 +253,11 @@ func TestMatchesRawBackspaceWindowsTerminal(t *testing.T) {
 	}
 
 	// 0x7f is always backspace.
-	if !MatchesKey("\x7f", "backspace") || !isWindowsTerminalSession() {
-		t.Fatal("0x7f handling changed")
+	if !MatchesKey("\x7f", "backspace") {
+		t.Fatal("0x7f must be backspace")
+	}
+	if !isWindowsTerminalSession() {
+		t.Fatal("WT_SESSION must enable the Windows Terminal heuristic")
 	}
 
 	// An SSH session disables the Windows Terminal heuristic.
