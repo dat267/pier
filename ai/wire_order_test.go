@@ -1,14 +1,14 @@
 package ai
 
 import (
-	"strings"
+	"slices"
 	"testing"
 )
 
 func assertWireKeys(t *testing.T, encoded []byte, want ...string) {
 	t.Helper()
 	got := orderedKeys(encoded)
-	if strings.Join(got, ",") != strings.Join(want, ",") {
+	if !slices.Equal(got, want) {
 		t.Fatalf("keys = %v\nwant %v\nbody %s", got, want, encoded)
 	}
 }
