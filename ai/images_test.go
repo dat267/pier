@@ -88,7 +88,7 @@ func TestImagesModelsRegistry(t *testing.T) {
 	if models := registry.GetModels("unknown"); len(models) != 0 {
 		t.Fatalf("models = %+v", models)
 	}
-	// A provider whose getModels is empty contributes nothing.
+	// An empty provider id lists every registered provider's models.
 	if models := registry.GetModels(""); len(models) != 1 {
 		t.Fatalf("models = %+v", models)
 	}
