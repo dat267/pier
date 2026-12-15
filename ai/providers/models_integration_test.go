@@ -122,8 +122,8 @@ func (c *capturingStreams) Stream(model *ai.Model, context ai.TranscriptContext,
 }
 
 func (c *capturingStreams) StreamSimple(model *ai.Model, context ai.TranscriptContext, options *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
-	if options != nil {
-		c.capture(&options.StreamOptions)
+	if options == nil {
+		return c.Stream(model, context, nil)
 	}
 	return c.Stream(model, context, &options.StreamOptions)
 }
