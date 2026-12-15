@@ -172,8 +172,12 @@ func TestRendererBackgroundProbeIsNonBlocking(t *testing.T) {
 		t.Fatalf("OSC 11 reply leaked to input listeners: %v", leaked)
 	}
 	select {
-	case <-got:
+	case color := <-got:
+		if color != (RgbColor{R: 0x44, G: 0x55, B: 0x66}) {
+			t.Fatalf("second reply color = %+v", color)
+		}
 	default:
+		t.Fatal("the second reply was not delivered to the background listener")
 	}
 
 	unsubscribe()
