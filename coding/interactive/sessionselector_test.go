@@ -475,8 +475,11 @@ func TestSessionSelectorStatusTimerAppliesOnOwner(t *testing.T) {
 // each partial list (session-selector.ts setSessions, v1.6.0, #12111).
 func TestSessionListKeepsTheSelectionAcrossPartialLoads(t *testing.T) {
 	kb := NewAppKeybindingsManager(nil, "").KeybindingsManager
+	// Fixed timestamps keep the threaded order a, b, c; time.Now() can tie two
+	// sessions in the same millisecond and reorder the rows under load.
+	modified := map[string]int64{"a": 300, "b": 200, "c": 100}
 	session := func(id string) coding.SessionInfo {
-		return coding.SessionInfo{Path: "/sessions/" + id + ".jsonl", ID: id, Cwd: "/w", Modified: time.Now()}
+		return coding.SessionInfo{Path: "/sessions/" + id + ".jsonl", ID: id, Cwd: "/w", Modified: time.Unix(modified[id], 0)}
 	}
 	first := []coding.SessionInfo{session("a"), session("b"), session("c")}
 	list := NewSessionList(first, false, SortThreaded, NameFilterAll, kb, "")
