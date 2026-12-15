@@ -103,7 +103,7 @@ func TestFileCompletionUnderHomeFiltersInsideHome(t *testing.T) {
 	for _, item := range suggestions.Items {
 		got = append(got, item.Value)
 	}
-	if strings.Join(got, " ") != "~/.config/ ~/.bashrc" {
+	if !slices.Equal(got, []string{"~/.config/", "~/.bashrc"}) {
 		t.Fatalf("~/.	 suggested %q; want the home directory's dotfiles", got)
 	}
 	if suggestions.Prefix != "~/." {
@@ -129,7 +129,7 @@ func TestFileCompletionUnderHomeFiltersInsideHome(t *testing.T) {
 			t.Fatalf("~/..\t suggested %q, which does not exist in the parent", item.Value)
 		}
 	}
-	if want := "~/../" + filepath.Base(home) + "/"; strings.Join(got, " ") != want {
+	if want := []string{"~/../" + filepath.Base(home) + "/"}; !slices.Equal(got, want) {
 		t.Fatalf("~/..\t suggested %q; want %q", got, want)
 	}
 }
@@ -166,7 +166,7 @@ func TestAutocompleteFDQueryTreatsMetacharactersLiterally(t *testing.T) {
 		for _, item := range suggestions.Items {
 			values = append(values, item.Value)
 		}
-		if strings.Join(values, " ") != want {
+		if !slices.Equal(values, []string{want}) {
 			t.Fatalf("%s: suggestions = %v; want %q", line, values, want)
 		}
 	}
@@ -471,8 +471,8 @@ func TestFuzzySuggestionsOrderByJavaScriptStringLength(t *testing.T) {
 	for _, item := range suggestions.Items {
 		labels = append(labels, item.Label)
 	}
-	if got := strings.Join(labels, ","); got != "éé,abcd" {
-		t.Fatalf("order = %q, want %q (two UTF-16 units before four)", got, "éé,abcd")
+	if want := []string{"éé", "abcd"}; !slices.Equal(labels, want) {
+		t.Fatalf("order = %q, want %q (two UTF-16 units before four)", labels, want)
 	}
 }
 
@@ -500,9 +500,9 @@ func TestPathSuggestionsUseLocaleOrdering(t *testing.T) {
 	for _, item := range suggestions.Items {
 		got = append(got, item.Label)
 	}
-	want := "zeta/ | éclair.go | foo_bar.go | foo-bar.go | foo.go | foo10.go | Foo2.go | foo9.go | README.md | readme.txt"
-	if strings.Join(got, " | ") != want {
-		t.Fatalf("order = %s\nwant    %s", strings.Join(got, " | "), want)
+	want := []string{"zeta/", "éclair.go", "foo_bar.go", "foo-bar.go", "foo.go", "foo10.go", "Foo2.go", "foo9.go", "README.md", "readme.txt"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("order = %q\nwant    %q", got, want)
 	}
 }
 
