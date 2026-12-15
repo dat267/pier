@@ -2,6 +2,7 @@ package tui
 
 import (
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -42,7 +43,7 @@ func TestMarkdownIncrementalMatchesFullRender(t *testing.T) {
 			fresh := NewMarkdown(incrementalSample[:n], 1, 0, theme, nil, MarkdownOptions{})
 			want := fresh.Render(width)
 
-			if strings.Join(got, "\n") != strings.Join(want, "\n") {
+			if !slices.Equal(got, want) {
 				t.Fatalf("width %d prefix %d:\n got %q\nwant %q", width, n, got, want)
 			}
 		}
@@ -111,7 +112,7 @@ func TestMarkdownStreamingDoesNotDriftFromFreshRender(t *testing.T) {
 		got := streamed.Render(80)
 		fresh := NewMarkdown(incrementalSample[:n], 0, 0, theme, nil, MarkdownOptions{})
 		want := fresh.Render(80)
-		if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		if !slices.Equal(got, want) {
 			t.Fatalf("prefix %d: streamed output drifted from a fresh render", n)
 		}
 	}
@@ -131,7 +132,7 @@ func TestMarkdownResizeRerendersAtTheNewWidth(t *testing.T) {
 
 		fresh := NewMarkdown(incrementalSample, 1, 0, theme, nil, MarkdownOptions{})
 		want := fresh.Render(second)
-		if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		if !slices.Equal(got, want) {
 			t.Fatalf("width %d -> %d:\n got %q\nwant %q", first, second, got, want)
 		}
 		for _, line := range got {
@@ -171,7 +172,7 @@ func TestMarkdownTransformStreamingMatchesFreshRender(t *testing.T) {
 				got := streamed.Render(width)
 				fresh := NewMarkdown(incrementalSample[:n], 1, 0, theme, nil, MarkdownOptions{Transform: transform})
 				want := fresh.Render(width)
-				if strings.Join(got, "\n") != strings.Join(want, "\n") {
+				if !slices.Equal(got, want) {
 					t.Fatalf("%s width %d prefix %d:\n got %q\nwant %q", name, width, n, got, want)
 				}
 			}
@@ -222,7 +223,7 @@ func TestMarkdownStreamingMatchesFreshRenderOnShapeChanges(t *testing.T) {
 				got := streamed.Render(40)
 				fresh := NewMarkdown(source[:n], 0, 0, theme, nil, MarkdownOptions{})
 				want := fresh.Render(40)
-				if strings.Join(got, "\n") != strings.Join(want, "\n") {
+				if !slices.Equal(got, want) {
 					t.Fatalf("source %q step %d prefix %d: streamed output drifted:\n got %q\nwant %q",
 						source, step, n, got, want)
 				}
