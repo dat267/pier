@@ -1248,7 +1248,7 @@ emulating libuv's errno text (like D269/D270). The rest of the read output
 matches across a 16-case corpus.
 
 Tests: `TestReadToolMatchesUpstreamTextPath`, `TestReadToolMissingFileError`
-(`coding/read_tool_parity_test.go`).
+(`coding/read_test.go`).
 
 ### D280
 
