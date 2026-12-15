@@ -52,7 +52,7 @@ func TestAnthropicOAuthOffersTheCopyCodeLogin(t *testing.T) {
 			if prompt.Placeholder != "code#state" {
 				t.Fatalf("placeholder = %q, want code#state", prompt.Placeholder)
 			}
-			return "the-code#" + verifierFromAuthorizeURL(t, notified), nil
+			return "the-code#" + stateFromAuthorizeURL(t, notified), nil
 		},
 		Notify: func(event AuthEvent) { notified = append(notified, event) },
 	})
@@ -91,7 +91,7 @@ func TestAnthropicOAuthOffersTheCopyCodeLogin(t *testing.T) {
 	}
 }
 
-func verifierFromAuthorizeURL(t *testing.T, notified []AuthEvent) string {
+func stateFromAuthorizeURL(t *testing.T, notified []AuthEvent) string {
 	t.Helper()
 	if len(notified) == 0 || notified[0].Type != AuthEventAuthURL {
 		t.Fatalf("no authorize URL: %+v", notified)
