@@ -46,9 +46,9 @@ func TestWrapProviderWithVirtualModels(t *testing.T) {
 	// A physical model still reaches the wrapped implementation.
 	physicalStream := wrapped.StreamSimple(physical, TranscriptContext{}, &SimpleStreamOptions{})
 	physicalEvent, _ := physicalStream.Next(context.Background())
-	if physicalEvent.Type == EventError && physicalEvent.Error != nil && physicalEvent.Error.ErrorMessage != nil &&
+	if physicalEvent.Type != EventError || physicalEvent.Error == nil || physicalEvent.Error.ErrorMessage == nil ||
 		*physicalEvent.Error.ErrorMessage != "physical" {
-		t.Fatalf("event = %+v", physicalEvent)
+		t.Fatalf("event = %+v, want the wrapped implementation's stream", physicalEvent)
 	}
 
 	// A nil provider lists only the virtual models.
