@@ -3,6 +3,7 @@ package ai
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -17,8 +18,7 @@ func TestQwenTokenPlanEnvVarsPerPlan(t *testing.T) {
 		"qwen-token-plan-individual-cn": {"QWEN_TOKEN_PLAN_INDIVIDUAL_CN_API_KEY", "QWEN_TOKEN_PLAN_CN_API_KEY"},
 	}
 	for provider, want := range cases {
-		got := apiKeyEnvVars(provider)
-		if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		if got := apiKeyEnvVars(provider); !slices.Equal(got, want) {
 			t.Errorf("%s: %v, want %v", provider, got, want)
 		}
 	}
