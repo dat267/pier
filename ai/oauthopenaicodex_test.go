@@ -82,11 +82,10 @@ func TestGetOpenAICodexAccountID(t *testing.T) {
 func TestDecodeJWTMatchesAtobOnPadding(t *testing.T) {
 	standard := base64.StdEncoding.EncodeToString([]byte(`{"a":1}`))
 	cases := []struct {
-		name     string
-		payload  string
-		wantNil  bool
-		wantKey  float64
-		hasClaim bool
+		name    string
+		payload string
+		wantNil bool
+		wantKey float64
 	}{
 		{name: "missing padding", payload: strings.TrimRight(standard, "="), wantKey: 1},
 		{name: "full padding", payload: standard, wantKey: 1},
