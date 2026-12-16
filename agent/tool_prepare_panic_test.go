@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -211,7 +212,7 @@ func TestToolUpdatesAreSerializedInCallOrder(t *testing.T) {
 		t.Fatalf("tool updates were delivered concurrently: %v", order)
 	}
 	want := []string{"one", "two", "three", "four", "five"}
-	if strings.Join(order, ",") != strings.Join(want, ",") {
+	if !slices.Equal(order, want) {
 		t.Fatalf("update order = %v; want %v", order, want)
 	}
 }
