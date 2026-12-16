@@ -218,7 +218,7 @@ func ParseChangelog(changelogPath string) []ChangelogEntry {
 		if strings.HasPrefix(line, "## ") {
 			if current != nil && len(currentLines) > 0 {
 				entry := *current
-				entry.Content = strings.TrimSpace(strings.Join(currentLines, "\n"))
+				entry.Content = ai.JSTrim(strings.Join(currentLines, "\n"))
 				entries = append(entries, entry)
 			}
 			match := changelogVersionRe.FindStringSubmatch(line)
@@ -241,7 +241,7 @@ func ParseChangelog(changelogPath string) []ChangelogEntry {
 
 	if current != nil && len(currentLines) > 0 {
 		entry := *current
-		entry.Content = strings.TrimSpace(strings.Join(currentLines, "\n"))
+		entry.Content = ai.JSTrim(strings.Join(currentLines, "\n"))
 		entries = append(entries, entry)
 	}
 	return entries

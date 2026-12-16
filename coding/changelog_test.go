@@ -67,6 +67,27 @@ func TestParseChangelogReplacesMalformedUTF8(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d utils/changelog.ts parseChangelog trims entry content
+// with String.prototype.trim, which strips U+FEFF and keeps U+0085. Go's
+// strings.TrimSpace does the opposite for both.
+func TestParseChangelogTrimsLikeJavaScript(t *testing.T) {
+	for _, testCase := range []struct{ name, body, want string }{
+		{"NEL is not whitespace", "\u0085body\u0085", "## 1.0.0\n\u0085body\u0085"},
+		{"BOM is whitespace", "body\uFEFF", "## 1.0.0\nbody"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "CHANGELOG.md")
+			if err := os.WriteFile(path, []byte("## 1.0.0\n"+testCase.body+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			entries := ParseChangelog(path)
+			if len(entries) != 1 || entries[0].Content != testCase.want {
+				t.Fatalf("changelog entry = %+v, want content %q", entries, testCase.want)
+			}
+		})
+	}
+}
+
 func checkCoreGolden(t *testing.T, golden map[string]string, label string, got any) {
 	t.Helper()
 	want, ok := golden[label]
