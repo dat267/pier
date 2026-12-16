@@ -417,10 +417,10 @@ func parseEventType(eventTypeStr string, has bool) KeyEventType {
 	if !has || eventTypeStr == "" {
 		return KeyEventPress
 	}
-	switch eventTypeStr {
-	case "2":
+	switch atoiSafe(eventTypeStr) {
+	case 2:
 		return KeyEventRepeat
-	case "3":
+	case 3:
 		return KeyEventRelease
 	}
 	return KeyEventPress

@@ -380,6 +380,32 @@ func TestParseKeyKittyPrintablePassthrough(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) packages/tui/src/keys.ts parseEventType converts the
+// optional event field with parseInt, so a zero-padded event code 02 is repeat
+// and 03 is release. The port compared the literal field strings and reported
+// press for a padded code.
+func TestParseKeyEventTypeReadsIntegerEventField(t *testing.T) {
+	SetKittyProtocolActive(true)
+	t.Cleanup(func() { SetKittyProtocolActive(false) })
+	cases := []struct {
+		data string
+		want KeyEventType
+	}{
+		{"\x1b[97;1:02u", KeyEventRepeat},
+		{"\x1b[97;1:03u", KeyEventRelease},
+		{"\x1b[1;1:03A", KeyEventRelease},
+		{"\x1b[15;1:02~", KeyEventRepeat},
+	}
+	for _, tc := range cases {
+		if _, ok := ParseKey(tc.data); !ok {
+			t.Fatalf("ParseKey(%q) rejected the sequence", tc.data)
+		}
+		if got := LastKeyEventType(); got != tc.want {
+			t.Errorf("ParseKey(%q) event type = %q, want %q", tc.data, got, tc.want)
+		}
+	}
+}
+
 // Mirrors pi v1.5.0 packages/tui/test/keys.test.ts "should match Kitty
 // function keys F1-F12 with and without modifiers" and "ignores unmapped
 // Kitty functional keys such as F13-F35" (upstream deb12d78e, #11468): kitty
