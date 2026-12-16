@@ -33,8 +33,8 @@ func TestLoopCommandArmsCronJob(t *testing.T) {
 	if job.Prompt != "check the deploy" || job.Interval != 5*time.Minute {
 		t.Fatalf("loop = %+v", job)
 	}
-	if status == "" {
-		t.Fatal("no status was shown")
+	if want := "Loop started (Every 5 minutes)."; status != want {
+		t.Fatalf("status = %q, want %q", status, want)
 	}
 }
 
