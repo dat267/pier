@@ -147,7 +147,10 @@ func TestSessionSelectorAgainstUpstreamGolden(t *testing.T) {
 			component.HandleInput(input)
 			component.WaitForPendingLoads()
 			queue.drain()
-			encoded, _ := json.Marshal(input)
+			encoded, err := json.Marshal(input)
+			if err != nil {
+				t.Fatalf("encode input %q: %v", input, err)
+			}
 			checkGolden(t, golden, label+"+"+strconv.Itoa(index)+"+"+string(encoded)+"@"+strconv.Itoa(spec.Width),
 				normalizeRender(component.Render(spec.Width)))
 		}
