@@ -1,7 +1,6 @@
 package ai
 
 import (
-	"bufio"
 	"bytes"
 	"cmp"
 	ctxpkg "context"
@@ -19,6 +18,8 @@ import (
 	"time"
 
 	"github.com/dat267/pier/internal/jsnum"
+
+	"golang.org/x/text/encoding/unicode"
 )
 
 // Port of api/mistral-conversations.ts: the native Mistral chat completions
@@ -570,22 +571,9 @@ func remapMistralProperty(record *orderedJSONFields, source, target string) {
 	}
 }
 
-// sseLineBreakRegex splits a raw SSE event block into lines.
-var sseLineBreakRegex = regexp.MustCompile(`\r\n|\r|\n`)
-
-// parseMistralEvent decodes one SSE event block: the joined data lines, or
-// done=true for the [DONE] sentinel (upstream parseMistralEvent).
-func parseMistralEvent(raw string) (*mistralCompletionEvent, bool, error) {
-	var dataLines []string
-	for _, line := range sseLineBreakRegex.Split(raw, -1) {
-		if !strings.HasPrefix(line, "data:") {
-			continue
-		}
-		// Upstream uses `line.slice(5).trimStart()`, which removes every
-		// JavaScript whitespace character, not just spaces and tabs.
-		dataLines = append(dataLines, JSTrimLeft(line[5:]))
-	}
-	data := JSTrim(strings.Join(dataLines, "\n"))
+// parseMistralEvent decodes one SSE event's joined data, or done=true for the
+// [DONE] sentinel (upstream parseMistralEvent).
+func parseMistralEvent(data string) (*mistralCompletionEvent, bool, error) {
 	if data == "" {
 		return nil, false, nil
 	}
@@ -611,30 +599,18 @@ func parseMistralEvent(raw string) (*mistralCompletionEvent, bool, error) {
 	return &event, false, nil
 }
 
-var mistralEventBoundary = regexp.MustCompile(`\r\n\r\n|\r\n\r|\r\n\n|\r\r\n|\n\r\n|\r\r|\n\r|\n\n`)
-
-// The longest delimiter is four bytes, so retain its possible three-byte prefix.
-const mistralEventBoundaryOverlap = 3
-
-// nextMistralEventSearchStart returns the earliest untested boundary position.
-func nextMistralEventSearchStart(length int) int {
-	return max(0, length-mistralEventBoundaryOverlap)
-}
-
 // consumeMistralChatStream assembles the streamed deltas into the message
 // (upstream consumeChatStream).
 func consumeMistralChatStream(
 	ctx ctxpkg.Context, model *Model, output *AssistantMessage, stream *AssistantMessageEventStream,
 	body io.Reader, onProviderStreamEvent func(json.RawMessage, *Model),
 ) error {
-	reader := bufio.NewReader(body)
-	var buffer bytes.Buffer
-	searchFrom := 0
-	chunk := make([]byte, 8192)
+	scanner := newSSEScanner(unicode.UTF8BOM.NewDecoder().Reader(body))
+	decoder := &SSEDecoder{}
 	state := &mistralStreamState{toolBlocks: map[string]int{}, partialArgs: map[int]*streamingArguments{}}
 
-	handle := func(raw string) (done bool, err error) {
-		event, isDone, err := parseMistralEvent(raw)
+	handle := func(decoded *ServerSentEvent) (done bool, err error) {
+		event, isDone, err := parseMistralEvent(JSTrim(decoded.Data))
 		if err != nil {
 			return false, err
 		}
@@ -651,51 +627,39 @@ func consumeMistralChatStream(
 		return false, nil
 	}
 
-	for {
+	finish := func() {
+		finishMistralBlock(output, stream, state)
+		finishMistralToolCalls(output, stream, state)
+	}
+	for scanner.Scan() {
 		if ctxErr(ctx) != nil {
 			return ctxErr(ctx)
 		}
-		read, err := reader.Read(chunk)
-		if read > 0 {
-			_, _ = buffer.Write(chunk[:read])
-			for {
-				pending := buffer.Bytes()
-				location := mistralEventBoundary.FindIndex(pending[searchFrom:])
-				if location == nil {
-					searchFrom = nextMistralEventSearchStart(len(pending))
-					break
-				}
-				start := searchFrom + location[0]
-				end := searchFrom + location[1]
-				raw := string(pending[:start])
-				buffer.Next(end)
-				searchFrom = 0
-				done, herr := handle(raw)
-				if herr != nil {
-					return herr
-				}
-				if done {
-					finishMistralBlock(output, stream, state)
-					finishMistralToolCalls(output, stream, state)
-					return nil
-				}
-			}
+		decoded := decoder.decodeLine(scanner.Text())
+		if decoded == nil {
+			continue
 		}
+		done, err := handle(decoded)
 		if err != nil {
-			if err != io.EOF {
-				return err
-			}
-			break
+			return err
+		}
+		if done {
+			finish()
+			return nil
 		}
 	}
-	remainder := buffer.String()
-	if JSTrim(remainder) != "" {
-		if _, err := handle(remainder); err != nil {
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	if ctxErr(ctx) != nil {
+		return ctxErr(ctx)
+	}
+	if decoded := decoder.flush(); decoded != nil {
+		if _, err := handle(decoded); err != nil {
 			return err
 		}
 	}
-	finishMistralBlock(output, stream, state)
-	finishMistralToolCalls(output, stream, state)
+	finish()
 	return nil
 }
 

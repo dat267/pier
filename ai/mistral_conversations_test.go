@@ -507,9 +507,10 @@ func TestMistralErrorFormatting(t *testing.T) {
 }
 
 // mistral-conversations.ts drops text and thinking blocks whose trim() is empty.
-// mistral-conversations.ts parseMistralEvent trims joined data with String.trim.
+// readMistralEvents trims the decoded SSE data with String.trim before
+// parseMistralEvent, so a BOM-only data payload becomes empty.
 func TestParseMistralEventTreatsBOMOnlyDataAsEmpty(t *testing.T) {
-	event, done, err := parseMistralEvent("data: \uFEFF")
+	event, done, err := parseMistralEvent(JSTrim("\uFEFF"))
 	if err != nil || done || event != nil {
 		t.Fatalf("event = %+v, done = %v, err = %v; want empty event", event, done, err)
 	}
@@ -596,41 +597,54 @@ func TestMistralUserTextChunkKeepsEmptyText(t *testing.T) {
 	}
 }
 
-// Upstream strips each data line with `line.slice(5).trimStart()`
-// (packages/ai/src/api/mistral-conversations.ts parseMistralEvent), and
-// JavaScript's trimStart removes every WhiteSpace character, including U+00A0.
-// The port trimmed only spaces and tabs, so a data line indented with a
-// non-breaking space failed to parse and aborted the stream.
-func TestMistralEventDataLinesTrimJSWhitespace(t *testing.T) {
-	sse := "data: {\"choices\":[{\r\n" +
-		"data:\u00a0\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}\r\n\r\n" +
-		"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\r\n\r\n" +
-		"data: [DONE]\r\n\r\n"
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte(sse))
-	}))
-	defer server.Close()
+// pi v1.10.0 23b38e60d packages/ai/src/api/mistral-conversations.ts
+// readMistralEvents uses utils/sse.ts SseDecoder, whose decodeLine strips at
+// most one ASCII space after `data:` and joins multiple data lines with "\n";
+// only then does parseMistralEvent trim the whole joined payload. A U+00A0
+// indent on a continuation data line is therefore interior invalid JSON, while
+// a leading UTF-8 BOM is stripped by TextDecoder before the first event.
+func TestMistralStreamUsesSharedSSEDecoder(t *testing.T) {
+	t.Run("leading BOM", func(t *testing.T) {
+		sse := "\xef\xbb\xbfdata: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte(sse))
+		}))
+		defer server.Close()
+		stream := StreamMistralConversations(mistralModel(server.URL), helloUserContext(),
+			&MistralOptions{APIKey: "test-key"})
+		message, err := stream.Result(ctxpkg.Background())
+		if err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		if message.StopReason != StopStop || len(message.Content) != 1 {
+			t.Fatalf("message = %+v", message)
+		}
+		if text, ok := message.Content[0].(TextContent); !ok || text.Text != "hi" {
+			t.Fatalf("content = %+v", message.Content)
+		}
+	})
 
-	stream := StreamMistralConversations(mistralModel(server.URL), helloUserContext(),
-		&MistralOptions{APIKey: "test-key"})
-	var text string
-	for {
-		event, ok := stream.Next(ctxpkg.Background())
-		if !ok {
-			break
+	t.Run("interior non-breaking space", func(t *testing.T) {
+		sse := "data: {\"choices\":[{\r\n" +
+			"data:\u00a0\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}\r\n\r\n" +
+			"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\r\n\r\n" +
+			"data: [DONE]\r\n\r\n"
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte(sse))
+		}))
+		defer server.Close()
+		stream := StreamMistralConversations(mistralModel(server.URL), helloUserContext(),
+			&MistralOptions{APIKey: "test-key"})
+		message, err := stream.Result(ctxpkg.Background())
+		if err != nil {
+			t.Fatalf("err = %v", err)
 		}
-		if event.Type == EventTextDelta {
-			text += event.Delta
+		if message.StopReason != StopError || message.ErrorMessage == nil {
+			t.Fatalf("message = %+v, want a JSON parse error", message)
 		}
-	}
-	message, err := stream.Result(ctxpkg.Background())
-	if err != nil {
-		t.Fatalf("err = %v (message %+v)", err, message)
-	}
-	if message.StopReason != StopStop || text != "hi" {
-		t.Fatalf("stopReason = %s text = %q", message.StopReason, text)
-	}
+	})
 }
 
 // TestMistralNonArrayChoicesReportsTheReferenceMessage covers the guard after
