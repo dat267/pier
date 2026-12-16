@@ -359,7 +359,10 @@ func TestDrainReadyEventsYieldsUnderContinuousRefill(t *testing.T) {
 		t.Fatalf("drain applied %d events before yielding, want between 1 and 64", applied)
 	}
 	// Subsequent loop iterations must still deliver every lossless event.
-	for applied < total {
+	for rounds := 0; applied < total; rounds++ {
+		if rounds >= total {
+			t.Fatalf("drain made no progress after %d rounds (applied %d of %d)", rounds, applied, total)
+		}
 		runner.drainReadyEvents()
 	}
 	if applied != total {
