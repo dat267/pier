@@ -71,21 +71,21 @@ func TestParseRemoteCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(models) != 1 || models[0].ID != "m1" || models[0].Provider != "p" {
+	if len(models) != 1 || models[0].ID != "m1" || models[0].Name != "One" || models[0].Provider != "p" {
 		t.Fatalf("models = %+v", models)
 	}
 	// An object with a models array.
 	models, err = ParseRemoteCatalog("p", map[string]any{
 		"models": []any{map[string]any{"id": "m2"}},
 	})
-	if err != nil || len(models) != 1 || models[0].ID != "m2" {
+	if err != nil || len(models) != 1 || models[0].ID != "m2" || models[0].Provider != "p" {
 		t.Fatalf("models = %+v err = %v", models, err)
 	}
 	// An object whose values are models.
 	models, err = ParseRemoteCatalog("p", map[string]any{
 		"m3": map[string]any{"id": "m3"},
 	})
-	if err != nil || len(models) != 1 || models[0].ID != "m3" {
+	if err != nil || len(models) != 1 || models[0].ID != "m3" || models[0].Provider != "p" {
 		t.Fatalf("models = %+v err = %v", models, err)
 	}
 	// Invalid payloads error.
