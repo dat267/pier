@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -214,10 +214,10 @@ func TestPrepareCompactionAdvancesPastRecoveryOmission(t *testing.T) {
 		return out
 	}
 	wantSummary := []string{ai.RoleUser, ai.RoleAssistant, ai.RoleUser, ai.RoleAssistant}
-	if got := roles(preparation.MessagesToSummarize); !reflect.DeepEqual(got, wantSummary) {
+	if got := roles(preparation.MessagesToSummarize); !slices.Equal(got, wantSummary) {
 		t.Fatalf("messages to summarize = %v, want %v", got, wantSummary)
 	}
-	if got := roles(preparation.TurnPrefixMessages); !reflect.DeepEqual(got, []string{ai.RoleUser}) {
+	if got := roles(preparation.TurnPrefixMessages); !slices.Equal(got, []string{ai.RoleUser}) {
 		t.Fatalf("turn prefix = %v, want the split turn's user message", got)
 	}
 	if preparation.TokensBefore != m.ProjectedContextEstimate().Tokens {
