@@ -96,6 +96,27 @@ func TestInlineLinkTargetAngleEscapeStopsAtLineTerminator(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) marked 18 inline link title rule:
+// `"(?:\\"?|[^"\\])*"|'(?:\\'?|[^'\\])*'|\\((?:\\\\)?|[^)\\])*\\)`.
+// Each backslash consumes an optional immediately following quote, so a run
+// of backslashes ends by escaping the quote before it rather than pairing off
+// from the left; a `)` inside such a title stays part of the title.
+func TestInlineLinkTitleBackslashBeforeQuoteFollowsRegex(t *testing.T) {
+	link := func(title string) []Inline {
+		return []Inline{{Kind: InlineLink, Text: "t", Dest: "u", Title: title, Children: []Inline{{Kind: InlineText, Text: "t"}}}}
+	}
+	for _, tc := range []struct{ input, title string }{
+		{`[t](u 'a\\' b')`, `a\' b`},
+		{`[t](u "a\\" b")`, `a\" b`},
+		{`[t](u "a\\" ) b")`, `a\" ) b`},
+		{`[t](u 'a\\' ) b')`, `a\' ) b`},
+	} {
+		if got, want := ParseInline(tc.input), link(tc.title); !reflect.DeepEqual(got, want) {
+			t.Errorf("ParseInline(%q) = %+v, want %+v", tc.input, got, want)
+		}
+	}
+}
+
 // Escaped punctuation in a destination or title is unescaped, matching marked's
 // `replace(anyPunctuation, '$1')` on both fields. The reference link
 // definitions already did this through the same helper.

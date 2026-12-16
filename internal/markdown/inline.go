@@ -661,12 +661,24 @@ func findLinkTargetClosing(src string, start int) int {
 	var closing byte
 	for i := start; i < len(src); i++ {
 		c := src[i]
+		if closing != 0 && closing != '>' {
+			if c == '\\' {
+				if i+1 < len(src) && src[i+1] == closing {
+					i++
+				}
+				continue
+			}
+			if c == closing {
+				closing = 0
+			}
+			continue
+		}
 		if c == '\\' {
 			i++
 			continue
 		}
-		if closing != 0 {
-			if c == closing {
+		if closing == '>' {
+			if c == '>' {
 				closing = 0
 			}
 			continue
@@ -795,13 +807,18 @@ func splitLinkTitle(s string) (title, rest string, ok bool) {
 	if closing == '(' {
 		closing = ')'
 	}
-	for index := 1; index < len(s); index++ {
-		switch s[index] {
-		case '\\':
+	for index := 1; index < len(s); {
+		if s[index] == '\\' {
 			index++
-		case closing:
+			if index < len(s) && s[index] == closing {
+				index++
+			}
+			continue
+		}
+		if s[index] == closing {
 			return s[1:index], s[index+1:], true
 		}
+		index++
 	}
 	return "", s, false
 }
