@@ -4,6 +4,7 @@ import (
 	ctxpkg "context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,9 +28,9 @@ func TestCreateAgentSessionToolsModifierAddsToDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := strings.Join(session.Session.GetActiveToolNames(), ",")
-	if got != "read,bash,edit,write,grep" {
-		t.Fatalf("tools = %q, want defaults with grep added", got)
+	got := session.Session.GetActiveToolNames()
+	if want := []string{"read", "bash", "edit", "write", "grep"}; !slices.Equal(got, want) {
+		t.Fatalf("tools = %q, want defaults with grep added %q", got, want)
 	}
 
 	withoutDefaults, err := CreateAgentSession(ctxpkg.Background(), &CreateAgentSessionOptions{
@@ -39,7 +40,7 @@ func TestCreateAgentSessionToolsModifierAddsToDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(withoutDefaults.Session.GetActiveToolNames(), ","); got != "grep" {
+	if got, want := withoutDefaults.Session.GetActiveToolNames(), []string{"grep"}; !slices.Equal(got, want) {
 		t.Fatalf("tools with --no-tools and +grep = %q, want only grep", got)
 	}
 }
@@ -57,9 +58,9 @@ func TestCreateAgentSessionToolsModifierRemovesFromDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := strings.Join(session.Session.GetActiveToolNames(), ",")
-	if got != "read,bash,edit" {
-		t.Fatalf("tools = %q, want write removed from defaults", got)
+	got := session.Session.GetActiveToolNames()
+	if want := []string{"read", "bash", "edit"}; !slices.Equal(got, want) {
+		t.Fatalf("tools = %q, want write removed from defaults %q", got, want)
 	}
 }
 
@@ -99,7 +100,7 @@ func TestCreateAgentSessionToolSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if names := strings.Join(session.Session.GetActiveToolNames(), ","); names != "read" {
+	if names := session.Session.GetActiveToolNames(); !slices.Equal(names, []string{"read"}) {
 		t.Fatalf("tools = %q", names)
 	}
 
@@ -113,7 +114,7 @@ func TestCreateAgentSessionToolSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if names := strings.Join(session.Session.GetActiveToolNames(), ","); names != "read,mcp__docs__search" {
+	if names := session.Session.GetActiveToolNames(); !slices.Equal(names, []string{"read", "mcp__docs__search"}) {
 		t.Fatalf("extra tools = %q", names)
 	}
 	session, err = CreateAgentSession(ctxpkg.Background(), &CreateAgentSessionOptions{
@@ -123,7 +124,7 @@ func TestCreateAgentSessionToolSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if names := strings.Join(session.Session.GetActiveToolNames(), ","); names != "read" {
+	if names := session.Session.GetActiveToolNames(); !slices.Equal(names, []string{"read"}) {
 		t.Fatalf("unselected extra tool leaked: %q", names)
 	}
 
@@ -145,7 +146,7 @@ func TestCreateAgentSessionToolSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if names := strings.Join(session.Session.GetActiveToolNames(), ","); names != "read,edit" {
+	if names := session.Session.GetActiveToolNames(); !slices.Equal(names, []string{"read", "edit"}) {
 		t.Fatalf("tools = %q", names)
 	}
 
@@ -166,7 +167,7 @@ func TestCreateAgentSessionToolSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if names := strings.Join(session.Session.GetActiveToolNames(), ","); names != "read,grep" {
+	if names := session.Session.GetActiveToolNames(); !slices.Equal(names, []string{"read", "grep"}) {
 		t.Fatalf("tools = %q", names)
 	}
 
@@ -187,7 +188,7 @@ func TestCreateAgentSessionToolSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if names := strings.Join(session.Session.GetActiveToolNames(), ","); names != "read,bash,edit,grep" {
+	if names := session.Session.GetActiveToolNames(); !slices.Equal(names, []string{"read", "bash", "edit", "grep"}) {
 		t.Fatalf("tools = %q", names)
 	}
 
@@ -226,7 +227,7 @@ func TestCreateAgentSessionToolSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if names := strings.Join(session.Session.GetActiveToolNames(), ","); names != "read,grep" {
+	if names := session.Session.GetActiveToolNames(); !slices.Equal(names, []string{"read", "grep"}) {
 		t.Fatalf("tools = %q, want the CLI allowlist applied", names)
 	}
 
@@ -241,7 +242,7 @@ func TestCreateAgentSessionToolSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if names := strings.Join(session.Session.GetActiveToolNames(), ","); names != "read" {
+	if names := session.Session.GetActiveToolNames(); !slices.Equal(names, []string{"read"}) {
 		t.Fatalf("tools = %q, want the pattern to select read alone", names)
 	}
 
@@ -255,7 +256,7 @@ func TestCreateAgentSessionToolSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if names := strings.Join(session.Session.GetActiveToolNames(), ","); strings.Contains(names, "read") || strings.Contains(names, "bash") {
+	if names := session.Session.GetActiveToolNames(); slices.Contains(names, "read") || slices.Contains(names, "bash") {
 		t.Fatalf("tools = %q, want the patterns to remove read and bash", names)
 	}
 }
@@ -275,7 +276,7 @@ func TestSetActiveToolsHonorsExplicitAllowlist(t *testing.T) {
 		t.Fatal(err)
 	}
 	session.Session.SetActiveToolsByName([]string{"read", "mcp__docs__search"})
-	if got := strings.Join(session.Session.GetActiveToolNames(), ","); got != "read" {
+	if got := session.Session.GetActiveToolNames(); !slices.Equal(got, []string{"read"}) {
 		t.Fatalf("active tools after explicit set = %q, want allowlist read", got)
 	}
 }
@@ -296,7 +297,7 @@ func TestLateMCPToolsRespectToolsAllowlist(t *testing.T) {
 
 	tool := agent.AgentTool{Name: "mcp__docs__search", Label: "docs/search", Description: "Docs search"}
 	session.Session.AttachExtraTools([]agent.AgentTool{tool})
-	if got := strings.Join(session.Session.GetActiveToolNames(), ","); got != "read" {
+	if got := session.Session.GetActiveToolNames(); !slices.Equal(got, []string{"read"}) {
 		t.Fatalf("active tools after MCP registration = %q, want explicit allowlist read", got)
 	}
 	if session.Session.GetToolDefinition(tool.Name) == nil {
@@ -320,7 +321,7 @@ func TestLateMCPToolsMatchToolsAllowlist(t *testing.T) {
 
 	tool := agent.AgentTool{Name: "mcp__docs__search", Label: "docs/search", Description: "Docs search"}
 	session.Session.AttachExtraTools([]agent.AgentTool{tool})
-	if got := strings.Join(session.Session.GetActiveToolNames(), ","); got != "read,mcp__docs__search" {
+	if got := session.Session.GetActiveToolNames(); !slices.Equal(got, []string{"read", "mcp__docs__search"}) {
 		t.Fatalf("active tools after MCP registration = %q, want the matching tool enabled", got)
 	}
 }
@@ -373,7 +374,7 @@ func TestCreateAgentSessionPatternSelectionPreservesRegistryOrder(t *testing.T) 
 	tempAgentDir(t)
 	runtime := testSessionRuntime(t)
 	settings := NewSettingsManagerFromFiles(t.TempDir(), t.TempDir(), SettingsManagerCreateOptions{})
-	want := "read,bash,powershell,edit,write,grep,find,ls"
+	want := []string{"read", "bash", "powershell", "edit", "write", "grep", "find", "ls"}
 	for attempt := range 8 {
 		session, err := CreateAgentSession(ctxpkg.Background(), &CreateAgentSessionOptions{
 			Cwd: t.TempDir(), ModelRuntime: runtime, SettingsManager: settings,
@@ -382,7 +383,7 @@ func TestCreateAgentSessionPatternSelectionPreservesRegistryOrder(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := strings.Join(session.Session.GetActiveToolNames(), ","); got != want {
+		if got := session.Session.GetActiveToolNames(); !slices.Equal(got, want) {
 			t.Fatalf("attempt %d: tools = %q, want registry order %q", attempt, got, want)
 		}
 	}
@@ -401,8 +402,8 @@ func TestCreateAgentSessionPatternSelectionDeduplicatesOverlaps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := strings.Join(session.Session.GetActiveToolNames(), ",")
-	if got != "read,grep" {
+	got := session.Session.GetActiveToolNames()
+	if want := []string{"read", "grep"}; !slices.Equal(got, want) {
 		t.Fatalf("tools = %q, want read and grep once each", got)
 	}
 }
