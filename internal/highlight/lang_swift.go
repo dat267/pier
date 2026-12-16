@@ -1,6 +1,7 @@
 package highlight
 
 import (
+	"sort"
 	"strings"
 )
 
@@ -133,7 +134,12 @@ func Swift() *Language {
 	keywordModes := []*Mode{dotKeyword, keywordGuard, keyword}
 
 	builtInGuard := Zero(Mode{Match: `\.` + eitherJoin(swiftBuiltIns)})
-	builtIn := &Mode{ClassName: "built_in", Match: `\b` + eitherJoin(swiftBuiltIns)}
+	// The reference's `(?=\()` makes alternation backtrack past a shorter
+	// prefix such as `assert` to `assertionFailure`; the callback lookahead
+	// cannot, so order the longer names first for the built-in match only.
+	builtInNames := append([]string(nil), swiftBuiltIns...)
+	sort.SliceStable(builtInNames, func(i, j int) bool { return len(builtInNames[i]) > len(builtInNames[j]) })
+	builtIn := &Mode{ClassName: "built_in", Match: `\b` + eitherJoin(builtInNames)}
 	builtIn.beforeBegin = func(m *match, resp *Response) {
 		next := m.index + len(m.lexeme)
 		if next >= len(m.input) || m.input[next] != '(' {

@@ -1128,3 +1128,25 @@ func TestPostgreSQLRangeGuardFoldsASCIICase(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d languages/swift.js matches built-ins with
+// `\b(...)(?=\()`, so JavaScript's alternation backtracks past a shorter
+// prefix (`assert`) to the longer built-in (`assertionFailure`) when the
+// lookahead fails. The port moved `(?=\()` into a callback without ordering
+// longer names first, so prefixed built-ins lost highlighting.
+func TestSwiftBuiltInLookaheadBacktracksToLongerName(t *testing.T) {
+	cases := []struct{ code, want string }{
+		{"assertionFailure(1)", `<span class="hljs-built_in">assertionFailure</span>(<span class="hljs-number">1</span>)`},
+		{"preconditionFailure()", `<span class="hljs-built_in">preconditionFailure</span>()`},
+		{"x.assertionFailure(1)", `x.assertionFailure(<span class="hljs-number">1</span>)`},
+	}
+	for _, tc := range cases {
+		result, err := Highlight(tc.code, "swift")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want {
+			t.Errorf("Swift %q: got %q, want %q", tc.code, got, tc.want)
+		}
+	}
+}
