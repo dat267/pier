@@ -529,6 +529,46 @@ func TestSessionListNavigationClearsPendingSelection(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d components/session-selector.ts handleSearchInput resets
+// the selection to the top row only when the query changes; filterSessions
+// itself only clamps the index. Sorting or refreshing a list with an active
+// query must keep the user's selected row and selectionTouched state.
+func TestSessionListFilterPreservesSelection(t *testing.T) {
+	appKeybindings := NewAppKeybindingsManager(nil, "")
+	previous := tui.GetKeybindings()
+	tui.SetKeybindings(appKeybindings.KeybindingsManager)
+	t.Cleanup(func() { tui.SetKeybindings(previous) })
+
+	sessions := make([]coding.SessionInfo, 0, 5)
+	for i := range 5 {
+		sessions = append(sessions, coding.SessionInfo{
+			Path: filepath.Join("/tmp", "s"+strconv.Itoa(i)+".jsonl"), ID: "s" + strconv.Itoa(i),
+			Name: "s" + strconv.Itoa(i), Cwd: "/tmp", Modified: time.Unix(int64(100-i), 0),
+		})
+	}
+	list := NewSessionList(sessions, false, SortRecent, NameFilterAll, appKeybindings.KeybindingsManager, "")
+	list.SetFocused(true)
+	list.HandleInput("s") // query changes: top row selected, untouched
+	list.HandleInput("\x1b[B")
+	if list.SelectedIndex() != 1 {
+		t.Fatalf("after moving down: index = %d, want 1", list.SelectedIndex())
+	}
+	list.SetSortMode(SortThreaded)
+	if got := list.SelectedIndex(); got != 1 {
+		t.Fatalf("changing sort with an active query reset selection to %d, want 1", got)
+	}
+	if !list.selectionTouched {
+		t.Fatal("changing sort cleared selectionTouched")
+	}
+	list.SetSessions(sessions, false, true)
+	if got := list.SelectedIndex(); got != 1 {
+		t.Fatalf("partial refresh with an active query reset selection to %d, want 1", got)
+	}
+	if !list.selectionTouched {
+		t.Fatal("partial refresh cleared selectionTouched")
+	}
+}
+
 // Reference: pi v1.6.0 components/session-selector.ts handleSearchInput applies a
 // key to the query, re-filters only when the query changed, and returns before
 // touching the selection when a cursor key leaves it as it was. pier's

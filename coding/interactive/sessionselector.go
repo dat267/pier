@@ -695,15 +695,30 @@ func (l *SessionList) FilterSessions(query string) {
 			l.filtered = append(l.filtered, flatSessionNode{Session: session, Depth: 0, IsLast: true})
 		}
 	}
-	// A query selects the top row, the best match; clearing it keeps the clamp
-	// (session-selector.ts handleSearchInput, v1.6.0, #12245).
-	if trimmed != "" {
-		l.selectedIndex = 0
-		l.selectionTouched = false
-		l.pendingSelectedPath = ""
-	} else if l.selectedIndex > len(l.filtered)-1 {
+	if l.selectedIndex > len(l.filtered)-1 {
 		l.selectedIndex = max(0, len(l.filtered)-1)
 	}
+}
+
+// handleSearchInput applies a key to the query; a changed, non-empty query
+// selects the top row, the best match (session-selector.ts handleSearchInput,
+// v1.6.0, #12245). Cursor keys that leave the query unchanged keep the
+// selection, and sorting or partial refreshes call FilterSessions directly so
+// they only clamp the index.
+func (l *SessionList) handleSearchInput(keyData string) {
+	previous := l.searchInput.Value()
+	l.searchInput.HandleInput(keyData)
+	query := l.searchInput.Value()
+	if query == previous {
+		return
+	}
+	l.FilterSessions(query)
+	if ai.JSTrim(query) == "" {
+		return
+	}
+	l.selectedIndex = 0
+	l.selectionTouched = false
+	l.pendingSelectedPath = ""
 }
 
 // SelectedIndex returns the selection index.
@@ -972,8 +987,7 @@ func (l *SessionList) HandleInput(keyData string) {
 		return
 	case kb.Matches(keyData, "app.session.deleteNoninvasive"):
 		if len(l.searchInput.Value()) > 0 {
-			l.searchInput.HandleInput(keyData)
-			l.FilterSessions(l.searchInput.Value())
+			l.handleSearchInput(keyData)
 			return
 		}
 		l.startDeleteConfirmationForSelectedSession()
@@ -1000,16 +1014,7 @@ func (l *SessionList) HandleInput(keyData string) {
 			l.OnCancel()
 		}
 	default:
-		// A cursor key leaves the query as it is; re-filtering anyway would run
-		// FilterSessions, whose non-empty-query branch resets the selection to
-		// the top row (session-selector.ts handleSearchInput, v1.6.0, #12245).
-		previous := l.searchInput.Value()
-		l.searchInput.HandleInput(keyData)
-		query := l.searchInput.Value()
-		if query == previous {
-			return
-		}
-		l.FilterSessions(query)
+		l.handleSearchInput(keyData)
 	}
 }
 
