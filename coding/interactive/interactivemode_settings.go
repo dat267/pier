@@ -132,8 +132,8 @@ func (w *SettingsWiring) BuildSettingsConfig() SettingsConfig {
 	settings := w.Settings
 	session := w.Session
 	defaultModel := "not set"
-	if provider := settings.GetDefaultProvider(); provider != nil {
-		if modelID := settings.GetDefaultModel(); modelID != nil {
+	if provider := settings.GetDefaultProvider(); provider != nil && *provider != "" {
+		if modelID := settings.GetDefaultModel(); modelID != nil && *modelID != "" {
 			defaultModel = *provider + "/" + *modelID
 		}
 	}

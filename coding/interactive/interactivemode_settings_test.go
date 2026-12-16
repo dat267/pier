@@ -226,6 +226,31 @@ func TestSettingsConfigAssembly(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d interactive-mode.ts showSettingsSelector builds
+// defaultModel only when both defaultProvider and defaultModelId are truthy.
+func TestSettingsConfigDefaultModelRequiresNonEmptyProviderAndModel(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		provider string
+		model    string
+		want     string
+	}{
+		{"empty provider", "", "m", "not set"},
+		{"empty model", "p", "", "not set"},
+		{"both empty", "", "", "not set"},
+		{"set", "p", "m", "p/m"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wiring, _, _, settings := newSettingsTestWiring(t)
+			settings.SetDefaultProvider(tc.provider)
+			settings.SetDefaultModel(tc.model)
+			if got := wiring.BuildSettingsConfig().DefaultModel; got != tc.want {
+				t.Fatalf("DefaultModel = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // TestSettingsCallbacks covers the change callbacks.
 func TestSettingsCallbacks(t *testing.T) {
 	wiring, session, theme, settings := newSettingsTestWiring(t)
