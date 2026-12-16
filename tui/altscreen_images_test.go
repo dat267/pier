@@ -59,8 +59,13 @@ func TestPrepareKittyScreenEvictsOffscreenBeyondLimits(t *testing.T) {
 			t.Fatalf("missing eviction for %d: %q", 200+id, evicted)
 		}
 	}
-	if len(screen.uploadedKittyImages) > maxCachedOffscreenKittyImages+1 {
-		t.Fatalf("cache = %d", len(screen.uploadedKittyImages))
+	for id := 203; id < 220; id++ {
+		if strings.Contains(evicted, DeleteKittyImage(id)) {
+			t.Fatalf("evicted retained image %d: %q", id, evicted)
+		}
+	}
+	if got := len(screen.uploadedKittyImages); got != maxCachedOffscreenKittyImages+1 {
+		t.Fatalf("cache = %d, want the limit plus the visible image %d", got, maxCachedOffscreenKittyImages+1)
 	}
 }
 
