@@ -162,7 +162,6 @@ func Java() *Language {
 	})
 	// The reference builds this with COMMENT(), which appends the phrasal-words
 	// and TODO doctag rules after the explicit email and @doctag modes.
-	_ = HashCommentMode
 
 	number := javaNumeric()
 	numberDupe := javaNumeric()
