@@ -182,11 +182,9 @@ func NewGoalMachine() *GoalMachine {
 // SetClock overrides the machine clock (tests).
 func (m *GoalMachine) SetClock(now func() time.Time) { m.now = now }
 
-// Snapshot returns the current observable state. The goal view is copied, but
-// its Budget and BlockedReason point into the machine's own state: the divider
-// reads this on every render frame (customeditor.go), so a deep copy here would
-// put an allocation on that path. Callers must not write through them; the
-// machine mutates its view from Dispatch.
+// Snapshot returns the current observable state with copied Budget,
+// BlockedReason and PendingTurn fields, so a caller cannot mutate the
+// machine's state through the returned snapshot (D622).
 func (m *GoalMachine) Snapshot() MachineSnapshot {
 	var goal *GoalView
 	if m.view != nil {

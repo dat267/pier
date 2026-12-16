@@ -335,7 +335,8 @@ func TestExpandedGoalCardsKeepLineBreaks(t *testing.T) {
 
 // D223, user-requested layout: the collapsed preview counts lines, so a card
 // with several lines offers the hint whether its content is ASCII or astral.
-// One long line is never cut, matching the shell preview's line-based cap.
+// D427 bounds each kept line as well, so an over-wide single line is clipped
+// and offers expansion.
 func TestGoalCardsCapPreviewByLines(t *testing.T) {
 	objective := strings.Join([]string{
 		strings.Repeat("😀", 30), "second", "third", "fourth", "fifth", "sixth", "seventh",
