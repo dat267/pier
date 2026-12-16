@@ -3,6 +3,7 @@ package coding
 import (
 	ctxpkg "context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -135,8 +136,8 @@ func TestNavigateTreeWithSummary(t *testing.T) {
 	if err := json.Unmarshal(result.SummaryEntry.Details, &details); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(details.ReadFiles, ",") != "/tmp/a.txt" {
-		t.Fatalf("details = %+v", details)
+	if !slices.Equal(details.ReadFiles, []string{"/tmp/a.txt"}) || !slices.Equal(details.ModifiedFiles, []string{"/tmp/b.txt"}) {
+		t.Fatalf("details = %+v, want read a.txt and modified b.txt", details)
 	}
 	// A label entry follows the summary.
 	after := session.Sessions.GetEntries()
@@ -228,8 +229,8 @@ func TestRestoreToolsFromTranscript(t *testing.T) {
 	}
 	manager.AppendMessage(prompt)
 	session.RestoreToolsFromTranscript()
-	if names := session.GetActiveToolNames(); strings.Join(names, ",") != "read" {
-		t.Fatalf("active = %v", names)
+	if names := session.GetActiveToolNames(); !slices.Equal(names, []string{"read"}) {
+		t.Fatalf("active = %v, want read", names)
 	}
 
 	// With no system message in the transcript nothing changes.
@@ -241,8 +242,8 @@ func TestRestoreToolsFromTranscript(t *testing.T) {
 	session2.control = &AgentSessionControl{Tools: map[string]AgentToolDefinition{"read": {Tool: testTool("read")}}}
 	session2.Agent.SetTools([]agent.AgentTool{testTool("read")})
 	session2.RestoreToolsFromTranscript()
-	if names := session2.GetActiveToolNames(); len(names) != 1 {
-		t.Fatalf("active = %v", names)
+	if names := session2.GetActiveToolNames(); !slices.Equal(names, []string{"read"}) {
+		t.Fatalf("active = %v, want read", names)
 	}
 }
 
@@ -286,18 +287,18 @@ func TestNewSessionRestoresToolLoadoutFromTranscript(t *testing.T) {
 
 	// A default-tools session keeps the transcript loadout.
 	session := newSession(t, true, nil)
-	if names := session.GetActiveToolNames(); strings.Join(names, ",") != "read,grep" {
+	if names := session.GetActiveToolNames(); !slices.Equal(names, []string{"read", "grep"}) {
 		t.Fatalf("active = %v; want read,grep", names)
 	}
 	// Modifier-only --tools entries apply to the restored loadout; an unknown
 	// +name is dropped by the registry check.
 	session = newSession(t, true, []string{"-grep", "+edit"})
-	if names := session.GetActiveToolNames(); strings.Join(names, ",") != "read" {
+	if names := session.GetActiveToolNames(); !slices.Equal(names, []string{"read"}) {
 		t.Fatalf("active = %v; want read", names)
 	}
 	// An explicit tool list does not restore the transcript loadout.
 	session = newSession(t, false, nil)
-	if names := session.GetActiveToolNames(); strings.Join(names, ",") != "read,bash" {
+	if names := session.GetActiveToolNames(); !slices.Equal(names, []string{"read", "bash"}) {
 		t.Fatalf("active = %v; want read,bash", names)
 	}
 }
@@ -329,11 +330,11 @@ func TestResumeRestoreKeepsMCPToolsAttachable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if names := session.GetActiveToolNames(); strings.Join(names, ",") != "read" {
+	if names := session.GetActiveToolNames(); !slices.Equal(names, []string{"read"}) {
 		t.Fatalf("active before MCP attach = %v; want read", names)
 	}
 	session.AttachExtraTools([]agent.AgentTool{testTool("mcp__docs__echo")})
-	if names := session.GetActiveToolNames(); strings.Join(names, ",") != "read,mcp__docs__echo" {
+	if names := session.GetActiveToolNames(); !slices.Equal(names, []string{"read", "mcp__docs__echo"}) {
 		t.Fatalf("active after MCP attach = %v; want read,mcp__docs__echo", names)
 	}
 }
@@ -466,12 +467,12 @@ func TestFreshSessionPersistsItsInitialToolDeclaration(t *testing.T) {
 	if err := first.PromptText(ctxpkg.Background(), "hi"); err != nil {
 		t.Fatal(err)
 	}
-	if names := first.GetActiveToolNames(); strings.Join(names, ",") != "read,bash" {
+	if names := first.GetActiveToolNames(); !slices.Equal(names, []string{"read", "bash"}) {
 		t.Fatalf("active after the run = %v; want read,bash", names)
 	}
 
 	resumed := newSession()
-	if names := resumed.GetActiveToolNames(); strings.Join(names, ",") != "read,bash" {
+	if names := resumed.GetActiveToolNames(); !slices.Equal(names, []string{"read", "bash"}) {
 		t.Fatalf("resumed active = %v; want read,bash", names)
 	}
 }
