@@ -215,8 +215,8 @@ func TestAppKeybindings(t *testing.T) {
 	if got := singleDefaultKey(t, winDefinitions, "app.message.followUp"); got != "ctrl+q" {
 		t.Fatalf("windows followUp = %q", got)
 	}
-	if keys := winDefinitions["app.suspend"].DefaultKeys; len(keys) != 0 {
-		t.Fatalf("windows suspend = %v", keys)
+	if def, ok := winDefinitions["app.suspend"]; !ok || len(def.DefaultKeys) != 0 {
+		t.Fatalf("windows suspend = %v (present %v), want present with no default keys", def.DefaultKeys, ok)
 	}
 	if got := singleDefaultKey(t, winDefinitions, "tui.altScreen.search"); got != "ctrl+f" {
 		t.Fatalf("windows search = %q", got)
