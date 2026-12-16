@@ -314,6 +314,19 @@ func TestCodeExchangeRejectsAnotherRedirectURI(t *testing.T) {
 	if provider.tokenPosts != 0 {
 		t.Fatalf("token endpoint was called %d times before the redirect URI check", provider.tokenPosts)
 	}
+	// The redirect check is before the missing-client error too, so a client
+	// removed since the request reports the redirect mismatch, not "client
+	// information is missing" (flow.ts:390-404).
+	missingClient := &recordingProvider{redirectURL: "http://127.0.0.1:1111/callback"}
+	_, err = AuthorizeMcp(context.Background(), missingClient, FlowOptions{
+		ServerURL: server.URL + "/mcp", AuthorizationCode: "c1", AuthorizationRedirectURL: &other,
+	})
+	if err == nil || err.Error() != want {
+		t.Fatalf("missing client error = %v, want the redirect URI error %q", err, want)
+	}
+	if missingClient.tokenPosts != 0 {
+		t.Fatalf("missing client flow posted the token %d times", missingClient.tokenPosts)
+	}
 	// The same URI the provider uses is accepted.
 	same := provider.redirectURL
 	result, err := AuthorizeMcp(context.Background(), provider, FlowOptions{

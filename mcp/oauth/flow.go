@@ -794,6 +794,19 @@ func runFlowWith(ctx context.Context, provider OAuthClientProvider, options Flow
 			return "", errors.New("Invalid OAuth client metadata URL")
 		}
 	}
+	// The document's redirect URI may differ from the provider's, for example
+	// by a server-specific path.
+	redirectURL := provider.RedirectURL()
+	if clientDocument != nil {
+		redirectURL = clientDocument.RedirectURL
+	}
+	// Checked first: another redirect URI also explains a client that is
+	// missing for the exchange (flow.ts:390-404).
+	if options.AuthorizationCode != "" && options.AuthorizationRedirectURL != nil &&
+		redirectURL != *options.AuthorizationRedirectURL {
+		return "", fmt.Errorf("The code exchange would use the redirect URI %s, but the authorization request used %s",
+			redirectURL, *options.AuthorizationRedirectURL)
+	}
 	if client == nil && clientDocument != nil {
 		client = &OAuthClientInformationFull{ClientID: clientDocument.URL}
 	}
@@ -815,19 +828,6 @@ func runFlowWith(ctx context.Context, provider OAuthClientProvider, options Flow
 		if err := provider.SaveClientInformation(ctx, registered); err != nil {
 			return "", err
 		}
-	}
-	// The document's redirect URI may differ from the provider's, for example
-	// by a server-specific path.
-	redirectURL := provider.RedirectURL()
-	if clientDocument != nil {
-		redirectURL = clientDocument.RedirectURL
-	}
-	// Checked first: another redirect URI also explains a client that is
-	// missing for the exchange (flow.ts:388-395).
-	if options.AuthorizationCode != "" && options.AuthorizationRedirectURL != nil &&
-		redirectURL != *options.AuthorizationRedirectURL {
-		return "", fmt.Errorf("The code exchange would use the redirect URI %s, but the authorization request used %s",
-			redirectURL, *options.AuthorizationRedirectURL)
 	}
 	tokenOptions := TokenRequestOptions{
 		Metadata: metadata, ClientInformation: client, Resource: resource,
