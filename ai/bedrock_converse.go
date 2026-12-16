@@ -983,6 +983,7 @@ func StreamBedrockConverse(model *Model, context TranscriptContext, options *Bed
 				fail(err, "", 0, nil)
 				return
 			}
+			reportResponse(options.OnResponse, response, model)
 			if response.StatusCode < 400 {
 				break
 			}
@@ -1005,7 +1006,6 @@ func StreamBedrockConverse(model *Model, context TranscriptContext, options *Bed
 		}
 		defer func() { _ = response.Body.Close() }()
 		requestID := response.Header.Get("x-amzn-requestid")
-		reportResponse(options.OnResponse, response, model)
 
 		iterErr := readBedrockConverseStream(response.Body, model, output, stream, &blocks, options.OnProviderStreamEvent)
 		if iterErr != nil {

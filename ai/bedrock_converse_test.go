@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -927,5 +928,35 @@ func TestBedrockStreamEmitsOneStartEvent(t *testing.T) {
 	}
 	if starts != 1 {
 		t.Fatalf("start events = %d, want 1", starts)
+	}
+}
+
+// pi v1.10.0 23b38e60d packages/ai/src/api/bedrock-converse-stream.ts
+// attaches addResponseHeadersMiddleware at the deserialize step, which calls
+// onResponse for failed HTTP responses before the SDK throws; the probe against
+// a 500 endpoint reported onResponse. The port only called reportResponse after
+// a successful status, so failed responses never reached the hook.
+func TestBedrockOnResponseReportsFailedHTTPResponses(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("x-amzn-requestid", "req-500")
+		writer.WriteHeader(http.StatusInternalServerError)
+		_, _ = writer.Write([]byte(`{"message":"boom"}`))
+	}))
+	defer server.Close()
+	var statuses []int
+	stream := StreamBedrockConverse(bedrockTestModel(server.URL), TranscriptContext{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+	}}, &BedrockOptions{
+		BearerToken: "token",
+		OnResponse: func(response ProviderResponse, _ *Model) {
+			statuses = append(statuses, response.Status)
+		},
+	})
+	message, _ := stream.Result(context.Background())
+	if message.StopReason != StopError {
+		t.Fatalf("message = %+v", message)
+	}
+	if len(statuses) == 0 || statuses[0] != http.StatusInternalServerError {
+		t.Fatalf("onResponse statuses = %v, want a 500 report", statuses)
 	}
 }
