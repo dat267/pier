@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dat267/pier/agent"
 	"github.com/dat267/pier/ai"
@@ -395,13 +396,23 @@ func TestNavigateTreeAbortBranchSummary(t *testing.T) {
 		done <- outcome{result, err}
 	}()
 
-	<-started
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		session.AbortBranchSummary()
+		t.Fatal("branch summary did not start")
+	}
 	if !session.IsCompacting() {
 		t.Fatal("navigation must report as compacting")
 	}
 	session.AbortBranchSummary()
 
-	got := <-done
+	var got outcome
+	select {
+	case got = <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("navigate tree did not finish after abort")
+	}
 	if got.err != nil {
 		t.Fatal(got.err)
 	}
