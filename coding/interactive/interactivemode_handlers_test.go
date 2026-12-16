@@ -431,8 +431,8 @@ func TestSubmitBashAndQueues(t *testing.T) {
 	// Streaming steers.
 	session.streaming = true
 	submit.HandleSubmit(context.Background(), "steer me")
-	if session.streamingBehaviors[0] != "steer" {
-		t.Fatalf("behaviors = %v", session.streamingBehaviors)
+	if want := []string{"steer"}; !slices.Equal(session.streamingBehaviors, want) {
+		t.Fatalf("behaviors = %v, want %v", session.streamingBehaviors, want)
 	}
 	// A rejected steer is reported, not dropped. Upstream
 	// interactive-mode.ts (v1.7.0) awaits prompt() with no handler (an
@@ -444,6 +444,9 @@ func TestSubmitBashAndQueues(t *testing.T) {
 	submit.HandleSubmit(context.Background(), "steer again")
 	if len(shown) != 1 || shown[0] != "steer rejected" {
 		t.Fatalf("shown = %v", shown)
+	}
+	if want := []string{"steer", "steer"}; !slices.Equal(session.streamingBehaviors, want) {
+		t.Fatalf("behaviors = %v, want %v", session.streamingBehaviors, want)
 	}
 	session.promptErr = nil
 	session.streaming = false
@@ -606,8 +609,11 @@ func TestScheduledSubmitKeepsTheDraft(t *testing.T) {
 	}
 	// It waits for the running turn instead of steering it: a periodic prompt
 	// must not cut into the work in progress.
-	if len(session.prompts) != 1 || session.prompts[0] != "check the deploy" || session.streamingBehaviors[0] != "followUp" {
-		t.Fatalf("a fire during a run = %q %q", session.prompts, session.streamingBehaviors)
+	if want := []string{"check the deploy"}; !slices.Equal(session.prompts, want) {
+		t.Fatalf("prompts = %v, want %v", session.prompts, want)
+	}
+	if want := []string{"followUp"}; !slices.Equal(session.streamingBehaviors, want) {
+		t.Fatalf("streaming behaviors = %v, want %v", session.streamingBehaviors, want)
 	}
 	if len(inputs) != 1 || inputs[0] != "check the deploy" {
 		t.Fatalf("an idle fire = %q", inputs)
