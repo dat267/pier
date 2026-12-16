@@ -31,7 +31,7 @@ func TestRunLoopWithBlockedConsole(t *testing.T) {
 			defer writer.Close()
 			terminal := tui.NewProcessTerminal(nil, writer)
 			defer terminal.FinishShutdownOutput() // end its writer goroutine
-			wiring, _ := newRunTestWiring(t)
+			wiring := newRunTestWiring(t)
 			dispatcher, _, _, _ := newEventTestDispatcher(t)
 			queue := newSessionEventQueue()
 			defer queue.Close()

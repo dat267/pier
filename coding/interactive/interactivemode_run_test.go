@@ -15,7 +15,7 @@ import (
 	"github.com/dat267/pier/tui"
 )
 
-func newRunTestWiring(t *testing.T) (*RunWiring, *coding.SettingsManager) {
+func newRunTestWiring(t *testing.T) *RunWiring {
 	t.Helper()
 	SetCustomThemesDir(t.TempDir())
 	SetRegisteredThemes(nil)
@@ -41,12 +41,12 @@ func newRunTestWiring(t *testing.T) (*RunWiring, *coding.SettingsManager) {
 		HeaderContainer: &tui.Container{},
 		Display:         &DisplayOptions{OutputPad: 1},
 	}
-	return wiring, settings
+	return wiring
 }
 
 // TestRunChatStatuses covers the error/warning chat lines.
 func TestRunChatStatuses(t *testing.T) {
-	wiring, _ := newRunTestWiring(t)
+	wiring := newRunTestWiring(t)
 	wiring.ShowChatError("boom")
 	wiring.ShowChatWarning("careful")
 	lines := strings.Join(wiring.Chat.Render(80), "\n")
@@ -66,7 +66,7 @@ func TestRunChatStatuses(t *testing.T) {
 // TestRunNotifications covers the update cards.
 func TestRunNotifications(t *testing.T) {
 	const page = "https://github.com/dat267/pier/releases/tag/v1.1.0"
-	wiring, _ := newRunTestWiring(t)
+	wiring := newRunTestWiring(t)
 	wiring.ShowNewVersionNotification(LatestRelease{Version: "v1.1.0", URL: page}, false)
 	lines := strings.Join(wiring.Chat.Render(80), "\n")
 	if !strings.Contains(lines, "Update Available") || !strings.Contains(lines, "New version v1.1.0 is available") ||
@@ -75,7 +75,7 @@ func TestRunNotifications(t *testing.T) {
 	}
 
 	// Hyperlinks wrap the release page, which is where the notes live.
-	linked, _ := newRunTestWiring(t)
+	linked := newRunTestWiring(t)
 	linked.ShowNewVersionNotification(LatestRelease{Version: "1.1.0", URL: page}, true)
 	if got := strings.Join(linked.Chat.Render(80), "\n"); !strings.Contains(got, "\x1b]8;;"+page) {
 		t.Fatalf("hyperlink missing: %q", got)
@@ -84,7 +84,7 @@ func TestRunNotifications(t *testing.T) {
 	// The card names `<app> update`, as upstream's does: the port has that
 	// command, and it installs the release asset instead of running a package
 	// manager (D174). A payload with no page URL falls back to the release list.
-	version, _ := newRunTestWiring(t)
+	version := newRunTestWiring(t)
 	version.ShowNewVersionNotification(LatestRelease{Version: "1.1.0"}, false)
 	got := strings.Join(version.Chat.Render(80), "\n")
 	// The command is its own accent-coloured span, so the muted prefix and the
@@ -117,7 +117,7 @@ func TestVersionNotificationOnlyForARelease(t *testing.T) {
 // be built on the UI loop (upstream's checks run on its single-threaded event
 // loop). Headless wirings have no loop and render inline.
 func TestRunChecksRenderOnTheUILoop(t *testing.T) {
-	wiring, _ := newRunTestWiring(t)
+	wiring := newRunTestWiring(t)
 	checked := make(chan struct{}, 1)
 	wiring.CheckVersion = func(string) (*LatestRelease, bool) {
 		select {
@@ -160,7 +160,7 @@ func TestRunChecksRenderOnTheUILoop(t *testing.T) {
 	}, 5*time.Second)
 
 	// Headless: no loop to post to, so the work runs where it is.
-	headless, _ := newRunTestWiring(t)
+	headless := newRunTestWiring(t)
 	headless.UI = nil
 	headless.CheckVersion = func(string) (*LatestRelease, bool) {
 		return &LatestRelease{Version: "v9.9.9"}, true
@@ -182,7 +182,7 @@ func requireExpandableHeader(t *testing.T, component tui.Component) *ExpandableT
 
 // TestRunStartupHeader covers the header construction.
 func TestRunStartupHeader(t *testing.T) {
-	wiring, _ := newRunTestWiring(t)
+	wiring := newRunTestWiring(t)
 	expandable := requireExpandableHeader(t, wiring.BuildStartupHeader(nil))
 	lines := coding.StripAnsi(strings.Join(expandable.Render(200), "\n"))
 	if !strings.Contains(lines, "pi v1.0.0") || !strings.Contains(lines, "Press ctrl+o") ||
@@ -225,7 +225,7 @@ func TestRunStartupHeader(t *testing.T) {
 // stamps the git tag (`v0.0.21`), which already carries the `v` that upstream's
 // package version does not, so the header must not render `vv0.0.21`.
 func TestRunStartupHeaderVersionLabel(t *testing.T) {
-	wiring, _ := newRunTestWiring(t)
+	wiring := newRunTestWiring(t)
 	wiring.Version = "v0.0.21"
 	header := requireExpandableHeader(t, wiring.BuildStartupHeader(nil))
 	lines := coding.StripAnsi(strings.Join(header.Render(200), "\n"))
@@ -239,7 +239,7 @@ func TestRunStartupHeaderVersionLabel(t *testing.T) {
 
 // TestRunInit covers the init orchestration order.
 func TestRunInit(t *testing.T) {
-	wiring, _ := newRunTestWiring(t)
+	wiring := newRunTestWiring(t)
 	order := []string{}
 	wiring.SetupKeyHandlers = func() { order = append(order, "keys") }
 	wiring.SetupSubmitHandler = func() { order = append(order, "submit") }
@@ -279,7 +279,7 @@ func TestRunInit(t *testing.T) {
 
 // TestRunInitQuiet covers the silenced header.
 func TestRunInitQuiet(t *testing.T) {
-	wiring, _ := newRunTestWiring(t)
+	wiring := newRunTestWiring(t)
 	wiring.Init(context.Background(), nil, nil, nil, coding.QuietStartupSetting{Enabled: true})
 	if len(wiring.HeaderContainer.Children) != 1 {
 		t.Fatalf("header children = %d", len(wiring.HeaderContainer.Children))
@@ -291,7 +291,7 @@ func TestRunInitQuiet(t *testing.T) {
 
 // TestRunLoop covers the run orchestration and main loop.
 func TestRunLoop(t *testing.T) {
-	wiring, _ := newRunTestWiring(t)
+	wiring := newRunTestWiring(t)
 	// The startup wiring's input queue feeds the loop. Prompts run on the
 	// loop's work goroutine (stage 1), so the recorder is test-guarded.
 	var promptsMu sync.Mutex
@@ -412,7 +412,7 @@ func (a *animationProbe) Invalidate()         {}
 // animation scan reaches a component under the fullscreen layout (VStack ->
 // ScrollView -> DocumentContainer -> Chat), so the elapsed timer arms.
 func TestAnimationWalkReachesARunningToolInTheLayout(t *testing.T) {
-	wiring, _ := newRunTestWiring(t)
+	wiring := newRunTestWiring(t)
 	probe := &animationProbe{}
 	wiring.Chat.AddChild(probe)
 
@@ -459,7 +459,7 @@ func (h idleBeatHost) HasPendingBeatWork() bool {
 // thinking sweep): with no animation and no input the select below has no
 // other wake-up, so a resumed session's replay would never materialize.
 func TestScheduleKeepsTickingWhileBeatWorkPending(t *testing.T) {
-	wiring, _ := newRunTestWiring(t)
+	wiring := newRunTestWiring(t)
 	wiring.PendingBeatWork = func() bool { return true }
 	schedule := newLoopSchedule(idleBeatHost{wiring}, func() {})
 	defer schedule.close()
@@ -482,7 +482,7 @@ func TestScheduleKeepsTickingWhileBeatWorkPending(t *testing.T) {
 // while a keystroke requests a frame. Another keystroke cancels the run, so the
 // public input/render boundary also observes loop progress under that traffic.
 func TestRunLoopInputPaintsDuringContinuousEvents(t *testing.T) {
-	wiring, _ := newRunTestWiring(t)
+	wiring := newRunTestWiring(t)
 	dispatcher, _, _, _ := newEventTestDispatcher(t)
 	queue := newSessionEventQueue()
 	defer queue.Close()
@@ -548,7 +548,7 @@ func TestRunLoopInputPaintsDuringContinuousEvents(t *testing.T) {
 // session's deferred transcript) instead of parking forever after the first
 // one.
 func TestRunLoopMaterializesPendingWorkWhileIdle(t *testing.T) {
-	wiring, _ := newRunTestWiring(t)
+	wiring := newRunTestWiring(t)
 	beats := int32(0)
 	wiring.PendingBeatWork = func() bool { return atomic.LoadInt32(&beats) < 3 }
 	wiring.OnBeat = func() { atomic.AddInt32(&beats, 1) }
@@ -587,7 +587,7 @@ func TestRunLoopMaterializesPendingWorkWhileIdle(t *testing.T) {
 // cycle key while startup details are visible, and hides them for
 // quietStartup: header/true (pi v1.5.0 interactive-mode.ts).
 func TestRunStartupHeaderModelScope(t *testing.T) {
-	wiring, _ := newRunTestWiring(t)
+	wiring := newRunTestWiring(t)
 	scoped := []coding.ScopedModel{
 		{Model: &ai.Model{ID: "gpt-5"}, ThinkingLevel: ai.ThinkHigh, HasThinking: true},
 		{Model: &ai.Model{ID: "claude"}},
@@ -638,7 +638,7 @@ func (u *ownerCheckUI) Invalidate() {
 // invalidation walks the mounted components and drops their render caches,
 // which belong to the owner loop (tui.TUI.Post, AGENTS.md "UI ownership").
 func TestHighlightLanguageLoadInvalidatesOnTheOwnerLoop(t *testing.T) {
-	wiring, _ := newRunTestWiring(t)
+	wiring := newRunTestWiring(t)
 	ui := &ownerCheckUI{TUI: wiring.UI, invalidated: make(chan struct{}, 1)}
 	wiring.UI = ui
 	started := make(chan struct{})
