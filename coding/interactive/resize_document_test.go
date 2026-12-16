@@ -35,8 +35,8 @@ func TestAppTranscriptResizeUsesBudgetedDocument(t *testing.T) {
 	app.documentContainer.Render(80)
 	cold = 0
 	app.documentContainer.Render(81)
-	if cold > 64 {
-		t.Fatalf("app resize warmed %d children in one call, limit 64", cold)
+	if cold == 0 || cold > 64 {
+		t.Fatalf("app resize warmed %d children in one call, want 1..64", cold)
 	}
 }
 
