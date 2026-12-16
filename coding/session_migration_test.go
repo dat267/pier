@@ -18,7 +18,9 @@ func TestSessionMigrations(t *testing.T) {
 		`{"type":"message","timestamp":"2026-01-01T00:00:01.000Z","message":{"role":"user","content":"from v1","timestamp":1}}`,
 	}, "\n")
 	file := filepath.Join(t.TempDir(), "v1.jsonl")
-	os.WriteFile(file, []byte(v1), 0o644)
+	if err := os.WriteFile(file, []byte(v1), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	m, err := OpenSession(file, "", "")
 	if err != nil {
@@ -34,7 +36,10 @@ func TestSessionMigrations(t *testing.T) {
 		t.Fatalf("entries = %+v", entries)
 	}
 	// The file was rewritten in place.
-	data, _ := os.ReadFile(file)
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !strings.Contains(string(data), `"version":3`) {
 		t.Fatalf("file not migrated: %s", data)
 	}
