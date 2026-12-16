@@ -631,3 +631,29 @@ func TestAtobDecodeRejectsTheURLSafeAlphabet(t *testing.T) {
 		t.Fatalf("URL-safe payload: account id = %q, want empty because atob throws", got)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) auth/oauth/callback-server.ts close()
+// rejects a pending wait. The shared outcome needs the same release here.
+func TestOpenAICodexCallbackServerCloseUnblocksWait(t *testing.T) {
+	useFreeOAuthCallbackPort(t)
+	server := StartOpenAICodexCallbackServer("state")
+	if server.unavailable {
+		t.Fatal("the free callback port could not be bound")
+	}
+	defer server.Close()
+
+	waited := make(chan bool, 1)
+	go func() {
+		_, ok := server.WaitForCode()
+		waited <- ok
+	}()
+	server.Close()
+	select {
+	case ok := <-waited:
+		if ok {
+			t.Fatal("Close returned a code for a wait that never received a callback")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Close left WaitForCode blocked")
+	}
+}

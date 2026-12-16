@@ -97,8 +97,11 @@ func startGoogleAIUltraCallbackServer(ctx context.Context, client GoogleAIUltraC
 	return server, nil
 }
 
-// Close shuts the callback server down.
-func (s *googleAIUltraCallbackServer) Close() { shutdownCallbackServer(s.server) }
+// Close shuts the callback server down and releases a pending wait.
+func (s *googleAIUltraCallbackServer) Close() {
+	s.outcome.CancelWait()
+	shutdownCallbackServer(s.server)
+}
 
 // LoginGoogleAIUltra runs the interactive Google AI Ultra sign-in (upstream
 // login): a loopback callback and a concurrent manual paste, whichever settles

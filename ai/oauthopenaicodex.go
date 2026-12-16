@@ -492,8 +492,11 @@ func (s *OpenAICodexCallbackServer) WaitForCode() (string, bool) {
 	return s.wait()
 }
 
-// Close shuts the server down.
-func (s *OpenAICodexCallbackServer) Close() { shutdownCallbackServer(s.server) }
+// Close shuts the server down and releases a pending wait.
+func (s *OpenAICodexCallbackServer) Close() {
+	s.CancelWait()
+	shutdownCallbackServer(s.server)
+}
 
 // OpenAICodexCredentialsFromToken builds a credential, requiring the ChatGPT
 // account id claim (upstream credentialsFromToken).

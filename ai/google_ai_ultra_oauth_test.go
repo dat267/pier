@@ -883,3 +883,29 @@ func TestLoginGoogleAIUltraCompletesAfterTheBrowserDrops(t *testing.T) {
 		t.Fatalf("credential = %+v", result.credential)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) auth/oauth/callback-server.ts close()
+// rejects a pending wait; the Google sign-in's outcome must be released too.
+func TestGoogleAIUltraCallbackServerCloseUnblocksWait(t *testing.T) {
+	session := &googleAIUltraSignInSession{}
+	server, err := startGoogleAIUltraCallbackServer(context.Background(), GoogleAIUltraClient{}, "state", session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+
+	waited := make(chan bool, 1)
+	go func() {
+		_, ok := server.outcome.wait()
+		waited <- ok
+	}()
+	server.Close()
+	select {
+	case ok := <-waited:
+		if ok {
+			t.Fatal("Close returned a credential for a wait that never received one")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Close left the callback wait blocked")
+	}
+}

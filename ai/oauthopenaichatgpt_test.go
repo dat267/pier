@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestOpenAIChatGPTAgentHostID pins the agent-host URI and its validation
@@ -273,5 +274,31 @@ func TestOpenAIChatGPTCredentialSplitsScopesOnJavaScriptWhitespace(t *testing.T)
 				t.Fatalf("scopes = %q, want %q", scopes, testCase.want)
 			}
 		})
+	}
+}
+
+// Reference: pi v1.10.0 (23b38e60d) auth/oauth/callback-server.ts close()
+// rejects a pending wait. The shared outcome needs the same release here.
+func TestOpenAIChatGPTCallbackServerCloseUnblocksWait(t *testing.T) {
+	useFreeOAuthCallbackPort(t)
+	server, err := StartOpenAIChatGPTCallbackServer("state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+
+	waited := make(chan bool, 1)
+	go func() {
+		_, ok := server.Wait()
+		waited <- ok
+	}()
+	server.Close()
+	select {
+	case ok := <-waited:
+		if ok {
+			t.Fatal("Close returned a callback for a wait that never received one")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Close left Wait blocked")
 	}
 }

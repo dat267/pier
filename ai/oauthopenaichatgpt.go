@@ -245,8 +245,11 @@ func (s *OpenAIChatGPTCallbackServer) Wait() (OpenAIChatGPTAuthorizationResult, 
 	return s.wait()
 }
 
-// Close shuts the server down.
-func (s *OpenAIChatGPTCallbackServer) Close() { shutdownCallbackServer(s.server) }
+// Close shuts the server down and releases a pending wait.
+func (s *OpenAIChatGPTCallbackServer) Close() {
+	s.CancelWait()
+	shutdownCallbackServer(s.server)
+}
 
 // openAIChatGPTTokenResponse is the raw token endpoint payload.
 type openAIChatGPTTokenResponse struct {
