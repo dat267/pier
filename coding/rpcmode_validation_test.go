@@ -114,3 +114,18 @@ func TestRPCArrayLineAnswersUnknownCommand(t *testing.T) {
 		}
 	}
 }
+
+// ARCHITECTURE.md "Supported commands": every command accepts an optional
+// string id and responses repeat it when present. A malformed type field is
+// rejected, but the parsed correlation id must still come back so the client
+// can match the failure to its command.
+func TestRPCInvalidTypePreservesCorrelationID(t *testing.T) {
+	records := rpcResponses(runRPCScript(t, rpcTestSession(t), `{"id":"corr","type":42}`+"\n"))
+	if len(records) != 1 {
+		t.Fatalf("responses = %+v", records)
+	}
+	response := records[0]
+	if response["id"] != "corr" || response["success"] != false {
+		t.Fatalf("response = %+v, want id corr and success false", response)
+	}
+}

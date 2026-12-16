@@ -206,21 +206,25 @@ func (r *rpcRuntime) handleLine(line []byte) error {
 	}
 	command := rpcCommand{}
 	if parseErr == nil {
+		var typeErr, idErr error
 		if raw, ok := object["type"]; ok {
-			parseErr = json.Unmarshal(raw, &command.Type)
-			command.hasType = parseErr == nil
+			typeErr = json.Unmarshal(raw, &command.Type)
+			command.hasType = typeErr == nil
 		}
 		// No nonempty-type guard: rpc-mode.ts dispatches on command.type with no
 		// shape check, so a missing or empty type reaches the default branch and
 		// answers "Unknown command: undefined" (or "Unknown command: ").
-		if parseErr == nil {
-			if raw, ok := object["id"]; ok {
-				parseErr = json.Unmarshal(raw, &command.ID)
-			}
+		if raw, ok := object["id"]; ok {
+			idErr = json.Unmarshal(raw, &command.ID)
+		}
+		if typeErr != nil {
+			parseErr = typeErr
+		} else if idErr != nil {
+			parseErr = idErr
 		}
 	}
 	if parseErr != nil {
-		return r.respond(rpcCommand{Type: "parse"}, nil, false, fmt.Errorf("Failed to parse command: %w", parseErr))
+		return r.respond(rpcCommand{Type: "parse", ID: command.ID}, nil, false, fmt.Errorf("Failed to parse command: %w", parseErr))
 	}
 	// D235: validate untrusted fields without losing a valid correlation id.
 	// Explicit property lookup also preserves JavaScript's case sensitivity.
