@@ -260,3 +260,48 @@ func TestBrowserOpenerIsSafeForConcurrentUse(t *testing.T) {
 	})
 	waitGroup.Wait()
 }
+
+// Reference: pi v1.10.0 (23b38e60d) modes/interactive/components/login-dialog.ts
+// runs showPrompt/showManualInput/showSelect/showDetails on the UI owner and
+// clears the device-code action there. Pier posts dialog mutations from the
+// login worker through runOnUI, so clearing the action and its hint row must
+// also wait for the UI post instead of mutating the dialog tree on the worker.
+func TestLoginDialogPromptCleanupRunsOnUI(t *testing.T) {
+	InitTheme("dark", false)
+	var posted []func()
+	flush := func() {
+		pending := posted
+		posted = nil
+		for _, fn := range pending {
+			fn()
+		}
+	}
+	dialog := NewLoginDialogComponent(nil, func(fn func()) { posted = append(posted, fn) }, "p", nil, "", "")
+	dialog.ShowDeviceCode("https://example.com/device", "CODE")
+	flush()
+	if dialog.deviceCode == nil {
+		t.Fatal("ShowDeviceCode did not install the device-code action")
+	}
+
+	_ = dialog.ShowPrompt("Paste code", "")
+	if dialog.deviceCode == nil {
+		t.Fatal("ShowPrompt cleared the device-code action before the UI post ran")
+	}
+	if lines := strings.Join(dialog.ContentLines(80), "\n"); !strings.Contains(lines, "to open browser and copy code") {
+		t.Fatalf("ShowPrompt removed the device-code hint before the UI post ran: %q", lines)
+	}
+	if len(posted) == 0 {
+		t.Fatal("ShowPrompt did not post its UI mutation")
+	}
+	flush()
+	if dialog.deviceCode != nil {
+		t.Fatal("device-code action survived the UI post")
+	}
+	lines := strings.Join(dialog.ContentLines(80), "\n")
+	if strings.Contains(lines, "to open browser and copy code") {
+		t.Fatalf("device-code hint survived the UI post: %q", lines)
+	}
+	if !strings.Contains(lines, "Paste code") {
+		t.Fatalf("prompt did not render after the UI post: %q", lines)
+	}
+}

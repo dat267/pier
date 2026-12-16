@@ -207,7 +207,6 @@ func (errLoginCancelled) Error() string { return coding.AuthLoginCancelledMessag
 
 // ShowAuth shows the authorization URL and instructions.
 func (c *LoginDialogComponent) ShowAuth(url string, instructions string) {
-	c.clearDeviceCodeAction()
 	// Open only a normalized http(s) target: the platform URL handler would also
 	// launch a file: URL or a custom protocol (pi v1.5.0 login-dialog.ts).
 	// Opening the browser stays on the flow's goroutine: exec can block, and the
@@ -219,6 +218,7 @@ func (c *LoginDialogComponent) ShowAuth(url string, instructions string) {
 	displayURL := coding.DisplayURL(url)
 	c.runOnUI(func() {
 		theme := ActiveTheme()
+		c.clearDeviceCodeAction()
 		c.contentContainer.Clear()
 		c.contentContainer.AddChild(tui.NewSpacer(1))
 		c.authUrl = NewAuthUrlComponent(c.host, c.post, displayURL)
@@ -237,6 +237,7 @@ func (c *LoginDialogComponent) ShowAuth(url string, instructions string) {
 func (c *LoginDialogComponent) ShowDeviceCode(verificationURI string, userCode string) {
 	c.runOnUI(func() {
 		theme := ActiveTheme()
+		c.clearDeviceCodeAction()
 		c.authUrl = nil
 		c.contentContainer.Clear()
 		c.contentContainer.AddChild(tui.NewSpacer(1))
@@ -300,10 +301,10 @@ func (c *LoginDialogComponent) setDeviceCodeStatus(hint *tui.TruncatedText, mess
 
 // ShowManualInput shows the manual code/URL entry prompt.
 func (c *LoginDialogComponent) ShowManualInput(prompt string) <-chan LoginInputResult {
-	c.clearDeviceCodeAction()
 	results := make(chan LoginInputResult, 1)
 	c.runOnUI(func() {
 		theme := ActiveTheme()
+		c.clearDeviceCodeAction()
 		c.input.SetValue("")
 		c.contentContainer.AddChild(tui.NewSpacer(1))
 		c.contentContainer.AddChild(tui.NewText(theme.Fg("dim", prompt), 1, 0, nil))
@@ -318,10 +319,10 @@ func (c *LoginDialogComponent) ShowManualInput(prompt string) <-chan LoginInputR
 // ShowPrompt shows a prompt and waits for input (content is appended, not
 // cleared, so the authorization URL stays visible).
 func (c *LoginDialogComponent) ShowPrompt(message string, placeholder string) <-chan LoginInputResult {
-	c.clearDeviceCodeAction()
 	results := make(chan LoginInputResult, 1)
 	c.runOnUI(func() {
 		theme := ActiveTheme()
+		c.clearDeviceCodeAction()
 		c.contentContainer.AddChild(tui.NewSpacer(1))
 		c.contentContainer.AddChild(tui.NewText(theme.Fg("text", message), 1, 0, nil))
 		if placeholder != "" {
@@ -341,7 +342,6 @@ func (c *LoginDialogComponent) ShowPrompt(message string, placeholder string) <-
 // option's id (upstream's ui.select step: the Bedrock auth-method and profile
 // prompts go through this), or an error when the login is cancelled.
 func (c *LoginDialogComponent) ShowSelect(message string, options []ai.AuthSelectOption) <-chan LoginInputResult {
-	c.clearDeviceCodeAction()
 	items := make([]tui.SelectItem, 0, len(options))
 	for _, option := range options {
 		items = append(items, tui.SelectItem{
@@ -352,6 +352,7 @@ func (c *LoginDialogComponent) ShowSelect(message string, options []ai.AuthSelec
 	results := make(chan LoginInputResult, 1)
 	c.runOnUI(func() {
 		theme := ActiveTheme()
+		c.clearDeviceCodeAction()
 		c.contentContainer.AddChild(tui.NewSpacer(1))
 		c.contentContainer.AddChild(tui.NewText(theme.Fg("text", message), 1, 0, nil))
 
@@ -388,8 +389,8 @@ const loginSelectVisibleRows = 8
 func (c *LoginDialogComponent) ShowDetails(lines []string) {
 	// Upstream clears the device-code action with the panel it belonged to, so
 	// Enter cannot fire it once the details replaced the content.
-	c.clearDeviceCodeAction()
 	c.runOnUI(func() {
+		c.clearDeviceCodeAction()
 		c.authUrl = nil
 		c.contentContainer.Clear()
 		c.contentContainer.AddChild(tui.NewSpacer(1))
