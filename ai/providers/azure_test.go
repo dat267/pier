@@ -123,10 +123,17 @@ func TestWithPayloadModelKeepsTheRestByteForByte(t *testing.T) {
 			payload: "{ \"model\" : \"a\" ,\n  \"stream\": true }",
 			want:    "{ \"model\" : \"b\" ,\n  \"stream\": true }",
 		},
+		// pi v1.10.0 23b38e60d providers/azure.ts withDeploymentName spreads
+		// the payload then sets model, so a missing model member is appended.
 		{
-			name:    "no model member",
+			name:    "missing model member is appended",
 			payload: `{"messages":[]}`,
-			want:    `{"messages":[]}`,
+			want:    `{"messages":[],"model":"b"}`,
+		},
+		{
+			name:    "empty object gets the model member",
+			payload: `{}`,
+			want:    `{"model":"b"}`,
 		},
 	}
 	for _, testCase := range cases {

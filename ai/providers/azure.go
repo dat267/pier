@@ -105,14 +105,44 @@ func withPayloadModel(payload []byte, name string) []byte {
 		return payload
 	}
 	start, end, ok := jsonMemberSpan(payload, "model")
-	if !ok {
+	if ok {
+		out := make([]byte, 0, len(payload)+len(encoded))
+		out = append(out, payload[:start]...)
+		out = append(out, encoded...)
+		out = append(out, payload[end:]...)
+		return out
+	}
+	// `{ ...payload, model }` appends model when the payload has no such
+	// member. Find the closing brace of the object validated by
+	// jsonMemberSpan and insert before it.
+	close := len(payload) - 1
+	for close >= 0 && isJSONSpace(payload[close]) {
+		close--
+	}
+	if close < 0 || payload[close] != '}' {
 		return payload
 	}
-	out := make([]byte, 0, len(payload)+len(encoded))
-	out = append(out, payload[:start]...)
+	open := 0
+	for open < close && isJSONSpace(payload[open]) {
+		open++
+	}
+	if open >= close || payload[open] != '{' {
+		return payload
+	}
+	hasMembers := len(bytes.TrimSpace(payload[open+1:close])) > 0
+	out := make([]byte, 0, len(payload)+len(encoded)+8)
+	out = append(out, payload[:close]...)
+	if hasMembers {
+		out = append(out, ',')
+	}
+	out = append(out, `"model":`...)
 	out = append(out, encoded...)
-	out = append(out, payload[end:]...)
+	out = append(out, payload[close:]...)
 	return out
+}
+
+func isJSONSpace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
 }
 
 // jsonMemberSpan reports the byte range of a top-level member's value.
