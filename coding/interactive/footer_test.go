@@ -215,7 +215,7 @@ func TestFooterLine(t *testing.T) {
 	if width := tui.VisibleWidth(line); width > 24 {
 		t.Fatalf("line must clamp: got %q (width %d)", line, width)
 	}
-	if !startsWith(line, "50.0%/1M · yolo") {
+	if !strings.HasPrefix(line, "50.0%/1M · yolo") {
 		t.Fatalf("context and first status survive: got %q", line)
 	}
 }
@@ -223,10 +223,6 @@ func TestFooterLine(t *testing.T) {
 func withUsage(input FooterInput, usage *coding.ContextUsageReport) FooterInput {
 	input.ContextUsage = usage
 	return input
-}
-
-func startsWith(line, prefix string) bool {
-	return len(line) >= len(prefix) && line[:len(prefix)] == prefix
 }
 
 // TestFooterComponentRendersSingleDimLine covers the composed footer render.
