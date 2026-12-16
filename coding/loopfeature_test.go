@@ -81,7 +81,7 @@ func TestLoopFeatureToggleRespectsToolToggle(t *testing.T) {
 			t.Fatalf("set_loop came back although /tools turned it off: %v", session.GetActiveToolNames())
 		}
 	}
-	if !strings.Contains(strings.Join(session.ToolNames(), ","), "set_loop") {
+	if !slices.Contains(session.ToolNames(), "set_loop") {
 		t.Fatal("set_loop left the registry entirely, so /tools can no longer show it")
 	}
 }
