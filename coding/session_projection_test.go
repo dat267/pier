@@ -2,6 +2,7 @@ package coding
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -326,6 +327,13 @@ func TestProjectionDoesNotReplayRetainedOldCompaction(t *testing.T) {
 		for _, message := range context.Messages {
 			if custom, ok := message.(*ai.CustomMessage); ok && custom.Role == RoleCompactionSummary {
 				summaries++
+				var fields compactionSummaryFields
+				if err := json.Unmarshal(custom.Content, &fields); err != nil {
+					t.Fatalf("decode compaction summary: %v", err)
+				}
+				if fields.Summary != "new summary" {
+					t.Fatalf("projected compaction summary = %q, want newest", fields.Summary)
+				}
 			}
 		}
 		if summaries != 1 {
