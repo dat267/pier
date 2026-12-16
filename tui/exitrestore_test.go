@@ -73,26 +73,15 @@ func TestAltScreenRestoreOnExitSequence(t *testing.T) {
 	screen.RestoreOnExit()
 	screen.SetTerminalColorSchemeNotifications(true)
 	screen.RestoreOnExit()
-	written := output.String()
-	for _, sequence := range []string{
-		"\x1b[?2026l", // end synchronized output
-		disableMouse,
-		enableAutowrap,
-		"\x1b[?2031l", // notifications were on, so they are turned off
-		"\x1b[?25h",
-		"\x1b[?2004l", // bracketed paste
-		"\x1b[<u",     // Kitty keyboard pop
-		"\x1b[>4;0m",  // modifyOtherKeys off
-		exitAltScreen,
-	} {
-		if !strings.Contains(written, sequence) {
-			t.Fatalf("restore = %q; missing %q", written, sequence)
-		}
-	}
-	if strings.Index(written, "\x1b[<u") > strings.Index(written, exitAltScreen) {
-		t.Fatalf("Kitty pop must precede leaving the alternate screen: %q", written)
-	}
-	if !strings.HasSuffix(written, exitAltScreen+"\x1b[?25h") {
-		t.Fatalf("restore must end by leaving the alternate screen and showing the cursor: %q", written)
+	want := endSynchronizedOutput + disableMouse + enableAutowrap + "\x1b[?25h" +
+		"\x1b[?2004l" + // bracketed paste
+		"\x1b[<u" + // Kitty keyboard pop
+		"\x1b[>4;0m" + // modifyOtherKeys off
+		exitAltScreen + "\x1b[?25h" +
+		endSynchronizedOutput + disableMouse + enableAutowrap +
+		"\x1b[?2031l" + // notifications were on, so they are turned off
+		"\x1b[?25h" + "\x1b[?2004l" + exitAltScreen + "\x1b[?25h"
+	if written := output.String(); written != want {
+		t.Fatalf("restore = %q; want %q", written, want)
 	}
 }
