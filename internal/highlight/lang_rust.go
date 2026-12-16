@@ -1,29 +1,40 @@
 package highlight
 
-import "strings"
-
 func init() { RegisterLanguage("rust", Rust()) }
 
-func rustRawString() *Mode {
-	// The reference's `r(#*)"(.|\n)*?"\1(?!#)` uses a backreference for the
-	// matching count of `#` delimiters, which RE2 has no equivalent for. Expand
-	// the plausible counts explicitly and guard the trailing `(?!#)`.
-	var alternatives []string
-	for n := range 5 {
-		hashes := strings.Repeat("#", n)
-		alternatives = append(alternatives, `r`+hashes+`"(?:.|\n)*?"`+hashes)
+// rustRawStringBegin ports `r(#*)"(.|\n)*?"\1(?!#)`: the closing delimiter
+// must repeat the opener's number of `#` and not be followed by another one.
+func rustRawStringBegin(s string, pos int) (int, bool) {
+	if pos >= len(s) || s[pos] != 'r' {
+		return 0, false
 	}
-	mode := &Mode{
-		ClassName: "string",
-		Begin:     strings.Join(alternatives, "|"),
+	i := pos + 1
+	for i < len(s) && s[i] == '#' {
+		i++
 	}
-	mode.beforeBegin = func(m *match, resp *Response) {
-		end := m.index + len(m.lexeme)
-		if end < len(m.input) && m.input[end] == '#' {
-			resp.IgnoreMatch()
+	if i >= len(s) || s[i] != '"' {
+		return 0, false
+	}
+	hashes := i - (pos + 1)
+	for i++; i < len(s); i++ {
+		if s[i] != '"' {
+			continue
+		}
+		j := i + 1
+		count := 0
+		for j < len(s) && s[j] == '#' && count < hashes {
+			j++
+			count++
+		}
+		if count == hashes && (j >= len(s) || s[j] != '#') {
+			return j, true
 		}
 	}
-	return mode
+	return 0, false
+}
+
+func rustRawString() *Mode {
+	return &Mode{ClassName: "string", ManualFirst: "r", ManualBegin: rustRawStringBegin}
 }
 
 // Rust returns the Rust language definition (a port of languages/rust.js).

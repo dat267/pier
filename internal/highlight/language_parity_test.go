@@ -937,3 +937,22 @@ func TestSwiftStringComponentRelevance(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d languages/rust.js defines raw strings with
+// `r(#*)"(.|\n)*?"\1(?!#)`, where the backreference accepts any number of `#`
+// delimiters. Expanding only 0..4 hashes left five or more unhighlighted.
+func TestRustRawStringArbitraryHashes(t *testing.T) {
+	for _, tc := range []struct{ code, want string }{
+		{`r#####"hello"#####`, `<span class="hljs-string">r#####&quot;hello&quot;#####</span>`},
+		{`r#####"hello"####`, `r#####<span class="hljs-string">&quot;hello&quot;</span>####`},
+		{`r##"a"#b"##`, `<span class="hljs-string">r##&quot;a&quot;#b&quot;##</span>`},
+	} {
+		result, err := Highlight(tc.code, "rust")
+		if err != nil {
+			t.Fatalf("%q: %v", tc.code, err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want {
+			t.Errorf("%q:\n got %s\nwant %s", tc.code, got, tc.want)
+		}
+	}
+}
