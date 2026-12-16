@@ -319,11 +319,16 @@ func TestRPCCompact(t *testing.T) {
 func TestRPCCompactCustomInstructions(t *testing.T) {
 	var mu sync.Mutex
 	var captured string
+	var captureErr error
 	model := &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 1000, MaxTokens: 100}
 	streamFn := func(model *ai.Model, context ai.TranscriptContext, options *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
-		encoded, _ := ai.MarshalJSON(context.Messages)
+		encoded, err := ai.MarshalJSON(context.Messages)
 		mu.Lock()
-		captured = string(encoded)
+		if err != nil {
+			captureErr = err
+		} else {
+			captured = string(encoded)
+		}
 		mu.Unlock()
 		stream := ai.NewAssistantMessageEventStream()
 		go func() {
@@ -346,8 +351,11 @@ func TestRPCCompactCustomInstructions(t *testing.T) {
 		t.Fatalf("compact response = %+v", response)
 	}
 	mu.Lock()
-	prompt := captured
+	prompt, encodeErr := captured, captureErr
 	mu.Unlock()
+	if encodeErr != nil {
+		t.Fatalf("marshal summarization context: %v", encodeErr)
+	}
 	if !strings.Contains(prompt, "Additional focus: focus the test note") {
 		t.Fatalf("custom instructions missing from summarization prompt: %s", prompt)
 	}
