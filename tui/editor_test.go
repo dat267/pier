@@ -395,10 +395,15 @@ func TestEditorSanitizesTextOnEntry(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			editor := NewEditor(&editorHost{rows: 10}, editorTestTheme(), EditorOptions{})
 			fill(editor)
-			for _, line := range editor.Render(100) {
+			lines := editor.Render(100)
+			for _, line := range lines {
 				if strings.Contains(line, "\x1b[2J") || strings.Contains(line, "\x1b]52") {
 					t.Fatalf("the editor drew a stored sequence: %q", line)
 				}
+			}
+			rendered := strings.Join(lines, "\n")
+			if !strings.Contains(rendered, "hi") || !strings.Contains(rendered, "there") {
+				t.Fatalf("sanitized text lost surviving content: %q", lines)
 			}
 		})
 	}
