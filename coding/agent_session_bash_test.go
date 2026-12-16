@@ -134,6 +134,9 @@ func TestSessionAbortBashReachesExecution(t *testing.T) {
 	}
 	defer session.Dispose()
 	backend := abortObservingBash{make(chan struct{}), make(chan struct{}), make(chan bool, 1)}
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(backend.release) }) }
+	defer release()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -146,11 +149,24 @@ func TestSessionAbortBashReachesExecution(t *testing.T) {
 			t.Error("execution result must report cancellation")
 		}
 	}()
-	<-backend.started
+	select {
+	case <-backend.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("bash execution did not start")
+	}
 	session.AbortBash()
-	close(backend.release)
-	cancelled := <-backend.cancelled
-	<-done
+	release()
+	var cancelled bool
+	select {
+	case cancelled = <-backend.cancelled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("bash backend did not report cancellation")
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("ExecuteBash did not return after abort")
+	}
 	if !cancelled {
 		t.Fatal("AbortBash did not cancel the backend signal")
 	}
