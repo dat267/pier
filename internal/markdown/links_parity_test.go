@@ -102,32 +102,29 @@ func TestInlineLinkParenthesesMatchUpstream(t *testing.T) {
 // emitted as text. Expectations captured from the pinned Marked 18.0.11 through
 // the markdown.ts parser setup.
 func TestLinkLabelSkipsCodeSpans(t *testing.T) {
-	for _, testCase := range []struct{ source, href string }{
-		{"[a`]`](b)", "b"},
-		{"[a`b]c`d](e)", "e"},
-		{"[`](`](x)", "x"},
-		{"[a`[`](b)", "b"},
-		{"[a`(`](b)", "b"},
-		{"[a`]`b](c)", "c"},
+	text := func(s string) Inline { return Inline{Kind: InlineText, Text: s} }
+	code := func(s string) Inline { return Inline{Kind: InlineCode, Text: s} }
+	link := func(label, dest string, children ...Inline) []Inline {
+		return []Inline{{Kind: InlineLink, Text: label, Dest: dest, Children: children}}
+	}
+	for _, testCase := range []struct {
+		source string
+		want   []Inline
+	}{
+		{"[a`]`](b)", link("a`]`", "b", text("a"), code("]"))},
+		{"[a`b]c`d](e)", link("a`b]c`d", "e", text("a"), code("b]c"), text("d"))},
+		{"[`](`](x)", link("`](`", "x", code("]("))},
+		{"[a`[`](b)", link("a`[`", "b", text("a"), code("["))},
+		{"[a`(`](b)", link("a`(`", "b", text("a"), code("("))},
+		{"[a`]`b](c)", link("a`]`b", "c", text("a"), code("]"), text("b"))},
 		// A real bracket still closes the label, and a doubled run is one span.
-		{"[a[b]c](d)", "d"},
-		{"[a``]``b](c)", "c"},
+		{"[a[b]c](d)", link("a[b]c", "d", text("a[b]c"))},
+		{"[a``]``b](c)", link("a``]``b", "c", text("a"), code("]"), text("b"))},
 		// An unclosed backtick run is text, so its bracket still counts.
-		{"[a`b](c)", "c"},
+		{"[a`b](c)", link("a`b", "c", text("a`b"))},
 	} {
-		inlines := ParseInline(testCase.source)
-		var link *Inline
-		for index := range inlines {
-			if inlines[index].Kind == InlineLink {
-				link = &inlines[index]
-				break
-			}
-		}
-		if link == nil {
-			t.Fatalf("%q produced no link: %+v", testCase.source, inlines)
-		}
-		if link.Dest != testCase.href {
-			t.Errorf("%q linked to %q, want %q", testCase.source, link.Dest, testCase.href)
+		if got := ParseInline(testCase.source); !reflect.DeepEqual(got, testCase.want) {
+			t.Errorf("ParseInline(%q) = %+v, want %+v", testCase.source, got, testCase.want)
 		}
 	}
 }
