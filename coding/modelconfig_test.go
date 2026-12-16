@@ -619,3 +619,57 @@ func TestLoadModelConfigSaturatesLargeInputLimits(t *testing.T) {
 		t.Fatalf("override inputLimits = %+v", override)
 	}
 }
+
+// pi v1.10.0 23b38e60d providers/model-schema.ts builds thinkingLevelMap,
+// promptCache and samplingParamsByThinkingLevel with openObject, so unknown
+// properties with any value pass validation; ModelConfig keeps the provider
+// after structuredClone. The Go typed decode failed on unknown non-number /
+// non-string map entries and LoadModelConfig silently dropped the provider while
+// keeping its id in GetProviderIDs.
+func TestLoadModelConfigKeepsProviderWithOpenMapValues(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "models.json")
+	content := `{"providers":{"p":{
+		"models":[{
+			"id":"m",
+			"promptCache":{"short":60,"other":30,"bogus":"x","obj":{}},
+			"thinkingLevelMap":{"high":"x","bogus":1,"obj":{}},
+			"samplingParamsByThinkingLevel":{"high":{"a":1},"bogus":"x","other":5}
+		}],
+		"modelOverrides":{"m":{
+			"promptCache":{"long":3600,"bogus":"x"},
+			"thinkingLevelMap":{"low":"y","bogus":1},
+			"samplingParamsByThinkingLevel":{"low":{"b":2},"bogus":"x"}
+		}}
+	}}}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := LoadModelConfig(path)
+	if message := config.GetError(); message != "" {
+		t.Fatalf("error = %s", message)
+	}
+	provider := config.GetProvider("p")
+	if provider == nil {
+		t.Fatal("provider p was dropped while its id remained in GetProviderIDs")
+	}
+	model := provider.Models[0]
+	if model.PromptCache["short"] != 60 || model.PromptCache["other"] != 30 {
+		t.Fatalf("model promptCache = %v", model.PromptCache)
+	}
+	if level := model.ThinkingLevelMap[ai.ThinkHigh]; level == nil || *level != "x" {
+		t.Fatalf("model thinkingLevelMap = %v", model.ThinkingLevelMap)
+	}
+	if model.SamplingParamsByThinkingLevel["high"]["a"] != float64(1) {
+		t.Fatalf("model samplingParamsByThinkingLevel = %v", model.SamplingParamsByThinkingLevel)
+	}
+	override := provider.ModelOverrides["m"]
+	if override.PromptCache["long"] != 3600 {
+		t.Fatalf("override promptCache = %v", override.PromptCache)
+	}
+	if level := override.ThinkingLevelMap[ai.ThinkLow]; level == nil || *level != "y" {
+		t.Fatalf("override thinkingLevelMap = %v", override.ThinkingLevelMap)
+	}
+	if override.SamplingParamsByThinkingLevel["low"]["b"] != float64(2) {
+		t.Fatalf("override samplingParamsByThinkingLevel = %v", override.SamplingParamsByThinkingLevel)
+	}
+}
