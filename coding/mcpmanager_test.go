@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -44,9 +45,9 @@ func TestMcpManagerExposesDirectTools(t *testing.T) {
 	}
 	// docs/echo and docs/search are direct; scripts/search is direct and
 	// scripts/hidden is hidden; the codemode default exposes nothing.
-	want := "mcp__docs__echo,mcp__docs__search,mcp__scripts__search"
-	if got := strings.Join(names, ","); got != want {
-		t.Fatalf("tools = %s, want %s", got, want)
+	want := []string{"mcp__docs__echo", "mcp__docs__search", "mcp__scripts__search"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("tools = %q, want %q", names, want)
 	}
 	if len(manager.Errors()) != 0 {
 		t.Fatalf("errors = %v", manager.Errors())
@@ -381,9 +382,9 @@ func TestMcpManagerDoesNotDeclareUndeclarableSchemas(t *testing.T) {
 	}
 	// A `properties` value that is not an object is walked as data, so its keys
 	// are not property names; the enum/examples values are data the same way.
-	want := "mcp__docs__fine,mcp__docs__enum_values,mcp__docs__properties_array"
-	if got := strings.Join(names, ","); got != want {
-		t.Fatalf("tools = %s, want %s", got, want)
+	want := []string{"mcp__docs__fine", "mcp__docs__enum_values", "mcp__docs__properties_array"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("tools = %q, want %q", names, want)
 	}
 }
 
