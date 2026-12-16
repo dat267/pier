@@ -45,19 +45,23 @@ func TestIgnoredZeroWidthEndAdvances(t *testing.T) {
 // starts there. armasm's `^[ \t]*(?=#)` comment rule only matches a line-leading
 // `#`, so `mov r0, #1` keeps `#1` as a number.
 func TestMidLineBeginLineDoesNotMatch(t *testing.T) {
-	result, err := Highlight("mov r0, #1\n", "armasm")
-	if err != nil {
-		t.Fatalf("highlight: %v", err)
-	}
-	if html := RenderHTML(result.Nodes); strings.Contains(html, `class="hljs-comment"`) {
-		t.Fatalf("a mid-line `#` was read as a line-leading comment:\n%s", html)
-	}
-	result, err = Highlight("#include <foo.h>\n", "armasm")
-	if err != nil {
-		t.Fatalf("highlight: %v", err)
-	}
-	if html := RenderHTML(result.Nodes); !strings.Contains(html, `class="hljs-comment"`) {
-		t.Fatalf("a line-leading `#` must still be a comment:\n%s", html)
+	for _, tc := range []struct{ code, want string }{
+		{
+			"mov r0, #1\n",
+			`<span class="hljs-keyword">mov</span> <span class="hljs-built_in">r0</span>, <span class="hljs-number">#1</span>` + "\n",
+		},
+		{
+			"#include <foo.h>\n",
+			`<span class="hljs-comment">#include &lt;foo.h&gt;</span>` + "\n",
+		},
+	} {
+		result, err := Highlight(tc.code, "armasm")
+		if err != nil {
+			t.Fatalf("highlight: %v", err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want {
+			t.Errorf("%q:\n got %q\nwant %q", tc.code, got, tc.want)
+		}
 	}
 }
 
