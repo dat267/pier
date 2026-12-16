@@ -397,14 +397,12 @@ func TestGoalCommandArgumentCompletions(t *testing.T) {
 	if suggestions == nil {
 		t.Fatal("/goal offered no argument completions")
 	}
-	values := map[string]bool{}
+	values := make([]string, 0, len(suggestions.Items))
 	for _, item := range suggestions.Items {
-		values[item.Value] = true
+		values = append(values, item.Value)
 	}
-	for _, want := range []string{"status", "set", "pause", "resume", "clear"} {
-		if !values[want] {
-			t.Errorf("missing /goal subcommand %q in %v", want, values)
-		}
+	if want := []string{"status", "set", "pause", "resume", "clear"}; !slices.Equal(values, want) {
+		t.Fatalf("/goal subcommands = %v, want %v", values, want)
 	}
 
 	narrowed := provider.GetSuggestions(context.Background(), []string{"/goal p"}, 0, 7, false)
