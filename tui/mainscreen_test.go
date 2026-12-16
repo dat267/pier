@@ -758,3 +758,26 @@ func TestMainScreenNoChangeFrameCommitsReusableRows(t *testing.T) {
 		t.Fatalf("pure rows after an unchanged render = %d, want 5", screen.previousPureRows)
 	}
 }
+
+// pi v1.10.0 (23b38e60d) packages/tui/src/tui-main-screen.ts wraps mkdir and
+// write of the over-wide-line crash log in try/catch and reports
+// "Could not write debug log to <path>: <reason>" when it fails. The port
+// ignored both errors and always claimed the log was written.
+func TestMainScreenReportsCrashLogWriteFailure(t *testing.T) {
+	blocked := filepath.Join(t.TempDir(), "blocked")
+	if err := os.WriteFile(blocked, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	screen := NewMainScreen(&recordingTerminal{width: 10, height: 5}, false, blocked)
+	err := screen.reportOverwideLine([]string{"0123456789ABCDEF"}, 0, 10)
+	if err == nil {
+		t.Fatal("an over-wide line must report an error")
+	}
+	wantPath := filepath.Join(blocked, "pi-tui-crash.log")
+	if !strings.Contains(err.Error(), "Could not write debug log to "+wantPath+": ") {
+		t.Fatalf("error = %q; want a failed crash-log status for %q", err.Error(), wantPath)
+	}
+	if strings.Contains(err.Error(), "Debug log written to:") {
+		t.Fatalf("error claims the crash log was written: %q", err.Error())
+	}
+}

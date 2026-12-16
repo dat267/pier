@@ -800,11 +800,15 @@ func (s *MainScreen) reportOverwideLine(lines []string, index int, width int) er
 		builder.WriteString("\n")
 	}
 	builder.WriteString("\n")
-	_ = os.MkdirAll(strings.TrimSuffix(crashLogPath, "/pi-tui-crash.log"), 0o755)
-	_ = writePrivateTuiCrashLog(crashLogPath, []byte(builder.String()))
+	logStatus := "Debug log written to: " + crashLogPath
+	if err := os.MkdirAll(strings.TrimSuffix(crashLogPath, "/pi-tui-crash.log"), 0o755); err != nil {
+		logStatus = "Could not write debug log to " + crashLogPath + ": " + err.Error()
+	} else if err := writePrivateTuiCrashLog(crashLogPath, []byte(builder.String())); err != nil {
+		logStatus = "Could not write debug log to " + crashLogPath + ": " + err.Error()
+	}
 
 	s.Stop(TuiStopOptions{})
-	err := &overwideLineError{index: index, width: VisibleWidth(lines[index]), terminal: width, logPath: crashLogPath}
+	err := &overwideLineError{index: index, width: VisibleWidth(lines[index]), terminal: width, logStatus: logStatus}
 	if s.OnRenderError != nil {
 		s.OnRenderError(err)
 	}
@@ -828,10 +832,10 @@ func writePrivateTuiCrashLog(path string, data []byte) error {
 
 // overwideLineError reports a rendered line wider than the terminal.
 type overwideLineError struct {
-	index    int
-	width    int
-	terminal int
-	logPath  string
+	index     int
+	width     int
+	terminal  int
+	logStatus string
 }
 
 func (e *overwideLineError) Error() string {
@@ -839,7 +843,7 @@ func (e *overwideLineError) Error() string {
 		strconv.Itoa(e.width) + " > " + strconv.Itoa(e.terminal) + ").\n\n" +
 		"This is likely caused by a custom TUI component not truncating its output.\n" +
 		"Use VisibleWidth() to measure and TruncateToWidth() to truncate lines.\n\n" +
-		"Debug log written to: " + e.logPath
+		e.logStatus
 }
 
 func (s *MainScreen) positionHardwareCursor(row int, col int, hasCursor bool, totalLines int) {
