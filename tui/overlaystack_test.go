@@ -394,6 +394,7 @@ func TestComponentIdentityComparisonsTolerateUncomparableValues(t *testing.T) {
 	renderer := NewRenderer(&recordingTerminal{width: 40, height: 10})
 	handle := renderer.ShowOverlay(first, nil)
 	renderer.SetFocus(first)
+	handle.IsFocused()
 	handle.Hide()
 	handle.Unfocus(second, true)
 }

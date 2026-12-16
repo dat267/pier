@@ -844,7 +844,7 @@ func (h *overlayHandle) Unfocus(target Component, hasTarget bool) {
 }
 
 func (h *overlayHandle) IsFocused() bool {
-	return h.renderer.overlays.Focused() == h.component
+	return sameComponent(h.renderer.overlays.Focused(), h.component)
 }
 
 func (h *overlayHandle) GetBounds() (OverlayBounds, bool) {
