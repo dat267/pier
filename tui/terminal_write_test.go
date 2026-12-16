@@ -226,7 +226,7 @@ func TestProcessTerminalWriterExitsOnStopAndRestartsOnWrite(t *testing.T) {
 	terminal.flushWrites()
 	mu.Lock()
 	defer mu.Unlock()
-	if text := got.String(); !strings.HasPrefix(text, "before;") || !strings.HasSuffix(text, "after") {
-		t.Fatalf("output = %q, want the writes before and after the restart", text)
+	if text := got.String(); text != "before;\x1b[?2004lafter" {
+		t.Fatalf("output = %q, want %q", text, "before;\x1b[?2004lafter")
 	}
 }
