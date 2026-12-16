@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,15 +23,16 @@ import (
 func TestGoalControllerToolExposure(t *testing.T) {
 	controller, sink := newGoalControllerTest(t)
 	controller.Start("startup")
-	if strings.Join(sink.active, ",") != "set_goal,get_goal" {
+	want := []string{"set_goal", "get_goal"}
+	if !slices.Equal(sink.active, want) {
 		t.Fatalf("active = %v", sink.active)
 	}
 	goalToolText(t, controller, "set_goal", `{"objective":"do it"}`)
-	if strings.Join(sink.active, ",") != "set_goal,get_goal" {
+	if !slices.Equal(sink.active, want) {
 		t.Fatalf("creating a goal changed the active set: %v", sink.active)
 	}
 	goalToolText(t, controller, "set_goal", `{"status":"complete"}`)
-	if strings.Join(sink.active, ",") != "set_goal,get_goal" {
+	if !slices.Equal(sink.active, want) {
 		t.Fatalf("completing a goal changed the active set: %v", sink.active)
 	}
 }
@@ -53,9 +55,9 @@ func TestNewAgentSessionReplaysGoalAndExposesTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := strings.Join(session.ActiveToolNames(), ",")
-	if names != "set_goal,get_goal" {
-		t.Fatalf("active tools = %q", names)
+	names := session.ActiveToolNames()
+	if want := []string{"set_goal", "get_goal"}; !slices.Equal(names, want) {
+		t.Fatalf("active tools = %q, want %q", names, want)
 	}
 	snapshot := session.GoalController().Snapshot()
 	if snapshot.Goal == nil || snapshot.Goal.Objective != "obj" || snapshot.Armed {
