@@ -27,7 +27,6 @@ func TestOverlayPercentPositionMatchesTheReferenceOrder(t *testing.T) {
 		rowPercent  string
 		wantRow     int
 		availWidth  int
-		overlayCols int
 		colPercent  string
 		wantCol     int
 		marginTop   int
