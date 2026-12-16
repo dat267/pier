@@ -254,6 +254,10 @@ func TestModelConfigErrors(t *testing.T) {
 	if config.GetError() != "" {
 		t.Fatalf("error = %q", config.GetError())
 	}
+	partialCost := config.GetProvider("p").ModelOverrides["m"].Cost
+	if partialCost == nil || partialCost.Input == nil || *partialCost.Input != 1 || partialCost.Output != nil {
+		t.Fatalf("partial override cost = %+v", partialCost)
+	}
 	// Compat literal validation.
 	config = LoadModelConfig(write(t, `{"providers":{"p":{"compat":{"thinkingFormat":"nope"}}}}`))
 	if !strings.Contains(config.GetError(), "- providers.p.compat.thinkingFormat: Expected union value") {
@@ -263,10 +267,17 @@ func TestModelConfigErrors(t *testing.T) {
 	if config.GetError() != "" {
 		t.Fatalf("error = %q", config.GetError())
 	}
+	if affinity := config.GetProvider("p").Compat.SessionAffinityFormat; affinity == nil || *affinity != "openrouter" {
+		t.Fatalf("sessionAffinityFormat = %v, want openrouter", affinity)
+	}
 	// Per-thinking-level sampling params: each level must be a record.
 	config = LoadModelConfig(write(t, `{"providers":{"p":{"models":[{"id":"m","samplingParamsByThinkingLevel":{"low":{"top_p":0.5},"max":{"temperature":1}}}]}}}`))
 	if config.GetError() != "" {
 		t.Fatalf("error = %q", config.GetError())
+	}
+	byLevel := config.GetProvider("p").Models[0].SamplingParamsByThinkingLevel
+	if byLevel["low"]["top_p"] != 0.5 || byLevel["max"]["temperature"] != float64(1) {
+		t.Fatalf("samplingParamsByThinkingLevel = %+v", byLevel)
 	}
 	config = LoadModelConfig(write(t, `{"providers":{"p":{"models":[{"id":"m","samplingParamsByThinkingLevel":{"low":5}}]}}}`))
 	if !strings.Contains(config.GetError(), "- providers.p.models.0.samplingParamsByThinkingLevel.low: Expected object") {
@@ -308,6 +319,12 @@ func TestModelConfigErrors(t *testing.T) {
 	if config.GetError() != "" {
 		t.Fatalf("error = %q", config.GetError())
 	}
+	fallbacks := config.GetProvider("p").Models[0].Compat.AllowedFallbackModels
+	if len(fallbacks) != 1 || fallbacks[0].Provider != "a" || fallbacks[0].Model != "b" ||
+		fallbacks[0].Cost.Input != 1 || fallbacks[0].Cost.Output != 2 ||
+		fallbacks[0].Cost.CacheRead != 3 || fallbacks[0].Cost.CacheWrite != 4 {
+		t.Fatalf("allowedFallbackModels = %+v", fallbacks)
+	}
 	config = LoadModelConfig(write(t, fallback(entry+","+entry+","+entry+","+entry)))
 	if !strings.Contains(config.GetError(), "Expected array length less or equal to 3") {
 		t.Fatalf("error = %q", config.GetError())
@@ -321,6 +338,12 @@ func TestModelConfigErrors(t *testing.T) {
 	config = LoadModelConfig(write(t, `{"providers":{"p":{"models":[{"id":"m","compat":{"openRouterRouting":{"data_collection":"deny","max_price":{"prompt":1,"completion":"1"},"preferred_min_throughput":{"p50":1},"sort":{"by":"price","partition":null},"only":["a"],"zdr":true}}}]}}}`))
 	if config.GetError() != "" {
 		t.Fatalf("error = %q", config.GetError())
+	}
+	routing := config.GetProvider("p").Models[0].Compat.OpenRouterRouting
+	if routing == nil || routing.DataCollection == nil || *routing.DataCollection != "deny" ||
+		routing.Zdr == nil || !*routing.Zdr || !slices.Equal(routing.Only, []string{"a"}) ||
+		routing.MaxPrice == nil || routing.PreferredMinThroughput == nil || routing.Sort == nil {
+		t.Fatalf("openRouterRouting = %+v", routing)
 	}
 	config = LoadModelConfig(write(t, `{"providers":{"p":{"models":[{"id":"m","compat":{"openRouterRouting":{"zdr":"yes"}}}]}}}`))
 	if !strings.Contains(config.GetError(), "compat.openRouterRouting.zdr: Expected boolean") {
