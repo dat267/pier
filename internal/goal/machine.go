@@ -348,12 +348,12 @@ func (m *GoalMachine) goalUpdate(goalID string, rawRevision any, rawAction, bloc
 		next.BlockedReason = nil
 		next.Revision = m.view.Revision + 1
 		next.UpdatedAt = m.now().UnixMilli()
-		m.armed = false
-		m.pendingTurn = nil
 		effects, err := m.commit(OpComplete, &next, nil)
 		if err != nil {
 			return DispatchResult{Reply: new(err.Error()), IsError: true}
 		}
+		m.armed = false
+		m.pendingTurn = nil
 		effects = append(effects, m.wrapup("complete", next.Objective, ""))
 		return DispatchResult{Effects: effects, Reply: new("Goal marked complete. Stop goal work.")}
 	}
@@ -377,11 +377,11 @@ func (m *GoalMachine) goalUpdate(goalID string, rawRevision any, rawAction, bloc
 	next.BlockedReason = stop
 	next.Revision = m.view.Revision + 1
 	next.UpdatedAt = m.now().UnixMilli()
-	m.armed = false
 	effects, err := m.commit(OpBlock, &next, nil)
 	if err != nil {
 		return DispatchResult{Reply: new(err.Error()), IsError: true}
 	}
+	m.armed = false
 	effects = append(effects, m.wrapup("blocked", next.Objective, reason))
 	return DispatchResult{Effects: effects, Reply: new("Goal blocked. Stop goal work.")}
 }
@@ -444,12 +444,12 @@ func (m *GoalMachine) goalCreate(objective string, budget *GoalBudget) DispatchR
 		return DispatchResult{Reply: new("A goal already exists. Clear it first."), IsError: true}
 	}
 	next := CreateGoalState(objective, m.now(), budget)
-	m.armed = true
-	m.createdThisRun = true
 	effects, err := m.commit(OpCreate, &next, nil)
 	if err != nil {
 		return DispatchResult{Reply: new(err.Error()), IsError: true}
 	}
+	m.armed = true
+	m.createdThisRun = true
 	// The id must reach model context here — the completion call depends on it.
 	return DispatchResult{Effects: effects, Reply: new(fmt.Sprintf("Goal created (id %s, revision %d).", next.ID, next.Revision))}
 }
@@ -574,12 +574,12 @@ func (m *GoalMachine) agentBeforeSettle(outcome string, hasPendingMessages bool,
 // settlePause disarms the goal and durably pauses it for reason at settle,
 // with the paused message and the pause notice.
 func (m *GoalMachine) settlePause(reason *BlockedReason, now int64) DispatchResult {
-	m.armed = false
 	next := m.pausedSnapshot(reason, now)
 	effects, err := m.commit(OpPause, &next, nil)
 	if err != nil {
 		return DispatchResult{Effects: []Effect{}, Continue: false}
 	}
+	m.armed = false
 	effects = append(effects, m.pausedMessage()...)
 	effects = append(effects, m.pauseNotice(reason)...)
 	return DispatchResult{Effects: effects, Continue: false}
@@ -600,12 +600,12 @@ func (m *GoalMachine) goalPause() DispatchResult {
 	if m.view == nil || m.view.Phase != PhaseActive {
 		return DispatchResult{Reply: new("No active goal."), IsError: true}
 	}
-	m.armed = false
 	next := m.pausedSnapshot(&BlockedReason{Code: "human-paused", Message: "Paused by user."}, m.now().UnixMilli())
 	effects, err := m.commit(OpPause, &next, nil)
 	if err != nil {
 		return DispatchResult{Reply: new(err.Error()), IsError: true}
 	}
+	m.armed = false
 	return DispatchResult{Effects: append(effects, m.pausedMessage()...)}
 }
 
@@ -635,18 +635,21 @@ func (m *GoalMachine) goalAgentSet(objective string, budget *GoalBudget) Dispatc
 	if m.view == nil || m.view.Phase == PhaseComplete {
 		return m.goalCreate(objective, budget)
 	}
+	if err := validateBudget(budget); err != nil {
+		return DispatchResult{Reply: new(err.Error()), IsError: true}
+	}
 	cleared, err := m.commit(OpClear, nil, &ClearedRef{ID: m.view.ID, Revision: m.view.Revision})
 	if err != nil {
 		return DispatchResult{Reply: new(err.Error()), IsError: true}
 	}
 	next := CreateGoalState(objective, m.now(), budget)
-	m.armed = true
-	m.createdThisRun = true
-	m.pendingTurn = nil
 	created, err := m.commit(OpCreate, &next, nil)
 	if err != nil {
 		return DispatchResult{Reply: new(err.Error()), IsError: true}
 	}
+	m.armed = true
+	m.createdThisRun = true
+	m.pendingTurn = nil
 	return DispatchResult{Effects: append(cleared, created...), Reply: new(fmt.Sprintf("Goal replaced (id %s, revision %d).", next.ID, next.Revision))}
 }
 
@@ -656,12 +659,12 @@ func (m *GoalMachine) goalSet(objective string, budget *GoalBudget) DispatchResu
 		return DispatchResult{Reply: new("An unfinished goal exists. /goal clear first (or /goal edit once implemented)."), IsError: true}
 	}
 	next := CreateGoalState(objective, m.now(), budget)
-	m.armed = true
-	m.pendingTurn = nil
 	effects, err := m.commit(OpCreate, &next, nil)
 	if err != nil {
 		return DispatchResult{Reply: new(err.Error()), IsError: true}
 	}
+	m.armed = true
+	m.pendingTurn = nil
 	return DispatchResult{Effects: append(effects, m.queueRound()...)}
 }
 
@@ -672,17 +675,20 @@ func (m *GoalMachine) goalReplace(objective string, budget *GoalBudget) Dispatch
 	if m.view == nil || m.view.Phase == PhaseComplete {
 		return m.goalSet(objective, budget)
 	}
+	if err := validateBudget(budget); err != nil {
+		return DispatchResult{Reply: new(err.Error()), IsError: true}
+	}
 	cleared, err := m.commit(OpClear, nil, &ClearedRef{ID: m.view.ID, Revision: m.view.Revision})
 	if err != nil {
 		return DispatchResult{Reply: new(err.Error()), IsError: true}
 	}
 	next := CreateGoalState(objective, m.now(), budget)
-	m.armed = true
-	m.pendingTurn = nil
 	created, err := m.commit(OpCreate, &next, nil)
 	if err != nil {
 		return DispatchResult{Reply: new(err.Error()), IsError: true}
 	}
+	m.armed = true
+	m.pendingTurn = nil
 	return DispatchResult{Effects: append(append(cleared, created...), m.queueRound()...)}
 }
 

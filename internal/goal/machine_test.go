@@ -290,3 +290,83 @@ func TestSnapshotPendingTurnIsIsolatedFromCallerWrites(t *testing.T) {
 		t.Fatalf("caller write reached the machine's pending turn: %v", live.PendingTurn)
 	}
 }
+
+// A rejected mutation must leave arming and pending state untouched. Clock skew
+// makes the durable timestamp validation reject the commit after the machine
+// has already changed its in-memory state in these paths.
+func TestFailedGoalCommitPreservesMachineState(t *testing.T) {
+	t.Run("pause", func(t *testing.T) {
+		m, clock := testMachine()
+		m.Dispatch(SessionStartEvent{})
+		m.Dispatch(GoalSetEvent{Objective: "ship it"})
+		clock.ms--
+		result := m.Dispatch(GoalPauseEvent{})
+		if !result.IsError {
+			t.Fatalf("pause should be rejected: %+v", result)
+		}
+		snapshot := m.Snapshot()
+		if snapshot.Goal.Phase != PhaseActive || !snapshot.Armed ||
+			snapshot.PendingTurn == nil || *snapshot.PendingTurn != 1 {
+			t.Fatalf("failed pause changed state: %+v pending=%v", snapshot, snapshot.PendingTurn)
+		}
+	})
+	t.Run("complete", func(t *testing.T) {
+		m, clock := testMachine()
+		m.Dispatch(SessionStartEvent{})
+		m.Dispatch(GoalSetEvent{Objective: "ship it"})
+		ref := m.Snapshot().Goal
+		clock.ms--
+		result := m.Dispatch(GoalUpdateEvent{GoalID: ref.ID, Revision: ref.Revision, Action: "complete"})
+		if !result.IsError {
+			t.Fatalf("complete should be rejected: %+v", result)
+		}
+		snapshot := m.Snapshot()
+		if snapshot.Goal.Phase != PhaseActive || !snapshot.Armed ||
+			snapshot.PendingTurn == nil || *snapshot.PendingTurn != 1 {
+			t.Fatalf("failed complete changed state: %+v pending=%v", snapshot, snapshot.PendingTurn)
+		}
+	})
+	t.Run("create over completed", func(t *testing.T) {
+		past := t0 - 10_000
+		g := createTestGoal("old", past, nil)
+		done := g
+		done.Phase, done.Revision, done.UpdatedAt = PhaseComplete, 2, past+1
+		m, clock := testMachine()
+		clock.ms = past + 2
+		m.Dispatch(SessionStartEvent{Entries: []CustomEntry{
+			changeEntry(OpCreate, &g, past, nil),
+			changeEntry(OpComplete, &done, past+1, nil),
+		}})
+		clock.ms = past
+		result := m.Dispatch(GoalCreateEvent{Objective: "fresh"})
+		if !result.IsError {
+			t.Fatalf("create should be rejected: %+v", result)
+		}
+		snapshot := m.Snapshot()
+		if snapshot.Goal == nil || snapshot.Goal.Phase != PhaseComplete || snapshot.Armed || m.createdThisRun {
+			t.Fatalf("failed create changed state: armed=%v created=%v goal=%+v", snapshot.Armed, m.createdThisRun, snapshot.Goal)
+		}
+	})
+}
+
+// Replacing a live goal with an invalid budget must reject the new goal before
+// tombstoning the existing one, otherwise the durable clear is emitted and the
+// in-memory goal disappears even though the call reports an error.
+func TestInvalidReplacementBudgetPreservesLiveGoal(t *testing.T) {
+	m := armedMachine(t)
+	before := *m.Snapshot().Goal
+	result := m.Dispatch(GoalAgentSetEvent{
+		Objective: "second",
+		Budget:    &GoalBudget{TokenLimit: new(int64(0))},
+	})
+	if !result.IsError || !strings.Contains(replyOf(result), "invalid goal budget") {
+		t.Fatalf("result = %+v, want invalid budget error", result)
+	}
+	if findAppend(result, GoalCustomType) != nil {
+		t.Fatalf("rejected replacement emitted durable entries: %+v", result.Effects)
+	}
+	snapshot := m.Snapshot()
+	if snapshot.Goal == nil || snapshot.Goal.ID != before.ID || !snapshot.Armed {
+		t.Fatalf("rejected replacement changed live goal: %+v", snapshot)
+	}
+}
