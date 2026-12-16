@@ -251,6 +251,25 @@ func TestSettingsConfigDefaultModelRequiresNonEmptyProviderAndModel(t *testing.T
 	}
 }
 
+// pi v1.10.0 23b38e60d interactive-mode.ts showSettingsSelector uses
+// currentTheme: this.themeController.getThemeSelection() || SYSTEM_THEME_NAME.
+func TestSettingsConfigCurrentThemeFallsBackToSystem(t *testing.T) {
+	t.Run("empty selection", func(t *testing.T) {
+		wiring, _, theme, _ := newSettingsTestWiring(t)
+		theme.selection = ""
+		if got := wiring.BuildSettingsConfig().CurrentTheme; got != SystemThemeName {
+			t.Fatalf("CurrentTheme = %q, want %q", got, SystemThemeName)
+		}
+	})
+	t.Run("no controller", func(t *testing.T) {
+		wiring, _, _, _ := newSettingsTestWiring(t)
+		wiring.ThemeController = nil
+		if got := wiring.BuildSettingsConfig().CurrentTheme; got != SystemThemeName {
+			t.Fatalf("CurrentTheme = %q, want %q", got, SystemThemeName)
+		}
+	})
+}
+
 // TestSettingsCallbacks covers the change callbacks.
 func TestSettingsCallbacks(t *testing.T) {
 	wiring, session, theme, settings := newSettingsTestWiring(t)

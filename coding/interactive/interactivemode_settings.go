@@ -158,7 +158,7 @@ func (w *SettingsWiring) BuildSettingsConfig() SettingsConfig {
 			"off", "minimal", "low", "medium", "high", "xhigh", "max",
 		},
 		ModelThinkingLevels:        settings.GetAllModelThinkingLevels(),
-		CurrentTheme:               "dark",
+		CurrentTheme:               SystemThemeName,
 		TerminalTheme:              TerminalThemeDark,
 		AvailableThemes:            AvailableThemes(),
 		HideThinkingBlock:          settings.GetHideThinkingBlock(),
