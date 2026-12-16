@@ -503,11 +503,14 @@ func TestStdinBufferSingleChunkPasteDoesNotCopyInput(t *testing.T) {
 func TestStdinBufferHighByteConversion(t *testing.T) {
 	buffer, emitted, _ := collectBuffer(StdinBufferOptions{Timeout: 10})
 
-	// A single byte > 127 converts to ESC + (byte - 128).
+	// A single byte > 127 converts to ESC + (byte - 128) and is complete
+	// immediately, so no flush deadline or wait is involved.
 	buffer.Process([]byte{0xE9}) // é
-	time.Sleep(20 * time.Millisecond)
 	if got := emitted(); !slices.Equal(got, []string{"\x1bi"}) {
 		t.Fatalf("got %q", got)
+	}
+	if deadline, pending := buffer.PendingTimeout(); pending {
+		t.Fatalf("converted byte left pending timeout at %v", deadline)
 	}
 }
 
