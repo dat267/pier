@@ -415,10 +415,15 @@ func (w *walker) dynamic(call *ast.CallExpr) bool {
 				return false
 			}
 		}
-		if index, ok := fun.(*ast.IndexExpr); ok {
-			if _, generic := info.Instances[identOf(index.X)]; generic {
-				return false
-			}
+		var base ast.Expr
+		switch indexed := fun.(type) {
+		case *ast.IndexExpr:
+			base = indexed.X
+		case *ast.IndexListExpr:
+			base = indexed.X
+		}
+		if _, generic := info.Instances[identOf(base)]; generic {
+			return false
 		}
 		return true
 	default:

@@ -66,3 +66,11 @@ func (o *owner) immediate(callback func()) {
 	func() { callback() }() // want: an invoked literal runs with the lock held
 	defer o.mu.Unlock()
 }
+
+func pair[A, B any](a A, b B) {}
+
+func (o *owner) genericInstantiation() {
+	o.mu.Lock()
+	pair[int, string](1, "")
+	o.mu.Unlock()
+}
