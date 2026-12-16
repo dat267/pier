@@ -93,8 +93,8 @@ func TestResolveConfigValue(t *testing.T) {
 
 	// An environment map wins over the process environment.
 	t.Setenv("TOKEN", "from-process")
-	if got, _ := ResolveConfigValue("$TOKEN", env); got != "secret" {
-		t.Fatalf("value = %q", got)
+	if got, ok := ResolveConfigValue("$TOKEN", env); !ok || got != "secret" {
+		t.Fatalf("value = %q, %v; want secret, true", got, ok)
 	}
 
 	// Env var name helpers.
@@ -146,8 +146,8 @@ func TestResolveConfigValueCommand(t *testing.T) {
 		t.Fatalf("invalid UTF-8 command output = %q, %v; want replacement rune", value, ok)
 	}
 	// The result is cached; a failing command caches its absence too.
-	if value, _ := ResolveConfigValue("!printf 'sk-from-command'", nil); value != "sk-from-command" {
-		t.Fatalf("cached value = %q", value)
+	if value, ok := ResolveConfigValue("!printf 'sk-from-command'", nil); !ok || value != "sk-from-command" {
+		t.Fatalf("cached value = %q, %v; want sk-from-command, true", value, ok)
 	}
 	if _, ok := ResolveConfigValue("!exit 3", nil); ok {
 		t.Fatal("failing command must not resolve")
