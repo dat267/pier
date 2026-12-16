@@ -352,6 +352,13 @@ func TestKillTrackedShellChildrenSweepsARunningShell(t *testing.T) {
 		_, _ = ExecuteBashWithOperations(context.Background(), "sleep 30", t.TempDir(), operations, &BashExecutorOptions{})
 		close(done)
 	}()
+	defer func() {
+		KillTrackedShellChildren()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+		}
+	}()
 	deadline := time.Now().Add(5 * time.Second)
 	for TrackedShellChildCount() == 0 && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
