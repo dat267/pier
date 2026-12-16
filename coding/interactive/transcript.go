@@ -807,9 +807,10 @@ func (r *TranscriptRenderer) renderSessionItems(items []RenderSessionItem, updat
 				}
 			}
 			if notice != "" && assistantHasToolCalls(assistant) {
-				theme := ActiveTheme()
 				r.Chat.AddChild(tui.NewSpacer(1))
-				r.Chat.AddChild(tui.NewText(theme.Fg("error", notice), 1, 0, nil))
+				r.Chat.AddChild(NewThemedText(func() string {
+					return ActiveTheme().Fg("error", notice)
+				}, 1, 0))
 			}
 			if assistant.StopReason != ai.StopAborted && assistant.StopReason != ai.StopError {
 				if miss, ok := cacheMisses[assistant]; ok {

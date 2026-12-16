@@ -584,7 +584,7 @@ func TestAFailedRunReportsItsErrorBesideTheToolFrame(t *testing.T) {
 			if output := GetTextOutput(tool.result, false); output != "" {
 				t.Fatalf("the run's error was put in the frame as output: %q", output)
 			}
-			if _, ok := children[len(children)-1].(*tui.Text); !ok {
+			if _, ok := children[len(children)-1].(*ThemedText); !ok {
 				t.Fatalf("the notice is not the transcript's last child: %T", children[len(children)-1])
 			}
 		})
@@ -788,4 +788,78 @@ func TestBackgroundCallFinishedEventClosesTheFrame(t *testing.T) {
 	if dispatcher.closeBackgroundFrameFromNotice(notice) {
 		t.Fatal("the notice finalized a frame the finished event already closed")
 	}
+}
+
+// Reference: pi v1.10.0 (23b38e60d) modes/interactive/interactive-mode.ts
+// compaction_end renders an auto-compaction error with ThemedText, so a theme
+// change recolors it. The port's standalone run-failure notice (D572) follows
+// the same rule.
+func TestEventErrorNoticesFollowThemeChanges(t *testing.T) {
+	fgCode := func(color string) string {
+		return strings.SplitN(ActiveTheme().Fg(color, "x"), "x", 2)[0]
+	}
+
+	t.Run("compaction error", func(t *testing.T) {
+		dispatcher, _, transcript, _ := newEventTestDispatcher(t)
+		dispatcher.HandleEvent(&coding.SessionEvent{Type: coding.SessionCompactionStart, Reason: coding.CompactionOverflow})
+		dispatcher.HandleEvent(&coding.SessionEvent{Type: coding.SessionCompactionEnd, Reason: coding.CompactionOverflow, ErrorMessage: "overflow failed"})
+		before := strings.Join(renderChat(t, transcript.Chat), "\n")
+		if !strings.Contains(before, fgCode("error")+"overflow failed") {
+			t.Fatalf("dark compaction error missing error color: %q", before)
+		}
+		InitTheme("light", false)
+		transcript.Chat.Invalidate()
+		after := strings.Join(renderChat(t, transcript.Chat), "\n")
+		if !strings.Contains(after, fgCode("error")+"overflow failed") {
+			t.Fatalf("light compaction error kept old color: %q", after)
+		}
+	})
+
+	t.Run("run failure notice", func(t *testing.T) {
+		dispatcher, session, transcript, _ := newEventTestDispatcher(t)
+		session.retryAttempt = 0
+		started := &ai.AssistantMessage{Content: ai.ContentList{}, StopReason: ai.StopPending}
+		dispatcher.HandleEvent(&coding.SessionEvent{Type: coding.SessionMessageStart, Agent: agentEvent("message_start", started)})
+		message := "boom"
+		failed := &ai.AssistantMessage{
+			Content: ai.ContentList{
+				ai.TextContent{Text: "checking"},
+				ai.ToolCall{ID: "c1", Name: "bash", Arguments: json.RawMessage(`{"command":"ls"}`)},
+			},
+			StopReason: ai.StopError, ErrorMessage: &message,
+		}
+		dispatcher.HandleEvent(&coding.SessionEvent{Type: coding.SessionMessageEnd, Agent: agentEvent("message_end", failed)})
+		before := strings.Join(renderChat(t, transcript.Chat), "\n")
+		if !strings.Contains(before, fgCode("error")+"Error: boom") {
+			t.Fatalf("dark run notice missing error color: %q", before)
+		}
+		InitTheme("light", false)
+		transcript.Chat.Invalidate()
+		after := strings.Join(renderChat(t, transcript.Chat), "\n")
+		if !strings.Contains(after, fgCode("error")+"Error: boom") {
+			t.Fatalf("light run notice kept old color: %q", after)
+		}
+	})
+
+	t.Run("replayed run failure notice", func(t *testing.T) {
+		_, _, transcript, _ := newEventTestDispatcher(t)
+		message := "boom"
+		failed := &ai.AssistantMessage{
+			Content: ai.ContentList{
+				ai.ToolCall{ID: "c1", Name: "bash", Arguments: json.RawMessage(`{"command":"ls"}`)},
+			},
+			StopReason: ai.StopError, ErrorMessage: &message,
+		}
+		transcript.RenderSessionItems([]RenderSessionItem{{Message: failed}}, false, false)
+		before := strings.Join(renderChat(t, transcript.Chat), "\n")
+		if !strings.Contains(before, fgCode("error")+"Error: boom") {
+			t.Fatalf("dark replayed run notice missing error color: %q", before)
+		}
+		InitTheme("light", false)
+		transcript.Chat.Invalidate()
+		after := strings.Join(renderChat(t, transcript.Chat), "\n")
+		if !strings.Contains(after, fgCode("error")+"Error: boom") {
+			t.Fatalf("light replayed run notice kept old color: %q", after)
+		}
+	})
 }

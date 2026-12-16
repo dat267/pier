@@ -542,9 +542,10 @@ func (d *EventDispatcher) handleMessageEnd(event *coding.SessionEvent) {
 		}
 		d.pendingTools = map[string]*ToolExecutionComponent{}
 		if d.Transcript != nil && assistantHasToolCalls(display) {
-			theme := ActiveTheme()
 			d.Transcript.Chat.AddChild(tui.NewSpacer(1))
-			d.Transcript.Chat.AddChild(tui.NewText(theme.Fg("error", notice), 1, 0, nil))
+			d.Transcript.Chat.AddChild(NewThemedText(func() string {
+				return ActiveTheme().Fg("error", notice)
+			}, 1, 0))
 		}
 	} else {
 		// The streamed arguments may still be partial (they update per delta);
@@ -711,9 +712,11 @@ func (d *EventDispatcher) handleCompactionEnd(event *coding.SessionEvent) {
 				d.ShowError(event.ErrorMessage)
 			}
 		} else if d.Transcript != nil {
-			theme := ActiveTheme()
+			message := tui.SanitizeUntrustedText(event.ErrorMessage)
 			d.Transcript.Chat.AddChild(tui.NewSpacer(1))
-			d.Transcript.Chat.AddChild(tui.NewText(theme.Fg("error", tui.SanitizeUntrustedText(event.ErrorMessage)), 1, 0, nil))
+			d.Transcript.Chat.AddChild(NewThemedText(func() string {
+				return ActiveTheme().Fg("error", message)
+			}, 1, 0))
 		}
 	}
 	// The run is over whether it produced a summary or not, so a later
