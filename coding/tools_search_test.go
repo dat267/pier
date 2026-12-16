@@ -586,3 +586,70 @@ func TestFindKeepsWhitespaceInFileNames(t *testing.T) {
 		t.Fatalf("find output = %q, want %q", got, "tail ")
 	}
 }
+
+// pi v1.10.0 23b38e60d core/tools/find.ts assigns
+// details.resultLimitReached before details.truncation.
+func TestFindToolDetailsOrderMatchesUpstream(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX fd test stub")
+	}
+	stubDir := t.TempDir()
+	script := "#!/bin/sh\nprintf '%030000d\\n' 0 0 0\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(stubDir, "fd"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	result := execTool(t, CreateFindTool(t.TempDir()), `{"pattern":"*","limit":2}`)
+	if !strings.HasPrefix(string(result.Details), `{"resultLimitReached":2,"truncation":`) {
+		preview := string(result.Details)
+		if len(preview) > 120 {
+			preview = preview[:120]
+		}
+		t.Fatalf("details = %s, want resultLimitReached before truncation", preview)
+	}
+}
+
+// pi v1.10.0 23b38e60d core/tools/grep.ts assigns
+// details.matchLimitReached before details.truncation before
+// details.linesTruncated.
+func TestGrepToolDetailsOrderMatchesUpstream(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX rg test stub")
+	}
+	stubDir := t.TempDir()
+	script := `#!/bin/sh
+i=1
+while [ $i -le 101 ]; do
+  printf '{"type":"match","data":{"path":{"text":"file.txt"},"line_number":%d,"lines":{"text":"%0600d"}}}\n' "$i" 0
+  i=$((i+1))
+done
+exit 0
+`
+	if err := os.WriteFile(filepath.Join(stubDir, "rg"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	result := execTool(t, CreateGrepTool(t.TempDir()), `{"pattern":"x","limit":100}`)
+	if !strings.HasPrefix(string(result.Details), `{"matchLimitReached":100,"truncation":`) {
+		preview := string(result.Details)
+		if len(preview) > 120 {
+			preview = preview[:120]
+		}
+		t.Fatalf("details = %s, want matchLimitReached before truncation", preview)
+	}
+
+	stubDir = t.TempDir()
+	script = `#!/bin/sh
+printf '{"type":"match","data":{"path":{"text":"file.txt"},"line_number":1,"lines":{"text":"%0600d"}}}\n'
+printf '{"type":"match","data":{"path":{"text":"file.txt"},"line_number":2,"lines":{"text":"%0600d"}}}\n'
+exit 0
+`
+	if err := os.WriteFile(filepath.Join(stubDir, "rg"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	result = execTool(t, CreateGrepTool(t.TempDir()), `{"pattern":"x","limit":1}`)
+	if string(result.Details) != `{"matchLimitReached":1,"linesTruncated":true}` {
+		t.Fatalf("details = %s, want matchLimitReached before linesTruncated", result.Details)
+	}
+}

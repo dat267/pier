@@ -30,8 +30,8 @@ const FindToolDescription = "Search for files by glob pattern. Returns matching 
 
 // FindToolDetails carries find truncation info.
 type FindToolDetails struct {
-	Truncation         *TruncationResult `json:"truncation,omitempty"`
 	ResultLimitReached *float64          `json:"resultLimitReached,omitempty"`
+	Truncation         *TruncationResult `json:"truncation,omitempty"`
 }
 
 var findSchemaJSON = mustMarshalJSON(json.RawMessage(`{
@@ -374,8 +374,8 @@ const GrepToolDescription = "Search file contents for a pattern. Returns matchin
 
 // GrepToolDetails carries grep truncation info.
 type GrepToolDetails struct {
-	Truncation        *TruncationResult `json:"truncation,omitempty"`
 	MatchLimitReached *float64          `json:"matchLimitReached,omitempty"`
+	Truncation        *TruncationResult `json:"truncation,omitempty"`
 	LinesTruncated    *bool             `json:"linesTruncated,omitempty"`
 }
 
