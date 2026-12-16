@@ -232,13 +232,14 @@ func TestExactRunFastPathMatchesTheRegexp(t *testing.T) {
 		"a\rb", "a\rb\rc", "\r", "a\rb\nZ",
 	}
 	ws := &jsWorkspace{}
+	checked, matched := 0, 0
 	for _, pattern := range patterns {
 		// Anchored at the position, as the walk is. No (?s): the patterns carry
 		// their own flags, and adding it would make `.` match \n for `.*`.
 		re := regexp.MustCompile(`\A(?:` + pattern + `)`)
 		ex := exactProgram(parsePattern(pattern))
 		if ex == nil {
-			continue
+			t.Fatalf("%q is not walkable", pattern)
 		}
 		// The dot under jsLines stops at \r, U+2028 and U+2029 where Go's
 		// regexp does not, so a dot pattern is checked against the JS semantics
@@ -255,25 +256,30 @@ func TestExactRunFastPathMatchesTheRegexp(t *testing.T) {
 					if pos < len(input) && !utf8.RuneStart(input[pos]) {
 						continue
 					}
+					checked++
 					want := re.FindStringIndex(input[pos:])
 					end, result := matchExactAt(ex, input, pos, jsLines, ws)
-					switch {
-					case result == exactUnknown:
+					switch result {
+					case exactUnknown:
 						continue
-					case want == nil:
-						if result == exactMatched {
-							t.Errorf("%q at %d of %q (jsLines=%v): walk matched to %d, regexp did not",
-								pattern, pos, input, jsLines, end)
+					case exactMatched:
+						matched++
+						if want == nil || end-pos != want[1] {
+							t.Errorf("%q at %d of %q (jsLines=%v): walk matched to %d, regexp %v",
+								pattern, pos, input, jsLines, end, want)
 						}
-					case result == exactMatched:
-						if end-pos != want[1] {
-							t.Errorf("%q at %d of %q (jsLines=%v): walk length %d, regexp length %d",
-								pattern, pos, input, jsLines, end-pos, want[1])
+					case exactNoMatch:
+						if want != nil {
+							t.Errorf("%q at %d of %q (jsLines=%v): walk did not match, regexp %v",
+								pattern, pos, input, jsLines, want)
 						}
 					}
 				}
 			}
 		}
+	}
+	if checked == 0 || matched == 0 {
+		t.Fatalf("checked %d positions, %d matches", checked, matched)
 	}
 }
 
