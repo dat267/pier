@@ -182,6 +182,41 @@ func TestSelectorsAgainstUpstreamGolden(t *testing.T) {
 	}
 }
 
+// D342: session-file text reaches these selectors as untrusted data. The pin
+// (user-message-selector.ts, trust-selector.ts) renders it as is, so the port
+// strips terminal controls from the fork preview and the trust prompt paths.
+func TestSelectorSessionTextCannotEmitTerminalControls(t *testing.T) {
+	newRendererTestTheme(t)
+	list := NewUserMessageList([]UserMessageItem{{
+		ID: "e1", Text: "hello" + unsafeClearScreen + "world",
+	}}, "")
+	rendered := strings.Join(list.Render(120), "\n")
+	for _, sequence := range []string{unsafeClearScreen, unsafeCursorHome, unsafeClipboard} {
+		if strings.Contains(rendered, sequence) {
+			t.Fatalf("fork preview emitted control %q: %q", sequence, rendered)
+		}
+	}
+	if plain := coding.StripAnsi(rendered); !strings.Contains(plain, "helloworld") {
+		t.Fatalf("fork preview lost text: %q", plain)
+	}
+
+	trust := NewTrustSelectorComponent(TrustSelectorOptions{
+		Cwd: "/tmp/proj" + unsafeClearScreen + "x",
+		SavedDecision: &coding.ProjectTrustStoreEntry{
+			Path: "/tmp/parent" + unsafeCursorHome, Decision: true,
+		},
+	})
+	rendered = strings.Join(trust.Render(120), "\n")
+	for _, sequence := range []string{unsafeClearScreen, unsafeCursorHome, unsafeClipboard} {
+		if strings.Contains(rendered, sequence) {
+			t.Fatalf("trust selector emitted control %q: %q", sequence, rendered)
+		}
+	}
+	if plain := coding.StripAnsi(rendered); !strings.Contains(plain, "proj") || !strings.Contains(plain, "parent") {
+		t.Fatalf("trust selector lost text: %q", plain)
+	}
+}
+
 // pi v1.5.0 user-message-selector.ts: page keys move the selection by one
 // visible page and the open list captures fullscreen viewport input.
 func TestUserMessageListPageKeys(t *testing.T) {

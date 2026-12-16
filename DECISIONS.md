@@ -1740,7 +1740,8 @@ Tests: `TestAssistantTextCannotEmitTerminalControls`,
 `TestGoalCardCannotEmitTerminalControls`,
 `TestModelSelectorCatalogFieldsCannotEmitTerminalControls`,
 `TestScopedModelSelectorCatalogFieldsCannotEmitTerminalControls`,
-`TestFooterCatalogIDCannotEmitTerminalControls`.
+`TestFooterCatalogIDCannotEmitTerminalControls`,
+`TestSelectorSessionTextCannotEmitTerminalControls`.
 
 ### D343
 

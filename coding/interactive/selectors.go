@@ -333,7 +333,7 @@ func (l *UserMessageList) Render(width int) []string {
 	for i := startIndex; i < endIndex; i++ {
 		message := l.messages[i]
 		isSelected := i == l.selectedIndex
-		normalized := ai.JSTrim(strings.ReplaceAll(message.Text, "\n", " "))
+		normalized := ai.JSTrim(strings.ReplaceAll(tui.SanitizeUntrustedText(message.Text), "\n", " "))
 		cursor := "  "
 		if isSelected {
 			cursor = theme.Fg("accent", "› ")
@@ -485,14 +485,15 @@ func NewTrustSelectorComponent(options TrustSelectorOptions) *TrustSelectorCompo
 	component.AddChild(NewDynamicBorder(nil))
 	component.AddChild(tui.NewSpacer(1))
 	component.AddChild(tui.NewText(theme.Fg("accent", theme.Bold("Project trust")), 1, 0, nil))
-	component.AddChild(tui.NewText(theme.Fg("muted", options.Cwd), 1, 0, nil))
+	component.AddChild(tui.NewText(theme.Fg("muted", tui.SanitizeUntrustedText(options.Cwd)), 1, 0, nil))
 	component.AddChild(tui.NewSpacer(1))
 
 	savedPath := ""
 	if len(component.trustOptions) > 0 {
 		savedPath = component.trustOptions[0].SavedPath
 	}
-	component.AddChild(tui.NewText(theme.Fg("muted", "Saved decision: "+formatTrustDecision(savedPath, options.SavedDecision)), 1, 0, nil))
+	component.AddChild(tui.NewText(theme.Fg("muted",
+		"Saved decision: "+tui.SanitizeUntrustedText(formatTrustDecision(savedPath, options.SavedDecision))), 1, 0, nil))
 	current := "untrusted"
 	if options.ProjectTrusted {
 		current = "trusted"
@@ -531,9 +532,10 @@ func (c *TrustSelectorComponent) updateList() {
 		if isSelected {
 			prefix = theme.Fg("accent", "→ ")
 		}
-		label := theme.Fg("text", option.Label)
+		plainLabel := tui.SanitizeUntrustedText(option.Label)
+		label := theme.Fg("text", plainLabel)
 		if isSelected {
-			label = theme.Fg("accent", option.Label)
+			label = theme.Fg("accent", plainLabel)
 		}
 		c.listContainer.AddChild(tui.NewText(prefix+currentMarker+label, 1, 0, nil))
 	}
