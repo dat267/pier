@@ -203,7 +203,11 @@ func TestBackgroundCancelBeforeThresholdAbortsTheCall(t *testing.T) {
 		outcome, ok := executeWithBackground(ctx, prepared, func(AgentEvent) error { return nil }, policy)
 		finished <- result{outcome, ok}
 	}()
+	startDeadline := time.Now().Add(5 * time.Second)
 	for run.started.Load() == 0 {
+		if time.Now().After(startDeadline) {
+			t.Fatal("the tool never started")
+		}
 		time.Sleep(time.Millisecond)
 	}
 	cancel()
@@ -559,7 +563,11 @@ func TestBackgroundWritesOutputFile(t *testing.T) {
 	}
 
 	// Readable while the call is still running: the streamed piece is already there.
-	<-streamed
+	select {
+	case <-streamed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the tool never streamed an update")
+	}
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if raw, err := os.ReadFile(path); err == nil && strings.Contains(string(raw), "partial line") {
@@ -972,7 +980,13 @@ func TestBackgroundUnopenableOutputPathIsNotAdvertised(t *testing.T) {
 		t.Fatalf("handle details advertise an unopened path: %s", outcome.result.Details)
 	}
 	close(run.release)
-	_ = handles[0].Wait()
+	waited := make(chan AgentToolResult, 1)
+	go func() { waited <- handles[0].Wait() }()
+	select {
+	case <-waited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the backgrounded call never finished")
+	}
 }
 
 // When the background registry is already closed, a call that reaches the
