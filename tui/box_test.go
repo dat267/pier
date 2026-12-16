@@ -32,6 +32,41 @@ func TestBoxRemoveChildReleasesRenderedReferences(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d packages/tui/src/components/box.ts: invalidateCache
+// drops childLines on clear and removeChild, and render releases no child
+// references while there are no children. The Go frame scratch must release
+// them when the last child goes away.
+func TestBoxEmptyingReleasesRenderedReferences(t *testing.T) {
+	for _, testCase := range []struct {
+		name   string
+		remove func(*Box)
+	}{
+		{"clear", func(box *Box) { box.Clear() }},
+		{"remove last child", func(box *Box) { box.RemoveChild(box.Children[0]) }},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			child := &changingFlatLines{lines: []string{"removed component"}}
+			box := NewBox(0, 0, nil)
+			box.AddChild(child)
+			box.Render(80)
+			testCase.remove(box)
+			if lines := box.Render(80); len(lines) != 0 {
+				t.Fatalf("emptied box rendered %q", lines)
+			}
+			for _, lines := range box.childLines[:cap(box.childLines)] {
+				if lines != nil {
+					t.Fatal("child line scratch retains the removed component lines")
+				}
+			}
+			for _, mouse := range box.mouseLayout[:cap(box.mouseLayout)] {
+				if mouse.component != nil {
+					t.Fatal("mouse layout retains the removed component")
+				}
+			}
+		})
+	}
+}
+
 // Replays the upstream text/box goldens (tui/testdata/box/generate.mjs): the
 // same text, paddings, background and width this file builds, rendered once as a
 // Text and once as a Box around an unpadded Text. A panel is that composition.

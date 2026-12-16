@@ -70,6 +70,16 @@ func (b *Box) AddChild(component Component) {
 	bumpAnimationTreeRevision()
 }
 
+// releaseChildScratch drops the references held by the frame scratch while
+// keeping its backing capacity for the next render.
+func (b *Box) releaseChildScratch() {
+	clear(b.childLines)
+	b.childLines = b.childLines[:0]
+	clear(b.mouseLayout)
+	b.mouseLayout = b.mouseLayout[:0]
+	b.mouseLayoutWidth = 0
+}
+
 // RemoveChild removes a child.
 func (b *Box) RemoveChild(component Component) {
 	for i, child := range b.Children {
@@ -79,6 +89,7 @@ func (b *Box) RemoveChild(component Component) {
 			b.Children[last] = nil
 			b.Children = b.Children[:last]
 			b.cache = nil
+			b.releaseChildScratch()
 			bumpContentRevision()
 			bumpAnimationTreeRevision()
 			return
@@ -90,6 +101,7 @@ func (b *Box) RemoveChild(component Component) {
 func (b *Box) Clear() {
 	b.Children = nil
 	b.cache = nil
+	b.releaseChildScratch()
 	bumpContentRevision()
 	bumpAnimationTreeRevision()
 }
@@ -226,6 +238,7 @@ func (b *Box) HandleMouse(event TuiMouseEvent) *TuiMouseDispatchResult {
 // Render renders the children with padding and background.
 func (b *Box) Render(width int) []string {
 	if len(b.Children) == 0 {
+		b.releaseChildScratch()
 		return []string{}
 	}
 
