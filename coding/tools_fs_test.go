@@ -464,3 +464,24 @@ func TestSortCaseInsensitiveMatchesNodeLocaleCompare(t *testing.T) {
 		t.Fatalf("tied order = %q", tied)
 	}
 }
+
+// ls.ts assigns details.entryLimitReached before details.truncation, so a
+// listing that hits both limits serializes entryLimitReached first.
+func TestLsToolDetailsOrderMatchesUpstream(t *testing.T) {
+	dir := t.TempDir()
+	suffix := strings.Repeat("x", 200)
+	for index := range 505 {
+		name := fmt.Sprintf("%03d%s", index, suffix)
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result := execTool(t, CreateLsTool(dir), `{"limit":500}`)
+	if !strings.HasPrefix(string(result.Details), `{"entryLimitReached":500,"truncation":`) {
+		preview := string(result.Details)
+		if len(preview) > 120 {
+			preview = preview[:120]
+		}
+		t.Fatalf("details = %s, want entryLimitReached before truncation", preview)
+	}
+}

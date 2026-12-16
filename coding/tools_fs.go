@@ -356,8 +356,8 @@ func CreateWriteTool(cwd string) agent.AgentTool {
 
 // LsToolDetails carries ls truncation info.
 type LsToolDetails struct {
-	Truncation        *TruncationResult `json:"truncation,omitempty"`
 	EntryLimitReached *float64          `json:"entryLimitReached,omitempty"`
+	Truncation        *TruncationResult `json:"truncation,omitempty"`
 }
 
 // LsToolDescription is upstream's ls description.
