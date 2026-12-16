@@ -708,3 +708,27 @@ func TestBedrockBearerTokenLoginKeepsAnEmptyKeyMember(t *testing.T) {
 		t.Fatalf("key = %s, want an empty string", key)
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/ai/src/api/bedrock-converse-stream.ts
+// convertMessages calls convertToolResultContent, whose createImageBlock throws
+// on an unknown image MIME type or invalid base64. The port swallowed that error
+// and sent the <empty> placeholder instead of failing before HTTP.
+func TestBedrockToolResultImageErrorsFailConversion(t *testing.T) {
+	model := &Model{ID: "anthropic.claude-sonnet-4-5-v1:0", Name: "Claude", Input: []string{"text", "image"}}
+	for _, testCase := range []struct {
+		mime, data, want string
+	}{
+		{"image/bmp", "AAAA", "Unknown image type: image/bmp"},
+		{"image/png", "!!!", "Invalid base64 image data for image/png"},
+	} {
+		_, err := ConvertBedrockMessages(TranscriptContext{Messages: []Message{
+			&ToolResultMessage{
+				ToolCallID: "call-1", ToolName: "read",
+				Content: UserContentList{ImageContent{MimeType: testCase.mime, Data: testCase.data}},
+			},
+		}}, model, CacheRetentionNone, nil)
+		if err == nil || err.Error() != testCase.want {
+			t.Errorf("mime %s data %q: err = %v, want %q", testCase.mime, testCase.data, err, testCase.want)
+		}
+	}
+}

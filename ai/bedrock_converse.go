@@ -469,7 +469,11 @@ func ConvertBedrockMessages(context TranscriptContext, model *Model, cacheRetent
 						}
 					}
 				}
-				toolResults = append(toolResults, bedrockToolResultBlock(following, content))
+				toolResult, err := bedrockToolResultBlock(following, content)
+				if err != nil {
+					return nil, err
+				}
+				toolResults = append(toolResults, toolResult)
 				next++
 			}
 			index = next - 1
@@ -494,10 +498,10 @@ func ConvertBedrockMessages(context TranscriptContext, model *Model, cacheRetent
 }
 
 // bedrockToolResultBlock renders one tool result.
-func bedrockToolResultBlock(message *ToolResultMessage, content UserContentList) map[string]any {
+func bedrockToolResultBlock(message *ToolResultMessage, content UserContentList) (map[string]any, error) {
 	blocks, err := ConvertBedrockToolResultContent(content)
 	if err != nil {
-		blocks = []any{map[string]any{"text": bedrockEmptyTextPlaceholder}}
+		return nil, err
 	}
 	status := "success"
 	if message.IsError {
@@ -509,7 +513,7 @@ func bedrockToolResultBlock(message *ToolResultMessage, content UserContentList)
 			"content":   blocks,
 			"status":    status,
 		},
-	}
+	}, nil
 }
 
 func sanitizeBedrockDocumentValue(value *schemaValue) {
