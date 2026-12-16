@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dat267/pier/ai"
 )
@@ -52,7 +53,11 @@ func (g *gatedSummarizer) streamFn(model *ai.Model, _ ai.TranscriptContext, _ *a
 // waitForCall blocks until the summarizer has started its ordinal-th call.
 func (g *gatedSummarizer) waitForCall(t *testing.T, ordinal int64) {
 	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
 	for g.started() < ordinal {
+		if time.Now().After(deadline) {
+			t.Fatalf("summarizer stream call %d did not start", ordinal)
+		}
 		runtime.Gosched()
 	}
 }
