@@ -158,6 +158,7 @@ func TestPierThemeIsDistinctFromUpstream(t *testing.T) {
 		}
 		for _, token := range []string{"accent", "borderAccent", "mdHeading", "bashMode", "mdListBullet"} {
 			if colors[token] == "" {
+				t.Errorf("%s: token %q is missing from the resolved palette", name, token)
 				continue
 			}
 			if strings.HasPrefix(colors[token], "#8abeb7") || strings.HasPrefix(colors[token], "#5f87ff") {
