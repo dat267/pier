@@ -46,8 +46,9 @@ func TestRendererPendingInlineLatexRendersRaw(t *testing.T) {
 		return "RENDERED", true
 	}}
 	got := renderBlocksTest(t, "a $x^2", 40, opts)
-	if len(got) == 0 || strings.TrimRight(got[0], " ") != "a $x^2" {
-		t.Fatalf("pending latex = %q, want the raw source", got)
+	want := []string{"a $x^2" + strings.Repeat(" ", 34)}
+	if !slices.Equal(got, want) {
+		t.Fatalf("pending latex = %q, want %q", got, want)
 	}
 }
 
@@ -58,8 +59,9 @@ func TestRendererClosedInlineLatexUsesRenderer(t *testing.T) {
 		return "RENDERED(" + source + ")", true
 	}}
 	got := renderBlocksTest(t, "a $x^2$ b", 40, opts)
-	if len(got) == 0 || strings.TrimRight(got[0], " ") != "a RENDERED(x^2) b" {
-		t.Fatalf("closed latex = %q, want the rendered form", got)
+	want := []string{"a RENDERED(x^2) b" + strings.Repeat(" ", 23)}
+	if !slices.Equal(got, want) {
+		t.Fatalf("closed latex = %q, want %q", got, want)
 	}
 }
 
@@ -69,9 +71,9 @@ func TestRendererPendingBlockLatexRendersRaw(t *testing.T) {
 		return "RENDERED", true
 	}}
 	got := renderBlocksTest(t, "$$\na+b\n", 40, opts)
-	joined := strings.Join(got, "\n")
-	if !strings.Contains(joined, "$$") || strings.Contains(joined, "RENDERED") {
-		t.Fatalf("pending block latex = %q, want the raw source", got)
+	want := []string{"$$" + strings.Repeat(" ", 38), "a+b" + strings.Repeat(" ", 37)}
+	if !slices.Equal(got, want) {
+		t.Fatalf("pending block latex = %q, want %q", got, want)
 	}
 }
 
