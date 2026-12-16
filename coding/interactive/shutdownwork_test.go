@@ -13,6 +13,15 @@ import (
 	"github.com/dat267/pier/tui"
 )
 
+func waitShutdownSignal(t *testing.T, ch <-chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timed out waiting for %s", what)
+	}
+}
+
 // D200: Windows right-click reads must not block their input callback or
 // insert a result after teardown, even for a provider ignoring cancellation.
 func TestRightClickPasteIsDetachedFromInputAndShutdown(t *testing.T) {
@@ -28,12 +37,12 @@ func TestRightClickPasteIsDetachedFromInputAndShutdown(t *testing.T) {
 	SetClipboardReader(func() (string, error) { close(started); <-release; return "late", nil })
 	before := app.defaultEditor.GetText()
 	go func() { app.handleRightClickPaste(); close(returned) }()
-	<-started
+	waitShutdownSignal(t, started, "right-click clipboard read to start")
 	select {
 	case <-returned:
 	case <-time.After(2 * time.Second):
 		unblock()
-		<-returned
+		waitShutdownSignal(t, returned, "right-click paste to return")
 		t.Fatal("right-click paste blocked the input callback")
 	}
 	app.StopMode("resume-hint")
@@ -115,9 +124,9 @@ func TestStopModeCancelsClipboardCopy(t *testing.T) {
 	completed := false
 	app.commands.CopyToClipboard("copy")
 	app.copyClipboardAsync("queued", func(error) { completed = true })
-	<-started
+	waitShutdownSignal(t, started, "clipboard copy to start")
 	app.StopMode("resume-hint")
-	<-canceled
+	waitShutdownSignal(t, canceled, "clipboard copy to cancel")
 	app.clipboardQueue.Flush()
 	app.ui.RenderNow(false)
 	if completed {
@@ -142,14 +151,14 @@ func TestStopModeCancelsDetachedWork(t *testing.T) {
 		}
 		return nil
 	})
-	<-started
+	waitShutdownSignal(t, started, "detached work to start")
 	app.StopMode("resume-hint")
 	select {
 	case <-canceled:
 	case <-time.After(2 * time.Second):
 		t.Fatal("StopMode did not cancel detached work")
 	}
-	<-done
+	waitShutdownSignal(t, done, "detached work to finish")
 }
 
 // D200: UI posts queued before shutdown must be gated at execution too.
@@ -246,7 +255,7 @@ func TestCanceledThemeLoadDoesNotApply(t *testing.T) {
 	})
 	controller.loadTheme = func(string, ColorMode) (*Theme, error) { close(started); <-release; return light, nil }
 	controller.SetThemeSetting("light")
-	<-started
+	waitShutdownSignal(t, started, "theme load to start")
 	g.StopAll()
 	unblock()
 	q.Flush()
@@ -313,7 +322,7 @@ func TestStoppedModeIgnoresLateClipboardPaste(t *testing.T) {
 	SetClipboardReader(func() (string, error) { close(started); <-release; return "late paste", nil })
 	before := app.defaultEditor.GetText()
 	app.key.OnPasteImage()
-	<-started
+	waitShutdownSignal(t, started, "clipboard paste to start")
 	app.StopMode("resume-hint")
 	unblock()
 	app.pasteQueue.Flush()
@@ -347,7 +356,7 @@ func TestCanceledPrerenderDoesNotPublishLateResult(t *testing.T) {
 	r.PrerenderQueue = q
 	r.deferredComponents = []tui.Component{&blockedShutdownPreparer{tui.NewText("late", 0, 0, nil), started, release}}
 	r.MaterializeDeferred(80)
-	<-started
+	waitShutdownSignal(t, started, "prerender worker to start")
 	g.StopAll()
 	unblock()
 	q.Flush()
