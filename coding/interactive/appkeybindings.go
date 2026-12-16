@@ -3,6 +3,7 @@ package interactive
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -319,7 +320,10 @@ type rawKeybindingsConfig struct {
 func loadRawKeybindingsConfig(path string) rawKeybindingsConfig {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return rawKeybindingsConfig{}
+		if errors.Is(err, os.ErrNotExist) {
+			return rawKeybindingsConfig{}
+		}
+		return rawKeybindingsConfig{loadError: err.Error()}
 	}
 	content := []byte(stripBOMString(string(data)))
 	var parsed map[string]json.RawMessage

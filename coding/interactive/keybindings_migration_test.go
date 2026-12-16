@@ -196,6 +196,28 @@ func TestMarshalKeybindingsSortsExtrasByUTF16Order(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d core/keybindings.ts loadRawConfig checks existsSync(path)
+// and then wraps readFileSync in try/catch, so a file that exists but cannot be
+// read (here a directory named keybindings.json) produces a load error warning
+// and falls back to the default bindings rather than looking like a missing
+// file.
+func TestKeybindingsReportAReadError(t *testing.T) {
+	agentDir := t.TempDir()
+	path := filepath.Join(agentDir, "keybindings.json")
+	if err := os.Mkdir(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manager := CreateAppKeybindings(agentDir)
+	got := manager.GetLoadError()
+	prefix := "Invalid keybindings file " + path + ": "
+	if len(got) <= len(prefix) || got[:len(prefix)] != prefix {
+		t.Fatalf("load error = %q, want the %q prefix", got, prefix)
+	}
+	if keys := manager.GetKeys("app.exit"); len(keys) != 1 || keys[0] != "ctrl+d" {
+		t.Fatalf("app.exit = %#v, want the default ctrl+d", keys)
+	}
+}
+
 // pi v1.10.0 2fffbca54 (core/keybindings.ts loadRawConfig): a keybindings.json
 // that cannot be parsed keeps its error with the path and parse message, falls
 // back to the defaults, and reload clears it once the file is valid.
