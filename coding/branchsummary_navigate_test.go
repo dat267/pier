@@ -91,7 +91,7 @@ func TestNavigateTree(t *testing.T) {
 
 	// An unknown target is an error.
 	if _, err := session.NavigateTree(ctxpkg.Background(), "missing", NavigateTreeOptions{}); err == nil ||
-		!strings.Contains(err.Error(), "Entry missing not found") {
+		err.Error() != "Entry missing not found" {
 		t.Fatalf("err = %v", err)
 	}
 
