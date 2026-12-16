@@ -231,11 +231,15 @@ func TestBashToolUsesSharedShellConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err = %v", err)
 	}
-	if len(result.Content) == 0 {
-		t.Fatal("no content")
+	if result.IsError || len(result.Content) != 1 {
+		t.Fatalf("result = %+v, want one non-error content block", result)
 	}
-	if text := result.Content[0].(ai.TextContent).Text; !strings.Contains(text, "shared-config") {
-		t.Fatalf("output = %q", text)
+	text, ok := result.Content[0].(ai.TextContent)
+	if !ok {
+		t.Fatalf("content = %T, want ai.TextContent", result.Content[0])
+	}
+	if text.Text != "shared-config\n" {
+		t.Fatalf("output = %q, want %q", text.Text, "shared-config\n")
 	}
 }
 
