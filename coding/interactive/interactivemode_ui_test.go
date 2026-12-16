@@ -1,6 +1,7 @@
 package interactive
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -403,25 +404,25 @@ func TestExtensionWidgetsRenderInRegistrationOrder(t *testing.T) {
 		}
 		return lines
 	}
-	if got := strings.Join(rendered(), ","); got != "zeta,alpha,middle" {
-		t.Fatalf("order = %q, want registration order", got)
+	if got, want := rendered(), []string{"zeta", "alpha", "middle"}; !slices.Equal(got, want) {
+		t.Fatalf("order = %q, want registration order %q", got, want)
 	}
 	// The reference deletes the key from both maps before setting it again, so a
 	// re-registered widget is a fresh insertion and moves to the end.
 	state.SetExtensionWidget("alpha", []string{"alpha2"}, true, ExtensionWidgetOptions{})
-	if got := strings.Join(rendered(), ","); got != "zeta,middle,alpha2" {
-		t.Fatalf("after replace = %q", got)
+	if got, want := rendered(), []string{"zeta", "middle", "alpha2"}; !slices.Equal(got, want) {
+		t.Fatalf("after replace = %q, want %q", got, want)
 	}
 	state.SetExtensionWidget("zeta", nil, false, ExtensionWidgetOptions{})
-	if got := strings.Join(rendered(), ","); got != "middle,alpha2" {
-		t.Fatalf("after remove = %q", got)
+	if got, want := rendered(), []string{"middle", "alpha2"}; !slices.Equal(got, want) {
+		t.Fatalf("after remove = %q, want %q", got, want)
 	}
 	// Below-editor widgets keep their own order.
 	for _, key := range []string{"bottom", "apex"} {
 		state.SetExtensionWidget(key, []string{key}, true, ExtensionWidgetOptions{Placement: "belowEditor"})
 	}
-	if got := strings.Join(state.WidgetKeysBelow(), ","); got != "bottom,apex" {
-		t.Fatalf("below order = %q", got)
+	if got, want := state.WidgetKeysBelow(), []string{"bottom", "apex"}; !slices.Equal(got, want) {
+		t.Fatalf("below order = %q, want %q", got, want)
 	}
 }
 
