@@ -45,8 +45,7 @@ type SettingsListOptions struct {
 
 // SettingsList renders configurable settings rows.
 type SettingsList struct {
-	items         []SettingItem
-	filteredItems []SettingItem
+	items []SettingItem
 	// filteredIndexes maps display positions to indexes in items, so
 	// activation mutates the stored item rather than a filtered copy.
 	filteredIndexes   []int
@@ -70,7 +69,6 @@ type SettingsList struct {
 func NewSettingsList(items []SettingItem, maxVisible int, theme SettingsListTheme, onChange func(id string, newValue string), onCancel func(), options SettingsListOptions) *SettingsList {
 	list := &SettingsList{
 		items:         items,
-		filteredItems: items,
 		maxVisible:    maxVisible,
 		theme:         theme,
 		onChange:      onChange,
@@ -436,10 +434,8 @@ func (s *SettingsList) applyFilter(query string) {
 		indexes[index] = index
 	}
 	surviving := FuzzyFilter(indexes, query, func(index int) string { return s.items[index].Label })
-	s.filteredItems = make([]SettingItem, 0, len(surviving))
 	s.filteredIndexes = make([]int, 0, len(surviving))
 	for _, index := range surviving {
-		s.filteredItems = append(s.filteredItems, s.items[index])
 		s.filteredIndexes = append(s.filteredIndexes, index)
 	}
 	s.selectedIndex = 0
