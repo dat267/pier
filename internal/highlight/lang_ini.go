@@ -126,13 +126,20 @@ func scanIniKeySegment(s string, pos int) (int, bool) {
 	}
 	switch c := s[pos]; {
 	case c == '"':
-		for i := pos + 1; i < len(s); i++ {
-			switch s[i] {
-			case '\\':
-				i++ // `\\"` consumes the escaped byte
-			case '"':
+		lastEscapedQuote := -1
+		for i := pos + 1; i < len(s); {
+			if s[i] == '\\' && i+1 < len(s) && s[i+1] == '"' {
+				lastEscapedQuote = i + 1
+				i += 2
+				continue
+			}
+			if s[i] == '"' {
 				return i + 1, true
 			}
+			i++
+		}
+		if lastEscapedQuote >= 0 {
+			return lastEscapedQuote + 1, true
 		}
 		return 0, false
 	case c == '\'':

@@ -978,3 +978,23 @@ func TestCoffeeScriptAndLiveScriptRegexpLineTerminators(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d languages/ini.js QUOTED_KEY_DOUBLE_QUOTE is
+// `"(\\"|[^"])*"`. Because `[^"]` also matches a backslash, a trailing
+// backslash-quote still closes the key when no later quote exists, and the
+// greedy repetition backtracks the last `\"` pair to that closing quote.
+func TestINIQuotedKeyDoubleQuoteBackslash(t *testing.T) {
+	for _, tc := range []struct{ code, want string }{
+		{"\"\\\"=1\n", "<span class=\"hljs-attr\">&quot;\\&quot;</span>=<span class=\"hljs-number\">1</span>\n"},
+		{"\"a\\\"=1\n", "<span class=\"hljs-attr\">&quot;a\\&quot;</span>=<span class=\"hljs-number\">1</span>\n"},
+		{"\"a\\\"b\"=1\n", "<span class=\"hljs-attr\">&quot;a\\&quot;b&quot;</span>=<span class=\"hljs-number\">1</span>\n"},
+	} {
+		result, err := Highlight(tc.code, "ini")
+		if err != nil {
+			t.Fatalf("%q: %v", tc.code, err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want {
+			t.Errorf("%q:\n got %q\nwant %q", tc.code, got, tc.want)
+		}
+	}
+}
