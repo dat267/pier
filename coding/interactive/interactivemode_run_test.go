@@ -126,7 +126,11 @@ func TestRunChecksRenderOnTheUILoop(t *testing.T) {
 		return &LatestRelease{Version: "v9.9.9"}, true
 	}
 	go wiring.notifyNewVersion(false)
-	<-checked
+	select {
+	case <-checked:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the version check never started")
+	}
 	// Posted, not rendered: the queue is only drained on the loop's next pass.
 	rendered := func() string { return strings.Join(wiring.Chat.Render(80), "\n") }
 	if strings.Contains(rendered(), "Update Available") {
