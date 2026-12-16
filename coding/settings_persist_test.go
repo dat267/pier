@@ -23,6 +23,14 @@ func TestSettingsSetDoesNotBlockOnTheStorageLock(t *testing.T) {
 	agentDir, projectDir := settingsDirs(t)
 	settingsPath := filepath.Join(agentDir, "settings.json")
 	writeFileMkdir(t, settingsPath, `{"theme":"light"}`)
+	queue := offloop.New()
+	defer queue.Stop()
+	// Load before holding the lock: creating the manager reads the settings
+	// file, and a held lock would make construction fail the load and skip
+	// the save this test is about.
+	manager := NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{
+		PersistQueue: queue,
+	})
 	// Hold the storage lock the way a concurrent writer would.
 	lock, err := acquireLockWithRetry(settingsPath)
 	if err != nil {
@@ -30,9 +38,6 @@ func TestSettingsSetDoesNotBlockOnTheStorageLock(t *testing.T) {
 	}
 	defer lock.release()
 
-	manager := NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{
-		PersistQueue: offloop.New(),
-	})
 	done := make(chan struct{})
 	go func() {
 		manager.SetTheme("dark")
@@ -42,6 +47,9 @@ func TestSettingsSetDoesNotBlockOnTheStorageLock(t *testing.T) {
 	case <-done:
 	case <-time.After(100 * time.Millisecond):
 		t.Fatal("SetTheme blocked on the storage lock")
+	}
+	if theme := manager.GetTheme(); theme == nil || *theme != "dark" {
+		t.Fatalf("in-memory theme = %v, want dark", theme)
 	}
 	// The queued persist fails after its retry window and the error is
 	// recorded; nothing is lost or silently swallowed.
