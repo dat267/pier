@@ -3,7 +3,6 @@ package coding
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -46,18 +45,18 @@ func TestTruncationResultJSONMatchesPi(t *testing.T) {
 // persisted a truncation object (with the full file text) on every read.
 func TestReadToolOmitsDetailsWhenNotTruncated(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "s.txt"), []byte("a\nb\n"), 0o644)
+	writeFile(t, filepath.Join(dir, "s.txt"), "a\nb\n")
 	tool := CreateReadTool(dir, nil)
 	if got := execTool(t, tool, `{"path":"s.txt"}`).Details; len(got) != 0 {
 		t.Fatalf("details = %s, want omitted", got)
 	}
-	os.WriteFile(filepath.Join(dir, "big.txt"), []byte(strings.Repeat("line\n", 3000)), 0o644)
+	writeFile(t, filepath.Join(dir, "big.txt"), strings.Repeat("line\n", 3000))
 	got := execTool(t, tool, `{"path":"big.txt"}`).Details
 	if !strings.Contains(string(got), `"truncated":true`) {
 		t.Fatalf("details = %s, want a truncation", got)
 	}
 	// The image branch also leaves details undefined upstream.
-	os.WriteFile(filepath.Join(dir, "img.png"), solidPNG(t, 8, 8), 0o644)
+	writeFile(t, filepath.Join(dir, "img.png"), string(solidPNG(t, 8, 8)))
 	if got := execTool(t, tool, `{"path":"img.png"}`).Details; len(got) != 0 {
 		t.Fatalf("image details = %s, want omitted", got)
 	}
@@ -75,7 +74,7 @@ func TestWriteToolOmitsDetails(t *testing.T) {
 // Upstream ls.ts returns details only when a notice fired.
 func TestLsToolOmitsDetailsWithoutNotices(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("x"), 0o644)
+	writeFile(t, filepath.Join(dir, "a.txt"), "x")
 	tool := CreateLsTool(dir)
 	if got := execTool(t, tool, `{}`).Details; len(got) != 0 {
 		t.Fatalf("details = %s, want omitted", got)
@@ -99,7 +98,7 @@ func TestBashToolOmitsDetailsWithoutTruncation(t *testing.T) {
 func TestFindToolOmitsDetailsWithoutNotices(t *testing.T) {
 	requireBinary(t, "fd")
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("x"), 0o644)
+	writeFile(t, filepath.Join(dir, "a.txt"), "x")
 	tool := CreateFindTool(dir)
 	if got := execTool(t, tool, `{"pattern":"*.txt"}`).Details; len(got) != 0 {
 		t.Fatalf("details = %s, want omitted", got)
@@ -110,7 +109,7 @@ func TestFindToolOmitsDetailsWithoutNotices(t *testing.T) {
 func TestGrepToolOmitsDetailsWithoutNotices(t *testing.T) {
 	requireBinary(t, "rg")
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("needle\n"), 0o644)
+	writeFile(t, filepath.Join(dir, "a.txt"), "needle\n")
 	tool := CreateGrepTool(dir)
 	if got := execTool(t, tool, `{"pattern":"needle"}`).Details; len(got) != 0 {
 		t.Fatalf("details = %s, want omitted", got)
