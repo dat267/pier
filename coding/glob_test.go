@@ -664,3 +664,19 @@ func TestMatchGlobPosixClassMatchesUnicodeCategory(t *testing.T) {
 		}
 	}
 }
+
+// parse-class.js rejects a POSIX class that follows a pending range start
+// (`[a-[:alpha:]]`) and consumes the rest of the pattern as noMatch. Treating
+// `[` as the range endpoint left the outer `]` as a literal suffix, so values
+// such as "a]" matched.
+func TestMatchGlobPosixClassAfterRangePoisonsSegment(t *testing.T) {
+	for _, testCase := range []struct{ pattern, value string }{
+		{`[a-[:alpha:]]`, "a]"},
+		{`[a-[:alpha:]]`, ":]"},
+		{`[a-[:digit:]]x`, "a]x"},
+	} {
+		if MatchGlob(testCase.pattern, testCase.value, false) {
+			t.Errorf("MatchGlob(%q, %q) = true, want false", testCase.pattern, testCase.value)
+		}
+	}
+}

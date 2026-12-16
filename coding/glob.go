@@ -876,6 +876,11 @@ func matchClass(pattern []rune, char rune, nocase bool) (int, bool) {
 		}
 		index++
 		if index+1 < len(pattern) && pattern[index] == '-' && pattern[index+1] != ']' {
+			// parse-class.js rejects a POSIX class after a pending range start
+			// and consumes the rest of the pattern as noMatch.
+			if _, isClass := posixClassAt(pattern, index+1); isClass {
+				return len(pattern), false
+			}
 			high := pattern[index+1]
 			index += 2
 			if high == '\\' && index < len(pattern) {
