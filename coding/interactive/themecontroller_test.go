@@ -2,6 +2,7 @@ package interactive
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -42,12 +43,17 @@ func TestChatViewportLayout(t *testing.T) {
 		t.Fatalf("scrollbar = %q", viewport.Transcript.Scrollbar())
 	}
 
-	frame := tui.RenderLayoutFrame(viewport.Root, 20, 12, func() {})
-	rendered := strings.Join(frame.Lines, "\n")
-	for _, expected := range []string{"doc", "pending", "status", "above", "editor", "below", "footer"} {
-		if !strings.Contains(rendered, expected) {
-			t.Fatalf("missing %q in:\n%s", expected, rendered)
+	trimmedLines := func(lines []string) []string {
+		trimmed := make([]string, len(lines))
+		for index, line := range lines {
+			trimmed[index] = strings.TrimSpace(line)
 		}
+		return trimmed
+	}
+	frame := tui.RenderLayoutFrame(viewport.Root, 20, 12, func() {})
+	wantFrame := []string{"doc", "", "", "", "pending", "status", "above", "editor", "", "", "below", "footer"}
+	if got := trimmedLines(frame.Lines); !slices.Equal(got, wantFrame) {
+		t.Fatalf("frame lines = %q, want %q", got, wantFrame)
 	}
 
 	// Without widgets the dock still renders.
@@ -59,8 +65,9 @@ func TestChatViewportLayout(t *testing.T) {
 		t.Fatalf("scrollbar = %q", plain.Transcript.Scrollbar())
 	}
 	plainFrame := tui.RenderLayoutFrame(plain.Root, 20, 8, func() {})
-	if joined := strings.Join(plainFrame.Lines, "\n"); strings.Contains(joined, "above") {
-		t.Fatalf("unexpected widget:\n%s", joined)
+	wantPlain := []string{"doc", "", "pending", "status", "editor", "", "", "footer"}
+	if got := trimmedLines(plainFrame.Lines); !slices.Equal(got, wantPlain) {
+		t.Fatalf("plain frame lines = %q, want %q", got, wantPlain)
 	}
 }
 
