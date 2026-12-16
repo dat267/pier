@@ -83,16 +83,13 @@ func TestRendererPendingBlockLatexRendersRaw(t *testing.T) {
 // than the width overflowed the line, while the escape-free path (wrapPlain) did
 // break it. RenderSource is a public entry point, so the overflow is reachable.
 func TestStyledWrapBreaksAWordWiderThanTheWidth(t *testing.T) {
-	for _, line := range []string{"\x1b[31mabcdefghij\x1b[39m", "abcdefghij"} {
-		got := wrapStyled(line, 4)
-		for _, l := range got {
-			if w := visibleWidth(l); w > 4 {
-				t.Fatalf("wrapStyled(%q, 4) produced a %d-wide line %q from %q", line, w, l, got)
-			}
-		}
-		if len(got) != 3 {
-			t.Fatalf("wrapStyled(%q, 4) = %q, want three lines like [abcd efgh ij]", line, got)
-		}
+	wantPlain := []string{"abcd", "efgh", "ij"}
+	if got := wrapStyled("abcdefghij", 4); !slices.Equal(got, wantPlain) {
+		t.Fatalf("wrapStyled(plain, 4) = %q, want %q", got, wantPlain)
+	}
+	wantStyled := []string{"\x1b[31mabcd\x1b[0m", "\x1b[31mefgh\x1b[0m", "\x1b[31mij\x1b[0m"}
+	if got := wrapStyled("\x1b[31mabcdefghij\x1b[39m", 4); !slices.Equal(got, wantStyled) {
+		t.Fatalf("wrapStyled(styled, 4) = %q, want %q", got, wantStyled)
 	}
 }
 
