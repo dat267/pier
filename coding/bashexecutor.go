@@ -135,6 +135,12 @@ func ExecuteBashWithOperations(ctx context.Context, command, cwd string, operati
 		if tempFilePath != "" {
 			return nil
 		}
+		// Once the spill has failed the reference keeps the failed stream: its
+		// writes are no-ops and the result reports the error, never a new file
+		// that misses chunks the rolling buffer has already dropped.
+		if tempErr != nil {
+			return tempErr
+		}
 		id := tempFileID()
 		tempFilePath = filepath.Join(os.TempDir(), fmt.Sprintf("pi-bash-%s.log", id))
 		file, err := createActiveTempOutput(tempFilePath)

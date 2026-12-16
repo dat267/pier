@@ -207,3 +207,41 @@ func TestOutputAccumulatorLatchesAFailedSpillCreate(t *testing.T) {
 		t.Error("FullOutputError is empty after Append failed to create the spill")
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) core/bash-executor.ts ensureTempFile and
+// utils/output-files.ts createOutputFileStream. Once the spill stream fails,
+// the reference keeps the failed stream object, so writes become no-ops and no
+// later attempt opens a new file. Retrying here after the rolling buffer had
+// already dropped early chunks published a new file missing that output as the
+// full output, instead of reporting the failure.
+func TestBashExecutorDoesNotRetryAFailedSpill(t *testing.T) {
+	tempDir := t.TempDir()
+	t.Setenv("TMPDIR", tempDir)
+
+	previousWrite := tempOutputWriteString
+	failures := 0
+	tempOutputWriteString = func(file *os.File, text string) (int, error) {
+		if failures < 2 {
+			failures++
+			return 0, errors.New("no space left on device")
+		}
+		return file.WriteString(text)
+	}
+	defer func() { tempOutputWriteString = previousWrite }()
+
+	chunk := jsRepeatString("x", 60*1024)
+	zero := 0
+	result, err := ExecuteBashWithOperations(context.Background(), "cmd", tempDir,
+		&scriptedOps{chunks: []string{chunk, chunk, chunk}, exitCode: &zero},
+		&BashExecutorOptions{})
+	if err != nil {
+		t.Fatalf("ExecuteBashWithOperations: %v", err)
+	}
+	if result.FullOutputPath != "" {
+		t.Errorf("the result advertises %q after the spill failed earlier; the file is missing the dropped prefix",
+			result.FullOutputPath)
+	}
+	if result.FullOutputError == "" {
+		t.Error("FullOutputError is empty after the spill failed")
+	}
+}
