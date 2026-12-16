@@ -10,8 +10,8 @@ import (
 // decides whether the project's .pi settings and resources are read at all.
 
 // startupSelectorPrompt drives ShowStartupSelector on a scripted terminal and
-// returns what it answered plus the label list it was offered.
-func startupSelectorPrompt(t *testing.T, keys string) (string, bool, []string) {
+// returns what it answered.
+func startupSelectorPrompt(t *testing.T, keys string) (string, bool) {
 	t.Helper()
 	SetCustomThemesDir(t.TempDir())
 	SetRegisteredThemes(nil)
@@ -44,22 +44,22 @@ func startupSelectorPrompt(t *testing.T, keys string) (string, bool, []string) {
 
 	select {
 	case got := <-done:
-		return got.label, got.ok, []string{"Trust", "Trust (this session only)", "Do not trust"}
+		return got.label, got.ok
 	case <-time.After(5 * time.Second):
 		t.Fatal("ShowStartupSelector did not return")
-		return "", false, nil
+		return "", false
 	}
 }
 
 func TestShowStartupSelectorReturnsTheChoice(t *testing.T) {
-	label, ok, _ := startupSelectorPrompt(t, "\r")
+	label, ok := startupSelectorPrompt(t, "\r")
 	if !ok || label != "Trust" {
 		t.Fatalf("answer = %q, %v, want the default option", label, ok)
 	}
 }
 
 func TestShowStartupSelectorReportsCancel(t *testing.T) {
-	label, ok, _ := startupSelectorPrompt(t, "\x1b")
+	label, ok := startupSelectorPrompt(t, "\x1b")
 	if ok || label != "" {
 		t.Fatalf("answer = %q, %v, want a cancelled prompt", label, ok)
 	}
