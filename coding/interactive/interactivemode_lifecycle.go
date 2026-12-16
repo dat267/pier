@@ -358,6 +358,9 @@ func (l *Lifecycle) Shutdown(fromSignal bool) {
 		}
 		l.stopMode()
 		l.finishShutdownOutput()
+		if l.options.KillDetachedChildren != nil {
+			l.options.KillDetachedChildren()
+		}
 		l.options.Exit(0)
 		return
 	}
@@ -386,6 +389,9 @@ func (l *Lifecycle) Shutdown(fromSignal bool) {
 		}
 	}
 	l.finishShutdownOutput()
+	if l.options.KillDetachedChildren != nil {
+		l.options.KillDetachedChildren()
+	}
 	l.options.Exit(0)
 }
 

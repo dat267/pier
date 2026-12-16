@@ -719,3 +719,32 @@ func TestLifecycleTerminalLostExitsAfterCleanup(t *testing.T) {
 		t.Fatalf("killed = %d", killed)
 	}
 }
+
+// TestLifecycleShutdownKillsDetachedChildren pins upstream's unbounded quit
+// ordering (pi v1.10.0 23b38e60d interactive-mode.ts shutdown): kill tracked
+// detached children after dispose() and before process.exit(0), so a shell
+// spawned by an abort cannot outlive the process.
+func TestLifecycleShutdownKillsDetachedChildren(t *testing.T) {
+	for _, fromSignal := range []bool{false, true} {
+		name := "normal"
+		want := "sync,dispose,kill,exit:0"
+		if fromSignal {
+			name = "signal"
+			want = "dispose,sync,kill,exit:0"
+		}
+		t.Run(name, func(t *testing.T) {
+			lifecycle, _, _, _ := newLifecycleTest(t)
+			order := []string{}
+			lifecycle.options.DisposeRuntime = func() { order = append(order, "dispose") }
+			lifecycle.options.DisableThemeAutoSync = func() { order = append(order, "sync") }
+			lifecycle.options.KillDetachedChildren = func() { order = append(order, "kill") }
+			lifecycle.options.Exit = func(code int) { order = append(order, fmt.Sprintf("exit:%d", code)) }
+
+			lifecycle.Shutdown(fromSignal)
+
+			if got := strings.Join(order, ","); got != want {
+				t.Fatalf("order = %q, want %q", got, want)
+			}
+		})
+	}
+}
