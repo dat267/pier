@@ -100,3 +100,26 @@ func TestFilterInputSequenceForwardsAReassembledSplit(t *testing.T) {
 		t.Fatalf("flushed head dispatched %q, want the head then the fragment", got)
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/tui/src/terminal.ts setupStdinBuffer:
+// readKeyboardProtocolNegotiationSequence flushes a stray buffered negotiation
+// fragment to the input handler as soon as a later sequence fails to extend it
+// (terminal.ts:361), before the new sequence is parsed and possibly handled.
+// The legacy stdin callback dropped that flushed fragment when the new sequence
+// was a handled DA reply.
+func TestLegacyInputForwardsFlushedFragmentBeforeHandledNegotiation(t *testing.T) {
+	terminal := &ProcessTerminal{}
+	terminal.modifyOtherKeysActive.Store(true) // avoid protocol writes in this seam
+	var delivered []string
+	terminal.setInputHandler(func(data string) { delivered = append(delivered, data) })
+	terminal.setupLegacyStdinBuffer()
+	onData := terminal.stdinBuffer.OnData
+
+	onData("\x1b[?1") // buffered as a negotiation prefix
+	terminal.pendingKeyboardProtocolDeviceAttributes = 1
+	onData("\x1b[?1;2c") // a handled DA reply; the buffered head must be flushed first
+
+	if len(delivered) != 1 || delivered[0] != "\x1b[?1" {
+		t.Fatalf("delivered = %q, want the flushed fragment %q", delivered, "\x1b[?1")
+	}
+}

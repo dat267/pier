@@ -452,13 +452,14 @@ func (t *ProcessTerminal) setupLegacyStdinBuffer() {
 			t.negotiationDeadline = time.Now().Add(keyboardProtocolResponseFragmentTimeoutMS * time.Millisecond)
 			return // Wait briefly for the rest of a split Kitty response.
 		}
+		if pendingInput != "" {
+			deliverInput(t.loadInputHandler(), pendingInput)
+		}
 		handled := t.handleKeyboardProtocolNegotiationSequence(negotiationSequence)
-		handler := t.loadInputHandler()
 		if handled {
 			return
 		}
-		deliverInput(handler, pendingInput)
-		deliverInput(handler, sequence)
+		deliverInput(t.loadInputHandler(), sequence)
 	}
 	// Re-wrap paste content with bracketed paste markers for the editor.
 	t.stdinBuffer.OnPaste = func(content string) {
