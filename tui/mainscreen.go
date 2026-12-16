@@ -779,7 +779,7 @@ func (s *MainScreen) reportOverwideLine(lines []string, index int, width int) er
 
 	var builder strings.Builder
 	builder.WriteString("Crash at ")
-	builder.WriteString(time.Now().UTC().Format(time.RFC3339Nano))
+	builder.WriteString(time.Now().UTC().Format("2006-01-02T15:04:05.000Z"))
 	builder.WriteString("\n")
 	builder.WriteString("Terminal width: ")
 	builder.WriteString(strconv.Itoa(width))
@@ -799,7 +799,6 @@ func (s *MainScreen) reportOverwideLine(lines []string, index int, width int) er
 		builder.WriteString(line)
 		builder.WriteString("\n")
 	}
-	builder.WriteString("\n")
 	logStatus := "Debug log written to: " + crashLogPath
 	if err := os.MkdirAll(strings.TrimSuffix(crashLogPath, "/pi-tui-crash.log"), 0o755); err != nil {
 		logStatus = "Could not write debug log to " + crashLogPath + ": " + err.Error()

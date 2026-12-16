@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -779,5 +780,35 @@ func TestMainScreenReportsCrashLogWriteFailure(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "Debug log written to:") {
 		t.Fatalf("error claims the crash log was written: %q", err.Error())
+	}
+}
+
+// pi v1.10.0 (23b38e60d) packages/tui/src/tui-main-screen.ts joins the crash
+// log lines with "\n" after a new Date().toISOString() header, so the file has
+// one trailing newline and exactly three UTC fractional digits. The port added
+// a second trailing newline and used RFC3339Nano.
+func TestMainScreenCrashLogMatchesUpstreamLayout(t *testing.T) {
+	dir := t.TempDir()
+	screen := NewMainScreen(&recordingTerminal{width: 10, height: 5}, false, dir)
+	if err := screen.reportOverwideLine([]string{"a", "bb"}, 1, 10); err == nil {
+		t.Fatal("an over-wide line must report an error")
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "pi-tui-crash.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	firstLine, rest, _ := strings.Cut(text, "\n")
+	stamp, ok := strings.CutPrefix(firstLine, "Crash at ")
+	if !ok || !regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$`).MatchString(stamp) {
+		t.Fatalf("crash timestamp = %q; want ISO millisecond UTC", firstLine)
+	}
+	wantRest := "Terminal width: 10\n" +
+		"Line 1 visible width: 2\n\n" +
+		"=== All rendered lines ===\n" +
+		"[0] (w=1) a\n" +
+		"[1] (w=2) bb\n"
+	if rest != wantRest {
+		t.Fatalf("crash log body = %q\nwant           %q", rest, wantRest)
 	}
 }
