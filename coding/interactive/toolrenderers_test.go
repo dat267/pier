@@ -221,17 +221,17 @@ func TestToolRendererShellComponent(t *testing.T) {
 	theme := newRendererTestTheme(t)
 	lines := make([]string, 40)
 	for index := range lines {
-		lines[index] = "line"
+		lines[index] = fmt.Sprintf("line %d", index)
 	}
 	result := textResult(strings.Join(lines, "\n"))
 	component := bashRenderers.RenderResult(result, ToolRenderResultOptions{Expanded: false}, theme,
 		&ToolRenderContext{Cwd: "/tmp/proj"})
 	rendered := coding.StripAnsi(strings.Join(component.Render(120), "\n"))
-	if !strings.Contains(rendered, "earlier lines") {
+	if !strings.Contains(rendered, "35 earlier lines") {
 		t.Fatalf("bash preview = %q", rendered)
 	}
-	if !strings.Contains(rendered, "line") {
-		t.Fatalf("bash preview missing output: %q", rendered)
+	if !strings.Contains(rendered, "line 39") || strings.Contains(rendered, "line 0") {
+		t.Fatalf("bash preview does not show the tail: %q", rendered)
 	}
 }
 
