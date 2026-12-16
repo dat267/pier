@@ -207,7 +207,11 @@ func boolStr(value bool) string {
 
 func modelSettingKey(model *ai.Model) string { return model.Provider + "/" + model.ID }
 
-func modelDisplayLabel(model *ai.Model) string { return model.ID + " [" + model.Provider + "]" }
+// D342: model ids and providers come from models.json and the catalog, so the
+// submenu title must sanitize them even though upstream renders them raw.
+func modelDisplayLabel(model *ai.Model) string {
+	return tui.SanitizeUntrustedText(model.ID) + " [" + tui.SanitizeUntrustedText(model.Provider) + "]"
+}
 
 func modelThinkingOverridesSummary(overrides map[string]string) string {
 	count := 0
@@ -223,7 +227,7 @@ func modelThinkingOverridesSummary(overrides map[string]string) string {
 }
 
 func modelItemLabel(model *ai.Model) string {
-	return model.ID + " " + ActiveTheme().Fg("muted", "["+model.Provider+"]")
+	return tui.SanitizeUntrustedText(model.ID) + " " + ActiveTheme().Fg("muted", "["+tui.SanitizeUntrustedText(model.Provider)+"]")
 }
 
 func themeItems(availableThemes []string, currentTheme string) []tui.SelectItem {

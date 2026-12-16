@@ -527,6 +527,54 @@ func TestWarningSettingsSubmenuToggles(t *testing.T) {
 	}
 }
 
+// D342: model ids and providers come from models.json and the catalog, which
+// are untrusted, so the per-model thinking submenu must sanitize them even
+// though upstream renders them raw.
+func TestSettingsSelectorModelLabelsCannotEmitTerminalControls(t *testing.T) {
+	SetCustomThemesDir(t.TempDir())
+	SetRegisteredThemes(nil)
+	SetTrueColorSupport(true)
+	SetStyleColorsEnabled(true)
+	InitTheme("dark", false)
+
+	model := &ai.Model{
+		Provider:  "provider" + unsafeCursorHome + "x",
+		ID:        "model" + unsafeClearScreen + "y",
+		Name:      "Model",
+		Reasoning: true,
+	}
+	config := baseSettingsConfig(t)
+	config.AvailableDefaultModels = []*ai.Model{model}
+	config.DefaultModel = modelSettingKey(model)
+	config.CurrentModel = model
+	events := []string{}
+	component := NewSettingsSelectorComponent(config, recordingCallbacks(&events))
+	list := component.GetSettingsList()
+	list.SelectItem("model-thinking")
+	list.HandleInput("\r")
+	rendered := strings.Join(component.Render(160), "\n")
+	for _, sequence := range []string{unsafeClearScreen, unsafeCursorHome, unsafeClipboard} {
+		if strings.Contains(rendered, sequence) {
+			t.Fatalf("untrusted control %q reached the model list: %q", sequence, rendered)
+		}
+	}
+	if text := coding.StripAnsi(rendered); !strings.Contains(text, "model") || !strings.Contains(text, "provider") {
+		t.Fatalf("model list lost the sanitized label: %q", text)
+	}
+
+	// Advance to the level step, whose title also names the model and provider.
+	list.HandleInput("\r")
+	rendered = strings.Join(component.Render(160), "\n")
+	for _, sequence := range []string{unsafeClearScreen, unsafeCursorHome, unsafeClipboard} {
+		if strings.Contains(rendered, sequence) {
+			t.Fatalf("untrusted control %q reached the level title: %q", sequence, rendered)
+		}
+	}
+	if text := coding.StripAnsi(rendered); !strings.Contains(text, "Thinking Level for") || !strings.Contains(text, "model") || !strings.Contains(text, "provider") {
+		t.Fatalf("level title lost the sanitized label: %q", text)
+	}
+}
+
 // The show-images and image-width rows exist only when the terminal supports
 // inline images (upstream getCapabilities().images).
 func TestSettingsSelectorImageRows(t *testing.T) {
