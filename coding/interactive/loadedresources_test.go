@@ -245,3 +245,42 @@ func TestDiscoveredThemeScopes(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) modes/interactive/interactive-mode.ts
+// showLoadedResources builds section bodies on demand and renders diagnostics
+// with ThemedText, so a theme change recolors the loaded-resources area.
+func TestLoadedResourcesFollowsThemeChanges(t *testing.T) {
+	app, cleanup := newTestApp(t)
+	defer cleanup()
+	if err := os.WriteFile(filepath.Join(app.options.Cwd, "AGENTS.md"), []byte("# instructions\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	first, second := t.TempDir(), t.TempDir()
+	for _, dir := range []string{first, second} {
+		if err := os.WriteFile(filepath.Join(dir, "greet.md"), []byte("hello"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app.options.Settings.SetPromptTemplatePaths([]string{first, second})
+	app.session.Reload()
+	app.showLoadedResources(true)
+
+	contextLabel := formatContextPath(filepath.Join(app.options.Cwd, "AGENTS.md"), app.options.Cwd)
+	dark := ActiveTheme()
+	before := strings.Join(app.loadedResourcesContainer.Render(200), "\n")
+	for _, want := range []string{dark.Fg("dim", "  "+contextLabel), dark.Fg("warning", "  \"greet\" collision:")} {
+		if !strings.Contains(before, want) {
+			t.Fatalf("dark loaded resources missing %q: %q", want, before)
+		}
+	}
+
+	InitTheme("light", false)
+	light := ActiveTheme()
+	app.loadedResourcesContainer.Invalidate()
+	after := strings.Join(app.loadedResourcesContainer.Render(200), "\n")
+	for _, want := range []string{light.Fg("dim", "  "+contextLabel), light.Fg("warning", "  \"greet\" collision:")} {
+		if !strings.Contains(after, want) {
+			t.Fatalf("light loaded resources missing %q: %q", want, after)
+		}
+	}
+}

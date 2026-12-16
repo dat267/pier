@@ -333,13 +333,12 @@ func (a *App) showLoadedResources(force bool) {
 	a.loadedResourcesContainer.Clear()
 
 	showListing := force || a.options.Verbose || (!a.options.QuietStartup.Enabled && !a.options.QuietStartup.Header)
-	theme := ActiveTheme()
-	sectionHeader := func(name string) string { return theme.Fg("mdHeading", "["+name+"]") }
+	sectionHeader := func(name string) string { return ActiveTheme().Fg("mdHeading", "["+name+"]") }
 	expanded := a.options.Verbose || a.display.ToolOutputExpanded
-	addLoadedSection := func(name string, collapsed string, expandedBody string) {
+	addLoadedSection := func(name string, collapsed func() string, expandedBody func() string) {
 		a.loadedResourcesContainer.AddChild(NewExpandableText(
-			func() string { return sectionHeader(name) + "\n" + collapsed },
-			func() string { return sectionHeader(name) + "\n" + expandedBody },
+			func() string { return sectionHeader(name) + "\n" + collapsed() },
+			func() string { return sectionHeader(name) + "\n" + expandedBody() },
 			expanded, 0, 0,
 		))
 		a.loadedResourcesContainer.AddChild(tui.NewSpacer(1))
@@ -369,14 +368,19 @@ func (a *App) showLoadedResources(force bool) {
 			for _, file := range contextFiles {
 				displayPaths = append(displayPaths, formatDisplayPath(file.Path))
 			}
-			expandedPaths := make([]string, 0, len(displayPaths))
-			for _, path := range displayPaths {
-				expandedPaths = append(expandedPaths, theme.Fg("dim", "  "+path))
-			}
 			// Context is the first section and keeps discovery order (upstream
 			// {sort:false} and its leading spacer).
 			a.loadedResourcesContainer.AddChild(tui.NewSpacer(1))
-			addLoadedSection("Context", formatCompactListSorted(paths, false), strings.Join(expandedPaths, "\n"))
+			addLoadedSection("Context",
+				func() string { return formatCompactListSorted(paths, false) },
+				func() string {
+					theme := ActiveTheme()
+					lines := make([]string, 0, len(displayPaths))
+					for _, path := range displayPaths {
+						lines = append(lines, theme.Fg("dim", "  "+path))
+					}
+					return strings.Join(lines, "\n")
+				})
 		}
 
 		skills := a.session.Skills()
@@ -388,10 +392,13 @@ func (a *App) showLoadedResources(force bool) {
 				names = append(names, skill.Name)
 			}
 			groups := buildScopeGroups(items)
-			expandedBody := formatScopeGroups(groups,
-				func(item scopeGroupItem) string { return formatDisplayPath(item.path) },
-				func(item scopeGroupItem, source string) string { return getShortPath(item.path, item.sourceInfo) })
-			addLoadedSection("Skills", formatCompactList(names), expandedBody)
+			addLoadedSection("Skills",
+				func() string { return formatCompactList(names) },
+				func() string {
+					return formatScopeGroups(groups,
+						func(item scopeGroupItem) string { return formatDisplayPath(item.path) },
+						func(item scopeGroupItem, source string) string { return getShortPath(item.path, item.sourceInfo) })
+				})
 		}
 
 		templates := a.session.PromptTemplates()
@@ -411,10 +418,13 @@ func (a *App) showLoadedResources(force bool) {
 				return formatDisplayPath(item.path)
 			}
 			groups := buildScopeGroups(items)
-			expandedBody := formatScopeGroups(groups,
-				func(item scopeGroupItem) string { return formatTemplate(item) },
-				func(item scopeGroupItem, source string) string { return formatTemplate(item) })
-			addLoadedSection("Prompts", formatCompactList(labels), expandedBody)
+			addLoadedSection("Prompts",
+				func() string { return formatCompactList(labels) },
+				func() string {
+					return formatScopeGroups(groups,
+						func(item scopeGroupItem) string { return formatTemplate(item) },
+						func(item scopeGroupItem, source string) string { return formatTemplate(item) })
+				})
 		}
 
 	}
@@ -438,9 +448,13 @@ func (a *App) showLoadedResources(force bool) {
 		{"Prompt conflicts", a.session.PromptDiagnostics()},
 		{"Theme conflicts", ThemeDiagnostics()},
 	} {
-		if len(section.diagnostics) > 0 {
-			a.loadedResourcesContainer.AddChild(tui.NewText(
-				theme.Fg("warning", "["+section.label+"]")+"\n"+formatResourceDiagnostics(section.diagnostics, sourceInfos), 0, 0, nil))
+		label := section.label
+		diagnostics := section.diagnostics
+		if len(diagnostics) > 0 {
+			a.loadedResourcesContainer.AddChild(NewThemedText(func() string {
+				theme := ActiveTheme()
+				return theme.Fg("warning", "["+label+"]") + "\n" + formatResourceDiagnostics(diagnostics, sourceInfos)
+			}, 0, 0))
 			a.loadedResourcesContainer.AddChild(tui.NewSpacer(1))
 		}
 	}
