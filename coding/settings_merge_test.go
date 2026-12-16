@@ -267,6 +267,54 @@ func TestSettingsMigrations(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) core/settings-manager.ts getters use
+// nullish coalescing (or explicit typeof checks), so a JSON null inside a
+// settings object reads as absent and leaves the default in place. The
+// tolerant decoder turned null into a pointer to the field's zero value, which
+// replaced defaults such as showImages=true and maxRetries=3 with false/0.
+func TestSettingsGlobalNestedNullsResolveLikeDefaults(t *testing.T) {
+	agentDir, projectDir := settingsDirs(t)
+	writeFileMkdir(t, filepath.Join(agentDir, "settings.json"), `{
+		"terminal":{"showImages":null,"imageWidthCells":null},
+		"retry":{"enabled":null,"maxRetries":null,"baseDelayMs":null,"maxAgentDelayMs":null,
+			"provider":{"timeoutMs":null,"maxRetries":null,"maxRetryDelayMs":null}},
+		"images":{"autoResize":null},
+		"warnings":{"anthropicExtraUsage":null},
+		"branchSummary":{"reserveTokens":null},
+		"markdown":{"codeBlockIndent":null}
+	}`)
+	manager := NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{})
+	if !manager.GetShowImages() {
+		t.Fatal("null terminal.showImages turned the default true into false")
+	}
+	if got := manager.GetImageWidthCells(); got != 60 {
+		t.Fatalf("null terminal.imageWidthCells = %d, want default 60", got)
+	}
+	wantRetry := RetrySettingsResult{Enabled: true, MaxRetries: 3, BaseDelayMS: 2000, MaxAgentDelayMS: 60000}
+	if got := manager.GetRetrySettings(); got != wantRetry {
+		t.Fatalf("null retry fields = %+v, want %+v", got, wantRetry)
+	}
+	provider := manager.GetProviderRetrySettings()
+	if provider.TimeoutMS != nil || provider.MaxRetries != nil {
+		t.Fatalf("null provider retry fields were not absent: %+v", provider)
+	}
+	if provider.MaxRetryDelayMS != 60000 {
+		t.Fatalf("null provider maxRetryDelayMs = %d, want 60000", provider.MaxRetryDelayMS)
+	}
+	if !manager.GetImageAutoResize() {
+		t.Fatal("null images.autoResize turned the default true into false")
+	}
+	if warnings := manager.GetWarnings(); warnings.AnthropicExtraUsage != nil {
+		t.Fatalf("null warnings.anthropicExtraUsage = %v, want absent", *warnings.AnthropicExtraUsage)
+	}
+	if branch := manager.GetBranchSummarySettings(); branch.ReserveTokens != 16384 {
+		t.Fatalf("null branchSummary.reserveTokens = %d, want 16384", branch.ReserveTokens)
+	}
+	if got := manager.GetCodeBlockIndent(); got != "  " {
+		t.Fatalf("null markdown.codeBlockIndent = %q, want two spaces", got)
+	}
+}
+
 func TestSettingsDeepMerge(t *testing.T) {
 	enabled := false
 	base := &Settings{

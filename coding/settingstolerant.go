@@ -271,6 +271,9 @@ func isFractionalSettingsNumber(raw json.RawMessage) bool {
 // non-numbers and values a JavaScript Number cannot hold fall back to the strict
 // decoder.
 func floorSettingsNumber(raw json.RawMessage, target reflect.Value) (bool, bool) {
+	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		return false, false
+	}
 	element := target
 	pointer := target.Kind() == reflect.Pointer
 	if pointer {
@@ -317,6 +320,12 @@ func decodeTolerantValue(raw []byte, target reflect.Value) bool {
 	}
 	switch target.Kind() {
 	case reflect.Pointer:
+		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			// JSON null is absent for optional fields: leaving a pointer to the
+			// zero value turned null into false/0/"" and overrode getter defaults.
+			target.SetZero()
+			return false
+		}
 		element := target.Type().Elem()
 		if reflect.PointerTo(element).Implements(jsonUnmarshaler) {
 			fresh := reflect.New(element)
