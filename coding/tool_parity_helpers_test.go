@@ -78,7 +78,3 @@ func checkParityToolResult(t *testing.T, result agent.AgentToolResult, execErr e
 	}
 	return true
 }
-
-// D279: the reference surfaces Node's libuv wording for a missing file
-// ("ENOENT: no such file or directory, access '<path>'"); the port keeps Go's
-// os error text. This pins the port's message so the divergence stays visible.
