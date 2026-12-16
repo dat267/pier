@@ -287,3 +287,62 @@ func TestModelRuntimeGetErrorListsProvidersDeterministically(t *testing.T) {
 		t.Fatalf("GetError() = %q, want zprov, aprov, mprov in declaration order", rebuilt)
 	}
 }
+
+// pi v1.10.0 23b38e60d core/model-runtime.ts runAvailabilityRefresh awaits a
+// Promise.all of getAvailable, checkAuth and credentials.list; any provider
+// error rejects that await, leaves the previous snapshot untouched and
+// queueAvailabilityRefresh records the error. The Go port ignored per-provider
+// errors, replaced the snapshot with empty auth and returned success.
+type providerReadErrorStore struct {
+	*memoryCredentialStore
+	providerID string
+	err        error
+}
+
+func (s *providerReadErrorStore) Read(ctx ctxpkg.Context, providerID string) (*ai.Credential, error) {
+	if s.providerID == providerID && s.err != nil {
+		return nil, s.err
+	}
+	return s.memoryCredentialStore.Read(ctx, providerID)
+}
+
+func TestModelRuntimeProviderAvailabilityErrorKeepsSnapshot(t *testing.T) {
+	store := &providerReadErrorStore{memoryCredentialStore: newMemoryCredentialStore()}
+	_, _ = store.Modify(ctxpkg.Background(), "alpha", func(*ai.Credential) (*ai.Credential, error) {
+		return &ai.Credential{Type: ai.CredentialAPIKey, APIKey: &ai.ApiKeyCredential{Key: "sk-1"}}, nil
+	})
+	runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{
+		DisableModelsJSON: true,
+		RefreshOnCreate:   new(false),
+		Credentials:       store,
+		ModelsStore:       NewInMemoryCodingAgentModelsStore(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub := stubProvider("alpha")
+	runtime.defaults = map[string]*ai.Provider{"alpha": stub}
+	runtime.builtins = map[string]*ai.Provider{"alpha": stub}
+	runtime.recomposeProvider("alpha")
+	runtime.queueAvailabilityRefresh(ctxpkg.Background())
+	before := runtime.GetAvailableSnapshot()
+	if len(before) != 1 {
+		t.Fatalf("fixture available = %+v", before)
+	}
+	store.providerID, store.err = "alpha", errors.New("credential read failed")
+
+	available, err := runtime.GetAvailable(ctxpkg.Background(), "")
+	if err == nil || !strings.Contains(err.Error(), "credential read failed") {
+		t.Fatalf("GetAvailable error = %v, want the credential read failure", err)
+	}
+	if len(available) != 0 {
+		t.Fatalf("failed refresh returned models: %+v", available)
+	}
+	if after := runtime.GetAvailableSnapshot(); len(after) != len(before) {
+		t.Fatalf("failed refresh replaced the snapshot: %d -> %d", len(before), len(after))
+	}
+	if message := runtime.GetError(); !strings.HasPrefix(message, "Availability refresh: ") ||
+		!strings.Contains(message, "credential read failed") {
+		t.Fatalf("GetError() = %q, want the recorded availability error", message)
+	}
+}

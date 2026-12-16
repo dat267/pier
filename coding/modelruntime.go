@@ -401,7 +401,7 @@ func (r *ModelRuntime) updateModelSnapshot() {
 }
 
 // runAvailabilityRefresh runs one full availability pass.
-func (r *ModelRuntime) runAvailabilityRefresh(ctx context.Context, seq, errorSeq int) {
+func (r *ModelRuntime) runAvailabilityRefresh(ctx context.Context, seq, errorSeq int) error {
 	allProviders := r.models.GetProviders()
 	ids := make([]string, 0, len(allProviders))
 	for _, provider := range allProviders {
@@ -409,8 +409,10 @@ func (r *ModelRuntime) runAvailabilityRefresh(ctx context.Context, seq, errorSeq
 	}
 
 	type checkResult struct {
-		id    string
-		check *ai.AuthCheck
+		id           string
+		check        *ai.AuthCheck
+		availableErr error
+		checkErr     error
 	}
 	checks := make([]checkResult, len(ids))
 	availableByProvider := make([][]*ai.Model, len(ids))
@@ -419,14 +421,12 @@ func (r *ModelRuntime) runAvailabilityRefresh(ctx context.Context, seq, errorSeq
 		waitGroup.Add(1)
 		go func(index int, id string) {
 			defer waitGroup.Done()
-			available, err := r.models.GetAvailable(ctx, id)
-			if err == nil {
+			available, availableErr := r.models.GetAvailable(ctx, id)
+			if availableErr == nil {
 				availableByProvider[index] = available
 			}
-			check, err := r.models.CheckAuth(ctx, id)
-			if err == nil {
-				checks[index] = checkResult{id: id, check: check}
-			}
+			check, checkErr := r.models.CheckAuth(ctx, id)
+			checks[index] = checkResult{id: id, check: check, availableErr: availableErr, checkErr: checkErr}
 		}(index, id)
 	}
 	credentials, credErr := r.creds.List(ctx)
@@ -437,20 +437,30 @@ func (r *ModelRuntime) runAvailabilityRefresh(ctx context.Context, seq, errorSeq
 	// with an empty list and zero configured providers. The sequence check alone
 	// cannot tell this pass from a completed one.
 	if ctx != nil && ctx.Err() != nil {
-		return
+		return ctx.Err()
 	}
-	// A failed credential list read nothing either. The reference awaits a
-	// Promise.all of the three reads, so a rejection throws before the snapshot is
-	// assigned and the caller records availabilityError; assigning the snapshot
-	// here would report every stored credential as absent (D744).
+	// The reference awaits a Promise.all of the three reads, so any rejection
+	// throws before the snapshot is assigned and the caller records
+	// availabilityError. A provider check failure or a failed credential list
+	// read nothing and must preserve the previous snapshot (D744).
+	for _, entry := range checks {
+		if entry.availableErr != nil {
+			r.recordFullAvailabilityError(seq, errorSeq, entry.availableErr)
+			return entry.availableErr
+		}
+		if entry.checkErr != nil {
+			r.recordFullAvailabilityError(seq, errorSeq, entry.checkErr)
+			return entry.checkErr
+		}
+	}
 	if credErr != nil {
 		r.recordFullAvailabilityError(seq, errorSeq, credErr)
-		return
+		return credErr
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if seq != r.availabilitySeq {
-		return
+		return nil
 	}
 	configured := map[string]bool{}
 	auth := map[string]*ai.AuthCheck{}
@@ -478,6 +488,7 @@ func (r *ModelRuntime) runAvailabilityRefresh(ctx context.Context, seq, errorSeq
 	if errorSeq == r.availabilityErrSeq {
 		r.availabilityError = ""
 	}
+	return nil
 }
 
 // recordFullAvailabilityError stores a failed full-pass error the way the
@@ -492,7 +503,7 @@ func (r *ModelRuntime) recordFullAvailabilityError(seq, errorSeq int, err error)
 }
 
 // queueAvailabilityRefresh starts a full availability pass.
-func (r *ModelRuntime) queueAvailabilityRefresh(ctx context.Context) {
+func (r *ModelRuntime) queueAvailabilityRefresh(ctx context.Context) error {
 	r.mu.Lock()
 	r.availabilitySeq++
 	seq := r.availabilitySeq
@@ -506,7 +517,7 @@ func (r *ModelRuntime) queueAvailabilityRefresh(ctx context.Context) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	r.runAvailabilityRefresh(ctx, seq, errorSeq)
+	return r.runAvailabilityRefresh(ctx, seq, errorSeq)
 }
 
 // refreshProviderAvailability refreshes one provider's availability.
@@ -648,7 +659,9 @@ func (r *ModelRuntime) GetAvailable(ctx context.Context, providerID string) ([]*
 		r.mu.Unlock()
 		return available, err
 	}
-	r.queueAvailabilityRefresh(ctx)
+	if err := r.queueAvailabilityRefresh(ctx); err != nil {
+		return nil, err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.snapshot.Available, nil
