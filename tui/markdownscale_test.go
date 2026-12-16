@@ -63,7 +63,10 @@ func TestMarkdownRenderScalesWithFencedCode(t *testing.T) {
 	runtime.ReadMemStats(&before)
 	md := NewMarkdown(markdown, 1, 0, theme, nil, MarkdownOptions{})
 	md.Invalidate()
-	_ = md.Render(100)
+	lines := md.Render(100)
+	if len(lines) == 0 {
+		t.Fatal("nothing rendered")
+	}
 	runtime.ReadMemStats(&after)
 	allocated := after.TotalAlloc - before.TotalAlloc
 	objects := after.Mallocs - before.Mallocs
