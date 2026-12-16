@@ -299,9 +299,28 @@ func TestRunLoop(t *testing.T) {
 	// The submission channel is buffered, so the loop picks this up in order
 	// after the seeded initial messages.
 	wiring.Startup.QueueUserInput("loop input")
+	stop := make(chan struct{})
+	canceled := make(chan struct{})
 	go func() {
-		waitForConditionWithin(t, func() bool { return len(recordedPrompts()) >= 3 }, 5*time.Second)
+		defer close(canceled)
+		deadline := time.Now().Add(5 * time.Second)
+		for len(recordedPrompts()) < 3 && time.Now().Before(deadline) {
+			select {
+			case <-stop:
+				cancel()
+				return
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
 		cancel()
+	}()
+	defer func() {
+		close(stop)
+		select {
+		case <-canceled:
+		case <-time.After(time.Second):
+			t.Error("the prompt recorder goroutine did not exit")
+		}
 	}()
 	wiring.Run(ctx, InitOptions{QuietStartup: coding.QuietStartupSetting{Enabled: true}}, RunOptions{
 		Offline:              true,
