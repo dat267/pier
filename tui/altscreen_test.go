@@ -569,3 +569,32 @@ func TestAltScreenDisablesITerm2ImagesWhileActive(t *testing.T) {
 		t.Fatalf("capabilities after stop = %+v, want %+v", got, wantCaps)
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/tui/src/tui-alt-screen.ts beforeTerminalStart
+// checks process.env.TMUX/ZELLIJ/STY against undefined, so an empty value still
+// selects button-motion mouse tracking. The port used os.Getenv, treating an
+// empty value as unset and enabling all-motion tracking instead.
+func TestAltScreenTreatsEmptyMultiplexerEnvAsSet(t *testing.T) {
+	t.Setenv("TERM", "xterm-256color")
+	t.Setenv("TMUX", "")
+	for _, key := range []string{"ZELLIJ", "STY"} {
+		previous, had := os.LookupEnv(key)
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatalf("unset %s: %v", key, err)
+		}
+		t.Cleanup(func() {
+			if had {
+				_ = os.Setenv(key, previous)
+			} else {
+				_ = os.Unsetenv(key)
+			}
+		})
+	}
+	terminal := &recordingTerminal{width: 20, height: 4}
+	screen := NewAltScreen(terminal, false, t.TempDir(), AltScreenOptions{})
+	screen.beforeTerminalStart()
+	want := enterAltScreen + disableAutowrap + enableButtonMotionMouse + "\x1b[2J\x1b[H\x1b[?25l"
+	if got := terminal.takeWrites(); got != want {
+		t.Fatalf("start write = %q, want %q", got, want)
+	}
+}

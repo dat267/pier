@@ -453,8 +453,11 @@ func (s *AltScreen) beforeTerminalStart() {
 	s.resetRenderStateLocked()
 
 	term := strings.ToLower(os.Getenv("TERM"))
+	_, inTmux := os.LookupEnv("TMUX")
+	_, inZellij := os.LookupEnv("ZELLIJ")
+	_, inScreen := os.LookupEnv("STY")
 	mouseSequence := enableAllMotionMouse
-	if os.Getenv("TMUX") != "" || os.Getenv("ZELLIJ") != "" || os.Getenv("STY") != "" ||
+	if inTmux || inZellij || inScreen ||
 		strings.HasPrefix(term, "tmux") || strings.HasPrefix(term, "screen") {
 		mouseSequence = enableButtonMotionMouse
 	}
