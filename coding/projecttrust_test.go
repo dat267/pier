@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -416,8 +417,13 @@ func TestSettingsDiagnostics(t *testing.T) {
 		{Type: "error", Message: "a"},
 		{Type: "warning", Message: "b"},
 	})
-	if len(duplicates) != 3 {
-		t.Fatalf("duplicates = %+v", duplicates)
+	wantDuplicates := []AgentSessionRuntimeDiagnostic{
+		{Type: "warning", Message: "a"},
+		{Type: "error", Message: "a"},
+		{Type: "warning", Message: "b"},
+	}
+	if !slices.Equal(duplicates, wantDuplicates) {
+		t.Fatalf("duplicates = %+v, want %+v", duplicates, wantDuplicates)
 	}
 }
 
