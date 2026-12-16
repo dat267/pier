@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -187,8 +188,8 @@ func TestCreateAgentSessionLoadsAllResourcePasses(t *testing.T) {
 	}
 	session := created.Session
 
-	if got, want := strings.Join(skillNames(LoadSkillsResult{Skills: session.Skills()}), ","), "alpha"; got != want {
-		t.Fatalf("skills = %q, want %q", got, want)
+	if got, want := skillNames(LoadSkillsResult{Skills: session.Skills()}), []string{"alpha"}; !slices.Equal(got, want) {
+		t.Fatalf("skills = %v, want %v", got, want)
 	}
 
 	var contextPaths []string
@@ -205,7 +206,7 @@ func TestCreateAgentSessionLoadsAllResourcePasses(t *testing.T) {
 	for _, promptTemplate := range session.PromptTemplates() {
 		templateNames = append(templateNames, promptTemplate.Name)
 	}
-	if strings.Join(templateNames, ",") != "greet" {
+	if !slices.Equal(templateNames, []string{"greet"}) {
 		t.Fatalf("prompt templates = %v", templateNames)
 	}
 
