@@ -655,6 +655,56 @@ func TestSessionSelectorPartialFlags(t *testing.T) {
 	})
 }
 
+// pi v1.10.0 23b38e60d components/session-selector.ts loadScope's catch clears
+// the scope's session cache even if the loader rejected after producing rows;
+// the port kept the returned sessions, so toggling scopes later resurrected
+// them after a failed load.
+func TestSessionSelectorFailedLoadDiscardsSessions(t *testing.T) {
+	appKeybindings := NewAppKeybindingsManager(nil, "")
+	previous := tui.GetKeybindings()
+	tui.SetKeybindings(appKeybindings.KeybindingsManager)
+	t.Cleanup(func() { tui.SetKeybindings(previous) })
+	InitTheme("dark", false)
+	a := coding.SessionInfo{Path: "/sessions/a.jsonl", ID: "a", Cwd: "/w", Modified: time.Unix(300, 0)}
+	b := coding.SessionInfo{Path: "/sessions/b.jsonl", ID: "b", Cwd: "/w", Modified: time.Unix(200, 0)}
+	var step atomic.Int32
+	currentLoader := func(context.Context, SessionListProgress) ([]coding.SessionInfo, error) {
+		switch step.Load() {
+		case 0:
+			return []coding.SessionInfo{a, b}, nil
+		case 1:
+			return []coding.SessionInfo{a, b}, errors.New("boom")
+		default:
+			return nil, nil
+		}
+	}
+	allLoader := func(context.Context, SessionListProgress) ([]coding.SessionInfo, error) {
+		return nil, nil
+	}
+	queue := &postQueue{}
+	component := NewSessionSelectorComponent(currentLoader, allLoader, nil, nil, nil, nil,
+		SessionSelectorOptions{Post: queue.Post, Keybindings: appKeybindings.KeybindingsManager, ScheduleTimer: func(int, func()) {}})
+	component.WaitForPendingLoads()
+	queue.drain()
+	step.Store(1)
+	component.refreshSessionsAfterMutation()
+	component.WaitForPendingLoads()
+	queue.drain()
+	if component.currentSessions != nil {
+		t.Fatalf("currentSessions = %+v after a failed load, want nil", component.currentSessions)
+	}
+	step.Store(2)
+	component.toggleScope()
+	component.WaitForPendingLoads()
+	queue.drain()
+	component.toggleScope()
+	component.WaitForPendingLoads()
+	queue.drain()
+	if got := component.GetSessionList().GetSelectedSessionPath(); got != "" {
+		t.Fatalf("failed load's sessions reappeared after a scope round trip: selected = %q", got)
+	}
+}
+
 // Reference: pi v1.6.0 components/session-selector.ts handleSearchInput applies a
 // key to the query, re-filters only when the query changed, and returns before
 // touching the selection when a cursor key leaves it as it was. pier's

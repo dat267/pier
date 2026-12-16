@@ -1441,6 +1441,9 @@ func (c *SessionSelectorComponent) loadScope(scope SessionScope) {
 		message := ""
 		if err != nil {
 			message = err.Error()
+			// Upstream's catch clears the scope's cache even if a loader
+			// returned rows alongside its error.
+			sessions = nil
 		}
 		postApply(func() {
 			if scope == SessionScopeCurrent {
