@@ -2,6 +2,7 @@ package coding
 
 import (
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -139,8 +140,8 @@ func TestExpandBracesIsBounded(t *testing.T) {
 	}
 
 	// An ordinary pattern still expands fully.
-	if got := strings.Join(expandBraces("a{b,c}d{e,f}"), ","); got != "abde,abdf,acde,acdf" {
-		t.Fatalf("ordinary expansion = %q", got)
+	if got, want := expandBraces("a{b,c}d{e,f}"), []string{"abde", "abdf", "acde", "acdf"}; !slices.Equal(got, want) {
+		t.Fatalf("ordinary expansion = %v, want %v", got, want)
 	}
 
 	// EXPANSION_MAX_LENGTH counts characters, not bytes: it is JavaScript's
