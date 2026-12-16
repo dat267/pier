@@ -327,3 +327,78 @@ func TestCallbackServerAnswers400ToARequestTargetThatIsNoURL(t *testing.T) {
 		t.Fatalf("status = %q; response = %q", status, rest)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) packages/mcp/src/oauth/callback.ts handle:
+// the browser page is written in the same handler turn as the pending result;
+// a caller closes the server immediately after WaitForCallback returns. Go
+// channels can wake that caller before the handler writes, truncating the page
+// (the same class as D858).
+func TestCallbackWaiterReturnsAfterThePageIsWritten(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	server, err := ListenCallbackServer(context.Background(), OAuthCallbackServerOptions{
+		RenderPage: func(OAuthCallbackPage) string {
+			close(started)
+			<-release
+			return "<html>ok</html>"
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = server.Close(context.Background()) }()
+
+	result := make(chan error, 1)
+	go func() {
+		_, err := server.WaitForCallback("state")
+		result <- err
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for !server.Pending("state") {
+		if time.Now().After(deadline) {
+			t.Fatal("waiter did not register")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	response := make(chan *http.Response, 1)
+	go func() {
+		got, err := http.Get(server.RedirectURL + "?code=c&state=state")
+		if err != nil {
+			response <- nil
+			return
+		}
+		response <- got
+	}()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the page was not rendered")
+	}
+
+	early := false
+	select {
+	case <-result:
+		early = true
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	got := <-response
+	if got == nil {
+		t.Fatal("no callback response")
+	}
+	body, readErr := io.ReadAll(got.Body)
+	_ = got.Body.Close()
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if string(body) != "<html>ok</html>" {
+		t.Fatalf("body = %q", body)
+	}
+	if early {
+		t.Fatal("WaitForCallback returned before the browser page was written")
+	}
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+}

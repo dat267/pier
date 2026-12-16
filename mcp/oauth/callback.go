@@ -191,6 +191,7 @@ func (s *OAuthCallbackServer) reply(w http.ResponseWriter, status int, page OAut
 		w.Header().Set("cache-control", "no-store")
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(s.renderPage(page)))
+		flushCallbackResponse(w)
 		return
 	}
 	details := ""
@@ -207,6 +208,15 @@ func (s *OAuthCallbackServer) reply(w http.ResponseWriter, status int, page OAut
 	w.Header().Set("content-type", "text/plain; charset=utf-8")
 	w.WriteHeader(status)
 	_, _ = w.Write([]byte(text))
+	flushCallbackResponse(w)
+}
+
+// flushCallbackResponse hands the page to the kernel before the waiter is
+// woken, so the Close that follows a completed login cannot truncate it.
+func flushCallbackResponse(w http.ResponseWriter) {
+	if flusher, ok := w.(http.Flusher); ok {
+		flusher.Flush()
+	}
 }
 
 // handle serves the redirect (upstream handle).
@@ -240,8 +250,8 @@ func (s *OAuthCallbackServer) handle(w http.ResponseWriter, r *http.Request) {
 	delete(s.pending, state)
 	s.mu.Unlock()
 	if entry.path != "" && path != entry.path {
-		entry.ch <- callbackResult{err: errors.New("The authorization response arrived on another redirect URI")}
 		s.reply(w, http.StatusBadRequest, OAuthCallbackPage{OK: false, Message: "Unexpected redirect URI"})
+		entry.ch <- callbackResult{err: errors.New("The authorization response arrived on another redirect URI")}
 		return
 	}
 	if failure := parsed.Query().Get("error"); failure != "" {
@@ -250,24 +260,24 @@ func (s *OAuthCallbackServer) handle(w http.ResponseWriter, r *http.Request) {
 		if !query.Has("error_description") {
 			description = failure
 		}
-		entry.ch <- callbackResult{err: errors.New(description)}
 		s.reply(w, http.StatusOK, OAuthCallbackPage{
 			OK:      false,
 			Message: "Authorization failed. You may close this window.",
 			Details: &description,
 		})
+		entry.ch <- callbackResult{err: errors.New(description)}
 		return
 	}
 	code := parsed.Query().Get("code")
 	if code == "" {
-		entry.ch <- callbackResult{err: errors.New("OAuth callback did not include an authorization code")}
 		s.reply(w, http.StatusBadRequest, OAuthCallbackPage{OK: false, Message: "Missing authorization code"})
+		entry.ch <- callbackResult{err: errors.New("OAuth callback did not include an authorization code")}
 		return
 	}
 	callback := OAuthCallback{Code: code, State: state}
 	if iss := parsed.Query().Get("iss"); iss != "" {
 		callback.Iss = &iss
 	}
-	entry.ch <- callbackResult{callback: callback}
 	s.reply(w, http.StatusOK, OAuthCallbackPage{OK: true, Message: "Authorization complete. You may close this window."})
+	entry.ch <- callbackResult{callback: callback}
 }
