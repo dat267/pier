@@ -143,6 +143,9 @@ func TestLatestCompactionMatchesTheBranch(t *testing.T) {
 	m.AppendMessage(createUserMessage("old"))
 	m.AppendMessage(createAssistantMessageT("reply"))
 	entries := m.GetEntries()
+	if len(entries) < 2 {
+		t.Fatalf("entries = %d, want at least 2", len(entries))
+	}
 	if got := m.LatestCompaction(); got != nil {
 		t.Fatalf("latest compaction = %+v before one was appended", got)
 	}
@@ -223,6 +226,9 @@ func TestProjectionCacheMatchesTheReference(t *testing.T) {
 		m.AppendMessage(createAssistantMessageT("old reply"))
 	}
 	entries := m.GetEntries()
+	if len(entries) < 4 {
+		t.Fatalf("entries = %d, want at least 4", len(entries))
+	}
 	m.AppendCompaction("summary of the old history", entries[len(entries)-4].ID, 1000, nil, false, nil)
 	m.AppendMessage(&ai.SystemMessage{Content: ai.StringOrBlocks{Text: "prompt two"}, Timestamp: 2})
 	for range 5 {
@@ -292,6 +298,9 @@ func TestCompactedProjectionCostsTheWindowNotTheSession(t *testing.T) {
 		m.AppendMessage(createAssistantMessageT("a reply with enough text that copying it is visible too"))
 	}
 	entries := m.GetEntries()
+	if len(entries) < 6 {
+		t.Fatalf("entries = %d, want at least 6", len(entries))
+	}
 	firstKept := entries[len(entries)-6].ID
 	m.AppendCompaction("summary of the compacted-away history", firstKept, 100000, nil, false, nil)
 	m.AppendMessage(createUserMessage("after the compaction"))
@@ -402,7 +411,11 @@ func TestLatestCompactionIsCachedPerVersion(t *testing.T) {
 	if got := manager.LatestCompaction(); got != nil {
 		t.Fatalf("compaction = %+v with none appended", got)
 	}
-	rootID := manager.GetEntries()[0].ID
+	entries := manager.GetEntries()
+	if len(entries) == 0 {
+		t.Fatal("no entries before appending the compaction")
+	}
+	rootID := entries[0].ID
 	manager.AppendCompaction("summary one", rootID, 100, nil, false, nil)
 	first := manager.LatestCompaction()
 	if first == nil || first.Type != "compaction" {
