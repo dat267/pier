@@ -891,3 +891,39 @@ func TestPrepareTextLineAndResolveFakeCursor(t *testing.T) {
 		t.Fatalf("image line = %q", resets[1])
 	}
 }
+
+// pi v1.10.0 (23b38e60d) packages/tui/src/tui.ts hideImagesUnderOverlay scans
+// images that intersect an overlay rectangle, including a Kitty image whose
+// line is above the viewport and extends into it, and strips only intersecting
+// sequences (keeping surrounding text). Images beside the overlay stay, and
+// compositeTuiLine passes their line through. The port replaced only an image
+// line at the overlay row with spaces and missed the other cases.
+func TestCompositeOverlaysHidesOnlyImagesUnderTheOverlay(t *testing.T) {
+	t.Run("image beside overlay stays", func(t *testing.T) {
+		renderer := NewRenderer(&fakeTerminal{width: 20, height: 1})
+		renderer.ShowOverlay(&staticComponent{lines: []string{"OV"}}, &OverlayOptions{
+			Width: new(4), Anchor: OverlayAnchorTopLeft,
+		})
+		image := strings.Repeat(" ", 8) + EncodeKitty("AAAA", KittyEncodeOptions{
+			Columns: 2, HasColumns: true, Rows: 1, HasRows: true, ImageID: 7,
+		})
+		result := renderer.CompositeOverlays([]string{image}, 20, 1)
+		if want := []string{image}; !slices.Equal(result, want) {
+			t.Fatalf("result = %q\nwant    %q", result, want)
+		}
+	})
+
+	t.Run("image above viewport is stripped and text kept", func(t *testing.T) {
+		renderer := NewRenderer(&fakeTerminal{width: 20, height: 3})
+		renderer.ShowOverlay(&staticComponent{lines: []string{"OV"}}, &OverlayOptions{
+			Width: new(4), Anchor: OverlayAnchorTopLeft, Row: new(1),
+		})
+		image := "\x1b_Gi=7,c=2,r=3;AAAA\x1b\\"
+		lines := []string{"line0", "line1", "line2", "line3", "pre" + image + "post", "line5", "line6"}
+		result := renderer.CompositeOverlays(lines, 20, 3)
+		want := []string{"line0", "line1", "line2", "line3", "prepost", CompositeTuiLine("line5", "OV", 0, 4, 20), "line6"}
+		if !slices.Equal(result, want) {
+			t.Fatalf("result = %q\nwant    %q", result, want)
+		}
+	})
+}

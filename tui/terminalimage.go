@@ -169,11 +169,16 @@ func EncodeITerm2(base64Data string, options Iterm2EncodeOptions) string {
 }
 
 var (
-	kittyControlsPattern = regexp.MustCompile("\x1b_G([^;]*);")
-	kittyImageIDPattern  = regexp.MustCompile(`(?:^|,)i=(\d+)(?:,|$)`)
-	kittyRowsPattern     = regexp.MustCompile(`(?:^|,)r=(\d+)(?:,|$)`)
-	kittyMorePattern     = regexp.MustCompile(`(?:^|,)m=1(?:,|$)`)
-	kittyCropDropPattern = regexp.MustCompile(`^[yhr]=`)
+	kittyControlsPattern      = regexp.MustCompile("\x1b_G([^;]*);")
+	kittyImageIDPattern       = regexp.MustCompile(`(?:^|,)i=(\d+)(?:,|$)`)
+	kittyRowsPattern          = regexp.MustCompile(`(?:^|,)r=(\d+)(?:,|$)`)
+	kittyColumnPattern        = regexp.MustCompile(`(?:^|,)c=(\d+)(?:,|$)`)
+	kittyMorePattern          = regexp.MustCompile(`(?:^|,)m=1(?:,|$)`)
+	kittyCropDropPattern      = regexp.MustCompile(`^[yhr]=`)
+	iterm2MoveUpPattern       = regexp.MustCompile(`\x1b\[(\d+)A$`)
+	iterm2WidthPattern        = regexp.MustCompile(`[;=]width=(\d+)[;:]`)
+	kittySequenceStripPattern = regexp.MustCompile(`\x1b_G[^\x1b]*\x1b\\`)
+	iterm2SequenceStripRegexp = regexp.MustCompile(`(?:\x1b\[\d+A)?\x1b\]1337;File=[^\x07]*\x07`)
 )
 
 // RegisteredKittyImage is one placed image's metadata plus its transmission
@@ -308,6 +313,88 @@ func GetKittyImagePlacementRows(line string) (int, bool) {
 		return 0, false
 	}
 	return metadata.Rows, true
+}
+
+// ImageLineExtent is the cell rectangle an image line draws over. EndCol is
+// saturated at the maximum int when the image width is unknown (upstream
+// Infinity).
+type ImageLineExtent struct {
+	FirstRow int
+	LastRow  int
+	StartCol int
+	EndCol   int
+}
+
+func parseExtentNumber(digits string) int {
+	maxValue := int(^uint(0) >> 1)
+	value := 0
+	for i := range len(digits) {
+		digit := int(digits[i] - '0')
+		if value > (maxValue-digit)/10 {
+			return maxValue
+		}
+		value = value*10 + digit
+	}
+	return value
+}
+
+func addExtentClamped(start int, width int) int {
+	maxValue := int(^uint(0) >> 1)
+	if width > maxValue-start {
+		return maxValue
+	}
+	return start + width
+}
+
+// GetImageLineExtent reports the cells an image line draws over: Kitty extends
+// downward by its row count, iTerm2 may move the cursor up before drawing.
+func GetImageLineExtent(line string) (ImageLineExtent, bool) {
+	if kittyStart := strings.Index(line, kittyPrefix); kittyStart != -1 {
+		controls := ""
+		if match := kittyControlsPattern.FindStringSubmatch(line); match != nil {
+			controls = match[1]
+		}
+		columns := -1
+		if match := kittyColumnPattern.FindStringSubmatch(controls); match != nil {
+			columns = parseExtentNumber(match[1])
+		} else if metadata, ok := registeredKittyFromControls(controls); ok {
+			columns = metadata.Columns
+		}
+		startCol := VisibleWidth(line[:kittyStart])
+		endCol := int(^uint(0) >> 1)
+		if columns >= 0 {
+			endCol = addExtentClamped(startCol, columns)
+		}
+		rows := 1
+		if found, ok := GetKittyImagePlacementRows(line); ok {
+			rows = found
+		}
+		return ImageLineExtent{FirstRow: 0, LastRow: rows - 1, StartCol: startCol, EndCol: endCol}, true
+	}
+	iterm2Start := strings.Index(line, iterm2Prefix)
+	if iterm2Start == -1 {
+		return ImageLineExtent{}, false
+	}
+	before := line[:iterm2Start]
+	firstRow := 0
+	startColLine := before
+	if match := iterm2MoveUpPattern.FindStringSubmatchIndex(before); match != nil {
+		firstRow = -parseExtentNumber(before[match[2]:match[3]])
+		startColLine = before[:match[0]]
+	}
+	startCol := VisibleWidth(startColLine)
+	endCol := int(^uint(0) >> 1)
+	if match := iterm2WidthPattern.FindStringSubmatch(line[iterm2Start:]); match != nil {
+		endCol = addExtentClamped(startCol, parseExtentNumber(match[1]))
+	}
+	return ImageLineExtent{FirstRow: firstRow, LastRow: 0, StartCol: startCol, EndCol: endCol}, true
+}
+
+// StripImageSequences removes Kitty and iTerm2 image sequences, including
+// iTerm2's cursor-up prefix, keeping the text.
+func StripImageSequences(line string) string {
+	line = kittySequenceStripPattern.ReplaceAllString(line, "")
+	return iterm2SequenceStripRegexp.ReplaceAllString(line, "")
 }
 
 // GetKittyImagePlacement builds a placement-only command for an image line

@@ -719,3 +719,44 @@ func TestImageEncodersOmitFalsyOptionalParameters(t *testing.T) {
 		t.Fatalf("iterm = %q, want %q", iterm, want)
 	}
 }
+
+// pi v1.10.0 (23b38e60d) packages/tui/src/terminal-image.ts
+// getImageLineExtent reports the cells a Kitty/iTerm2 line draws over and
+// stripImageSequences removes the escapes while keeping surrounding text.
+func TestImageLineExtentAndStripSequences(t *testing.T) {
+	kittyLine := "ab\x1b_Gi=7,c=3,r=2;AAAA\x1b\\cd"
+	extent, ok := GetImageLineExtent(kittyLine)
+	if want := (ImageLineExtent{FirstRow: 0, LastRow: 1, StartCol: 2, EndCol: 5}); !ok || extent != want {
+		t.Fatalf("kitty extent = %+v, ok=%v; want %+v", extent, ok, want)
+	}
+	if got := StripImageSequences(kittyLine); got != "abcd" {
+		t.Fatalf("strip kitty = %q, want abcd", got)
+	}
+
+	RegisterKittyImageMetadata(KittyImageMetadata{ImageID: 424242, Columns: 4, Rows: 2, WidthPx: 40, HeightPx: 20})
+	registered := "\x1b_Gi=424242,r=2;AAAA\x1b\\"
+	if extent, ok := GetImageLineExtent(registered); !ok || extent.EndCol != 4 || extent.LastRow != 1 {
+		t.Fatalf("registered kitty extent = %+v, ok=%v; want width 4 rows 2", extent, ok)
+	}
+	maxValue := int(^uint(0) >> 1)
+	unknown := "x\x1b_Gi=424243,r=1;AAAA\x1b\\"
+	if extent, ok := GetImageLineExtent(unknown); !ok || extent.StartCol != 1 || extent.EndCol != maxValue {
+		t.Fatalf("unknown-width kitty extent = %+v, ok=%v; want unbounded end", extent, ok)
+	}
+
+	itermLine := "ab\x1b[4A\x1b]1337;File=inline=1;width=10:AAAA\x07cd"
+	extent, ok = GetImageLineExtent(itermLine)
+	if want := (ImageLineExtent{FirstRow: -4, LastRow: 0, StartCol: 2, EndCol: 12}); !ok || extent != want {
+		t.Fatalf("iterm extent = %+v, ok=%v; want %+v", extent, ok, want)
+	}
+	if got := StripImageSequences(itermLine); got != "abcd" {
+		t.Fatalf("strip iterm = %q, want abcd", got)
+	}
+	itermAuto := "x\x1b]1337;File=inline=1;width=auto:AAAA\x07"
+	if extent, ok := GetImageLineExtent(itermAuto); !ok || extent.FirstRow != 0 || extent.StartCol != 1 || extent.EndCol != maxValue {
+		t.Fatalf("auto-width iterm extent = %+v, ok=%v; want unbounded end", extent, ok)
+	}
+	if _, ok := GetImageLineExtent("plain"); ok {
+		t.Fatal("plain text reported an image extent")
+	}
+}

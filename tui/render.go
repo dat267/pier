@@ -1014,6 +1014,7 @@ func (t *Renderer) CompositeOverlays(lines []string, termWidth int, termHeight i
 	viewportStart := max(0, workingHeight-termHeight)
 
 	for _, item := range rendered {
+		hideImagesUnderOverlay(result, OverlayBounds{Row: item.row, Col: item.col, Width: item.w, Height: len(item.overlayLines)}, viewportStart)
 		for i := range len(item.overlayLines) {
 			idx := viewportStart + item.row + i
 			if idx < 0 || idx >= len(result) {
@@ -1025,17 +1026,35 @@ func (t *Renderer) CompositeOverlays(lines []string, termWidth int, termHeight i
 			if VisibleWidth(overlayLine) > item.w {
 				overlayLine = SliceByColumn(overlayLine, 0, item.w, true)
 			}
-			// A terminal image cannot be composited into: its row would be a hole or
-			// a corrupted escape. Hide the image under the overlay and let the frame
-			// restore it once the overlay closes (tui-alt-screen.ts, v1.6.0, #11584).
-			if IsImageLine(result[idx]) {
-				result[idx] = strings.Repeat(" ", termWidth)
-			}
 			result[idx] = CompositeTuiLine(result[idx], overlayLine, item.col, item.w, termWidth)
 		}
 	}
 
 	return result
+}
+
+// hideImagesUnderOverlay strips image placements that intersect an overlay
+// rectangle (row is viewport-relative). Terminals draw images above text, so
+// an overlay cannot paint over them; images beside the overlay stay, and
+// compositeTuiLine passes their line through.
+func hideImagesUnderOverlay(lines []string, overlay OverlayBounds, viewportStart int) {
+	if overlay.Height == 0 {
+		return
+	}
+	// Kitty images extend downward, so an image line above the viewport can
+	// still reach into it.
+	for index := max(0, viewportStart-MaxKittyImageRows()); index < len(lines); index++ {
+		extent, ok := GetImageLineExtent(lines[index])
+		if !ok {
+			continue
+		}
+		firstRow := index + extent.FirstRow - viewportStart
+		lastRow := index + extent.LastRow - viewportStart
+		if firstRow < overlay.Row+overlay.Height && lastRow >= overlay.Row &&
+			extent.StartCol < overlay.Col+overlay.Width && extent.EndCol > overlay.Col {
+			lines[index] = StripImageSequences(lines[index])
+		}
+	}
 }
 
 func sortOverlaysByFocusOrder(entries []*overlayEntry) {
