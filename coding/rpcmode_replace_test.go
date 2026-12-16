@@ -259,3 +259,49 @@ func TestRPCReplacementFailureKeepsSession(t *testing.T) {
 		t.Fatalf("session messages = %+v", messages)
 	}
 }
+
+// pi v1.10.0 23b38e60d core/agent-session-runtime.ts fork opens the persisted
+// branch with `SessionManager.open(currentSessionFile, sessionDir, this.cwd)`,
+// keeping the cwd the session runs in even when the header names another one.
+func TestRPCForkKeepsTheRuntimeCwdOverTheHeaderCwd(t *testing.T) {
+	cwdA := t.TempDir()
+	cwdB := t.TempDir()
+	persist := true
+	source := NewSessionManager(cwdA, &SessionManagerOptions{SessionDir: t.TempDir(), Persist: &persist})
+	source.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "first"}})
+	source.AppendMessage(&ai.AssistantMessage{
+		API: ai.APIAnthropicMessages, Provider: "test", Model: "m",
+		Content: ai.ContentList{ai.TextContent{Text: "answer"}}, StopReason: ai.StopStop,
+	})
+	entryID := source.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "second"}})
+	if err := source.FlushWrites(); err != nil {
+		t.Fatal(err)
+	}
+	manager, err := OpenSession(source.GetSessionFile(), "", cwdB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := NewAgentSession(&SessionConfig{Cwd: cwdB, StreamFn: stubStreamFn, Sessions: manager})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var builtCwd string
+	replace := func(_ context.Context, next *SessionManager) (*AgentSession, error) {
+		builtCwd = next.GetCwd()
+		created, err := NewAgentSession(&SessionConfig{Cwd: next.GetCwd(), StreamFn: stubStreamFn, Sessions: next})
+		if err != nil {
+			return nil, err
+		}
+		created.Agent.SetMessages(next.Projection().Messages)
+		return created, nil
+	}
+	client := startRPCTestWith(t, session, RPCModeOptions{ReplaceSession: replace})
+	client.send(t, `{"id":"f","type":"fork","entryId":`+strconv.Quote(entryID)+`}`)
+	response := client.until(t, byResponseID("f"))
+	if response["success"] != true {
+		t.Fatalf("fork response = %+v", response)
+	}
+	if builtCwd != cwdB {
+		t.Fatalf("forked session cwd = %q, want runtime cwd %q", builtCwd, cwdB)
+	}
+}

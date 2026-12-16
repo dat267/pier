@@ -518,7 +518,7 @@ func (r *rpcRuntime) forkManager(entryID string, atPosition bool) (*SessionManag
 	if _, err := os.Stat(currentFile); err != nil {
 		return nil, nil, errors.New("This session has not been saved yet. Send a message before cloning or forking it.")
 	}
-	manager, err := OpenSession(currentFile, sessionDirForReplacement(current), "")
+	manager, err := OpenSession(currentFile, sessionDirForReplacement(current), current.GetCwd())
 	if err != nil {
 		return nil, nil, err
 	}
