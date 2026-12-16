@@ -325,6 +325,9 @@ func TestGoalReleasedFollowUpsQueueBehindARunThatStartedFirst(t *testing.T) {
 	var calls atomic.Int32
 	interloperStarted := make(chan struct{})
 	finishInterloper := make(chan struct{})
+	var finishOnce sync.Once
+	finish := func() { finishOnce.Do(func() { close(finishInterloper) }) }
+	defer finish()
 	streamFn := func(m *ai.Model, _ ai.TranscriptContext, _ *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
 		call := calls.Add(1)
 		if call == 2 {
@@ -359,13 +362,22 @@ func TestGoalReleasedFollowUpsQueueBehindARunThatStartedFirst(t *testing.T) {
 	// Another caller's run starts before the host runs the release.
 	interloper := make(chan error, 1)
 	go func() { interloper <- session.Prompt(context.Background(), "interloper", nil) }()
-	<-interloperStarted
+	select {
+	case <-interloperStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the interloper run did not start")
+	}
 	if err := pending[1](context.Background()); err != nil {
 		t.Fatalf("the released follow-up run failed: %v", err)
 	}
-	close(finishInterloper)
-	if err := <-interloper; err != nil {
-		t.Fatal(err)
+	finish()
+	select {
+	case err := <-interloper:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the interloper run did not finish")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -441,6 +453,7 @@ func TestGoalAbortDuringToolCallPausesAndKeepsFollowUpsQueued(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer session.Dispose()
 	var pending []func(context.Context) error
 	session.GoalController().SetStartWork(func(work func(context.Context) error) { pending = append(pending, work) })
 	session.FollowUp(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "after the goal"}})
@@ -450,10 +463,19 @@ func TestGoalAbortDuringToolCallPausesAndKeepsFollowUpsQueued(t *testing.T) {
 	}
 	roundDone := make(chan error, 1)
 	go func() { roundDone <- pending[0](context.Background()) }()
-	<-started
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the slow tool did not start")
+	}
 	session.AbortAsync()
-	if err := <-roundDone; err != nil {
-		t.Fatalf("round: %v", err)
+	select {
+	case err := <-roundDone:
+		if err != nil {
+			t.Fatalf("round: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the aborted round did not return")
 	}
 
 	if snapshot := session.GoalController().Snapshot().Goal; snapshot == nil || snapshot.Phase != goal.PhasePaused {
