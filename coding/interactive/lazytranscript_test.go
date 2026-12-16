@@ -39,7 +39,11 @@ func TestLazyTranscriptDefersLargeSessions(t *testing.T) {
 		t.Fatalf("large session attached eagerly: %d children", len(chat.Children))
 	}
 
+	deadline := time.Now().Add(10 * time.Second)
 	for transcript.MaterializeDeferred(80) {
+		if time.Now().After(deadline) {
+			t.Fatalf("materialization did not finish: %d deferred left", len(transcript.deferredComponents))
+		}
 	}
 	if len(transcript.deferredComponents) != 0 {
 		t.Fatalf("deferred queue not drained: %d", len(transcript.deferredComponents))
@@ -111,7 +115,11 @@ func TestLazyTranscriptLiveAppendsStayOrdered(t *testing.T) {
 	// A live user message arrives before materialization finishes.
 	transcript.AddMessageToChat(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "live-msg"}}, false)
 
+	deadline := time.Now().Add(10 * time.Second)
 	for transcript.MaterializeDeferred(80) {
+		if time.Now().After(deadline) {
+			t.Fatalf("materialization did not finish: %d deferred left", len(transcript.deferredComponents))
+		}
 	}
 	lines := strings.Join(renderChat(t, chat), "\n")
 	live := strings.Index(lines, "live-msg")
@@ -319,9 +327,13 @@ func TestLazyTranscriptSweepsReachDeferredComponents(t *testing.T) {
 			expanded := false
 			controller.SetToolsExpanded(true, &expanded, nil, nil)
 			controller.UpdateThinkingBlockVisibility(true)
-			for controller.MaterializeToolChunk() || controller.MaterializeThinkingChunk() {
-			}
 			deadline := time.Now().Add(10 * time.Second)
+			for controller.MaterializeToolChunk() || controller.MaterializeThinkingChunk() {
+				if time.Now().After(deadline) {
+					t.Fatal("sweep chunk drain did not finish")
+				}
+			}
+			deadline = time.Now().Add(10 * time.Second)
 			for transcript.MaterializeDeferred(100) {
 				if time.Now().After(deadline) {
 					t.Fatalf("materialization did not finish: %d deferred left", len(transcript.deferredComponents))
