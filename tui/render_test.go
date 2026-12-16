@@ -927,3 +927,34 @@ func TestCompositeOverlaysHidesOnlyImagesUnderTheOverlay(t *testing.T) {
 		}
 	})
 }
+
+type cursorCountingTerminal struct {
+	*fakeTerminal
+	hideCalls int
+}
+
+func (t *cursorCountingTerminal) HideCursor() { t.hideCalls++ }
+
+// pi v1.10.0 (23b38e60d) packages/tui/src/tui.ts hideTerminalCursor only hides
+// the cursor while the TUI owns the terminal; after stop() the shell owns the
+// cursor and it must stay visible. The port called Terminal.HideCursor
+// unconditionally from SetShowHardwareCursor, ShowOverlay, Hide and HideOverlay.
+func TestRendererKeepsCursorVisibleAfterStop(t *testing.T) {
+	terminal := &cursorCountingTerminal{fakeTerminal: &fakeTerminal{width: 20, height: 6}}
+	renderer := NewRenderer(terminal)
+	renderer.ShowOverlay(&staticComponent{lines: []string{"overlay"}}, nil)
+	renderer.HideOverlay()
+	renderer.Stop(TuiStopOptions{})
+	if terminal.hideCalls != 2 {
+		t.Fatalf("running hide calls = %d, want 2", terminal.hideCalls)
+	}
+
+	terminal.hideCalls = 0
+	renderer.SetShowHardwareCursor(true)
+	renderer.SetShowHardwareCursor(false)
+	renderer.ShowOverlay(&staticComponent{lines: []string{"overlay"}}, nil)
+	renderer.HideOverlay()
+	if terminal.hideCalls != 0 {
+		t.Fatalf("hide calls after stop = %d, want 0", terminal.hideCalls)
+	}
+}

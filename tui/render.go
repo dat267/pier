@@ -223,7 +223,7 @@ func (t *Renderer) SetShowHardwareCursor(enabled bool) {
 		t.OnShowHardwareCursorChange()
 	}
 	if !enabled {
-		t.Terminal.HideCursor()
+		t.hideTerminalCursor()
 	}
 	t.requestRender()
 }
@@ -783,6 +783,14 @@ func (t *Renderer) containsComponent(root Component, target Component) bool {
 
 // ---- Overlay stack ----
 
+// hideTerminalCursor hides the cursor while running. After Stop the shell owns
+// the cursor and it must stay visible.
+func (t *Renderer) hideTerminalCursor() {
+	if !t.stopped.Load() {
+		t.Terminal.HideCursor()
+	}
+}
+
 // ShowOverlay shows an overlay component with configurable positioning. The
 // returned handle controls the overlay's visibility.
 func (t *Renderer) ShowOverlay(component Component, options *OverlayOptions) OverlayHandle {
@@ -791,7 +799,7 @@ func (t *Renderer) ShowOverlay(component Component, options *OverlayOptions) Ove
 	if !nonCapturing && t.overlays.Visible(entry) {
 		t.overlays.SetFocus(component)
 	}
-	t.Terminal.HideCursor()
+	t.hideTerminalCursor()
 	t.requestRender()
 
 	return &overlayHandle{renderer: t, entry: entry, component: component, nonCapturing: nonCapturing}
@@ -810,7 +818,7 @@ func (h *overlayHandle) Hide() {
 		return
 	}
 	if !t.overlays.HasEntries() {
-		t.Terminal.HideCursor()
+		t.hideTerminalCursor()
 	}
 	t.requestRender()
 }
@@ -861,7 +869,7 @@ func (t *Renderer) HideOverlay() {
 		return
 	}
 	if !t.overlays.HasEntries() {
-		t.Terminal.HideCursor()
+		t.hideTerminalCursor()
 	}
 	t.requestRender()
 }
