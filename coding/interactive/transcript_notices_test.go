@@ -361,6 +361,9 @@ func TestTranscriptToolCalls(t *testing.T) {
 	// D572: the reason is the run's failure, drawn under the frame, never the
 	// call's output. A replay must place it exactly where the live run did.
 	children := renderer.Chat.Children
+	if len(children) < 3 {
+		t.Fatalf("chat children = %d, want the tool frame, spacer and notice", len(children))
+	}
 	if _, ok := children[len(children)-1].(*ThemedText); !ok {
 		t.Fatalf("the notice is not the transcript's last child: %T", children[len(children)-1])
 	}
