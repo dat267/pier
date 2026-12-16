@@ -267,3 +267,37 @@ func TestNormalizeOwnRequestID(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) packages/mcp/src/protocol/jsonrpc.ts
+// isJsonRpcResponse accepts any numeric error.code, and JSON.parse turns 1.0,
+// 1e2, 1.5e2 and -0.0 into numbers. The port's typed int decoder rejects those
+// spellings even though their truncated values fit an int; only the documented
+// D508 overflow beyond int64 remains unsupported.
+func TestDecodeMessageAcceptsIntegralFloatErrorCodes(t *testing.T) {
+	cases := []struct {
+		raw  string
+		code int
+	}{
+		{`1.0`, 1},
+		{`1e2`, 100},
+		{`1.5e2`, 150},
+		{`-0.0`, 0},
+		{`1e-400`, 0},
+		{`-1e-400`, 0},
+	}
+	for _, testCase := range cases {
+		message, err := DecodeMessage([]byte(`{"jsonrpc":"2.0","id":1,"error":{"code":` + testCase.raw + `,"message":"m"}}`))
+		if err != nil {
+			t.Errorf("code %s: DecodeMessage: %v", testCase.raw, err)
+			continue
+		}
+		response, ok := message.(*JsonRpcResponse)
+		if !ok || response.Error == nil {
+			t.Errorf("code %s: message = %#v", testCase.raw, message)
+			continue
+		}
+		if response.Error.Code != testCase.code {
+			t.Errorf("code %s: got %d, want %d", testCase.raw, response.Error.Code, testCase.code)
+		}
+	}
+}

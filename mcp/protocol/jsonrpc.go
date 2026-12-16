@@ -266,9 +266,21 @@ func truncateErrorCode(data []byte) ([]byte, bool) {
 	if err := json.Unmarshal(data, &raw); err != nil || raw.Error == nil || len(raw.Error.Code) == 0 {
 		return nil, false
 	}
-	number, err := strconv.ParseFloat(string(raw.Error.Code), 64)
-	if err != nil || math.IsNaN(number) || math.IsInf(number, 0) || number == math.Trunc(number) {
+	codeText := string(raw.Error.Code)
+	number, err := strconv.ParseFloat(codeText, 64)
+	if err != nil || math.IsNaN(number) || math.IsInf(number, 0) {
 		return nil, false
+	}
+	// A plain integer literal already decodes into the int field; if the first
+	// decode failed for such a literal, another field is at fault. Every other
+	// numeric spelling (1.0, 1e2, -0.0, 1.5) needs its integral part written as
+	// a plain decimal so encoding/json can decode it.
+	if _, intErr := strconv.ParseInt(codeText, 10, 64); intErr == nil {
+		return nil, false
+	}
+	truncated := math.Trunc(number)
+	if truncated < -9223372036854775808.0 || truncated >= 9223372036854775808.0 {
+		return nil, false // D508: values outside int64 still fail.
 	}
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(data, &object); err != nil {
@@ -278,7 +290,7 @@ func truncateErrorCode(data []byte) ([]byte, bool) {
 	if err := json.Unmarshal(object["error"], &errorObject); err != nil {
 		return nil, false
 	}
-	errorObject["code"] = json.RawMessage(strconv.FormatInt(int64(math.Trunc(number)), 10))
+	errorObject["code"] = json.RawMessage(strconv.FormatInt(int64(truncated), 10))
 	encoded, err := json.Marshal(errorObject)
 	if err != nil {
 		return nil, false
