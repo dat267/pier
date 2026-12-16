@@ -469,3 +469,23 @@ func TestStatePendingCallsSnapshotIsIndependent(t *testing.T) {
 		t.Fatal("unexpected active calls")
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) packages/agent/src/agent.ts
+// createMutableAgentState only unshifts the initial system message when
+// createInitialSystemMessage returns one (utils/transcript.ts returns
+// undefined for an empty prompt and no tools). The port unshifted a nil
+// message whenever the first supplied message was not a system message.
+func TestNewAgentDoesNotPrependANilSystemMessage(t *testing.T) {
+	user := &ai.UserMessage{Content: ai.StringOrBlocks{Text: "hello"}}
+	a, err := NewAgent(&AgentOptions{
+		InitialState: &AgentInitialState{SystemPrompt: "", Messages: []ai.Message{user}},
+		StreamFn:     unusedStreamFn(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages := a.State().Messages
+	if len(messages) != 1 || messages[0] == nil || ai.RoleOf(messages[0]) != ai.RoleUser {
+		t.Fatalf("initial messages = %#v, want only the supplied user message", messages)
+	}
+}

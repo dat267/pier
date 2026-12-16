@@ -373,7 +373,7 @@ func NewAgent(options *AgentOptions) (*Agent, error) {
 		prompt = initial.SystemPrompt
 	}
 	initialSystemMessage := ai.CreateInitialSystemMessage(&prompt, declarations)
-	if len(initialMessages) > 0 && ai.RoleOf(initialMessages[0]) != ai.RoleSystem {
+	if len(initialMessages) > 0 && ai.RoleOf(initialMessages[0]) != ai.RoleSystem && initialSystemMessage != nil {
 		initialMessages = append([]ai.Message{initialSystemMessage}, initialMessages...)
 	} else if len(initialMessages) == 0 && initialSystemMessage != nil {
 		initialMessages = []ai.Message{initialSystemMessage}
