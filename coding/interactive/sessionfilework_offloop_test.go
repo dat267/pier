@@ -170,7 +170,7 @@ func TestPickerRenameWaitsForItsReport(t *testing.T) {
 	tui.SetKeybindings(NewAppKeybindingsManager(nil, "").KeybindingsManager)
 	t.Cleanup(func() { tui.SetKeybindings(previous) })
 	renamed := ""
-	queue := &postQueue{}
+	queue := &postQueue{t: t}
 	component := NewSessionSelectorComponent(
 		func(context.Context, SessionListProgress) ([]coding.SessionInfo, error) {
 			return []coding.SessionInfo{{Path: "/s/a.jsonl", ID: "a"}}, nil

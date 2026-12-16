@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -112,7 +113,7 @@ func TestSessionSelectorAgainstUpstreamGolden(t *testing.T) {
 			return all, nil
 		}
 
-		queue := &postQueue{}
+		queue := &postQueue{t: t}
 		options := SessionSelectorOptions{
 			Keybindings:            appKeybindings.KeybindingsManager,
 			CurrentSessionFilePath: spec.CurrentSessionFilePath,
@@ -263,7 +264,7 @@ func TestSessionSelectorDeleteFlow(t *testing.T) {
 		{Path: "/s/b.jsonl", FirstMessage: "b", Modified: now.Add(-time.Hour)},
 	}
 	var deleted []string
-	queue := &postQueue{}
+	queue := &postQueue{t: t}
 	component := NewSessionSelectorComponent(
 		func(context.Context, SessionListProgress) ([]coding.SessionInfo, error) { return sessions, nil },
 		func(context.Context, SessionListProgress) ([]coding.SessionInfo, error) { return sessions, nil },
@@ -338,7 +339,10 @@ func TestWrapParts(t *testing.T) {
 type postQueue struct {
 	mu      sync.Mutex
 	pending []func()
+	t       testing.TB
 }
+
+const maxPostQueueDrainRounds = 10000
 
 func (q *postQueue) Post(fn func()) {
 	q.mu.Lock()
@@ -348,11 +352,21 @@ func (q *postQueue) Post(fn func()) {
 
 // drain runs every queued callback, including ones queued while draining.
 func (q *postQueue) drain() {
-	for {
+	for rounds := 0; ; rounds++ {
 		q.mu.Lock()
 		if len(q.pending) == 0 {
 			q.mu.Unlock()
 			return
+		}
+		if rounds >= maxPostQueueDrainRounds {
+			pending := len(q.pending)
+			q.mu.Unlock()
+			msg := fmt.Sprintf("postQueue.drain did not converge after %d callbacks (%d pending)", rounds, pending)
+			if q.t != nil {
+				q.t.Helper()
+				q.t.Fatal(msg)
+			}
+			panic(msg)
 		}
 		fn := q.pending[0]
 		q.pending = q.pending[1:]
@@ -409,7 +423,7 @@ func TestSessionSelectorRejectsPostedResultsAfterCancel(t *testing.T) {
 			name = "active-control"
 		}
 		t.Run(name, func(t *testing.T) {
-			queue := &postQueue{}
+			queue := &postQueue{t: t}
 			renders, cancels := 0, 0
 			loader := func(_ context.Context, progress SessionListProgress) ([]coding.SessionInfo, error) {
 				sessions := []coding.SessionInfo{{ID: "old", Path: "/fixture/old.jsonl", FirstMessage: "old"}}
@@ -446,7 +460,7 @@ func TestSessionSelectorStatusTimerAppliesOnOwner(t *testing.T) {
 	SetCustomThemesDir(t.TempDir())
 	SetRegisteredThemes(nil)
 	InitTheme("dark", false)
-	queue := &postQueue{}
+	queue := &postQueue{t: t}
 	var fire func()
 	loader := func(context.Context, SessionListProgress) ([]coding.SessionInfo, error) {
 		return nil, errors.New("fixture offline")
@@ -605,7 +619,7 @@ func TestSessionSelectorPartialFlags(t *testing.T) {
 				return []coding.SessionInfo{a, b}, nil
 			}
 		}
-		queue := &postQueue{}
+		queue := &postQueue{t: t}
 		component := NewSessionSelectorComponent(loader, loader, nil, nil, nil, nil,
 			SessionSelectorOptions{Post: queue.Post, Keybindings: appKeybindings.KeybindingsManager, ScheduleTimer: func(int, func()) {}})
 		component.WaitForPendingLoads()
@@ -641,7 +655,7 @@ func TestSessionSelectorPartialFlags(t *testing.T) {
 			<-releaseAll
 			return []coding.SessionInfo{a, b}, nil
 		}
-		queue := &postQueue{}
+		queue := &postQueue{t: t}
 		component := NewSessionSelectorComponent(currentLoader, allLoader, nil, nil, nil, nil,
 			SessionSelectorOptions{Post: queue.Post, Keybindings: appKeybindings.KeybindingsManager, ScheduleTimer: func(int, func()) {}})
 		component.WaitForPendingLoads()
@@ -688,7 +702,7 @@ func TestSessionSelectorFailedLoadDiscardsSessions(t *testing.T) {
 	allLoader := func(context.Context, SessionListProgress) ([]coding.SessionInfo, error) {
 		return nil, nil
 	}
-	queue := &postQueue{}
+	queue := &postQueue{t: t}
 	component := NewSessionSelectorComponent(currentLoader, allLoader, nil, nil, nil, nil,
 		SessionSelectorOptions{Post: queue.Post, Keybindings: appKeybindings.KeybindingsManager, ScheduleTimer: func(int, func()) {}})
 	component.WaitForPendingLoads()
