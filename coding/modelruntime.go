@@ -269,7 +269,12 @@ func (r *ModelRuntime) providerIDs() []string {
 	r.mu.Lock()
 	builtins := r.builtins
 	configured := r.config.GetProviderIDs()
+	virtuals := make([]string, 0, len(r.virtualModels))
+	for id := range r.virtualModels {
+		virtuals = append(virtuals, id)
+	}
 	r.mu.Unlock()
+	slices.Sort(virtuals)
 	seen := map[string]bool{}
 	var out []string
 	for id := range builtins {
@@ -279,6 +284,12 @@ func (r *ModelRuntime) providerIDs() []string {
 		}
 	}
 	for _, id := range configured {
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	for _, id := range virtuals {
 		if !seen[id] {
 			seen[id] = true
 			out = append(out, id)

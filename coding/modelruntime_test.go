@@ -346,3 +346,38 @@ func TestModelRuntimeProviderAvailabilityErrorKeepsSnapshot(t *testing.T) {
 		t.Fatalf("GetError() = %q, want the recorded availability error", message)
 	}
 }
+
+// pi v1.10.0 23b38e60d core/model-runtime.ts providerIds() includes
+// `...this.virtualModels.keys()`, so a full rebuild keeps a provider that only
+// a registered virtual model defines. The Go provider list omitted virtual
+// providers, and a full Refresh dropped the provider and its virtual model.
+func TestModelRuntimeRefreshKeepsVirtualOnlyProvider(t *testing.T) {
+	runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{
+		DisableModelsJSON: true,
+		RefreshOnCreate:   new(false),
+		Credentials:       newMemoryCredentialStore(),
+		ModelsStore:       NewInMemoryCodingAgentModelsStore(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.defaults = map[string]*ai.Provider{}
+	runtime.builtins = map[string]*ai.Provider{}
+	runtime.models.ReplaceProviders(nil)
+	if err := runtime.RegisterVirtualModel(VirtualModelDefinition{
+		Provider: "router-only", ID: "only", Name: "Only",
+		Route: func(ModelRouteRequest) (ModelRoute, error) { return ModelRoute{}, nil },
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GetProvider("router-only") == nil || runtime.GetModel("router-only", "only") == nil {
+		t.Fatal("fixture lost the virtual-only provider before refresh")
+	}
+	allowNetwork := false
+	if _, err := runtime.Refresh(ctxpkg.Background(), &ModelsRefreshCallOptions{AllowNetwork: &allowNetwork}); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GetProvider("router-only") == nil || runtime.GetModel("router-only", "only") == nil {
+		t.Fatal("full refresh dropped the virtual-only provider")
+	}
+}
