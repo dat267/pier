@@ -476,6 +476,42 @@ func TestTreeContentBlocksSkipNonObjectElements(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) modes/interactive/components/tree-selector.ts
+// renders `flatNode.node.label ?` and `entry.name ?`, so an explicitly empty
+// stored label or session_info name is absent. The port tested pointer
+// presence instead and drew an empty `[] ` label and `[title: ]`.
+func TestTreeEmptyStoredTitleAndLabelRenderAbsent(t *testing.T) {
+	InitTheme("dark", false)
+	empty := ""
+	label := ""
+	tree := []*coding.SessionTreeNode{
+		{Entry: coding.SessionEntry{
+			Type:             "message",
+			SessionEntryBase: coding.SessionEntryBase{ID: "m1", Timestamp: "2026-05-01T12:00:00Z"},
+			Message:          json.RawMessage(`{"role":"user","content":"hi"}`),
+		}, Label: label, HasLabel: true},
+		{Entry: coding.SessionEntry{
+			Type:             "session_info",
+			SessionEntryBase: coding.SessionEntryBase{ID: "s1", Timestamp: "2026-05-01T12:00:01Z"},
+			Name:             &empty,
+		}},
+	}
+	list := NewTreeList(tree, nil, 40, nil, FilterAll)
+	rendered := coding.StripAnsi(strings.Join(list.Render(120), "\n"))
+	if !strings.Contains(rendered, "[title: empty]") {
+		t.Fatalf("empty session_info name should render as the empty title:\n%s", rendered)
+	}
+	if strings.Contains(rendered, "[title: ]") {
+		t.Fatalf("empty session_info name rendered as a present title:\n%s", rendered)
+	}
+	if strings.Contains(rendered, "[] ") {
+		t.Fatalf("empty stored label rendered a label marker:\n%s", rendered)
+	}
+	if !strings.Contains(rendered, "user: hi") {
+		t.Fatalf("message row missing beside its empty label:\n%s", rendered)
+	}
+}
+
 // contextEditTree builds the minimal shape GetTree returns for a user message
 // with one context_edit child.
 func contextEditTree(replacement json.RawMessage) []*coding.SessionTreeNode {

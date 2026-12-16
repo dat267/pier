@@ -658,7 +658,7 @@ func contextEditAction(entry coding.SessionEntry) string {
 func (t *TreeList) getSearchableText(node *coding.SessionTreeNode) string {
 	entry := node.Entry
 	var parts []string
-	if node.HasLabel {
+	if node.HasLabel && node.Label != "" {
 		parts = append(parts, node.Label)
 	}
 	switch entry.Type {
@@ -687,7 +687,7 @@ func (t *TreeList) getSearchableText(node *coding.SessionTreeNode) string {
 		parts = append(parts, "branch summary", entry.Summary)
 	case "session_info":
 		parts = append(parts, "title")
-		if entry.Name != nil {
+		if entry.Name != nil && *entry.Name != "" {
 			parts = append(parts, *entry.Name)
 		}
 	case "model_change":
@@ -820,13 +820,16 @@ func (t *TreeList) UpdateNodeLabel(entryID string, label *string, labelTimestamp
 		if label != nil {
 			flatNode.Node.Label = *label
 			flatNode.Node.HasLabel = true
-			if labelTimestamp != "" {
-				flatNode.Node.LabelTimestamp = labelTimestamp
-			} else {
-				// Upstream stamps new Date().toISOString(): three fractional
-				// digits, which RFC3339Nano (nine, or none) does not produce.
-				// The session's own entries use the same layout.
-				flatNode.Node.LabelTimestamp = t.now().UTC().Format(coding.SessionTimestampLayout)
+			flatNode.Node.LabelTimestamp = ""
+			if *label != "" {
+				if labelTimestamp != "" {
+					flatNode.Node.LabelTimestamp = labelTimestamp
+				} else {
+					// Upstream stamps new Date().toISOString(): three fractional
+					// digits, which RFC3339Nano (nine, or none) does not produce.
+					// The session's own entries use the same layout.
+					flatNode.Node.LabelTimestamp = t.now().UTC().Format(coding.SessionTimestampLayout)
+				}
 			}
 		} else {
 			flatNode.Node.Label = ""
@@ -964,13 +967,13 @@ func (t *TreeList) Render(width int) []string {
 		}
 
 		label := ""
-		if flatNode.Node.HasLabel {
+		if flatNode.Node.HasLabel && flatNode.Node.Label != "" {
 			// A label is stored in the session file, so a planted or shared
 			// session chooses these bytes (D342).
 			label = theme.Fg("warning", "["+tui.SanitizeUntrustedText(flatNode.Node.Label)+"] ")
 		}
 		labelTimestamp := ""
-		if t.showLabelTimestamps && flatNode.Node.HasLabel && flatNode.Node.LabelTimestamp != "" {
+		if t.showLabelTimestamps && flatNode.Node.HasLabel && flatNode.Node.Label != "" && flatNode.Node.LabelTimestamp != "" {
 			// Only pad a stamp that actually rendered. The reference always
 			// interpolates its formatted stamp, so its own padded text is never
 			// empty, but a stamp this port cannot parse (an ISO expanded year, a
@@ -1072,7 +1075,7 @@ func (t *TreeList) getEntryDisplayText(id *flatNode, isSelected bool) string {
 		}
 		result = theme.Fg("dim", "[label: "+tui.SanitizeUntrustedText(label)+"]")
 	case "session_info":
-		if entry.Name != nil {
+		if entry.Name != nil && *entry.Name != "" {
 			result = theme.Fg("dim", "[title: ") + theme.Fg("dim", tui.SanitizeUntrustedText(*entry.Name)) + theme.Fg("dim", "]")
 		} else {
 			result = theme.Fg("dim", "[title: ") + theme.Italic(theme.Fg("dim", "empty")) + theme.Fg("dim", "]")
