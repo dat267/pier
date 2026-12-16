@@ -406,9 +406,15 @@ func TestUpdateModelsKeepsTheSelectionAndEnabledSet(t *testing.T) {
 	component := NewScopedModelsSelectorComponent(ModelsConfig{AllModels: models}, ModelsCallbacks{})
 	component.selectedIndex = 0
 	component.updateList()
+	if len(component.filteredItems) != len(models) {
+		t.Fatalf("filtered items = %d, want %d", len(component.filteredItems), len(models))
+	}
 	selectedBefore := component.filteredItems[component.selectedIndex].fullID
 
 	component.UpdateModels(models, &EnabledIds{IDs: []string{"p/b"}})
+	if len(component.filteredItems) != len(models) {
+		t.Fatalf("filtered items after update = %d, want %d", len(component.filteredItems), len(models))
+	}
 	if got := component.filteredItems[component.selectedIndex].fullID; got != selectedBefore {
 		t.Fatalf("selection = %q after UpdateModels, want %q", got, selectedBefore)
 	}
