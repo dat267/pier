@@ -286,7 +286,13 @@ func TestCacheWarmerEconomicsAndWarm(t *testing.T) {
 
 	// The usage text renders the trimmed cost.
 	entries := manager.GetEntries()
+	if len(entries) == 0 {
+		t.Fatal("warm refresh appended no session entry")
+	}
 	last := &entries[len(entries)-1]
+	if last.Type != "usage" || last.Kind != "cache_warm" {
+		t.Fatalf("last entry = %+v, want the cache_warm usage entry", last)
+	}
 	note := ""
 	if last.Note != nil {
 		note = *last.Note
@@ -458,14 +464,14 @@ func TestSessionCacheWarmingWiring(t *testing.T) {
 	if err := session.Prompt(ctxpkg.Background(), "hello", &PromptOptions{SessionID: session.SessionID()}); err != nil {
 		t.Fatal(err)
 	}
-	if status := session.GetCacheWarmingStatus(); status.State != "scheduled" {
+	if status := session.GetCacheWarmingStatus(); status == nil || status.State != "scheduled" {
 		t.Fatalf("status = %+v, want warming restarted from the prompted request", status)
 	}
 
 	// Settling the run stops warming in streaming mode; here the mode is idle so
 	// the run stays scheduled until the context changes.
 	session.CacheWarmer.OnAgentSettled()
-	if status := session.GetCacheWarmingStatus(); status.State != "scheduled" {
+	if status := session.GetCacheWarmingStatus(); status == nil || status.State != "scheduled" {
 		t.Fatalf("idle-mode warming after settle = %+v, want it still scheduled", status)
 	}
 
@@ -473,7 +479,7 @@ func TestSessionCacheWarmingWiring(t *testing.T) {
 	// which the settings write updates before the reconcile).
 	warmer.modeHolder.Store(CacheWarmingOff)
 	session.SetCacheWarmingMode(CacheWarmingOff)
-	if status := session.GetCacheWarmingStatus(); status.State != "inactive" || status.Reason != "cache warming disabled" {
+	if status := session.GetCacheWarmingStatus(); status == nil || status.State != "inactive" || status.Reason != "cache warming disabled" {
 		t.Fatalf("status = %+v", status)
 	}
 	if session.control.Settings.GetCacheWarmingMode() != CacheWarmingOff {
