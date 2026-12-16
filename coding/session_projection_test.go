@@ -161,8 +161,16 @@ func TestCurrentSystemMessageMatchesTheProjection(t *testing.T) {
 	if got == nil || reference == nil {
 		t.Fatalf("system message = %+v, projection = %+v", got, reference)
 	}
-	if got.Content.Text != reference.Content.Text {
-		t.Fatalf("accessor %q disagrees with the projection %q", got.Content.Text, reference.Content.Text)
+	gotJSON, err := ai.MarshalMessage(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	referenceJSON, err := ai.MarshalMessage(reference)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotJSON) != string(referenceJSON) {
+		t.Fatalf("accessor %s disagrees with the projection %s", gotJSON, referenceJSON)
 	}
 }
 
