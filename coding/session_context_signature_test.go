@@ -131,6 +131,7 @@ func TestProjectionDoesNotHoldTheSessionLock(t *testing.T) {
 
 	done := make(chan struct{})
 	start := time.Now()
+	deadline := start.Add(10 * time.Second)
 	go func() {
 		defer close(done)
 		_ = m.Projection()
@@ -155,6 +156,9 @@ func TestProjectionDoesNotHoldTheSessionLock(t *testing.T) {
 		}
 		if projection != 0 {
 			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("session projection did not finish within 10s")
 		}
 		time.Sleep(200 * time.Microsecond)
 	}
@@ -259,6 +263,7 @@ func TestAppendCompactionDoesNotHoldTheSessionLock(t *testing.T) {
 
 	done := make(chan struct{})
 	start := time.Now()
+	deadline := start.Add(10 * time.Second)
 	go func() {
 		defer close(done)
 		m.AppendCompaction("summary", entries[len(entries)-1].ID, 1000, nil, false, nil)
@@ -283,6 +288,9 @@ func TestAppendCompactionDoesNotHoldTheSessionLock(t *testing.T) {
 		}
 		if total != 0 {
 			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("AppendCompaction did not finish within 10s")
 		}
 		time.Sleep(200 * time.Microsecond)
 	}
