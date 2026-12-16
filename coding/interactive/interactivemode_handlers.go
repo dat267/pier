@@ -568,8 +568,10 @@ func newKeyWiring(app *App) *KeyWiring {
 		Session: app.session,
 		Editor:  app.defaultEditor,
 		OnPasteImage: func() {
-			// Upstream handleClipboardPaste pastes a clipboard image first and
-			// falls back to text. The clipboard read runs a subprocess with up to
+			// Upstream handleClipboardPaste pastes copied file paths first, then a
+			// clipboard image, then text. Control-character paths are rejected,
+			// bash mode shell-quotes the paths, and a path gets a space next to
+			// non-whitespace text. The clipboard read runs a subprocess with up to
 			// a 5s timeout per paste command, so it happens off the loop and the
 			// insert marshals back; the in-flight flag drops overlapping pastes
 			// instead of interleaving their inserts.
@@ -577,17 +579,45 @@ func newKeyWiring(app *App) *KeyWiring {
 				if ctx.Err() != nil {
 					return
 				}
-				if paths, ok := app.readClipboardFilePaths(ctx); ok {
+				fail := func(err error) {
+					message := "Failed to paste from clipboard: " + err.Error()
 					app.ui.Post(func() {
 						if ctx.Err() != nil {
 							return
 						}
-						app.defaultEditor.InsertTextAtCursor(strings.Join(paths, "\n"))
+						app.showError(message)
+					})
+				}
+				paths, err := app.readClipboardFilePaths(ctx)
+				if err != nil {
+					if ctx.Err() == nil {
+						fail(err)
+					}
+					return
+				}
+				if len(paths) > 0 {
+					app.ui.Post(func() {
+						if ctx.Err() != nil {
+							return
+						}
+						pasted, errMessage := app.clipboardPathPaste(paths)
+						if errMessage != "" {
+							app.showError("Failed to paste from clipboard: " + errMessage)
+							return
+						}
+						app.defaultEditor.InsertTextAtCursor(pasted)
 						app.ui.RequestRender(false)
 					})
 					return
 				}
-				if imagePath, ok := app.readClipboardImagePath(ctx); ok {
+				imagePath, err := app.readClipboardImagePath(ctx)
+				if err != nil {
+					if ctx.Err() == nil {
+						fail(err)
+					}
+					return
+				}
+				if imagePath != "" {
 					app.ui.Post(func() {
 						if ctx.Err() != nil {
 							return
@@ -598,7 +628,14 @@ func newKeyWiring(app *App) *KeyWiring {
 					return
 				}
 				text, err := readClipboardTextContext(ctx)
-				if err != nil || text == "" || ctx.Err() != nil {
+				if ctx.Err() != nil {
+					return
+				}
+				if err != nil {
+					fail(err)
+					return
+				}
+				if text == "" {
 					return
 				}
 				app.ui.Post(func() {

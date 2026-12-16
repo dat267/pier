@@ -2,6 +2,7 @@ package interactive
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -167,5 +168,158 @@ func TestHandleRightClickPasteQuotesPathsInBashMode(t *testing.T) {
 
 	if got := app.defaultEditor.GetText(); !strings.Contains(got, "'/tmp/a file.txt' /tmp/b.txt") {
 		t.Fatalf("editor text = %q, want quoted, space-separated paths", got)
+	}
+}
+
+// pi v1.10.0 23b38e60d test/clipboard-paste-file-paths.test.ts: Ctrl+V goes
+// through handleClipboardPaste, which rejects copied paths carrying control
+// characters with an error and inserts nothing. The key handler bypassed the
+// guard and inserted the newline into the editor (in bash mode that starts a
+// second command).
+func TestCtrlVPasteRejectsControlCharactersInFilePaths(t *testing.T) {
+	app, cleanup := newTestApp(t)
+	defer cleanup()
+	app.Init(context.Background())
+
+	app.defaultEditor.SetText("draft")
+	SetClipboardFilePathsReader(func(context.Context) ([]string, error) {
+		return []string{"/tmp/photo\x1b]0;unsafe\x07.png"}, nil
+	})
+	t.Cleanup(func() { SetClipboardFilePathsReader(nil) })
+	images := 0
+	SetClipboardImageReader(func(context.Context) (*coding.ClipboardImage, error) {
+		images++
+		return nil, nil
+	})
+	t.Cleanup(func() { SetClipboardImageReader(nil) })
+
+	app.key.OnPasteImage()
+	app.pasteQueue.Flush()
+	app.ui.RenderNow(false)
+
+	if got := app.defaultEditor.GetText(); got != "draft" {
+		t.Fatalf("editor text = %q, want the control-character path rejected", got)
+	}
+	if images != 0 {
+		t.Fatalf("readClipboardImage called %d times, want no fallback", images)
+	}
+	rendered := coding.StripAnsi(strings.Join(app.chat.Render(120), "\n"))
+	if !strings.Contains(rendered, "Failed to paste from clipboard: Clipboard file path contains control characters") {
+		t.Fatalf("error not shown: %q", rendered)
+	}
+}
+
+// pi v1.10.0 23b38e60d test/clipboard-paste-file-paths.test.ts: a native
+// file-path read error is shown as a paste error and does not fall through to
+// the clipboard image.
+func TestCtrlVPasteShowsFilePathErrorWithoutImageFallback(t *testing.T) {
+	app, cleanup := newTestApp(t)
+	defer cleanup()
+	app.Init(context.Background())
+
+	SetClipboardFilePathsReader(func(context.Context) ([]string, error) {
+		return nil, errors.New("Native clipboard file read failed")
+	})
+	t.Cleanup(func() { SetClipboardFilePathsReader(nil) })
+	images := 0
+	SetClipboardImageReader(func(context.Context) (*coding.ClipboardImage, error) {
+		images++
+		return &coding.ClipboardImage{Bytes: []byte("PNG"), MimeType: "image/png"}, nil
+	})
+	t.Cleanup(func() { SetClipboardImageReader(nil) })
+
+	app.key.OnPasteImage()
+	app.pasteQueue.Flush()
+	app.ui.RenderNow(false)
+
+	if images != 0 {
+		t.Fatalf("readClipboardImage called %d times after a file-path error", images)
+	}
+	if got := app.defaultEditor.GetText(); got != "" {
+		t.Fatalf("editor text = %q, want no insertion", got)
+	}
+	rendered := coding.StripAnsi(strings.Join(app.chat.Render(120), "\n"))
+	if !strings.Contains(rendered, "Failed to paste from clipboard: Native clipboard file read failed") {
+		t.Fatalf("error not shown: %q", rendered)
+	}
+}
+
+// pi v1.10.0 23b38e60d test/clipboard-paste-file-paths.test.ts: bash mode
+// shell-quotes clipboard paths and spaces separate them from surrounding
+// non-whitespace text; prompt mode joins paths with newlines.
+func TestCtrlVPasteQuotesAndSpacesFilePaths(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		bashMode bool
+		text     string
+		cursor   int
+		paths    []string
+		want     string
+	}{
+		{
+			name: "bash mode in the middle of a command", bashMode: true,
+			text: "catDEST", cursor: 3,
+			paths: []string{"/tmp/My Photos/photo.png", "/tmp/$(touch hacked).png", "/tmp/plain.png"},
+			want:  "cat '/tmp/My Photos/photo.png' '/tmp/$(touch hacked).png' /tmp/plain.png DEST",
+		},
+		{
+			name: "prompt mode after punctuation", text: "Review:", cursor: 7,
+			paths: []string{"/tmp/photo.png"},
+			want:  "Review: /tmp/photo.png",
+		},
+		{
+			name: "prompt mode after unicode text", text: "確認", cursor: len("確認"),
+			paths: []string{"/tmp/photo.png"},
+			want:  "確認 /tmp/photo.png",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, cleanup := newTestApp(t)
+			defer cleanup()
+			app.Init(context.Background())
+			app.queue.SetBashMode(tc.bashMode)
+			app.defaultEditor.SetText(tc.text)
+			for {
+				_, col := app.defaultEditor.Cursor()
+				if col <= tc.cursor {
+					break
+				}
+				app.defaultEditor.HandleInput("\x1b[D")
+			}
+			SetClipboardFilePathsReader(func(context.Context) ([]string, error) {
+				return tc.paths, nil
+			})
+			t.Cleanup(func() { SetClipboardFilePathsReader(nil) })
+
+			app.key.OnPasteImage()
+			app.pasteQueue.Flush()
+			app.ui.RenderNow(false)
+
+			if got := app.defaultEditor.GetText(); got != tc.want {
+				t.Fatalf("editor text = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// Right-click paste formats copied paths with the same cursor spacing as the
+// keyboard paste hook.
+func TestHandleRightClickPasteSpacesClipboardFilePaths(t *testing.T) {
+	app, cleanup := newTestApp(t)
+	defer cleanup()
+	app.Init(context.Background())
+
+	app.defaultEditor.SetText("Review:")
+	SetClipboardFilePathsReader(func(context.Context) ([]string, error) {
+		return []string{"/tmp/photo.png"}, nil
+	})
+	t.Cleanup(func() { SetClipboardFilePathsReader(nil) })
+
+	app.handleRightClickPaste()
+	app.pasteQueue.Flush()
+	app.ui.RenderNow(false)
+
+	if got := app.defaultEditor.GetText(); got != "Review: /tmp/photo.png" {
+		t.Fatalf("editor text = %q, want the path separated from punctuation", got)
 	}
 }

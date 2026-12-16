@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/term"
 
@@ -1241,19 +1242,32 @@ func (a *App) handleRightClickPaste() {
 		if ctx.Err() != nil {
 			return
 		}
+		fail := func(err error) {
+			message := "Failed to paste from clipboard: " + err.Error()
+			a.ui.Post(func() {
+				if ctx.Err() != nil {
+					return
+				}
+				a.showError(message)
+			})
+		}
 		// Copied files win over an image and text (upstream handleClipboardPaste):
 		// the paths are inserted directly. A path carrying a control character is
 		// rejected rather than spliced into the prompt: a newline would start a
 		// second command in bash mode, and an escape sequence would reach the
 		// terminal (D799).
-		if paths, ok := a.readClipboardFilePaths(ctx); ok {
-			if _, bad := controlCharacterPath(paths); bad {
-				a.ui.Post(func() {
-					a.showWarning("Failed to paste from clipboard: Clipboard file path contains control characters")
-				})
-				return
+		paths, err := a.readClipboardFilePaths(ctx)
+		if err != nil {
+			if ctx.Err() == nil {
+				fail(err)
 			}
+			return
+		}
+		if len(paths) > 0 {
 			a.ui.Post(func() {
+				if ctx.Err() != nil {
+					return
+				}
 				if a.ui.GetFocusedComponent() != target {
 					return
 				}
@@ -1261,15 +1275,10 @@ func (a *App) handleRightClickPaste() {
 				if !ok {
 					return
 				}
-				// Upstream joins on a newline in prompt mode and shell-quotes,
-				// space-separated, in bash mode, where a newline would end the command.
-				pasted := strings.Join(paths, "\n")
-				if a.queue != nil && a.queue.IsBashMode() {
-					quoted := make([]string, len(paths))
-					for i, path := range paths {
-						quoted[i] = QuoteIfNeeded(path)
-					}
-					pasted = strings.Join(quoted, " ")
+				pasted, errMessage := a.clipboardPathPaste(paths)
+				if errMessage != "" {
+					a.showError("Failed to paste from clipboard: " + errMessage)
+					return
 				}
 				handler.HandleInput("\x1b[200~" + pasted + "\x1b[201~")
 				a.ui.RequestRender(false)
@@ -1279,8 +1288,18 @@ func (a *App) handleRightClickPaste() {
 		// An image on the clipboard is written to a temp file and pasted as a
 		// path, so the @file image attachment path handles it (upstream
 		// handleClipboardPaste).
-		if imagePath, ok := a.readClipboardImagePath(ctx); ok {
+		imagePath, err := a.readClipboardImagePath(ctx)
+		if err != nil {
+			if ctx.Err() == nil {
+				fail(err)
+			}
+			return
+		}
+		if imagePath != "" {
 			a.ui.Post(func() {
+				if ctx.Err() != nil {
+					return
+				}
 				if a.ui.GetFocusedComponent() != target {
 					return
 				}
@@ -1294,10 +1313,20 @@ func (a *App) handleRightClickPaste() {
 			return
 		}
 		text, err := readClipboardTextContext(ctx)
-		if err != nil || text == "" || ctx.Err() != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			fail(err)
+			return
+		}
+		if text == "" {
 			return
 		}
 		a.ui.Post(func() {
+			if ctx.Err() != nil {
+				return
+			}
 			if a.ui.GetFocusedComponent() != target {
 				return
 			}
@@ -1322,30 +1351,99 @@ func controlCharacterPath(paths []string) (string, bool) {
 	return "", false
 }
 
-// readClipboardFilePaths reads file paths copied to the clipboard, reporting
-// false when there are none or the read failed, so the caller falls back to
-// the image and text paths.
-func (a *App) readClipboardFilePaths(ctx context.Context) ([]string, bool) {
-	paths, err := readClipboardFilePathsContext(ctx)
-	if err != nil || len(paths) == 0 || ctx.Err() != nil {
-		return nil, false
+// clipboardPathPaste formats copied file paths the way upstream
+// handleClipboardPaste inserts them: control characters reject the paste,
+// bash mode shell-quotes and space-separates the paths, and a space is added
+// next to adjacent non-whitespace characters. Must run on the UI loop because
+// it reads the editor cursor and text.
+func (a *App) clipboardPathPaste(paths []string) (pasted string, errMessage string) {
+	if _, bad := controlCharacterPath(paths); bad {
+		return "", "Clipboard file path contains control characters"
 	}
-	return paths, true
+	pasted = strings.Join(paths, "\n")
+	if a.queue != nil && a.queue.IsBashMode() {
+		quoted := make([]string, len(paths))
+		for i, path := range paths {
+			quoted[i] = QuoteIfNeeded(path)
+		}
+		pasted = strings.Join(quoted, " ")
+	}
+	return padClipboardInsertion(a.defaultEditor, pasted), ""
+}
+
+// padClipboardInsertion adds a space before and after text when the character
+// adjacent to the cursor is not JavaScript whitespace (upstream
+// handleClipboardPaste uses /\s/ on the line around the cursor).
+func padClipboardInsertion(editor *CustomEditor, text string) string {
+	if editor == nil {
+		return text
+	}
+	line, col := editor.Cursor()
+	lines := strings.Split(editor.GetText(), "\n")
+	currentLine := ""
+	if line >= 0 && line < len(lines) {
+		currentLine = lines[line]
+	}
+	if col < 0 {
+		col = 0
+	}
+	if col > len(currentLine) {
+		col = len(currentLine)
+	}
+	leading := ""
+	if col > 0 {
+		before, _ := utf8.DecodeLastRuneInString(currentLine[:col])
+		if !ai.IsJSSpace(before) {
+			leading = " "
+		}
+	}
+	trailing := ""
+	if col < len(currentLine) {
+		after, _ := utf8.DecodeRuneInString(currentLine[col:])
+		if !ai.IsJSSpace(after) {
+			trailing = " "
+		}
+	}
+	return leading + text + trailing
+}
+
+// readClipboardFilePaths reads file paths copied to the clipboard. A read error
+// is returned for the paste handler to report; an empty result means there are
+// none and the caller should fall back to the image and text paths.
+func (a *App) readClipboardFilePaths(ctx context.Context) ([]string, error) {
+	paths, err := readClipboardFilePathsContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	return paths, nil
 }
 
 // readClipboardImagePath reads an image from the clipboard and writes it to a
-// temp file, returning the path. It reports false when there is no image or the
-// write failed, so the caller falls back to text.
-func (a *App) readClipboardImagePath(ctx context.Context) (string, bool) {
+// temp file. A read or write error is returned for the paste handler to
+// report; an empty path means there is no image and the caller should fall
+// back to text.
+func (a *App) readClipboardImagePath(ctx context.Context) (string, error) {
 	image, err := readClipboardImageContext(ctx)
-	if err != nil || image == nil || len(image.Bytes) == 0 || ctx.Err() != nil {
-		return "", false
+	if err != nil {
+		return "", err
+	}
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if image == nil || len(image.Bytes) == 0 {
+		return "", nil
 	}
 	path, err := coding.WriteClipboardImageTempFile(image)
 	if err != nil {
-		return "", false
+		return "", err
 	}
-	return path, true
+	return path, nil
 }
 
 // runDetached runs event-only work in its own goroutine without occupying

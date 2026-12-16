@@ -6244,14 +6244,20 @@ Tests: `TestFlashingScreenAsksForAFrameAtTheFlashExpiry`,
 
 ### D799
 
-**A clipboard file path is rejected when it carries a control character, and bash mode quotes the paths.**
+**Right-click paste accepts copied files and images like Ctrl+V, including the clipboard path guards.**
 
+Upstream `handleRightClickPaste` reads only clipboard text; pier routes right-click
+through `handleClipboardPaste`'s file/image/text order too. On both paste paths,
 `controlCharacterPath` rejects `\p{Cc}`, since a newline in bash mode would start
-a second command. Bash mode joins with `QuoteIfNeeded`, and the editor already
-handles the space padding.
+a second command; bash mode joins with `QuoteIfNeeded`; and the paths are padded
+with a space beside non-whitespace text at the cursor, like upstream Ctrl+V.
 
-Test: `TestHandleRightClickPasteRejectsControlCharactersInFilePaths`,
-`TestHandleRightClickPasteQuotesPathsInBashMode`
+Tests: `TestHandleRightClickPasteRejectsControlCharactersInFilePaths`,
+`TestHandleRightClickPasteQuotesPathsInBashMode`,
+`TestHandleRightClickPasteSpacesClipboardFilePaths`,
+`TestCtrlVPasteRejectsControlCharactersInFilePaths`,
+`TestCtrlVPasteShowsFilePathErrorWithoutImageFallback`,
+`TestCtrlVPasteQuotesAndSpacesFilePaths`
 
 ### D800
 
