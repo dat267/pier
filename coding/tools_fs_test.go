@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dat267/pier/agent"
 	"github.com/dat267/pier/ai"
@@ -343,7 +344,9 @@ func TestPathResolutionVariants(t *testing.T) {
 func TestFileMutationQueueSerializesSameFile(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "f.txt")
-	os.WriteFile(file, []byte("0"), 0o644)
+	if err := os.WriteFile(file, []byte("0"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	var mu sync.Mutex
 	order := []string{}
@@ -359,31 +362,47 @@ func TestFileMutationQueueSerializesSameFile(t *testing.T) {
 	// the second entered first and the test failed while the queue was correct.
 	entered := make(chan struct{})
 	release := make(chan struct{})
-	firstDone := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseFirst := func() { releaseOnce.Do(func() { close(release) }) }
+	defer releaseFirst()
+	firstDone := make(chan error, 1)
 	go func() {
-		defer close(firstDone)
-		_ = WithFileMutationQueue(file, func() error {
+		firstDone <- WithFileMutationQueue(file, func() error {
 			close(entered)
 			<-release
 			record("first-finish")
 			return nil
 		})
 	}()
-	<-entered
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first operation did not enter the mutation queue")
+	}
 
 	// Second operation on the same file must wait for the first.
-	secondDone := make(chan struct{})
+	secondDone := make(chan error, 1)
 	go func() {
-		defer close(secondDone)
-		_ = WithFileMutationQueue(file, func() error {
+		secondDone <- WithFileMutationQueue(file, func() error {
 			record("second-start")
 			return nil
 		})
 	}()
 
-	close(release)
-	<-firstDone
-	<-secondDone
+	releaseFirst()
+	waitResult := func(results <-chan error, what string) {
+		t.Helper()
+		select {
+		case err := <-results:
+			if err != nil {
+				t.Fatalf("%s: %v", what, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s did not finish", what)
+		}
+	}
+	waitResult(firstDone, "first operation")
+	waitResult(secondDone, "second operation")
 	if len(order) != 2 || order[0] != "first-finish" || order[1] != "second-start" {
 		t.Fatalf("order = %v, want [first-finish second-start]", order)
 	}
