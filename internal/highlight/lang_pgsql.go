@@ -4,7 +4,7 @@ func init() { RegisterLanguage("pgsql", PostgreSQL()) }
 
 // pgsqlRangeGuard is the reference's `(?!\s*(BETWEEN|UNBOUNDED|CURRENT|[-0-9]+))`
 // after `\bRANGE`.
-var pgsqlRangeGuard = mustCompileJS("\\A\\s*(BETWEEN|UNBOUNDED|CURRENT|[-0-9]+)")
+var pgsqlRangeGuard = mustCompileJS("\\A\\s*([bB][eE][tT][wW][eE][eE][nN]|[uU][nN][bB][oO][uU][nN][dD][eE][dD]|[cC][uU][rR][rR][eE][nN][tT]|[-0-9]+)")
 
 // PostgreSQL returns the PostgreSQL and PL/pgSQL language definition (a port of
 // languages/pgsql.js). It is standalone (it does not extend sql).

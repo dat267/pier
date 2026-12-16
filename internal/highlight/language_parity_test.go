@@ -1106,3 +1106,25 @@ func TestRubyDollarNonWordBranchWithNonASCII(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d languages/pgsql.js declares case_insensitive and guards
+// its RANGE mode with a case-insensitive lookahead. The port's manual guard
+// matched only uppercase BETWEEN/UNBOUNDED/CURRENT, so lowercase frame clauses
+// stayed plain instead of falling through to the keyword rules.
+func TestPostgreSQLRangeGuardFoldsASCIICase(t *testing.T) {
+	cases := []struct{ code, want string }{
+		{"range between 1 preceding", `<span class="hljs-keyword">range</span> <span class="hljs-keyword">between</span> <span class="hljs-number">1</span> <span class="hljs-keyword">preceding</span>`},
+		{"range current row", `<span class="hljs-keyword">range</span> <span class="hljs-keyword">current</span> <span class="hljs-keyword">row</span>`},
+		{"range unbounded preceding", `<span class="hljs-keyword">range</span> <span class="hljs-keyword">unbounded</span> <span class="hljs-keyword">preceding</span>`},
+		{"range\n", "range\n"},
+	}
+	for _, tc := range cases {
+		result, err := Highlight(tc.code, "pgsql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want {
+			t.Errorf("pgsql %q: got %q, want %q", tc.code, got, tc.want)
+		}
+	}
+}
