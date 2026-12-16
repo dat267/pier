@@ -2,14 +2,45 @@ package highlight
 
 func init() { RegisterLanguage("markdown", Markdown()) }
 
+// markdownFenceEnd ports the whole-fence variant
+// `(D{3,})[^D](.|\n)*?\1D*[ ]*` from languages/markdown.js: the closing
+// run must be at least as long as the opening run. RE2 has no backreference,
+// so the complete match is scanned by hand.
+func markdownFenceEnd(d byte) func(string, int) (int, bool) {
+	return func(s string, pos int) (int, bool) {
+		if pos+3 > len(s) || s[pos] != d || s[pos+1] != d || s[pos+2] != d {
+			return 0, false
+		}
+		n := 3
+		for pos+n < len(s) && s[pos+n] == d {
+			n++
+		}
+		if pos+n >= len(s) || s[pos+n] == d {
+			return 0, false
+		}
+		for i := pos + n + 1; i < len(s); {
+			if s[i] != d {
+				i++
+				continue
+			}
+			j := i
+			for j < len(s) && s[j] == d {
+				j++
+			}
+			if j-i >= n {
+				for j < len(s) && s[j] == ' ' {
+					j++
+				}
+				return j, true
+			}
+			i = j
+		}
+		return 0, false
+	}
+}
+
 // Markdown returns the Markdown language definition (a port of
 // languages/markdown.js).
-//
-// The fenced-code variants use `\1` backreferences (the closing fence run must
-// repeat the opening run); RE2 has no backreferences, so the closing fence is
-// matched as `{3,}` of the same character. That accepts a closing run of a
-// different length than the opening, which the reference rejects; the common
-// equal-length case is unaffected.
 func Markdown() *Language {
 	const bt = "`"
 
@@ -18,8 +49,8 @@ func Markdown() *Language {
 	code := &Mode{
 		ClassName: "code",
 		Variants: []*Mode{
-			{ClassName: "code", Begin: "(" + bt + "{3,})[^" + bt + "](.|\\n)*?" + bt + "{3,}" + bt + "*[ ]*"},
-			{ClassName: "code", Begin: `(~{3,})[^~](.|\n)*?~{3,}~*[ ]*`},
+			{ClassName: "code", ManualFirst: bt, ManualBegin: markdownFenceEnd('`')},
+			{ClassName: "code", ManualFirst: "~", ManualBegin: markdownFenceEnd('~')},
 			{ClassName: "code", Begin: bt + bt + bt, End: bt + bt + bt + `+[ ]*$`},
 			{ClassName: "code", Begin: `~~~`, End: `~~~+[ ]*$`},
 			{ClassName: "code", Begin: bt + `.+?` + bt},

@@ -998,3 +998,25 @@ func TestINIQuotedKeyDoubleQuoteBackslash(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d languages/markdown.js whole-fence variants use the
+// backreference `(`{3,})[^`](.|\n)*?\1`*[ ]*` (and the tilde equivalent), so
+// the closing run must be at least as long as the opening run. Matching any
+// run of 3+ closed a four-backtick fence on three backticks and left the rest
+// outside the code span where the reference's fallback opens a mode that runs
+// to the end of input.
+func TestMarkdownFenceClosingRunLength(t *testing.T) {
+	for _, tc := range []struct{ code, want string }{
+		{"````\na\n``` x\n", "<span class=\"hljs-code\">````\na\n``` x\n</span>"},
+		{"~~~~\na\n~~~ x\n", "<span class=\"hljs-code\">~~~~\na\n~~~ x\n</span>"},
+		{"~~~~\na\n~~~~~\n", "<span class=\"hljs-code\">~~~~\na\n~~~~~</span>\n"},
+	} {
+		result, err := Highlight(tc.code, "markdown")
+		if err != nil {
+			t.Fatalf("%q: %v", tc.code, err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want {
+			t.Errorf("%q:\n got %q\nwant %q", tc.code, got, tc.want)
+		}
+	}
+}
