@@ -2,7 +2,6 @@ package coding
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -199,14 +198,13 @@ func TestDiffSystemPromptSections(t *testing.T) {
 func TestSkillsDiscoveryAndFrontmatter(t *testing.T) {
 	dir := t.TempDir()
 	skillDir := filepath.Join(dir, "skills", "my-skill")
-	os.MkdirAll(skillDir, 0o755)
-	os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte(`---
+	writeFileMkdir(t, filepath.Join(skillDir, "SKILL.md"), `---
 name: my-skill
 description: Does a thing
 disable-model-invocation: false
 ---
 
-Skill body here.`), 0o644)
+Skill body here.`)
 
 	result := LoadSkillsFromDir(filepath.Join(dir, "skills"))
 	if len(result.Skills) != 1 {
@@ -222,8 +220,7 @@ Skill body here.`), 0o644)
 
 	// disable-model-invocation hides from prompt.
 	hidden := filepath.Join(dir, "skills", "hidden")
-	os.MkdirAll(hidden, 0o755)
-	os.WriteFile(filepath.Join(hidden, "SKILL.md"), []byte("---\ndescription: Hidden skill\ndisable-model-invocation: true\n---\n"), 0o644)
+	writeFileMkdir(t, filepath.Join(hidden, "SKILL.md"), "---\ndescription: Hidden skill\ndisable-model-invocation: true\n---\n")
 	result = LoadSkillsFromDir(filepath.Join(dir, "skills"))
 	if len(result.Skills) != 2 {
 		t.Fatalf("skills = %d", len(result.Skills))
@@ -235,8 +232,7 @@ Skill body here.`), 0o644)
 
 	// Name validation warnings (uppercase name).
 	bad := filepath.Join(dir, "skills", "BadName")
-	os.MkdirAll(bad, 0o755)
-	os.WriteFile(filepath.Join(bad, "SKILL.md"), []byte("---\nname: BadName\ndescription: x\n---\n"), 0o644)
+	writeFileMkdir(t, filepath.Join(bad, "SKILL.md"), "---\nname: BadName\ndescription: x\n---\n")
 	result = LoadSkillsFromDir(filepath.Join(dir, "skills"))
 	foundWarning := false
 	for _, diag := range result.Diagnostics {
@@ -257,8 +253,7 @@ func TestSkillsProjectTrustGate(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	cwd, agentDir := t.TempDir(), t.TempDir()
 	projectSkill := filepath.Join(cwd, ".pi", "skills", "proj")
-	os.MkdirAll(projectSkill, 0o755)
-	os.WriteFile(filepath.Join(projectSkill, "SKILL.md"), []byte("---\nname: proj\ndescription: project skill\n---\n"), 0o644)
+	writeFileMkdir(t, filepath.Join(projectSkill, "SKILL.md"), "---\nname: proj\ndescription: project skill\n---\n")
 
 	// Untrusted (default): project skills are NOT scanned.
 	result := LoadSkills(LoadSkillsOptions{Cwd: cwd, AgentDir: agentDir, IncludeDefaults: true}, false)
