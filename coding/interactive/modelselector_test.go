@@ -417,6 +417,31 @@ func TestUpdateModelsKeepsTheSelectionAndEnabledSet(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d components/scoped-models-selector.ts handleInput
+// resets selectedIndex to 0 when the search query becomes non-empty; the
+// refresh() clamp alone applies only to toggles and reorders.
+func TestScopedModelsSelectorSearchResetsSelectionToTop(t *testing.T) {
+	newRendererTestTheme(t)
+	models := []*ai.Model{
+		{Provider: "alpha", ID: "a1", Name: "a1"},
+		{Provider: "alpha", ID: "a2", Name: "a2"},
+		{Provider: "alpha", ID: "a3", Name: "a3"},
+	}
+	selector := NewScopedModelsSelectorComponent(ModelsConfig{AllModels: models}, ModelsCallbacks{})
+	selector.HandleInput("\x1b[B")
+	selector.HandleInput("\x1b[B")
+	if selector.selectedIndex != 2 {
+		t.Fatalf("selectedIndex = %d, want 2 before searching", selector.selectedIndex)
+	}
+	selector.HandleInput("a")
+	if len(selector.filteredItems) != 3 {
+		t.Fatalf("filteredItems = %d, want 3 for query a", len(selector.filteredItems))
+	}
+	if selector.selectedIndex != 0 {
+		t.Fatalf("selectedIndex = %d after typing a query, want 0", selector.selectedIndex)
+	}
+}
+
 // pi v1.10.0 93b64ba7f (components/model-selector.ts): rows show a model's
 // label after its name, search matches the label, and the fuzzy score adds 5
 // per rank step so a lower rank wins among near-ear matches while a clearly

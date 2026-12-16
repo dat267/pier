@@ -603,7 +603,12 @@ func (c *ScopedModelsSelectorComponent) handleInput(data string) {
 
 	// Cursor keys move the search cursor without changing the query; filtering
 	// then would reset the selection (scoped-models-selector.ts, v1.6.0, #12334).
-	if _, changed := searchInputChanged(c.searchInput, data); changed {
+	// A new non-empty query moves to the top row; clearing it keeps the clamped
+	// position, as upstream's `if (query) this.selectedIndex = 0` does.
+	if query, changed := searchInputChanged(c.searchInput, data); changed {
+		if query != "" {
+			c.selectedIndex = 0
+		}
 		c.refreshList()
 	}
 }
