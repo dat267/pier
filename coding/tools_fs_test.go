@@ -218,12 +218,12 @@ func TestReadToolImageDetection(t *testing.T) {
 
 	tool := CreateReadTool(dir, nil)
 	result := execTool(t, tool, `{"path":"img.png"}`)
+	if len(result.Content) < 2 {
+		t.Fatalf("content = %+v, want image content after text", result.Content)
+	}
 	text := result.Content[0].(ai.TextContent).Text
 	if !strings.HasPrefix(text, "Read image file [image/png]") {
 		t.Fatalf("text = %q", text)
-	}
-	if len(result.Content) < 2 {
-		t.Fatalf("content = %+v, want image content after text", result.Content)
 	}
 	img, ok := result.Content[1].(ai.ImageContent)
 	if !ok || img.MimeType != "image/png" {
