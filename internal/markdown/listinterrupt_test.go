@@ -45,13 +45,12 @@ func TestParagraphInterruptionByListMarkers(t *testing.T) {
 // both variants produce a second list. Inside a paragraph the 1-only rule still
 // decides whether the marker becomes a list at all.
 func TestOrderedMarkerAfterAContainerStartsANewList(t *testing.T) {
-	for _, src := range []string{"- a\ntext\n2. x\n", "- a\ntext\n1. x\n"} {
-		blocks := Lex(src)
-		if len(blocks) != 2 || blocks[0].Kind != BlockList || blocks[1].Kind != BlockList {
-			t.Fatalf("%q: blocks = %v, want two lists", src, blockKinds(blocks))
-		}
-		if got, want := blocks[0].Blocks[0].Text, "a\ntext"; got != want {
-			t.Errorf("%q: item text = %q, want %q", src, got, want)
+	for _, testCase := range []struct{ src, want string }{
+		{"- a\ntext\n2. x\n", `ul[(p:"a\ntext")] | ol[(p:"x")]`},
+		{"- a\ntext\n1. x\n", `ul[(p:"a\ntext")] | ol[(p:"x")]`},
+	} {
+		if got := referenceShape(Lex(testCase.src)); got != testCase.want {
+			t.Errorf("%q: got %s, want %s", testCase.src, got, testCase.want)
 		}
 	}
 }
@@ -60,10 +59,13 @@ func TestOrderedMarkerAfterAContainerStartsANewList(t *testing.T) {
 // requires a non-space character after the marker, so a bare marker does not
 // interrupt a paragraph.
 func TestListInterruptionNeedsContentAfterTheMarker(t *testing.T) {
-	for _, src := range []string{"text\n1.\n", "text\n* \n", "text\n1. \n"} {
-		blocks := Lex(src)
-		if len(blocks) != 1 || blocks[0].Kind != BlockParagraph {
-			t.Errorf("%q: blocks = %v, want one paragraph", src, blockKinds(blocks))
+	for _, testCase := range []struct{ src, want string }{
+		{"text\n1.\n", `p:"text\n1."`},
+		{"text\n* \n", `p:"text\n* "`},
+		{"text\n1. \n", `p:"text\n1. "`},
+	} {
+		if got := referenceShape(Lex(testCase.src)); got != testCase.want {
+			t.Errorf("%q: got %s, want %s", testCase.src, got, testCase.want)
 		}
 	}
 }
@@ -88,8 +90,8 @@ func TestListMarkerInterruptHandlesShortLines(t *testing.T) {
 // TestBareMarkerDoesNotInterrupt keeps the marker/heading ambiguity explicit:
 // `text\n-` is a setext heading (level 2) in the reference, not a list.
 func TestBareMarkerDoesNotInterrupt(t *testing.T) {
-	if blocks := Lex("text\n-\n"); len(blocks) != 1 || blocks[0].Kind != BlockHeading || blocks[0].Level != 2 {
-		t.Fatalf("blocks = %v, want one level-2 heading", blockKinds(blocks))
+	if got, want := referenceShape(Lex("text\n-\n")), `h2:"text"`; got != want {
+		t.Fatalf("got %s, want %s", got, want)
 	}
 }
 
@@ -168,13 +170,20 @@ func TestTableBodyContinuesOverANonInterruptingListLine(t *testing.T) {
 		t.Fatalf("rows = %q, want one row holding %q", blocks[0].Rows, "5. item")
 	}
 
-	for _, line := range []string{"1. item", "- item", "* item", "+ item", "# head", "```", "> quote", "    code", "---"} {
-		blocks := Lex("| a | b |\n| - | - |\n" + line + "\n")
-		if len(blocks) < 2 {
-			t.Fatalf("%q: blocks = %d, want the table plus a following block", line, len(blocks))
-		}
-		if blocks[0].Kind != BlockTable || len(blocks[0].Rows) != 0 {
-			t.Fatalf("%q: first block kind %v with %d rows, want an empty table", line, blocks[0].Kind, len(blocks[0].Rows))
+	for _, testCase := range []struct{ line, want string }{
+		{"1. item", `table:2x0 | ol[(p:"item")]`},
+		{"- item", `table:2x0 | ul[(p:"item")]`},
+		{"* item", `table:2x0 | ul[(p:"item")]`},
+		{"+ item", `table:2x0 | ul[(p:"item")]`},
+		{"# head", `table:2x0 | h1:"head"`},
+		{"```", `table:2x0 | code:""`},
+		{"> quote", `table:2x0 | quote[p:"quote"]`},
+		{"    code", `table:2x0 | code:"code\n"`},
+		{"---", `table:2x0 | hr`},
+	} {
+		blocks := Lex("| a | b |\n| - | - |\n" + testCase.line + "\n")
+		if got := referenceShape(blocks); got != testCase.want {
+			t.Errorf("%q: got %s, want %s", testCase.line, got, testCase.want)
 		}
 	}
 }
