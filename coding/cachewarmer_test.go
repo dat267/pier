@@ -402,30 +402,26 @@ func TestFormatCacheWarmingStatus(t *testing.T) {
 		ContinuationProbability: 0.15, ExpectedSavings: -0.00015,
 		EconomicsAvailable: true, Action: CacheWarmingActionStop,
 	}
+	const details = "15% continuation probability, expected savings -$0.000 < $0.050"
+	const decisionDetails = details + " -> stop"
 	scheduled := CacheWarmingStatus{State: "scheduled", NextWarmAt: now + 90_000, Decision: decision}
-	got := FormatCacheWarmingStatus(scheduled, now)
-	if !strings.HasPrefix(got, "Decision in 1m 30s (") || !strings.Contains(got, "15% continuation probability") ||
-		!strings.Contains(got, "expected savings -$0.000") || !strings.Contains(got, "< $0.050") {
-		t.Fatalf("got = %q", got)
-	}
-	// A non-override decision names the action it took.
-	if !strings.Contains(got, " -> stop") {
-		t.Fatalf("got = %q; want an action suffix", got)
+	if got, want := FormatCacheWarmingStatus(scheduled, now), "Decision in 1m 30s ("+decisionDetails+")"; got != want {
+		t.Fatalf("got = %q, want %q", got, want)
 	}
 	// Stopped and warming variants.
-	if got := FormatCacheWarmingStatus(CacheWarmingStatus{State: "inactive", Decision: decision}, now); !strings.HasPrefix(got, "Stopped (") {
-		t.Fatalf("got = %q", got)
+	if got, want := FormatCacheWarmingStatus(CacheWarmingStatus{State: "inactive", Decision: decision}, now), "Stopped ("+decisionDetails+")"; got != want {
+		t.Fatalf("got = %q, want %q", got, want)
 	}
-	if got := FormatCacheWarmingStatus(CacheWarmingStatus{State: "refreshing", Decision: decision}, now); !strings.HasPrefix(got, "Warming cache (") {
-		t.Fatalf("got = %q", got)
+	if got, want := FormatCacheWarmingStatus(CacheWarmingStatus{State: "refreshing", Decision: decision}, now), "Warming cache ("+decisionDetails+")"; got != want {
+		t.Fatalf("got = %q, want %q", got, want)
 	}
-	// An extension override is called out.
-	if got := FormatCacheWarmingStatus(CacheWarmingStatus{State: "inactive", Decision: decision, ExtensionOverride: true}, now); !strings.Contains(got, "extension override") || strings.Contains(got, " -> stop") {
-		t.Fatalf("got = %q", got)
+	// An extension override is called out and has no action suffix.
+	if got, want := FormatCacheWarmingStatus(CacheWarmingStatus{State: "inactive", Decision: decision, ExtensionOverride: true}, now), "Stopped (extension override, "+details+")"; got != want {
+		t.Fatalf("got = %q, want %q", got, want)
 	}
 	// Decision now for an immediate refresh.
-	if got := FormatCacheWarmingStatus(CacheWarmingStatus{State: "scheduled", NextWarmAt: now, Decision: decision}, now); !strings.HasPrefix(got, "Decision now") {
-		t.Fatalf("got = %q", got)
+	if got, want := FormatCacheWarmingStatus(CacheWarmingStatus{State: "scheduled", NextWarmAt: now, Decision: decision}, now), "Decision now ("+decisionDetails+")"; got != want {
+		t.Fatalf("got = %q, want %q", got, want)
 	}
 }
 
@@ -435,8 +431,9 @@ func TestFormatCacheWarmingStatusFarFutureDoesNotOverflow(t *testing.T) {
 	want := fmt.Sprintf("Decision in %dh %dm %ds", seconds/3600, seconds%3600/60, seconds%60)
 	decision := &CacheWarmingDecision{EconomicsAvailable: true, Action: CacheWarmingActionWarm}
 	status := CacheWarmingStatus{State: "scheduled", NextWarmAt: maxInt64, Decision: decision}
-	if got := FormatCacheWarmingStatus(status, 0); !strings.HasPrefix(got, want) {
-		t.Fatalf("status = %q, want prefix %q", got, want)
+	want += " (0% continuation probability, expected savings $0.000 >= $0.050 -> warm)"
+	if got := FormatCacheWarmingStatus(status, 0); got != want {
+		t.Fatalf("status = %q, want %q", got, want)
 	}
 }
 
