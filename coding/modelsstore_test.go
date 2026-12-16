@@ -51,8 +51,11 @@ func TestInMemoryModelsStore(t *testing.T) {
 
 	// Reads clone, so mutating the returned entry cannot corrupt the store.
 	entry.Models[0].ID = "mutated"
-	deleteResult, _ := store.Read(ctx, "openai")
-	if deleteResult.Models[0].ID != "gpt-5" {
+	deleteResult, err := store.Read(ctx, "openai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deleteResult == nil || len(deleteResult.Models) != 1 || deleteResult.Models[0].ID != "gpt-5" {
 		t.Fatalf("stored entry was mutated: %+v", deleteResult)
 	}
 
@@ -62,16 +65,19 @@ func TestInMemoryModelsStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	original.Models[0].ID = "mutated"
-	stored, _ := store.Read(ctx, "openai-mini")
-	if stored.Models[0].ID != "gpt-5-mini" {
+	stored, err := store.Read(ctx, "openai-mini")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored == nil || len(stored.Models) != 1 || stored.Models[0].ID != "gpt-5-mini" {
 		t.Fatalf("stored entry = %+v", stored)
 	}
 
 	if err := store.Delete(ctx, "openai"); err != nil {
 		t.Fatal(err)
 	}
-	if entry, _ := store.Read(ctx, "openai"); entry != nil {
-		t.Fatalf("entry = %+v", entry)
+	if entry, err := store.Read(ctx, "openai"); err != nil || entry != nil {
+		t.Fatalf("entry = %+v err = %v", entry, err)
 	}
 
 	// Cancellation fails fast.
@@ -182,8 +188,8 @@ func TestFileModelsStoreRoundTrip(t *testing.T) {
 	if err := store.Delete(ctx, "openai"); err != nil {
 		t.Fatal(err)
 	}
-	if entry, _ := store.Read(ctx, "openai"); entry != nil {
-		t.Fatalf("entry = %+v", entry)
+	if entry, err := store.Read(ctx, "openai"); err != nil || entry != nil {
+		t.Fatalf("entry = %+v err = %v", entry, err)
 	}
 	raw, err = os.ReadFile(path)
 	if err != nil {
@@ -213,8 +219,8 @@ func TestFileModelsStoreExternalChange(t *testing.T) {
 	if err != nil || entry == nil || entry.Models[0].ID != "ext" {
 		t.Fatalf("entry = %+v err = %v", entry, err)
 	}
-	if entry, _ := store.Read(ctx, "openai"); entry != nil {
-		t.Fatalf("stale entry = %+v", entry)
+	if entry, err := store.Read(ctx, "openai"); err != nil || entry != nil {
+		t.Fatalf("stale entry = %+v err = %v", entry, err)
 	}
 }
 
