@@ -240,7 +240,9 @@ func (e *Editor) requestRender() {
 
 // AddToHistory records a submitted prompt for up/down navigation.
 func (e *Editor) AddToHistory(text string) {
-	trimmed := ai.JSTrim(text)
+	// History is recalled into the buffer without SetText's normalization, and
+	// session prompts come from an untrusted file (D342, D452).
+	trimmed := ai.JSTrim(SanitizeUntrustedText(text))
 	if trimmed == "" {
 		return
 	}

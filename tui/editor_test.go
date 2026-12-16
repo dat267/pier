@@ -434,6 +434,31 @@ func TestEditorSanitizesTextOnEntry(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) packages/tui/src/components/editor.ts addToHistory
+// stores text verbatim and navigateHistory installs it with setTextInternal,
+// bypassing SetText's normalization. A prompt restored from an untrusted
+// session file reaches the editor buffer through that path, so the port's
+// buffer sanitization (D342, D452) must cover history entries before recall.
+func TestEditorHistoryRecallSanitizesStoredText(t *testing.T) {
+	payload := "hi \x1b[2J\x1b]52;c;cGF3bmVk\x07 there"
+	editor := NewEditor(&editorHost{rows: 10}, editorTestTheme(), EditorOptions{})
+	editor.AddToHistory(payload)
+	editor.navigateHistory(-1)
+
+	text := editor.GetText()
+	if strings.Contains(text, "\x1b[2J") || strings.Contains(text, "\x1b]52") {
+		t.Fatalf("history recall kept a terminal control sequence: %q", text)
+	}
+	if !strings.Contains(text, "hi") || !strings.Contains(text, "there") {
+		t.Fatalf("history recall lost surviving text: %q", text)
+	}
+	for _, line := range editor.Render(100) {
+		if strings.Contains(line, "\x1b[2J") || strings.Contains(line, "\x1b]52") {
+			t.Fatalf("the editor drew a stored history sequence: %q", line)
+		}
+	}
+}
+
 // D281: pi v1.4.0 (4a080252), components/editor.ts wordWrapLine recurses on
 // one over-wide grapheme without reducing it. A two-column editor leaves one
 // layout column, so a CJK glyph crashes rendering. Re-exec contains Go's fatal
