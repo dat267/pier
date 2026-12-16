@@ -3,6 +3,7 @@ package interactive
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -58,5 +59,11 @@ func TestDeleteSessionFileReportsAnUnlinkFailure(t *testing.T) {
 	result := DeleteSessionFile(dir)
 	if result.OK || result.Error == "" {
 		t.Fatalf("removing a non-empty directory reported %+v", result)
+	}
+	if result.Method != "unlink" {
+		t.Fatalf("method = %q, want unlink", result.Method)
+	}
+	if strings.Contains(strings.ToLower(result.Error), "trash") {
+		t.Fatalf("error %q carries a trash hint; the delete unlinks directly", result.Error)
 	}
 }
