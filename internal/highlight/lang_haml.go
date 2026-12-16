@@ -16,20 +16,6 @@ func Haml() *Language {
 		}
 	}
 
-	attrValue := func(begin, end string) *Mode {
-		return &Mode{
-			Begin: begin,
-			End:   end,
-			Contains: []*Mode{
-				{ClassName: "attr", Begin: `:\w+`},
-				AposStringMode,
-				QuoteStringMode,
-				{Begin: `\w+`, HasRelevance: true, Relevance: 0},
-			},
-		}
-	}
-	_ = attrValue
-
 	tag := &Mode{
 		ClassName: "tag",
 		Begin:     `^\s*%`,
