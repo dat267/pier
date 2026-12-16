@@ -261,6 +261,11 @@ func TestZeroWidthLineStartRuleKeepsTheDispatch(t *testing.T) {
 	if got == nil || got.lexeme != "mov" {
 		t.Fatalf("keyword not found away from the line start: %+v", got)
 	}
+	// At a line start the empty rule 0 wins order over `mov` at the same index.
+	got = matcher.exec("x\nmov r0\n", 2, false, nil)
+	if got == nil || got.index != 2 || got.lexeme != "" || got.position != 0 {
+		t.Fatalf("line-start empty rule did not win by order: %+v", got)
+	}
 }
 
 // TestLineStartManualKeepsTheDispatch: autohotkey's title rules are manual
