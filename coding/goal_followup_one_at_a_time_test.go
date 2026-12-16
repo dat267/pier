@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dat267/pier/ai"
 )
@@ -104,6 +105,9 @@ func TestQueuedFollowUpsAreDeliveredOneAtATimeWithoutAGoal(t *testing.T) {
 	followUps := []string{"f1", "f2", "f3"}
 	firstRequest := make(chan struct{})
 	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	defer unblock()
 	var once sync.Once
 	var mu sync.Mutex
 	var requests [][]string
@@ -137,6 +141,7 @@ func TestQueuedFollowUpsAreDeliveredOneAtATimeWithoutAGoal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer session.Dispose()
 	session.SetAutoCompactionEnabled(false)
 	session.SetAutoRetryEnabled(false)
 	if mode := session.FollowUpMode(); mode != QueueModeOneAtATime {
@@ -144,15 +149,24 @@ func TestQueuedFollowUpsAreDeliveredOneAtATimeWithoutAGoal(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() { done <- session.Prompt(context.Background(), "start", nil) }()
-	<-firstRequest
+	select {
+	case <-firstRequest:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the prompt did not start its first request")
+	}
 	for _, text := range followUps {
 		if err := session.Prompt(context.Background(), text, &PromptOptions{StreamingBehavior: "followUp"}); err != nil {
 			t.Fatalf("queue %s: %v", text, err)
 		}
 	}
-	close(release)
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	unblock()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the prompt did not finish")
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -168,6 +182,9 @@ func TestQueuedFollowUpsFollowTheAllMode(t *testing.T) {
 	followUps := []string{"f1", "f2", "f3"}
 	firstRequest := make(chan struct{})
 	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	defer unblock()
 	var once sync.Once
 	var mu sync.Mutex
 	var requests [][]string
@@ -201,20 +218,30 @@ func TestQueuedFollowUpsFollowTheAllMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer session.Dispose()
 	session.SetAutoCompactionEnabled(false)
 	session.SetAutoRetryEnabled(false)
 	session.SetFollowUpMode(QueueModeAll)
 	done := make(chan error, 1)
 	go func() { done <- session.Prompt(context.Background(), "start", nil) }()
-	<-firstRequest
+	select {
+	case <-firstRequest:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the prompt did not start its first request")
+	}
 	for _, text := range followUps {
 		if err := session.Prompt(context.Background(), text, &PromptOptions{StreamingBehavior: "followUp"}); err != nil {
 			t.Fatalf("queue %s: %v", text, err)
 		}
 	}
-	close(release)
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	unblock()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the prompt did not finish")
 	}
 	mu.Lock()
 	defer mu.Unlock()
