@@ -64,7 +64,6 @@ func (w *TrustCrashWiring) RenderProjectTrustWarningIfNeeded() {
 	if w.Settings.IsProjectTrusted() || !coding.HasTrustRequiringProjectResources(w.SessionInfo.GetCwd()) {
 		return
 	}
-	theme := ActiveTheme()
 	if w.Chat == nil {
 		return
 	}
@@ -74,9 +73,11 @@ func (w *TrustCrashWiring) RenderProjectTrustWarningIfNeeded() {
 	// Upstream's wording also mentions installing project packages and running
 	// project extensions; this port does neither (D41), so the warning names only
 	// what is actually gated.
-	w.Chat.AddChild(tui.NewText(theme.Fg("warning",
-		"This project is not trusted. Project "+coding.ConfigDirName+
-			" resources are ignored. Use /trust to save a trust decision, then restart pi."), 1, 0, nil))
+	w.Chat.AddChild(NewThemedText(func() string {
+		return ActiveTheme().Fg("warning",
+			"This project is not trusted. Project "+coding.ConfigDirName+
+				" resources are ignored. Use /trust to save a trust decision, then restart pi.")
+	}, 1, 0))
 }
 
 // PromptForMissingSessionCwd answers a missing-cwd prompt. The fallback asks a
@@ -111,8 +112,9 @@ func (w *TrustCrashWiring) HandleFatalRuntimeError(ctx context.Context, prefix s
 		w.ShowError(prefix + ": " + message)
 	}
 	if w.RecordCrash("fatal_error", err) && w.Chat != nil {
-		theme := ActiveTheme()
-		w.Chat.AddChild(tui.NewText(theme.Fg("muted", w.CrashReportInstructions()), w.Display.OutputPad, 0, nil))
+		w.Chat.AddChild(NewThemedText(func() string {
+			return ActiveTheme().Fg("muted", w.CrashReportInstructions())
+		}, w.Display.OutputPad, 0))
 	}
 	if w.StopThemeWatcher != nil {
 		w.StopThemeWatcher()
