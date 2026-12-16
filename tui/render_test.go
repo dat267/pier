@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -283,8 +284,8 @@ func TestContainerRenderAndMouse(t *testing.T) {
 	container.AddChild(second)
 
 	lines := container.Render(3)
-	if strings.Join(lines, "|") != "aaa|bbb|ccc" {
-		t.Fatalf("lines = %q", lines)
+	if want := []string{"aaa", "bbb", "ccc"}; !slices.Equal(lines, want) {
+		t.Fatalf("lines = %q, want %q", lines, want)
 	}
 
 	// A hit on the second child's row is forwarded with local coordinates.
@@ -372,14 +373,14 @@ func TestRendererInputDispatchSurvivesSelfRemoval(t *testing.T) {
 		return TuiInputListenerResult{}
 	})
 	renderer.HandleTerminalInput("x")
-	if got := strings.Join(calls, " "); got != "A B C" {
-		t.Fatalf("dispatch = %q, want %q", got, "A B C")
+	if want := []string{"A", "B", "C"}; !slices.Equal(calls, want) {
+		t.Fatalf("dispatch = %q, want %q", calls, want)
 	}
 	// The listener really was removed: a second input reaches only B and C.
 	calls = nil
 	renderer.HandleTerminalInput("y")
-	if got := strings.Join(calls, " "); got != "B C" {
-		t.Fatalf("second dispatch = %q, want %q", got, "B C")
+	if want := []string{"B", "C"}; !slices.Equal(calls, want) {
+		t.Fatalf("second dispatch = %q, want %q", calls, want)
 	}
 	if len(renderer.inputListeners) != 2 {
 		t.Fatalf("listeners = %d, want 2", len(renderer.inputListeners))
@@ -400,8 +401,8 @@ func TestRendererInputRouting(t *testing.T) {
 	})
 
 	renderer.HandleTerminalInput("x")
-	if strings.Join(target.input, ",") != "X" {
-		t.Fatalf("input = %q", target.input)
+	if want := []string{"X"}; !slices.Equal(target.input, want) {
+		t.Fatalf("input = %q, want %q", target.input, want)
 	}
 
 	// A consuming listener stops the propagation.
@@ -409,16 +410,16 @@ func TestRendererInputRouting(t *testing.T) {
 		return TuiInputListenerResult{Consume: true}
 	})
 	renderer.HandleTerminalInput("y")
-	if strings.Join(target.input, ",") != "X" {
-		t.Fatalf("consumed input leaked: %q", target.input)
+	if want := []string{"X"}; !slices.Equal(target.input, want) {
+		t.Fatalf("consumed input leaked: %q, want %q", target.input, want)
 	}
 
 	// Removing the transform listener restores the raw data.
 	remove()
 	renderer.RemoveInputListener(renderer.inputListeners[0])
 	renderer.HandleTerminalInput("z")
-	if target.input[len(target.input)-1] != "z" {
-		t.Fatalf("input = %q", target.input)
+	if want := []string{"X", "z"}; !slices.Equal(target.input, want) {
+		t.Fatalf("input = %q, want %q", target.input, want)
 	}
 	if len(listened) == 0 {
 		t.Fatal("listener not called")
@@ -449,8 +450,8 @@ func TestRendererInputRouting(t *testing.T) {
 	renderer.AddChild(wanter)
 	renderer.SetFocus(wanter)
 	renderer.HandleTerminalInput(release)
-	if len(wanter.input) != 1 {
-		t.Fatalf("opted-in release = %q", wanter.input)
+	if want := []string{release}; !slices.Equal(wanter.input, want) {
+		t.Fatalf("opted-in release = %q, want %q", wanter.input, want)
 	}
 
 	// Bracketed paste containing ":3" is not a release event.
@@ -735,8 +736,8 @@ func TestRendererStopFlushesAfterThePostStopHook(t *testing.T) {
 	}
 	renderer.Stop(TuiStopOptions{PreserveScreen: true})
 
-	if len(order) != 2 || order[0] != "hook" || order[1] != "flush" {
-		t.Fatalf("stop order = %v, want [hook flush]", order)
+	if want := []string{"hook", "flush"}; !slices.Equal(order, want) {
+		t.Fatalf("stop order = %v, want %v", order, want)
 	}
 	if !terminal.hasWrite("exit-sequence") {
 		t.Fatal("the post-stop hook's write was not delivered")
