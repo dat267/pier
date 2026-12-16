@@ -45,15 +45,25 @@ func TestCatalogRefreshAbandonsAndRestarts(t *testing.T) {
 	coordinator := &ModelCatalogRefreshCoordinator{}
 
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	done := make(chan error, 1)
 	go func() {
 		_, err := coordinator.Refresh(ctx, runtime)
 		done <- err
 	}()
-	<-runtime.started
+	select {
+	case <-runtime.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("refresh did not start")
+	}
 	cancel()
-	if err := <-done; !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancelled caller err = %v", err)
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled caller err = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancelled refresh did not return")
 	}
 	select {
 	case <-runtime.abandoned:
@@ -141,6 +151,12 @@ func TestCatalogRefreshSharing(t *testing.T) {
 	coordinator := &ModelCatalogRefreshCoordinator{}
 
 	var wg sync.WaitGroup
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(runtime.release) }) }
+	defer func() {
+		release()
+		wg.Wait()
+	}()
 	results := make([]error, 3)
 	for i := range 3 {
 		wg.Add(1)
@@ -160,7 +176,7 @@ func TestCatalogRefreshSharing(t *testing.T) {
 	if waiters := coordinator.activeWaiters(runtime); waiters != 3 {
 		t.Fatalf("waiters = %d", waiters)
 	}
-	close(runtime.release)
+	release()
 	wg.Wait()
 
 	for _, err := range results {
@@ -182,6 +198,10 @@ func TestCatalogRefreshCancellation(t *testing.T) {
 	coordinator := &ModelCatalogRefreshCoordinator{}
 
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(runtime.release) }) }
+	defer release()
 	done := make(chan error, 1)
 	go func() {
 		_, err := coordinator.Refresh(ctx, runtime)
@@ -201,7 +221,6 @@ func TestCatalogRefreshCancellation(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("refresh did not return on cancellation")
 	}
-	close(runtime.release)
 }
 
 // ---- Theme controller ----
