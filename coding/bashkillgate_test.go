@@ -26,6 +26,9 @@ func TestKillGateSerializesWithFinish(t *testing.T) {
 	var gate killGate
 	entered := make(chan struct{})
 	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	defer unblock()
 	killed := 0
 	var killWG sync.WaitGroup
 	killWG.Go(func() {
@@ -51,7 +54,7 @@ func TestKillGateSerializesWithFinish(t *testing.T) {
 		t.Fatal("finish returned while a kill was still in flight")
 	default:
 	}
-	close(release)
+	unblock()
 	killWG.Wait()
 	<-finished
 	gate.runKill(func() { killed++ })
