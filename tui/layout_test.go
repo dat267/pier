@@ -263,7 +263,11 @@ func TestRepeatSpacesBeyondTheStaticTable(t *testing.T) {
 	}
 
 	markdown := NewMarkdown("hello", 1, 1, mdTestTheme(), nil, MarkdownOptions{})
-	for _, line := range markdown.Render(width) {
+	lines := markdown.Render(width)
+	if len(lines) == 0 || !strings.Contains(StripTerminalSequences(strings.Join(lines, "\n")), "hello") {
+		t.Fatalf("markdown render = %q, want hello rendered", lines)
+	}
+	for _, line := range lines {
 		if visible := VisibleWidth(line); visible > width {
 			t.Fatalf("rendered line width = %d, want <= %d", visible, width)
 		}
