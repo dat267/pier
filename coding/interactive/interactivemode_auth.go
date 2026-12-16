@@ -543,8 +543,24 @@ func (w *AuthWiring) NotifyAuthDialog(dialog *LoginDialogComponent, event ai.Aut
 
 // LoginProvider runs the runtime login for a dialog.
 func (w *AuthWiring) LoginProvider(ctx context.Context, dialog *LoginDialogComponent, providerID string, method string) error {
+	loginCtx := ctx
+	if loginCtx == nil {
+		loginCtx = context.Background()
+	}
+	if dialog != nil {
+		var cancel context.CancelFunc
+		loginCtx, cancel = context.WithCancel(loginCtx)
+		defer cancel()
+		go func() {
+			select {
+			case <-dialog.Aborted():
+				cancel()
+			case <-loginCtx.Done():
+			}
+		}()
+	}
 	interaction := &ai.AuthInteraction{
-		Ctx:    ctx,
+		Ctx:    loginCtx,
 		Prompt: func(prompt ai.AuthPrompt) (string, error) { return w.ShowAuthPrompt(dialog, prompt) },
 		Notify: func(event ai.AuthEvent) { w.NotifyAuthDialog(dialog, event) },
 		GetDeviceID: func() string {

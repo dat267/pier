@@ -590,3 +590,69 @@ func TestLoginDialogTitleUsesProviderLoginLabel(t *testing.T) {
 		t.Fatal("login completion was not posted after context cancellation")
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) modes/interactive/interactive-mode.ts
+// loginProvider passes dialog.signal as the runtime login signal, so pressing
+// Escape cancels the pending OAuth flow instead of leaving it polling.
+func TestLoginDialogCancelCancelsTheLoginFlow(t *testing.T) {
+	wiring, session := newAuthTestWiring(t)
+	provider := session.runtime.GetProvider("openai")
+	if provider == nil || provider.Auth.OAuth == nil {
+		t.Fatal("runtime has no openai OAuth provider")
+	}
+	previousLogin := provider.Auth.OAuth.Login
+	entered := make(chan struct{})
+	aborted := make(chan error, 1)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+	provider.Auth.OAuth.Login = func(interaction *ai.AuthInteraction) (*ai.OAuthCredential, error) {
+		close(entered)
+		select {
+		case <-interaction.Ctx.Done():
+			aborted <- interaction.Ctx.Err()
+			return nil, interaction.Ctx.Err()
+		case <-release:
+			aborted <- nil
+			return nil, errors.New("released")
+		}
+	}
+	t.Cleanup(func() { provider.Auth.OAuth.Login = previousLogin })
+
+	inline := &inlinePostUI{TUI: wiring.UI, posted: make(chan struct{}, 1)}
+	wiring.UI = inline
+	wiring.ShowWarning = func(string) {}
+	wiring.ShowError = func(string) {}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	wiring.ShowLoginDialog(ctx, "openai", "OpenAI")
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("login flow did not start")
+	}
+	dialog, ok := wiring.EditorContainer.Children[0].(*LoginDialogComponent)
+	if !ok {
+		t.Fatalf("mounted child is %T, want *LoginDialogComponent", wiring.EditorContainer.Children[0])
+	}
+	dialog.HandleInput("\x1b")
+	select {
+	case err := <-aborted:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("login flow context cancel error = %v, want context.Canceled", err)
+		}
+	case <-time.After(250 * time.Millisecond):
+		unblock()
+		select {
+		case <-inline.posted:
+		case <-time.After(time.Second):
+		}
+		t.Fatal("dialog cancel did not cancel the login flow context")
+	}
+	select {
+	case <-inline.posted:
+	case <-time.After(time.Second):
+		t.Fatal("login completion was not posted after cancellation")
+	}
+}
