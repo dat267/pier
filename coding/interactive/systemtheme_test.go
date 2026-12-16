@@ -147,12 +147,16 @@ func TestSystemThemeAgainstUpstreamGolden(t *testing.T) {
 		if got.Appearance != want.Appearance {
 			t.Errorf("%s appearance = %q (want %q)", name, got.Appearance, want.Appearance)
 		}
+		if len(got.Colors) != len(want.Colors) {
+			t.Errorf("%s colors has %d tokens, want %d: %v", name, len(got.Colors), len(want.Colors), got.Colors)
+		}
 		for token, wantValue := range want.Colors {
-			if fmt.Sprint(got.Colors[token]) != fmt.Sprint(wantValue) {
-				t.Errorf("%s %s = %v (want %v)", name, token, got.Colors[token], wantValue)
+			gotValue, ok := got.Colors[token]
+			if !ok || fmt.Sprint(gotValue) != fmt.Sprint(wantValue) {
+				t.Errorf("%s %s = %v (want %v)", name, token, gotValue, wantValue)
 			}
 		}
-		if strings.Join(got.Dim, ",") != strings.Join(want.Dim, ",") {
+		if !slices.Equal(got.Dim, want.Dim) {
 			t.Errorf("%s dim = %v (want %v)", name, got.Dim, want.Dim)
 		}
 	}
