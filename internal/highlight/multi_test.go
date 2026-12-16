@@ -208,6 +208,7 @@ func TestBeginLineRuleKeepsTheDispatch(t *testing.T) {
 		{"a\nb\n", 2},
 		{"a\r\nb\n", 3},
 		{"a\u2029b\n", 4},
+		{"abc", -1}, // no line start after the first line and no `#`
 	} {
 		jsLines := nonLFLineEnds(test.input)
 		// Start past the first line: at index 0 `^` legitimately matches, so
