@@ -42,6 +42,65 @@ func TestExportFromFileExpandsHomeOutputPath(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d core/agent-session.ts exportToHtml picks the export
+// theme from [options.themeName, settingsManager.getTheme()] and only accepts
+// a candidate getThemeByName can load; when neither loads, getResolvedThemeColors
+// falls back to the current theme. The interactive /export and RPC paths pass
+// the raw settings value, which can be an auto setting like "light/dark", so
+// the export must validate the candidate and fall back to the session setting
+// or active theme instead of emitting an empty theme variable block.
+func TestExportSessionToHTMLValidatesThemeNameLikeAgentSession(t *testing.T) {
+	useBuiltinPierThemeForTest(t)
+	InitTheme("dark", false)
+	darkColors, err := GetResolvedThemeColors("dark")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lightColors, err := GetResolvedThemeColors("light")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	manager := coding.NewSessionManager(dir, &coding.SessionManagerOptions{SessionDir: t.TempDir()})
+	manager.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "hi"}})
+	settings := coding.NewSettingsManagerFromFiles(dir, t.TempDir(), coding.SettingsManagerCreateOptions{})
+	session, err := coding.NewAgentSession(&coding.SessionConfig{
+		Cwd: dir, Model: &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic"},
+		StreamFn: func(*ai.Model, ai.TranscriptContext, *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+			return nil
+		},
+		Control: &coding.AgentSessionControl{Settings: settings},
+	})
+	if err != nil {
+		t.Fatalf("session: %v", err)
+	}
+	defer session.Dispose()
+	session.Sessions = manager
+
+	export := func(themeName string) string {
+		t.Helper()
+		path, err := ExportSessionToHTML(session, filepath.Join(t.TempDir(), "export.html"), themeName)
+		if err != nil {
+			t.Fatalf("export themeName=%q: %v", themeName, err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+
+	invalid := export("light/dark")
+	if want := "--accent: " + darkColors["accent"] + ";"; !strings.Contains(invalid, want) {
+		t.Fatalf("invalid option theme exported without the active theme accent %q", want)
+	}
+	settings.SetTheme("light")
+	fromSettings := export("")
+	if want := "--accent: " + lightColors["accent"] + ";"; !strings.Contains(fromSettings, want) {
+		t.Fatalf("empty option theme exported without the session setting accent %q", want)
+	}
+}
+
 // pi v1.4.0 (4a080252), core/export-html/index.ts exportSessionToHtml uses
 // the same normalizePath rule for the live /export and RPC export_html paths.
 func TestExportSessionToHTMLExpandsHomeOutputPath(t *testing.T) {

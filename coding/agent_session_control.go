@@ -98,6 +98,15 @@ func (s *AgentSession) State() agent.AgentState { return s.Agent.State() }
 // Model returns the current model.
 func (s *AgentSession) Model() *ai.Model { return s.Agent.State().Model }
 
+// SettingsManager returns the settings manager supplied to the session, or nil
+// when none was installed (upstream AgentSession.settingsManager).
+func (s *AgentSession) SettingsManager() *SettingsManager {
+	if s == nil || s.control == nil {
+		return nil
+	}
+	return s.control.Settings
+}
+
 // ModelRuntime returns the model runtime backing the session (nil when the
 // session was created without one).
 func (s *AgentSession) ModelRuntime() *ModelRuntime {

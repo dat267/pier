@@ -694,9 +694,28 @@ func exportHeaderJSON(header *coding.SessionHeader) json.RawMessage {
 	return headerJSON
 }
 
+// selectExportThemeName applies upstream AgentSession.exportToHtml's candidate
+// rule: accept the requested themeName when getThemeByName can load it,
+// otherwise the session's theme setting (GetTheme drops path-like values), and
+// when neither loads return "" so the caller falls back to the active theme.
+func selectExportThemeName(themeName string, session *coding.AgentSession) string {
+	if themeName != "" && GetThemeByName(themeName) != nil {
+		return themeName
+	}
+	if session != nil {
+		if settings := session.SettingsManager(); settings != nil {
+			if setting := settings.GetTheme(); setting != nil && *setting != "" && GetThemeByName(*setting) != nil {
+				return *setting
+			}
+		}
+	}
+	return ""
+}
+
 // ExportSessionToHTML exports the current session branch to an HTML file
-// (upstream exportSessionToHtml, via agent-session.exportToHtml). An empty
-// themeName uses the currently applied theme. This is a package function so
+// (upstream exportSessionToHtml, via agent-session.exportToHtml). A themeName
+// that cannot be loaded falls back to the session's theme setting, then to the
+// currently applied theme. This is a package function so
 // non-interactive hosts (the RPC runner) can inject it as a seam; the
 // interactive AppSession method delegates to it.
 func ExportSessionToHTML(session *coding.AgentSession, outputPath string, themeName string) (string, error) {
@@ -725,6 +744,7 @@ func ExportSessionToHTML(session *coding.AgentSession, outputPath string, themeN
 	if header := sessionManager.GetHeader(); header != nil {
 		data.Header = exportHeaderJSON(header)
 	}
+	themeName = selectExportThemeName(themeName, session)
 	if themeName == "" {
 		themeName = CurrentThemeName()
 	}
