@@ -2,7 +2,6 @@ package coding
 
 import (
 	"context"
-	"maps"
 	"strings"
 	"sync"
 
@@ -30,9 +29,10 @@ func ClientIdentity() *ai.ClientIdentity {
 // GetAvailable) run on turn goroutines, so the override map needs its own lock
 // (M69). Store calls happen outside it: the store has its own admission.
 type RuntimeCredentials struct {
-	store     ai.CredentialStore
-	mu        sync.RWMutex
-	overrides map[string]string
+	store         ai.CredentialStore
+	mu            sync.RWMutex
+	overrides     map[string]string
+	overrideOrder []string
 	// pendingModifications mirrors RuntimeCredentials.pendingModifications:
 	// provider auth refreshes write through Modify, so exit must wait too.
 	nextModification     uint64
@@ -51,6 +51,9 @@ func NewRuntimeCredentials(store ai.CredentialStore) *RuntimeCredentials {
 func (r *RuntimeCredentials) SetRuntimeAPIKey(providerID, apiKey string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if _, exists := r.overrides[providerID]; !exists {
+		r.overrideOrder = append(r.overrideOrder, providerID)
+	}
 	r.overrides[providerID] = apiKey
 }
 
@@ -58,7 +61,21 @@ func (r *RuntimeCredentials) SetRuntimeAPIKey(providerID, apiKey string) {
 func (r *RuntimeCredentials) RemoveRuntimeAPIKey(providerID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.removeOverrideLocked(providerID)
+}
+
+// removeOverrideLocked drops one override and its insertion-order slot.
+func (r *RuntimeCredentials) removeOverrideLocked(providerID string) {
+	if _, exists := r.overrides[providerID]; !exists {
+		return
+	}
 	delete(r.overrides, providerID)
+	for index, name := range r.overrideOrder {
+		if name == providerID {
+			r.overrideOrder = append(r.overrideOrder[:index], r.overrideOrder[index+1:]...)
+			break
+		}
+	}
 }
 
 // HasRuntimeAPIKey reports whether a runtime API key is set.
@@ -95,8 +112,7 @@ func (r *RuntimeCredentials) List(ctx context.Context) ([]ai.CredentialInfo, err
 		return nil, err
 	}
 	r.mu.RLock()
-	overrides := make(map[string]string, len(r.overrides))
-	maps.Copy(overrides, r.overrides)
+	overrideOrder := append([]string(nil), r.overrideOrder...)
 	r.mu.RUnlock()
 
 	byProvider := map[string]ai.CredentialInfo{}
@@ -107,7 +123,7 @@ func (r *RuntimeCredentials) List(ctx context.Context) ([]ai.CredentialInfo, err
 		}
 		byProvider[entry.ProviderID] = entry
 	}
-	for providerID := range overrides {
+	for _, providerID := range overrideOrder {
 		if _, seen := byProvider[providerID]; !seen {
 			order = append(order, providerID)
 		}
@@ -173,7 +189,7 @@ func (r *RuntimeCredentials) Delete(ctx context.Context, providerID string) erro
 		return err
 	}
 	r.mu.Lock()
-	delete(r.overrides, providerID)
+	r.removeOverrideLocked(providerID)
 	r.mu.Unlock()
 	return nil
 }

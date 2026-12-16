@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -552,6 +553,31 @@ func TestIsTruthyEnvFlag(t *testing.T) {
 		if IsTruthyEnvFlag(value) {
 			t.Errorf("%q must be falsy", value)
 		}
+	}
+}
+
+// pi v1.10.0 23b38e60d core/runtime-credentials.ts list builds one Map from
+// the stored entries and then sets the overrides keys in insertion order, so
+// new runtime keys appear in the order they were set.
+func TestRuntimeCredentialsListPreservesOverrideOrder(t *testing.T) {
+	overlay := NewRuntimeCredentials(&memoryCredentials{entries: map[string]*ai.Credential{}})
+	const count = 12
+	want := make([]string, 0, count)
+	for index := range count {
+		provider := fmt.Sprintf("runtime-%02d", index)
+		overlay.SetRuntimeAPIKey(provider, "key-"+provider)
+		want = append(want, provider)
+	}
+	entries, err := overlay.List(ctxpkg.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		got = append(got, entry.ProviderID)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("List providers = %v, want insertion order %v", got, want)
 	}
 }
 
