@@ -467,10 +467,11 @@ func TestIsLegacyWslBashPathHonorsSystemRoot(t *testing.T) {
 // refuses to resolve PowerShell off Windows before a command runs. This pins the
 // reference's exact text and the conditions instead.
 func TestWindowsPowerShellExitSuffix(t *testing.T) {
-	if !strings.Contains(windowsPowerShellExitSuffix, "if ($?) { exit 0 }") ||
-		!strings.Contains(windowsPowerShellExitSuffix, `"NativeCommandError*"`) ||
-		!strings.HasSuffix(windowsPowerShellExitSuffix, "\nexit 1") {
-		t.Fatalf("suffix = %q", windowsPowerShellExitSuffix)
+	wantSuffix := "\n;\nif ($?) { exit 0 }\n" +
+		"if (($LASTEXITCODE -eq 0) -and (\"$($Error[0].FullyQualifiedErrorId)\" -like \"NativeCommandError*\")) { exit 0 }\n" +
+		"exit 1"
+	if windowsPowerShellExitSuffix != wantSuffix {
+		t.Fatalf("suffix = %q, want %q", windowsPowerShellExitSuffix, wantSuffix)
 	}
 
 	cases := []struct {
