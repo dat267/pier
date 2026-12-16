@@ -47,8 +47,10 @@ func TestToolTrustStoreRoundTrip(t *testing.T) {
 		t.Fatalf("file = %q", text)
 	}
 	canonicalProject := CanonicalizePath(project)
-	if strings.Index(text, "aatop") > strings.Index(text, filepath.Base(canonicalProject)) {
-		t.Fatalf("keys must be sorted: %q", text)
+	otherIndex := strings.Index(text, filepath.Base(CanonicalizePath(other)))
+	projectIndex := strings.Index(text, filepath.Base(canonicalProject))
+	if otherIndex < 0 || projectIndex < 0 || otherIndex > projectIndex {
+		t.Fatalf("keys must contain both projects in sorted order: %q", text)
 	}
 
 	// A decision applies to descendants.
