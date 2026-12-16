@@ -245,7 +245,7 @@ func TestConvertMcpResultTruncatesMiddle(t *testing.T) {
 		t.Fatalf("no truncation marker: %q", truncated)
 	}
 	if !strings.HasSuffix(truncated, "line 3000\n\n[Full output: /tmp/full.txt (read it with offset/limit)]") {
-		t.Fatalf("tail = %q", truncated[len(truncated)-80:])
+		t.Fatalf("tail = %q", errorTail(truncated, 80))
 	}
 	if len(truncated) >= 21*1024 {
 		t.Fatalf("truncated text is %d bytes", len(truncated))
@@ -286,7 +286,7 @@ func TestTruncateMiddleMultiByte(t *testing.T) {
 		t.Fatal("replacement character in output")
 	}
 	if !strings.HasSuffix(result.Content, "end") {
-		t.Fatalf("tail = %q", result.Content[len(result.Content)-10:])
+		t.Fatalf("tail = %q", errorTail(result.Content, 10))
 	}
 	parts := regexp.MustCompile(`…\d+ chars truncated…`).Split(result.Content, -1)
 	if len(parts) != 2 {
@@ -426,7 +426,7 @@ func TestLimitMcpContentWithoutASaverAddsNoNotice(t *testing.T) {
 	}
 	text := limited[0].(ai.TextContent).Text
 	if strings.Contains(text, "[Full output:") || strings.Contains(text, "[Could not save") {
-		t.Fatalf("text = %q", text[len(text)-120:])
+		t.Fatalf("text = %q", errorTail(text, 120))
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 		t.Fatalf("saver ran: entries=%v err=%v", entries, err)
@@ -446,7 +446,7 @@ func TestLimitMcpContentOmitsAnEmptySavedPath(t *testing.T) {
 	}
 	text := result.Content[0].(ai.TextContent).Text
 	if !strings.HasSuffix(text, "\n\n[Full output:  (read it with offset/limit)]") {
-		t.Fatalf("tail = %q", text[len(text)-80:])
+		t.Fatalf("tail = %q", errorTail(text, 80))
 	}
 	var details map[string]any
 	if err := json.Unmarshal(result.Details, &details); err != nil {
