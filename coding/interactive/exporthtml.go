@@ -539,7 +539,7 @@ func writeExportPayload(w io.Writer, data *exportSessionData, entries func(yield
 	if len(header) == 0 {
 		header = json.RawMessage("null")
 	}
-	if _, err := w.Write(header); err != nil {
+	if err := writeJSON(header); err != nil {
 		return err
 	}
 	if _, err := io.WriteString(w, `,"entries":[`); err != nil {

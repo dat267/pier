@@ -80,6 +80,28 @@ func TestStreamedExportPayloadMatchesTheDocument(t *testing.T) {
 	}
 }
 
+// The header is serialized through ai.MarshalJSON in GenerateSessionHTML, which
+// re-serializes it like JSON.stringify; the streaming path wrote the raw
+// RawMessage bytes directly, so a header with whitespace, escapes or unsorted
+// integer-like keys produced a different payload than the in-memory export.
+func TestStreamedExportCanonicalizesHeaderJSON(t *testing.T) {
+	SetCustomThemesDir(t.TempDir())
+	SetRegisteredThemes(nil)
+	InitTheme("dark", false)
+	data := &exportSessionData{
+		Header:  json.RawMessage("{ \"b\": 1, \"a\": \"\\u0061\" }"),
+		Entries: []coding.SessionEntry{},
+	}
+	want := GenerateSessionHTML(data, "dark")
+	var builder bytes.Buffer
+	if err := WriteSessionHTML(&builder, data, nil, "dark"); err != nil {
+		t.Fatal(err)
+	}
+	if got := builder.String(); got != want {
+		t.Fatal("streamed document kept the raw header instead of canonicalizing it")
+	}
+}
+
 // ExportFromFile streams a reopened session, where every entry carries its
 // retained line. A custom entry serializes differently from its struct form
 // (CR-073), so this pins the streamed document against the in-memory one: the
