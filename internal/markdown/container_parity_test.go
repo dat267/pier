@@ -64,6 +64,21 @@ func TestContainerTokenizersMatchMarked(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d), marked 18 `helpers.ts` expandTabs iterates code
+// points (`for (const char of line)`), so a multi-byte character before a tab
+// advances the column by one, not by its UTF-8 byte length.
+func TestListTabExpansionCountsCodePoints(t *testing.T) {
+	for _, testCase := range []struct{ src, want string }{
+		{"- é\tx\n", `ul[(p:"é x")]`},
+		{"- 漢\tx\n", `ul[(p:"漢 x")]`},
+		{"- 😀\tx\n", `ul[(p:"😀 x")]`},
+	} {
+		if got := referenceShape(Lex(testCase.src)); got != testCase.want {
+			t.Errorf("%q:\n got %s\nwant %s", testCase.src, got, testCase.want)
+		}
+	}
+}
+
 // D519: marked 18.0.11 (pi v1.6.0, faac5858) strips a task item's `[ ] ` from
 // the last inline source in the document-wide queue that starts with one, after
 // lexing every item. When a lazy setext underline turns the last item into a

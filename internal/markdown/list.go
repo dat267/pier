@@ -146,15 +146,18 @@ func expandListTabs(line string, col int) string {
 		return line
 	}
 	var sb strings.Builder
-	for i := range len(line) {
-		if line[i] == '\t' {
+	for i := 0; i < len(line); {
+		r, size := utf8.DecodeRuneInString(line[i:])
+		if r == '\t' {
 			added := 4 - col%4
 			sb.WriteString(strings.Repeat(" ", added))
 			col += added
+			i++
 			continue
 		}
-		sb.WriteByte(line[i])
+		sb.WriteString(line[i : i+size])
 		col++
+		i += size
 	}
 	return sb.String()
 }
