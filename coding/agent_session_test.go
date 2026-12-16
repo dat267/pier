@@ -238,8 +238,12 @@ func TestThinkingLevelDefaults(t *testing.T) {
 	if DefaultThinkingLevel != ai.ThinkMedium {
 		t.Fatal("default thinking level")
 	}
-	if len(ThinkingLevelOptions) != 7 || ThinkingLevelOptions[0] != ai.ThinkOff {
-		t.Fatal("thinking level options")
+	want := []ai.ThinkingLevel{
+		ai.ThinkOff, ai.ThinkMinimal, ai.ThinkLow, ai.ThinkMedium,
+		ai.ThinkHigh, ai.ThinkXHigh, ai.ThinkMax,
+	}
+	if !slices.Equal(ThinkingLevelOptions, want) {
+		t.Fatalf("thinking level options = %v, want %v", ThinkingLevelOptions, want)
 	}
 }
 
