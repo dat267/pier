@@ -1,15 +1,13 @@
 package interactive
 
 import (
-	"strings"
-
 	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/tui"
 )
 
 func formatSearchResult(result *SortToolResultContent, options ToolRenderResultOptions, theme *Theme,
 	showImages bool, maxLines int) string {
-	output := strings.TrimSpace(GetTextOutput(result, showImages))
+	output := ai.JSTrim(GetTextOutput(result, showImages))
 	text := truncatedOutputLines(output, expandedMaxLines(options, output, maxLines), theme)
 	return text + truncationSuffix(result.Details, theme)
 }

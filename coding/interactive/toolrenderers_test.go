@@ -498,3 +498,38 @@ func TestSanitizeArgValueKeepsDistinctKeys(t *testing.T) {
 		t.Errorf("command = %#v; want the stripped value", got)
 	}
 }
+
+// Tool result renderers trim output with JavaScript trim(), which strips a
+// leading BOM (U+FEFF) but keeps U+0085, unlike strings.TrimSpace (pi v1.10.0
+// 23b38e60d core/tools/renderers/{bash,ls,grep,find}.ts and
+// extensions/mcp/tools.ts).
+func TestToolRenderersTrimLikeJavaScript(t *testing.T) {
+	theme := newRendererTestTheme(t)
+	mcp := mcpRenderers("server/tool")
+	renderers := map[string]*ToolRenderers{
+		"bash": &bashRenderers,
+		"ls":   &lsRenderers,
+		"grep": &grepRenderers,
+		"find": &findRenderers,
+		"mcp":  &mcp,
+	}
+	for name, renderers := range renderers {
+		for _, tc := range []struct {
+			name  string
+			input string
+			check func(string) bool
+		}{
+			{"bom", "\ufeffhello", func(got string) bool { return !strings.Contains(got, "\ufeff") && strings.Contains(got, "hello") }},
+			{"nel", "\u0085hello", func(got string) bool { return strings.Contains(got, "\u0085hello") }},
+		} {
+			t.Run(name+"/"+tc.name, func(t *testing.T) {
+				component := renderers.RenderResult(textResult(tc.input), ToolRenderResultOptions{}, theme,
+					&ToolRenderContext{Cwd: "/tmp/proj"})
+				got := coding.StripAnsi(strings.Join(component.Render(120), "\n"))
+				if !tc.check(got) {
+					t.Fatalf("rendered = %q", got)
+				}
+			})
+		}
+	}
+}

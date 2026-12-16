@@ -1,8 +1,6 @@
 package interactive
 
 import (
-	"strings"
-
 	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/tui"
 )
@@ -27,7 +25,7 @@ var lsRenderers = ToolRenderers{
 	},
 	RenderResult: func(result *SortToolResultContent, options ToolRenderResultOptions, theme *Theme, context *ToolRenderContext) tui.Component {
 		text := toolTextComponent(context)
-		output := strings.TrimSpace(GetTextOutput(result, context.ShowImages))
+		output := ai.JSTrim(GetTextOutput(result, context.ShowImages))
 		rendered := truncatedOutputLines(output, expandedMaxLines(options, output, 20), theme)
 		text.SetText(rendered + truncationSuffix(result.Details, theme))
 		return text

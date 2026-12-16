@@ -71,7 +71,7 @@ func rebuildBashResult(result *SortToolResultContent, options ToolRenderResultOp
 		return nil
 	}
 	children := make([]tui.Component, 0, 3)
-	output := strings.TrimSpace(GetTextOutput(result, showImages))
+	output := ai.JSTrim(GetTextOutput(result, showImages))
 	var truncation *coding.TruncationResult
 	var fullOutputPath, fullOutputError string
 	if details := toolDetailsFrom[coding.BashToolDetails](result.Details); details != nil {

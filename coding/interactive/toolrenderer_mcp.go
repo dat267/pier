@@ -65,7 +65,7 @@ func mcpRenderers(label string) ToolRenderers {
 			container := toolContainerComponent(context)
 			container.Clear()
 			showImages := context != nil && context.ShowImages
-			output := strings.TrimSpace(GetTextOutput(result, showImages))
+			output := ai.JSTrim(GetTextOutput(result, showImages))
 			if output == "" {
 				return container
 			}
@@ -314,7 +314,7 @@ func mcpTruncationBody(output string) (body string, ok bool) {
 		strings.HasPrefix(body[index:], "[Could not save") {
 		body = strings.TrimRight(body[:index], "\n")
 	}
-	return strings.TrimSpace(body), true
+	return ai.JSTrim(body), true
 }
 
 // mcpFullOutputPath reads the saved full-output path from an MCP result's
