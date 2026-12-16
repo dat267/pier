@@ -172,11 +172,7 @@ func requireExpandableHeader(t *testing.T, component tui.Component) *ExpandableT
 // TestRunStartupHeader covers the header construction.
 func TestRunStartupHeader(t *testing.T) {
 	wiring, _ := newRunTestWiring(t)
-	compact := wiring.BuildStartupHeader(nil)
-	expandable, ok := compact.(*ExpandableText)
-	if !ok {
-		t.Fatalf("header = %T", compact)
-	}
+	expandable := requireExpandableHeader(t, wiring.BuildStartupHeader(nil))
 	lines := coding.StripAnsi(strings.Join(expandable.Render(200), "\n"))
 	if !strings.Contains(lines, "pi v1.0.0") || !strings.Contains(lines, "Press ctrl+o") ||
 		!strings.Contains(lines, "ctrl+c/ctrl+d clear/exit") {
