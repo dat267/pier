@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -32,8 +33,8 @@ func TestContainerRenderReusesCachedLines(t *testing.T) {
 		t.Fatalf("warm render allocated %.0f times; want 0", allocs)
 	}
 	second := container.Render(40)
-	if len(first) == 0 || len(second) != len(first) {
-		t.Fatalf("render lengths %d vs %d", len(first), len(second))
+	if len(first) == 0 || !slices.Equal(first, second) {
+		t.Fatalf("warm render differs:\nfirst  %q\nsecond %q", first, second)
 	}
 	if &first[0] != &second[0] {
 		t.Fatal("warm render rebuilt the line slice instead of reusing it")

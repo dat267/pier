@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -11,8 +12,8 @@ import (
 func TestSpacerRenderReusesItsLines(t *testing.T) {
 	spacer := NewSpacer(3)
 	first := spacer.Render(40)
-	if len(first) != 3 {
-		t.Fatalf("spacer rendered %d lines, want 3", len(first))
+	if want := []string{"", "", ""}; !slices.Equal(first, want) {
+		t.Fatalf("spacer rendered %q, want %q", first, want)
 	}
 	if allocs := testing.AllocsPerRun(20, func() { _ = spacer.Render(40) }); allocs != 0 {
 		t.Fatalf("warm spacer render allocated %.0f times; want 0", allocs)
@@ -22,12 +23,12 @@ func TestSpacerRenderReusesItsLines(t *testing.T) {
 	}
 
 	spacer.SetLines(1)
-	if got := spacer.Render(40); len(got) != 1 {
-		t.Fatalf("after SetLines the spacer rendered %d lines, want 1", len(got))
+	if got := spacer.Render(40); !slices.Equal(got, []string{""}) {
+		t.Fatalf("after SetLines the spacer rendered %q, want one blank line", got)
 	}
 	spacer.Invalidate()
-	if got := spacer.Render(40); len(got) != 1 {
-		t.Fatalf("after Invalidate the spacer rendered %d lines, want 1", len(got))
+	if got := spacer.Render(40); !slices.Equal(got, []string{""}) {
+		t.Fatalf("after Invalidate the spacer rendered %q, want one blank line", got)
 	}
 }
 

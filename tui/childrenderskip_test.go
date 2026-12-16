@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -154,7 +155,7 @@ func TestWarmFrameServesTheCacheWithoutReadingChildren(t *testing.T) {
 			t.Fatalf("child %d read %d revisions on a warm frame, want 0", index, reads)
 		}
 	}
-	if strings.Join(warm, "\n") != strings.Join(first, "\n") {
+	if !slices.Equal(warm, first) {
 		t.Fatalf("warm frame differs:\n got %q\nwant %q", warm, first)
 	}
 
@@ -167,7 +168,7 @@ func TestWarmFrameServesTheCacheWithoutReadingChildren(t *testing.T) {
 	if chat.renderWalks != 1 {
 		t.Fatalf("renderWalks = %d after an unrelated mutation, want 1 (the fast path, not a walk)", chat.renderWalks)
 	}
-	if strings.Join(updated, "\n") != strings.Join(first, "\n") {
+	if !slices.Equal(updated, first) {
 		t.Fatalf("an unrelated mutation changed the frame:\n got %q\nwant %q", updated, first)
 	}
 
