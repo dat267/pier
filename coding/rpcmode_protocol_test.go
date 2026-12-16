@@ -389,9 +389,13 @@ func TestRPCGetMessages(t *testing.T) {
 			if _, hasID := response["id"]; hasID {
 				t.Fatal("omitted id must remain omitted")
 			}
-			messages, ok := response["data"].(map[string]any)["messages"].([]any)
+			data, ok := response["data"].(map[string]any)
 			if !ok {
-				t.Fatalf("messages = %+v", response)
+				t.Fatalf("data = %+v, want an object", response["data"])
+			}
+			messages, ok := data["messages"].([]any)
+			if !ok {
+				t.Fatalf("messages = %+v, want an array", data["messages"])
 			}
 			if text == "" {
 				if len(messages) != 0 {
@@ -399,7 +403,13 @@ func TestRPCGetMessages(t *testing.T) {
 				}
 				return
 			}
-			message := messages[0].(map[string]any)
+			if len(messages) != 1 {
+				t.Fatalf("messages = %+v, want one", messages)
+			}
+			message, ok := messages[0].(map[string]any)
+			if !ok {
+				t.Fatalf("message = %+v, want an object", messages[0])
+			}
 			if message["role"] != "user" || message["content"] != text {
 				t.Fatalf("message = %+v", message)
 			}
