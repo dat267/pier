@@ -1859,7 +1859,7 @@ func buildSessionInfoContext(ctx context.Context, filePath string) *SessionInfo 
 		}
 		e := entry.Entry
 		if e.Type == "session_info" && e.Name != nil {
-			name = strings.TrimSpace(*e.Name)
+			name = ai.JSTrim(*e.Name)
 		}
 		if e.Type == "message" {
 			messageCount++

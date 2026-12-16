@@ -533,6 +533,34 @@ func TestListSessionsNullMessageTimestampUsesEntryTimestamp(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) core/session-manager.ts buildSessionInfo trims the
+// session name with String.prototype.trim, which strips U+FEFF and keeps
+// U+0085. strings.TrimSpace does the opposite, so a listed name differed from
+// GetSessionName.
+func TestListSessionsNameUsesJavaScriptTrim(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "s.jsonl")
+	header, _ := ai.MarshalJSON(map[string]any{
+		"type": "session", "version": 3, "id": "s",
+		"timestamp": "2020-01-01T00:00:00.000Z", "cwd": dir,
+	})
+	info, _ := ai.MarshalJSON(map[string]any{
+		"type": "session_info", "id": "n", "parentId": nil,
+		"timestamp": "2020-01-01T00:00:01.000Z", "name": "\uFEFFNamed\uFEFF",
+	})
+	file := append(append(header, '\n'), append(info, '\n')...)
+	if err := os.WriteFile(path, file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	list := ListSessions(dir, dir)
+	if len(list) != 1 {
+		t.Fatalf("sessions = %d, want 1", len(list))
+	}
+	if list[0].Name != "Named" {
+		t.Fatalf("Name = %q, want %q", list[0].Name, "Named")
+	}
+}
+
 func TestListSessions(t *testing.T) {
 	dir := t.TempDir()
 	sessions := filepath.Join(dir, "sessions")
