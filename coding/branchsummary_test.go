@@ -274,7 +274,7 @@ func TestGenerateBranchSummary(t *testing.T) {
 		return stream
 	}
 	aborted, err := GenerateBranchSummary(entries, GenerateBranchSummaryOptions{Model: model, StreamFn: abortFn})
-	if err != nil || !aborted.Aborted {
+	if err != nil || !aborted.Aborted || aborted.Summary != "" || aborted.Error != "" {
 		t.Fatalf("result = %+v err = %v", aborted, err)
 	}
 
@@ -310,7 +310,7 @@ func TestGenerateBranchSummary(t *testing.T) {
 		return stream
 	}
 	failed, err := GenerateBranchSummary(entries, GenerateBranchSummaryOptions{Model: model, StreamFn: errorFn})
-	if err != nil || failed.Error == "" || !strings.Contains(failed.Error, "Branch summarization") {
+	if err != nil || failed.Error != "Branch summarization failed: boom" || failed.Summary != "" {
 		t.Fatalf("result = %+v err = %v", failed, err)
 	}
 }
