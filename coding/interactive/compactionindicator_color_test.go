@@ -17,7 +17,7 @@ func TestEmbeddedCompactionStatusUsesEditorBorderColor(t *testing.T) {
 		t.Fatal("the compaction indicator was not embedded")
 	}
 	line := indicator.RenderInBorder(40)
-	if !strings.Contains(line, "<") {
+	if !strings.Contains(line, "<Compacting") {
 		t.Fatalf("the embedded compaction indicator ignored the border color: %q", line)
 	}
 }
