@@ -113,6 +113,9 @@ func TestSessionCompactionSkipsThePrefixAfterBranchNavigation(t *testing.T) {
 	if len(summaryRequests) != 1 {
 		t.Fatalf("summary requests = %d", len(summaryRequests))
 	}
+	if !isStockSummarizationRequest(summaryRequests[0]) {
+		t.Fatal("branch navigation did not fall back to the stock summarization request")
+	}
 	for _, message := range summaryRequests[0].Messages {
 		text := prefixMessageText(message)
 		if strings.Contains(text, "abandoned branch") {
