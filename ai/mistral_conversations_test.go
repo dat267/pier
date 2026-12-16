@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -746,6 +747,38 @@ func TestMistralErrorWithoutBodyUsesStatusText(t *testing.T) {
 	}
 	if message.StopReason != StopError || message.ErrorMessage == nil ||
 		*message.ErrorMessage != "Mistral API error (500): Internal Server Error" {
+		t.Fatalf("message = %+v", message)
+	}
+}
+
+// pi v1.10.0 23b38e60d packages/ai/src/api/mistral-conversations.ts
+// requestMistralStream calls fetch once and never wraps it in retryProviderRequest;
+// StreamOptions.maxRetries is ignored by this raw-fetch adapter.
+func TestMistralDoesNotRetryProviderRequests(t *testing.T) {
+	var attempts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if attempts.Add(1) == 1 {
+			writer.WriteHeader(http.StatusTooManyRequests)
+			_, _ = writer.Write([]byte("slow down"))
+			return
+		}
+		writer.Header().Set("Content-Type", "text/event-stream")
+		_, _ = writer.Write([]byte("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
+	}))
+	defer server.Close()
+	maxRetries := 1
+	options := &MistralOptions{APIKey: "key"}
+	options.MaxRetries = &maxRetries
+	stream := StreamMistralConversations(mistralModel(server.URL), helloUserContext(), options)
+	message, err := stream.Result(ctxpkg.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if attempts.Load() != 1 {
+		t.Fatalf("attempts = %d, want 1", attempts.Load())
+	}
+	if message.StopReason != StopError || message.ErrorMessage == nil ||
+		!strings.Contains(*message.ErrorMessage, "Mistral API error (429)") {
 		t.Fatalf("message = %+v", message)
 	}
 }

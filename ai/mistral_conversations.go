@@ -345,12 +345,9 @@ func requestMistralStream(ctx ctxpkg.Context, model *Model, body []byte, options
 		}
 	})
 
+	req, err := http.NewRequestWithContext(requestCtx, http.MethodPost, requestURL, bytes.NewReader(body))
 	var resp *http.Response
-	resp, err = RetryProviderRequest(requestCtx, func() (*http.Response, error) {
-		req, nerr := http.NewRequestWithContext(requestCtx, http.MethodPost, requestURL, bytes.NewReader(body))
-		if nerr != nil {
-			return nil, nerr
-		}
+	if err == nil {
 		ApplyIdentityHeaders(req.Header, model, options.Identity)
 		req.Header.Set("accept", "text/event-stream")
 		req.Header.Set("authorization", "Bearer "+options.APIKey)
@@ -366,28 +363,25 @@ func requestMistralStream(ctx ctxpkg.Context, model *Model, body []byte, options
 			req.Header.Set("x-affinity", options.SessionID)
 		}
 
-		hresp, rerr := doFetchRequest(req)
-		if rerr != nil {
-			return nil, rerr
-		}
-		if hresp.StatusCode >= 400 {
-			raw, _ := io.ReadAll(io.LimitReader(hresp.Body, 1<<20))
-			_ = hresp.Body.Close()
-			statusText := strings.TrimSpace(strings.TrimPrefix(hresp.Status, fmt.Sprintf("%d ", hresp.StatusCode)))
+		resp, err = doFetchRequest(req)
+		if err == nil && resp.StatusCode >= 400 {
+			reportResponse(options.OnResponse, resp, model)
+			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+			_ = resp.Body.Close()
+			statusText := strings.TrimSpace(strings.TrimPrefix(resp.Status, fmt.Sprintf("%d ", resp.StatusCode)))
 			if statusText == "" {
-				statusText = http.StatusText(hresp.StatusCode)
+				statusText = http.StatusText(resp.StatusCode)
 			}
 			if statusText == "" {
-				statusText = fmt.Sprintf("Request failed with status %d", hresp.StatusCode)
+				statusText = fmt.Sprintf("Request failed with status %d", resp.StatusCode)
 			}
-			return nil, &ProviderError{
-				Status: hresp.StatusCode, Headers: hresp.Header,
+			err = &ProviderError{
+				Status: resp.StatusCode, Headers: resp.Header,
 				Message: statusText, Body: string(raw),
 			}
+			resp = nil
 		}
-		return hresp, nil
-	}, &ProviderRetryOptions{MaxRetries: options.MaxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs,
-		OnErrorResponse: errorResponseReporter(options.OnResponse, model)})
+	}
 	headerMu.Lock()
 	headersReceived = true
 	headerTimer.Stop()
