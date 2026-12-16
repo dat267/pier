@@ -81,6 +81,7 @@ func TestCacheWarmerStopsWhenTTLMillisecondsWouldOverflow(t *testing.T) {
 	model := warmerModel()
 	model.PromptCache[ai.CacheRetentionShort] = 18_446_744_073_709_602
 	warmer, manager, _ := newTestWarmer(t, CacheWarmingStreaming)
+	defer warmer.Cancel()
 	manager.AppendMessage(&ai.AssistantMessage{
 		API: ai.APIAnthropicMessages, Provider: "anthropic", Model: "m",
 		Usage: ai.Usage{Input: 1000, TotalTokens: 1000},
@@ -170,6 +171,7 @@ func newTestWarmer(t *testing.T, mode CacheWarmingMode) (*CacheWarmer, *SessionM
 func TestCacheWarmerStartStopReasons(t *testing.T) {
 	model := warmerModel()
 	warmer, _, runs := newTestWarmer(t, CacheWarmingIdle)
+	defer warmer.Cancel()
 
 	// Waiting for the first request.
 	if status := warmer.Status(); status.State != "inactive" || status.Reason != "waiting for first request" {
@@ -345,6 +347,7 @@ func TestCacheWarmerStatusConcurrentWithAgentSettle(t *testing.T) {
 func TestCacheWarmerStreamingModeStopsAtSettle(t *testing.T) {
 	model := warmerModel()
 	warmer, manager, runs := newTestWarmer(t, CacheWarmingStreaming)
+	defer warmer.Cancel()
 	manager.AppendMessage(&ai.AssistantMessage{
 		API: ai.APIAnthropicMessages, Provider: "anthropic", Model: "m",
 		Content: ai.ContentList{ai.TextContent{Text: "reply"}}, StopReason: ai.StopStop,
@@ -368,6 +371,7 @@ func TestCacheWarmerStreamingModeStopsAtSettle(t *testing.T) {
 func TestCacheWarmerStaleContext(t *testing.T) {
 	model := warmerModel()
 	warmer, manager, _ := newTestWarmer(t, CacheWarmingIdle)
+	defer warmer.Cancel()
 	manager.AppendMessage(&ai.AssistantMessage{
 		API: ai.APIAnthropicMessages, Provider: "anthropic", Model: "m",
 		Content: ai.ContentList{ai.TextContent{Text: "reply"}}, StopReason: ai.StopStop,
@@ -440,7 +444,9 @@ func TestSessionCacheWarmingWiring(t *testing.T) {
 	model := warmerModel()
 	settings := NewSettingsManagerFromFiles(t.TempDir(), t.TempDir(), SettingsManagerCreateOptions{})
 	session := newControlSession(t, model, settings)
+	defer session.Dispose()
 	warmer, manager, _ := newTestWarmer(t, session.control.Settings.GetCacheWarmingMode())
+	defer warmer.Cancel()
 	session.CacheWarmer = warmer
 	settings.SetCacheWarmingMode(CacheWarmingIdle)
 	// The test warmer reads its mode from the holder; keep it in sync with the
