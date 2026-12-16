@@ -608,14 +608,21 @@ func TestHighlightLanguageLoadInvalidatesOnTheOwnerLoop(t *testing.T) {
 	wiring.UI = ui
 	started := make(chan struct{})
 	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseLoader := func() { releaseOnce.Do(func() { close(release) }) }
+	defer releaseLoader()
 	wiring.LoadHighlightLanguages = func() error {
 		close(started)
 		<-release
 		return nil
 	}
 	wiring.Init(context.Background(), nil, nil, nil, coding.QuietStartupSetting{})
-	<-started
-	close(release)
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the highlight loader did not start")
+	}
+	releaseLoader()
 	select {
 	case <-ui.invalidated:
 	case <-time.After(2 * time.Second):
