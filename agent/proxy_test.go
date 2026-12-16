@@ -628,3 +628,28 @@ func TestProxyForwardsEmptyOptionObjects(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) packages/agent/src/proxy.ts
+// buildProxyRequestOptions forwards the samplingParams object as-is, so
+// JSON.stringify keeps the caller's insertion order. StreamOptions carries that
+// order in SamplingParamsOrder for exactly this purpose; the proxy dropped it
+// and encoding/json emitted sorted map keys.
+func TestProxyPreservesSamplingParamsOrder(t *testing.T) {
+	model := &ai.Model{ID: "m", Provider: "p", API: ai.APIOpenAIResponses}
+	body, err := buildProxyRequest(model, proxyContext(), ProxyStreamOptions{
+		StreamOptions: ai.StreamOptions{
+			SamplingParams: ai.SamplingParams{
+				"top_p": json.RawMessage("0.9"),
+				"top_k": json.RawMessage("40"),
+				"alpha": json.RawMessage("true"),
+			},
+			SamplingParamsOrder: []string{"top_p", "top_k"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `"samplingParams":{"top_p":0.9,"top_k":40,"alpha":true}`; !strings.Contains(string(body), want) {
+		t.Fatalf("body = %s, want %s", body, want)
+	}
+}

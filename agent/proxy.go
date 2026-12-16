@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,7 +41,7 @@ type ProxyStreamOptions struct {
 // empty Go string is "absent", never an empty member (see the probe in D643).
 type proxyRequestOptions struct {
 	Temperature         *float64                    `json:"temperature,omitempty"`
-	SamplingParams      *map[string]json.RawMessage `json:"samplingParams,omitempty"`
+	SamplingParams      *proxySamplingParams        `json:"samplingParams,omitempty"`
 	MaxTokens           *int                        `json:"maxTokens,omitempty"`
 	Reasoning           string                      `json:"reasoning,omitempty"`
 	CacheRetention      string                      `json:"cacheRetention,omitempty"`
@@ -51,6 +52,49 @@ type proxyRequestOptions struct {
 	Transport           string                      `json:"transport,omitempty"`
 	ThinkingBudgets     *ai.ThinkingBudgets         `json:"thinkingBudgets,omitempty"`
 	MaxRetryDelayMS     *int                        `json:"maxRetryDelayMs,omitempty"`
+}
+
+// proxySamplingParams marshals the samplingParams object in JavaScript
+// insertion order, using the order StreamOptions.SamplingParamsOrder records,
+// with sorted keys for any remaining map entries.
+type proxySamplingParams struct {
+	values map[string]json.RawMessage
+	order  []string
+}
+
+func (p proxySamplingParams) MarshalJSON() ([]byte, error) {
+	keys := make([]string, 0, len(p.values))
+	seen := make(map[string]bool, len(p.values))
+	for _, key := range p.order {
+		if _, ok := p.values[key]; ok && !seen[key] {
+			keys = append(keys, key)
+			seen[key] = true
+		}
+	}
+	remaining := make([]string, 0, len(p.values)-len(seen))
+	for key := range p.values {
+		if !seen[key] {
+			remaining = append(remaining, key)
+		}
+	}
+	slices.Sort(remaining)
+	keys = append(keys, remaining...)
+	var buffer bytes.Buffer
+	buffer.WriteByte('{')
+	for index, key := range keys {
+		if index > 0 {
+			buffer.WriteByte(',')
+		}
+		encodedKey, err := ai.MarshalJSON(key)
+		if err != nil {
+			return nil, err
+		}
+		buffer.Write(encodedKey)
+		buffer.WriteByte(':')
+		buffer.Write(p.values[key])
+	}
+	buffer.WriteByte('}')
+	return buffer.Bytes(), nil
 }
 
 type proxyRequestContext struct {
@@ -134,7 +178,7 @@ func proxyRequestOptionsOf(options ProxyStreamOptions) proxyRequestOptions {
 	// Pointers keep a defined empty object distinct from an absent member:
 	// upstream's object literal sends {} and only JSON.stringify drops undefined.
 	if stream.SamplingParams != nil {
-		out.SamplingParams = &stream.SamplingParams
+		out.SamplingParams = &proxySamplingParams{values: stream.SamplingParams, order: stream.SamplingParamsOrder}
 	}
 	if stream.Headers != nil {
 		out.Headers = &stream.Headers
