@@ -124,10 +124,16 @@ func readRadiusOAuthError(response *http.Response, message string) error {
 	oauthError := ""
 	description := ""
 	if text := string(raw); text != "" {
-		var parsed map[string]any
-		if err := json.Unmarshal([]byte(text), &parsed); err == nil {
-			oauthError, _ = parsed["error"].(string)
-			description, _ = parsed["error_description"].(string)
+		if value, err := decodeOrderedJSON([]byte(text)); err == nil {
+			parsed := jsAnyValue(value)
+			if parsed == nil {
+				// JSON null throws when upstream reads data.error, so the catch
+				// keeps the raw body as the description.
+				description = text
+			} else if record, ok := parsed.(map[string]any); ok {
+				oauthError, _ = record["error"].(string)
+				description, _ = record["error_description"].(string)
+			}
 		} else {
 			description = text
 		}

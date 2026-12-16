@@ -757,3 +757,33 @@ func TestRadiusTokenWithoutScopeKeepsNoScopeEntry(t *testing.T) {
 		t.Fatalf("credential carries an empty scope: %+v", credential.Extra)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) auth/oauth/radius.ts readOAuthResponseError
+// parses the body with JSON.parse and reads `data.error` inside try/catch:
+// only JSON null throws (falling back to the raw text), while arrays and
+// primitives leave the detail empty and overflowed numbers still parse.
+func TestRadiusOAuthErrorParsingNonObjectAndOverflowJSON(t *testing.T) {
+	for _, testCase := range []struct {
+		name string
+		body string
+		want string
+	}{
+		{"null", "null", "Radius OAuth token request failed: null"},
+		{"array", "[]", "Radius OAuth token request failed: 400"},
+		{"string", `"oops"`, "Radius OAuth token request failed: 400"},
+		{"number", "7", "Radius OAuth token request failed: 400"},
+		{"overflow with error", `{"error":"invalid_grant","x":1e400,"error_description":"expired"}`, "Radius OAuth token request failed: invalid_grant: expired"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				writer.WriteHeader(http.StatusBadRequest)
+				_, _ = writer.Write([]byte(testCase.body))
+			}))
+			defer server.Close()
+			_, err := RequestRadiusOAuthToken(context.Background(), server.URL, map[string]string{})
+			if err == nil || err.Error() != testCase.want {
+				t.Fatalf("err = %v, want %q", err, testCase.want)
+			}
+		})
+	}
+}
