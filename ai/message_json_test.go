@@ -3,6 +3,7 @@ package ai
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -474,7 +475,7 @@ func TestSystemMessageSectionKeysFollowObjectOrder(t *testing.T) {
 		message.SetSection(name, &value)
 	}
 	// The declaration order is preserved for replay.
-	if got := message.SectionOrder(); strings.Join(got, ",") != "2,b,1" {
+	if got := message.SectionOrder(); !slices.Equal(got, []string{"2", "b", "1"}) {
 		t.Fatalf("SectionOrder = %v, want the declaration order 2,b,1", got)
 	}
 	encoded, err := MarshalJSON(message)

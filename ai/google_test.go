@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -232,8 +233,8 @@ func TestGoogleChunkParserAcceptsCROnlyEventBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("iterateGoogleChunks returned error: %v", err)
 	}
-	if strings.Join(texts, ",") != "one,two" {
-		t.Fatalf("parsed event texts = %q, want one,two", strings.Join(texts, ","))
+	if want := []string{"one", "two"}; !slices.Equal(texts, want) {
+		t.Fatalf("parsed event texts = %q, want %v", texts, want)
 	}
 }
 

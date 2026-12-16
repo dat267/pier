@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -568,7 +569,7 @@ func TestStreamGoogleIgnoresThoughtOnlyPart(t *testing.T) {
 		}
 	}
 	want := []string{"start", "text_start", "text_delta", "text_end", "done"}
-	if strings.Join(types, ",") != strings.Join(want, ",") {
+	if !slices.Equal(types, want) {
 		t.Fatalf("events = %v, want %v", types, want)
 	}
 }

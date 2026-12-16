@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -80,7 +81,7 @@ func TestAnthropicAcceptsCRSeparatedSSEEvents(t *testing.T) {
 		"event: message_stop\rdata: {\"type\":\"message_stop\"}\r\r"
 	var types []string
 	err := IterateAnthropicEvents(context.Background(), strings.NewReader(body), func(event anthropicStreamEvent) { types = append(types, event.Type) })
-	if err != nil || strings.Join(types, ",") != "message_start,message_stop" {
+	if err != nil || !slices.Equal(types, []string{"message_start", "message_stop"}) {
 		t.Fatalf("event types=%q error=%v, want both CR-separated events", types, err)
 	}
 }

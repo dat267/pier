@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -149,7 +150,7 @@ func TestGoogleAIUltraRefreshHandlesNonceThenClock(t *testing.T) {
 	for _, proof := range state.proofs {
 		nonces = append(nonces, proof.Nonce)
 	}
-	if want := []string{"", "n1", "n1"}; strings.Join(nonces, ",") != strings.Join(want, ",") {
+	if want := []string{"", "n1", "n1"}; !slices.Equal(nonces, want) {
 		t.Errorf("nonces = %v, want %v", nonces, want)
 	}
 	serverTime := int64(0)

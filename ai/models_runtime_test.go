@@ -184,7 +184,7 @@ func TestGetSupportedAndClampThinkingLevels(t *testing.T) {
 	plain := &Model{Reasoning: true}
 	got := GetSupportedThinkingLevels(plain)
 	want := []ModelThinkingLevel{"off", "minimal", "low", "medium", "high"}
-	if len(got) != len(want) {
+	if !slices.Equal(got, want) {
 		t.Fatalf("levels = %v; want %v", got, want)
 	}
 
@@ -195,7 +195,7 @@ func TestGetSupportedAndClampThinkingLevels(t *testing.T) {
 	}}
 	got = GetSupportedThinkingLevels(limited)
 	want = []ModelThinkingLevel{"off", "low", "medium", "high", "xhigh"}
-	if len(got) != len(want) {
+	if !slices.Equal(got, want) {
 		t.Fatalf("levels = %v; want %v", got, want)
 	}
 
