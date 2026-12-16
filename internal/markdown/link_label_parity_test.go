@@ -60,25 +60,15 @@ func TestLinkLabelUsesFullUnicodeCaseMapping(t *testing.T) {
 	// an "İ" definition, while "İ" itself must.
 	blocks, defs := collectDefinitions(Lex("[x][i]\n\n[İ]: /u"), nil)
 	parseInlines(blocks, &inlineState{links: linksFor(defs)})
-	for _, block := range blocks {
-		for _, inline := range block.Inlines {
-			if inline.Kind == InlineLink {
-				t.Fatal("[x][i] resolved against an [İ]: definition")
-			}
-		}
+	want := []Inline{{Kind: InlineText, Text: "[x][i]"}}
+	if got := blocks[0].Inlines; !reflect.DeepEqual(got, want) {
+		t.Fatalf("[x][i] inlines = %+v, want %+v (must not resolve against [İ])", got, want)
 	}
 	blocks, defs = collectDefinitions(Lex("[x][İ]\n\n[İ]: /u"), nil)
 	parseInlines(blocks, &inlineState{links: linksFor(defs)})
-	linked := false
-	for _, block := range blocks {
-		for _, inline := range block.Inlines {
-			if inline.Kind == InlineLink {
-				linked = true
-			}
-		}
-	}
-	if !linked {
-		t.Fatal("[x][İ] did not resolve against its own definition")
+	want = []Inline{{Kind: InlineLink, Text: "x", Dest: "/u", Children: []Inline{{Kind: InlineText, Text: "x"}}}}
+	if got := blocks[0].Inlines; !reflect.DeepEqual(got, want) {
+		t.Fatalf("[x][İ] inlines = %+v, want %+v", got, want)
 	}
 }
 
