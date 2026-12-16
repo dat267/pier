@@ -109,7 +109,9 @@ func TestExecComponentsAgainstUpstreamGolden(t *testing.T) {
 
 		var args any
 		if len(spec.Args) > 0 {
-			_ = json.Unmarshal(spec.Args, &args)
+			if err := json.Unmarshal(spec.Args, &args); err != nil {
+				t.Fatalf("decode args for %s: %v", label, err)
+			}
 		}
 		showImages := true
 		component := NewToolExecutionComponent(spec.Name, "call-1", args, ToolExecutionOptions{ShowImages: &showImages}, definition, nil, "/tmp")
@@ -148,7 +150,10 @@ func sortedKeys[V any](values map[string]V) []string {
 
 // TestExecHelpers covers the render utilities.
 func TestExecHelpers(t *testing.T) {
-	home, _ := os.UserHomeDir()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got := ShortenPath(home + "/file.txt"); got != "~/file.txt" {
 		t.Fatalf("ShortenPath = %q", got)
 	}
