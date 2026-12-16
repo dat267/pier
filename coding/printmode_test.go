@@ -179,7 +179,9 @@ func TestPrintModeTextPrintsTheFinalResponse(t *testing.T) {
 	}
 	// The transcript survives: the loadout system message, the prompt, and the
 	// response persisted. GetEntries excludes the header line.
-	sessions.FlushWrites()
+	if err := sessions.FlushWrites(); err != nil {
+		t.Fatal(err)
+	}
 	entries := sessions.GetEntries()
 	if len(entries) != 3 {
 		t.Fatalf("entries = %d", len(entries))
@@ -193,17 +195,26 @@ func TestPrintModeTextReportsAnErroredResponse(t *testing.T) {
 	errored.ErrorMessage = &message
 	session, sessions := newPrintSession(t, errored)
 	var exitCode int
-	output := captureStdout(t, func() {
-		exitCode = RunPrintMode(session, sessions, PrintModeOptions{
-			Mode:           CLIModeText,
-			InitialMessage: "break",
+	var output string
+	diagnostics := captureStdout(t, func() {
+		stderr := os.Stderr
+		os.Stderr = os.Stdout
+		defer func() { os.Stderr = stderr }()
+		output = captureStdout(t, func() {
+			exitCode = RunPrintMode(session, sessions, PrintModeOptions{
+				Mode:           CLIModeText,
+				InitialMessage: "break",
+			})
 		})
 	})
 	if exitCode != 1 {
 		t.Fatalf("exit code = %d", exitCode)
 	}
-	if strings.Contains(output, "provider exploded") {
-		t.Fatalf("error went to stdout: %q", output)
+	if strings.TrimSpace(output) != "" {
+		t.Fatalf("errored response wrote to stdout: %q", output)
+	}
+	if !strings.Contains(diagnostics, "provider exploded") {
+		t.Fatalf("error missing from stderr: %q", diagnostics)
 	}
 }
 
