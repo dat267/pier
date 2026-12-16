@@ -185,7 +185,10 @@ func TestGetLoopReportsTheArmedLoop(t *testing.T) {
 	if !scheduler.Pause() {
 		t.Fatal("pause refused the running loop")
 	}
-	text, _ = callLoopTool(t, tools, "get_loop", `{}`)
+	text, isError = callLoopTool(t, tools, "get_loop", `{}`)
+	if isError {
+		t.Fatalf("get_loop on a paused loop failed: %s", text)
+	}
 	if !strings.Contains(text, `"paused": true`) {
 		t.Fatalf("a paused loop read %s", text)
 	}
@@ -195,7 +198,10 @@ func TestGetLoopReportsTheArmedLoop(t *testing.T) {
 	if _, err := scheduler.SetSelfPaced(0, LoopSelfPacedPrompt("check the deploy")); err != nil {
 		t.Fatal(err)
 	}
-	text, _ = callLoopTool(t, tools, "get_loop", `{}`)
+	text, isError = callLoopTool(t, tools, "get_loop", `{}`)
+	if isError {
+		t.Fatalf("get_loop on a self-paced loop failed: %s", text)
+	}
 	if !strings.Contains(text, `"selfPaced": true`) || strings.Contains(text, `"nextFire"`) {
 		t.Fatalf("a self-paced loop read %s", text)
 	}
