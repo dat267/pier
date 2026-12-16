@@ -448,23 +448,30 @@ func TestInputDeletesAWholeCRLFCluster(t *testing.T) {
 // `this.value.slice(0, this.cursor - prevText.length)`, and JS String.slice
 // clamps a negative end to "". Go slicing panics. D728.
 func TestInputYankPopClampsLikeJSSlice(t *testing.T) {
-	defer func() {
-		if r := recover(); r != nil {
-			t.Fatalf("yankPop panicked instead of clamping: %v", r)
-		}
-	}()
+	// Force the stale state SetValue used to create before D796: the cursor is
+	// below the previously yanked length while lastAction still says a yank is
+	// in progress. yankPop must clamp the removal start rather than slice negative.
 	in := NewInput(InputOptions{})
 	in.killRing.Push("LONGVALUE", KillRingPushOptions{})
 	in.killRing.Push("bb", KillRingPushOptions{})
-	in.yank()        // inserts "bb", cursor=2, lastAction=yank
-	in.SetValue("x") // ends the yank: cursor after "x", lastAction reset (D796)
+	in.yank() // inserts "bb", cursor=2, lastAction=yank
+	in.value = "x"
+	in.cursor = 1
 	in.yankPop()
-	// setValue resets lastAction, so yankPop returns before it touches the value:
-	// it never maps the old yank onto the new value, which is the bug it used to
-	// cause (a yank-pop deleting characters of the replacement text). The clamp
-	// assertion still holds because the value is untouched.
-	if in.value != "x" || in.cursor != len("x") {
-		t.Fatalf("value=%q cursor=%d, want %q at %d", in.value, in.cursor, "x", len("x"))
+	if in.value != "LONGVALUE" || in.cursor != len("LONGVALUE") {
+		t.Fatalf("value=%q cursor=%d, want %q at %d", in.value, in.cursor, "LONGVALUE", len("LONGVALUE"))
+	}
+
+	// D796: SetValue resets lastAction, so a later yankPop returns before it
+	// touches the replacement value instead of deleting characters from it.
+	afterSetValue := NewInput(InputOptions{})
+	afterSetValue.killRing.Push("LONGVALUE", KillRingPushOptions{})
+	afterSetValue.killRing.Push("bb", KillRingPushOptions{})
+	afterSetValue.yank()
+	afterSetValue.SetValue("x")
+	afterSetValue.yankPop()
+	if afterSetValue.value != "x" || afterSetValue.cursor != len("x") {
+		t.Fatalf("after SetValue: value=%q cursor=%d, want %q at %d", afterSetValue.value, afterSetValue.cursor, "x", len("x"))
 	}
 }
 
