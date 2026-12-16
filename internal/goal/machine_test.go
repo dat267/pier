@@ -370,3 +370,51 @@ func TestInvalidReplacementBudgetPreservesLiveGoal(t *testing.T) {
 		t.Fatalf("rejected replacement changed live goal: %+v", snapshot)
 	}
 }
+
+// Stopping a goal clears its pending turn reservation. Otherwise the following
+// agent_end counts a round for a goal that is already paused or blocked.
+func TestStoppingAGoalClearsPendingTurn(t *testing.T) {
+	t.Run("pause", func(t *testing.T) {
+		m, _ := testMachine()
+		m.Dispatch(SessionStartEvent{})
+		m.Dispatch(GoalSetEvent{Objective: "ship it"})
+		if result := m.Dispatch(GoalPauseEvent{}); result.IsError {
+			t.Fatalf("pause failed: %s", replyOf(result))
+		}
+		if snapshot := m.Snapshot(); snapshot.PendingTurn != nil {
+			t.Fatalf("paused goal kept pending turn %d", *snapshot.PendingTurn)
+		}
+		end := m.Dispatch(AgentEndEvent{Usage: &GoalUsage{Tokens: 50}})
+		if findAppend(end, GoalTurnType) != nil {
+			t.Fatalf("paused goal admitted a round: %+v", end.Effects)
+		}
+		if got := m.Snapshot().Goal.TurnsStarted; got != 0 {
+			t.Fatalf("paused goal turnsStarted = %d, want 0", got)
+		}
+	})
+	t.Run("blocked", func(t *testing.T) {
+		m := armedMachine(t)
+		for range 3 {
+			m.Dispatch(AgentEndEvent{})
+			m.Dispatch(AgentBeforeSettleEvent{Outcome: "completed"})
+		}
+		ref := m.Snapshot().Goal
+		if snapshot := m.Snapshot(); snapshot.PendingTurn == nil || *snapshot.PendingTurn != 4 {
+			t.Fatalf("setup pending turn = %v, want 4", snapshot.PendingTurn)
+		}
+		result := m.Dispatch(GoalUpdateEvent{GoalID: ref.ID, Revision: ref.Revision, Action: "blocked", BlockedReason: "stuck"})
+		if result.IsError {
+			t.Fatalf("block failed: %s", replyOf(result))
+		}
+		if snapshot := m.Snapshot(); snapshot.PendingTurn != nil {
+			t.Fatalf("blocked goal kept pending turn %d", *snapshot.PendingTurn)
+		}
+		end := m.Dispatch(AgentEndEvent{Usage: &GoalUsage{Tokens: 50}})
+		if findAppend(end, GoalTurnType) != nil {
+			t.Fatalf("blocked goal admitted a round: %+v", end.Effects)
+		}
+		if got := m.Snapshot().Goal.TurnsStarted; got != 3 {
+			t.Fatalf("blocked goal turnsStarted = %d, want 3", got)
+		}
+	})
+}

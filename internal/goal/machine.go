@@ -382,6 +382,7 @@ func (m *GoalMachine) goalUpdate(goalID string, rawRevision any, rawAction, bloc
 		return DispatchResult{Reply: new(err.Error()), IsError: true}
 	}
 	m.armed = false
+	m.pendingTurn = nil
 	effects = append(effects, m.wrapup("blocked", next.Objective, reason))
 	return DispatchResult{Effects: effects, Reply: new("Goal blocked. Stop goal work.")}
 }
@@ -580,6 +581,7 @@ func (m *GoalMachine) settlePause(reason *BlockedReason, now int64) DispatchResu
 		return DispatchResult{Effects: []Effect{}, Continue: false}
 	}
 	m.armed = false
+	m.pendingTurn = nil
 	effects = append(effects, m.pausedMessage()...)
 	effects = append(effects, m.pauseNotice(reason)...)
 	return DispatchResult{Effects: effects, Continue: false}
@@ -606,6 +608,7 @@ func (m *GoalMachine) goalPause() DispatchResult {
 		return DispatchResult{Reply: new(err.Error()), IsError: true}
 	}
 	m.armed = false
+	m.pendingTurn = nil
 	return DispatchResult{Effects: append(effects, m.pausedMessage()...)}
 }
 
