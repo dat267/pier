@@ -66,9 +66,13 @@ func TestMarkdownStreamingReusesStablePrefix(t *testing.T) {
 	runtime.GC()
 	runtime.GC()
 	m.SetText(incrementalSample + " one more word")
-	m.Render(80)
+	got := m.Render(80)
 	if tail := m.renderedTokens - full; tail > 3 {
 		t.Fatalf("append re-rendered %d tokens, want only the changed tail", tail)
+	}
+	want := NewMarkdown(incrementalSample+" one more word", 0, 0, theme, nil, MarkdownOptions{}).Render(80)
+	if !slices.Equal(got, want) {
+		t.Fatalf("append output drifted from a fresh render:\n got %q\nwant %q", got, want)
 	}
 }
 
@@ -86,13 +90,18 @@ func TestMarkdownStreamingIncrementalLexRendersTail(t *testing.T) {
 	message := builder.String()
 
 	streamed := NewMarkdown("", 0, 0, theme, nil, MarkdownOptions{})
+	var streamedLines []string
 	for chunk := 1; chunk <= 4; chunk++ {
 		streamed.SetText(message[:len(message)*chunk/4])
-		streamed.Render(80)
+		streamedLines = streamed.Render(80)
 	}
 
 	fresh := NewMarkdown(message, 0, 0, theme, nil, MarkdownOptions{})
-	fresh.Render(80)
+	freshLines := fresh.Render(80)
+	if fresh.renderedTokens == 0 || !slices.Equal(streamedLines, freshLines) {
+		t.Fatalf("streamed output differs from fresh render (tokens streamed=%d fresh=%d)",
+			streamed.renderedTokens, fresh.renderedTokens)
+	}
 	if streamed.renderedTokens > fresh.renderedTokens+20 {
 		t.Fatalf("streaming rendered %d blocks, want about one full render (%d)",
 			streamed.renderedTokens, fresh.renderedTokens)
@@ -193,9 +202,13 @@ func TestMarkdownTransformStreamingReusesStablePrefix(t *testing.T) {
 		t.Fatalf("first render rendered %d tokens, want the whole sample", full)
 	}
 	m.SetText(incrementalSample + " one more word")
-	m.Render(80)
+	got := m.Render(80)
 	if tail := m.renderedTokens - full; tail > 3 {
 		t.Fatalf("transform append re-rendered %d tokens, want only the changed tail", tail)
+	}
+	want := NewMarkdown(incrementalSample+" one more word", 0, 0, theme, nil, MarkdownOptions{Transform: identity}).Render(80)
+	if !slices.Equal(got, want) {
+		t.Fatalf("transform append output drifted from a fresh render:\n got %q\nwant %q", got, want)
 	}
 }
 
