@@ -61,9 +61,15 @@ func TestNextAnimationStepsAHeldSelectionDrag(t *testing.T) {
 	if want, _ := screen.NextAnimation(); !want {
 		t.Fatal("a held drag asked for no animation frame")
 	}
+	afterFirst := before - 1
+	if got := screen.ViewportTop(); got != afterFirst {
+		t.Fatalf("viewport top after first step = %d, want %d", got, afterFirst)
+	}
 	now = now.Add(2 * selectionAutoScrollIntervalMS * time.Millisecond)
-	screen.NextAnimation()
-	if got := screen.ViewportTop(); got >= before {
-		t.Fatalf("viewport top = %d after a held drag, want below %d", got, before)
+	if want, _ := screen.NextAnimation(); !want {
+		t.Fatal("a held drag stopped asking for animation frames")
+	}
+	if got := screen.ViewportTop(); got != before-2 {
+		t.Fatalf("viewport top after cadence step = %d, want %d", got, before-2)
 	}
 }
