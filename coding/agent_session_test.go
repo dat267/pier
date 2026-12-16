@@ -60,15 +60,18 @@ func TestAgentSessionPersistence(t *testing.T) {
 	if len(entries) != 3 {
 		t.Fatalf("entries = %d", len(entries))
 	}
-	role := func(raw json.RawMessage) string {
+	roles := make([]string, len(entries))
+	for index, entry := range entries {
 		var probe struct {
 			Role string `json:"role"`
 		}
-		json.Unmarshal(raw, &probe)
-		return probe.Role
+		if err := json.Unmarshal(entry.Message, &probe); err != nil {
+			t.Fatalf("decode role %d: %v", index, err)
+		}
+		roles[index] = probe.Role
 	}
-	if role(entries[0].Message) != "system" || role(entries[1].Message) != "user" || role(entries[2].Message) != "assistant" {
-		t.Fatalf("roles = %s/%s/%s", role(entries[0].Message), role(entries[1].Message), role(entries[2].Message))
+	if roles[0] != "system" || roles[1] != "user" || roles[2] != "assistant" {
+		t.Fatalf("roles = %s/%s/%s", roles[0], roles[1], roles[2])
 	}
 }
 
@@ -107,7 +110,7 @@ func TestAgentSessionQueueTracking(t *testing.T) {
 func TestAgentSessionStats(t *testing.T) {
 	dir := t.TempDir()
 	sessions := NewSessionManager(dir, &SessionManagerOptions{SessionDir: dir})
-	session, _ := NewAgentSession(&SessionConfig{
+	session, err := NewAgentSession(&SessionConfig{
 		Cwd: dir, Model: &ai.Model{ID: "mock", API: "openai-responses", Provider: "openai", ContextWindow: 200000},
 		StreamFn: mockSessionStreamFn(&ai.AssistantMessage{
 			Content: ai.ContentList{
@@ -125,6 +128,9 @@ func TestAgentSessionStats(t *testing.T) {
 		}),
 		Sessions: sessions,
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	// Tool call round: bash result.
 	session.Agent.SetTools([]agent.AgentTool{makeTool("bash")})
 	if err := session.PromptText(context.Background(), "run"); err != nil {
@@ -154,12 +160,15 @@ func TestAgentSessionStats(t *testing.T) {
 
 func TestAgentSessionAutoRetryDecision(t *testing.T) {
 	dir := t.TempDir()
-	session, _ := NewAgentSession(&SessionConfig{
+	session, err := NewAgentSession(&SessionConfig{
 		Cwd: dir, Model: &ai.Model{ID: "mock", API: "openai-responses", Provider: "openai", ContextWindow: 200000},
 		StreamFn: mockSessionStreamFn(),
 		Sessions: NewSessionManager(dir, &SessionManagerOptions{SessionDir: dir}),
 		Settings: SessionSettings{Retry: &ai.RetryPolicy{Enabled: true, MaxRetries: 2, BaseDelayMS: 10}},
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// Transient error → willRetry.
 	msg := "terminated"
