@@ -517,8 +517,8 @@ func TestPromptRecordsTheLiveThinkingLevel(t *testing.T) {
 		t.Fatal(err)
 	}
 	levels := thinkingLevelEntries(session)
-	if len(levels) == 0 || levels[len(levels)-1] != ai.ThinkLow {
-		t.Fatalf("recorded levels = %v; want the live level last", levels)
+	if want := []ai.ThinkingLevel{ai.ThinkHigh, ai.ThinkLow}; !slices.Equal(levels, want) {
+		t.Fatalf("recorded levels = %v, want %v", levels, want)
 	}
 }
 
