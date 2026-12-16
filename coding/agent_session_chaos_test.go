@@ -252,10 +252,15 @@ func runSessionChaosGoal(t *testing.T, extra func(*AgentSession) []func(int), di
 		// A prompt's run keeps continuing while the goal is pursued, by
 		// design, and blocks its worker. Once any worker has finished, keep
 		// clearing the goal (a late "set" can revive it) until all return.
+		watchdogStop := make(chan struct{})
+		watchdogDone := make(chan struct{})
 		go func() {
+			defer close(watchdogDone)
 			for finished.Load() == 0 {
 				select {
 				case <-done:
+					return
+				case <-watchdogStop:
 					return
 				case <-time.After(time.Millisecond):
 				}
@@ -265,9 +270,15 @@ func runSessionChaosGoal(t *testing.T, extra func(*AgentSession) []func(int), di
 				select {
 				case <-done:
 					return
+				case <-watchdogStop:
+					return
 				case <-time.After(5 * time.Millisecond):
 				}
 			}
+		}()
+		defer func() {
+			close(watchdogStop)
+			<-watchdogDone
 		}()
 	}
 	select {
