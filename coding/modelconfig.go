@@ -350,8 +350,10 @@ func LoadModelConfig(modelsJSONPath string) *ModelConfig {
 	// JSON.parse hands back an ordinary object, so integer-like keys lead in
 	// ascending order whatever their file position, and `[...map.keys()]` keeps
 	// that order (D716).
+	seenProviders := map[string]bool{}
 	for _, name := range jsnum.ObjectKeyOrder(topLevelJSONOrder(stripped, "providers")) {
-		if _, ok := providersObject[name]; ok {
+		if _, ok := providersObject[name]; ok && !seenProviders[name] {
+			seenProviders[name] = true
 			order = append(order, name)
 		}
 	}

@@ -673,3 +673,27 @@ func TestLoadModelConfigKeepsProviderWithOpenMapValues(t *testing.T) {
 		t.Fatalf("override samplingParamsByThinkingLevel = %v", override.SamplingParamsByThinkingLevel)
 	}
 }
+
+// pi v1.10.0 23b38e60d core/model-config.ts builds the provider map from the
+// parsed JSON object (`Object.entries(parsed.providers)`), where JSON.parse
+// keeps the first position of a duplicated key and the last value, and
+// integer-like keys still enumerate first. The raw key scan returned the
+// duplicate twice, tripped the length fallback and sorted lexicographically
+// ("10" before "2").
+func TestModelConfigProviderIDOrderDeduplicatesRepeatedKeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "models.json")
+	content := `{"providers":{"b":{},"10":{"name":"one"},"10":{"name":"two"},"2":{}}}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := LoadModelConfig(path)
+	if message := config.GetError(); message != "" {
+		t.Fatalf("error = %s", message)
+	}
+	if got := strings.Join(config.GetProviderIDs(), ","); got != "2,10,b" {
+		t.Fatalf("GetProviderIDs = %q, want %q", got, "2,10,b")
+	}
+	if provider := config.GetProvider("10"); provider == nil || provider.Name != "two" {
+		t.Fatalf("provider 10 = %+v, want name two", provider)
+	}
+}
