@@ -86,11 +86,19 @@ func TestMaskEmphasisSourceMatchesReference(t *testing.T) {
 // spans builds its result once.
 func TestMaskEmphasisSourceCopiesOnlyWhenMasking(t *testing.T) {
 	plain := "Paragraph with **bold** and some _emphasis_ but no spans."
-	if n := testing.AllocsPerRun(100, func() { _ = maskEmphasisSource(plain) }); n != 0 {
+	var got string
+	if n := testing.AllocsPerRun(100, func() { got = maskEmphasisSource(plain) }); n != 0 {
 		t.Fatalf("unmasked span: %v allocs; want 0", n)
 	}
+	if got != plain {
+		t.Fatalf("unmasked span = %q, want unchanged %q", got, plain)
+	}
 	spans := "Paragraph with **bold** and `code` and a [link](https://example.com)."
-	if n := testing.AllocsPerRun(100, func() { _ = maskEmphasisSource(spans) }); n != 1 {
+	if n := testing.AllocsPerRun(100, func() { got = maskEmphasisSource(spans) }); n != 1 {
 		t.Fatalf("masked span: %v allocs; want 1", n)
+	}
+	want := maskEmphasisSourceReference(spans)
+	if got != want {
+		t.Fatalf("masked span = %q, want %q", got, want)
 	}
 }
