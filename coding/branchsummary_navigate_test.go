@@ -39,9 +39,25 @@ func sessionWithBranch(t *testing.T) *SessionManager {
 	return manager
 }
 
+func requireEntries(t *testing.T, entries []SessionEntry, min int) []SessionEntry {
+	t.Helper()
+	if len(entries) < min {
+		t.Fatalf("entries = %d, want at least %d", len(entries), min)
+	}
+	return entries
+}
+
+func lastEntry(t *testing.T, entries []SessionEntry) SessionEntry {
+	t.Helper()
+	if len(entries) == 0 {
+		t.Fatal("no session entries")
+	}
+	return entries[len(entries)-1]
+}
+
 func TestNavigateTree(t *testing.T) {
 	manager := sessionWithBranch(t)
-	entries := manager.GetEntries()
+	entries := requireEntries(t, manager.GetEntries(), 2)
 	rootID := entries[0].ID
 	leafID := entries[len(entries)-1].ID
 
@@ -93,7 +109,7 @@ func TestNavigateTree(t *testing.T) {
 
 func TestNavigateTreeWithSummary(t *testing.T) {
 	manager := sessionWithBranch(t)
-	entries := manager.GetEntries()
+	entries := requireEntries(t, manager.GetEntries(), 2)
 	rootID := entries[0].ID
 	leafID := entries[len(entries)-1].ID
 
@@ -141,8 +157,8 @@ func TestNavigateTreeWithSummary(t *testing.T) {
 		t.Fatalf("details = %+v, want read a.txt and modified b.txt", details)
 	}
 	// A label entry follows the summary.
-	after := session.Sessions.GetEntries()
-	last := after[len(after)-1]
+	after := requireEntries(t, session.Sessions.GetEntries(), 1)
+	last := lastEntry(t, after)
 	if last.Type != "label" || last.Label == nil || *last.Label != "explored" {
 		t.Fatalf("last = %+v", last)
 	}
@@ -151,8 +167,8 @@ func TestNavigateTreeWithSummary(t *testing.T) {
 	if _, err := session.NavigateTree(ctxpkg.Background(), entries[1].ID, NavigateTreeOptions{Label: "target"}); err != nil {
 		t.Fatal(err)
 	}
-	after = session.Sessions.GetEntries()
-	last = after[len(after)-1]
+	after = requireEntries(t, session.Sessions.GetEntries(), 1)
+	last = lastEntry(t, after)
 	if last.Type != "label" || last.TargetID != entries[1].ID {
 		t.Fatalf("last = %+v", last)
 	}
@@ -162,7 +178,7 @@ func TestNavigateTreeWithSummary(t *testing.T) {
 // in branchSummary settings leaves the entire model context available.
 func TestNavigateTreeHonorsZeroBranchSummaryReserve(t *testing.T) {
 	manager := sessionWithBranch(t)
-	rootID := manager.GetEntries()[0].ID
+	rootID := requireEntries(t, manager.GetEntries(), 1)[0].ID
 	const longBranchText = "This branch text must remain in summary context. "
 	longText := strings.Repeat(longBranchText, 500)
 	manager.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: longText}})
@@ -358,7 +374,7 @@ func newTestSessionManager(t *testing.T) *SessionManager {
 // the in-flight summary.
 func TestNavigateTreeAbortBranchSummary(t *testing.T) {
 	manager := sessionWithBranch(t)
-	entries := manager.GetEntries()
+	entries := requireEntries(t, manager.GetEntries(), 1)
 	rootID := entries[0].ID
 
 	session, err := NewAgentSession(&SessionConfig{
@@ -509,7 +525,7 @@ func TestNavigateTreeSummarizesTheSelectedPrompt(t *testing.T) {
 		API: ai.APIAnthropicMessages, Provider: "anthropic", Model: "m",
 		Content: ai.ContentList{ai.TextContent{Text: "Done."}}, StopReason: ai.StopStop,
 	})
-	firstPrompt := manager.GetEntries()[0].ID
+	firstPrompt := requireEntries(t, manager.GetEntries(), 1)[0].ID
 
 	session, err := NewAgentSession(&SessionConfig{
 		Cwd: t.TempDir(), Sessions: manager,
