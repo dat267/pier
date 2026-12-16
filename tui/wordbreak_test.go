@@ -324,6 +324,11 @@ func TestUndoStackContract(t *testing.T) {
 	if _, ok := stack.Pop(); ok {
 		t.Fatal("Pop past the bottom reported a value")
 	}
+	for _, retained := range stack.stack[:cap(stack.stack)] {
+		if retained != "" {
+			t.Fatalf("popped value retained in backing array: %q", stack.stack[:cap(stack.stack)])
+		}
+	}
 	stack.Push("a")
 	stack.Push("b")
 	stack.Clear()
