@@ -981,6 +981,7 @@ func (l *SessionList) HandleInput(keyData string) {
 	}
 
 	l.selectionTouched = true
+	l.pendingSelectedPath = ""
 	switch {
 	case kb.Matches(keyData, "tui.select.up"):
 		l.selectedIndex = max(0, l.selectedIndex-1)

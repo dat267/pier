@@ -497,6 +497,38 @@ func TestSessionListKeepsTheSelectionAcrossPartialLoads(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d components/session-selector.ts handleInput clears
+// pendingSelectedPath on any selection key, so a partial load that has not yet
+// delivered the old target must not pull the highlight back after the user
+// moved the selection.
+func TestSessionListNavigationClearsPendingSelection(t *testing.T) {
+	appKeybindings := NewAppKeybindingsManager(nil, "")
+	previous := tui.GetKeybindings()
+	tui.SetKeybindings(appKeybindings.KeybindingsManager)
+	t.Cleanup(func() { tui.SetKeybindings(previous) })
+
+	modified := map[string]int64{"a": 300, "b": 200, "c": 100}
+	session := func(id string) coding.SessionInfo {
+		return coding.SessionInfo{Path: "/sessions/" + id + ".jsonl", ID: id, Cwd: "/w", Modified: time.Unix(modified[id], 0)}
+	}
+	a, b, c := session("a"), session("b"), session("c")
+	list := NewSessionList([]coding.SessionInfo{a, b}, false, SortThreaded, NameFilterAll, appKeybindings.KeybindingsManager, "")
+	list.HandleInput("\x1b[B") // select b
+	if got := list.GetSelectedSessionPath(); got != b.Path {
+		t.Fatalf("selected = %q, want b", got)
+	}
+	// A partial list without b leaves b pending; the user moves to a.
+	list.SetSessions([]coding.SessionInfo{a, c}, false, true)
+	list.HandleInput("\x1b[A")
+	if got := list.GetSelectedSessionPath(); got != a.Path {
+		t.Fatalf("after moving up: selected = %q, want a", got)
+	}
+	list.SetSessions([]coding.SessionInfo{a, b, c}, false, true)
+	if got := list.GetSelectedSessionPath(); got != a.Path {
+		t.Fatalf("selection after partial reload = %q, want the row the user moved to (a)", got)
+	}
+}
+
 // Reference: pi v1.6.0 components/session-selector.ts handleSearchInput applies a
 // key to the query, re-filters only when the query changed, and returns before
 // touching the selection when a cursor key leaves it as it was. pier's
