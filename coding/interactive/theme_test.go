@@ -421,8 +421,8 @@ func TestThemeExportConvertsOkhslToHex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(pageBg, "#") || strings.Contains(pageBg, "okhsl") {
-		t.Fatalf("pageBg = %q; want a hex color", pageBg)
+	if pageBg != "#34686a" {
+		t.Fatalf("pageBg = %q, want #34686a", pageBg)
 	}
 	if cardBg != "#ff0000" || infoBg != "#080808" {
 		t.Fatalf("indexed export = %q, %q; want #ff0000, #080808", cardBg, infoBg)
