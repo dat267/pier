@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -71,8 +71,8 @@ func TestLoadSkillsFromDirVisitsEntriesInNameOrder(t *testing.T) {
 	// and c.md are skills.
 	want := []string{"a", "z", "c"}
 	result := LoadSkillsFromDir(root)
-	if got := strings.Join(skillNames(result), ","); got != strings.Join(want, ",") {
-		t.Fatalf("skills = %q, want name-ordered depth-first %q", got, strings.Join(want, ","))
+	if got := skillNames(result); !slices.Equal(got, want) {
+		t.Fatalf("skills = %q, want name-ordered depth-first %q", got, want)
 	}
 	if len(result.Diagnostics) != 0 {
 		t.Fatalf("diagnostics = %v", result.Diagnostics)
@@ -88,7 +88,7 @@ func TestLoadSkillsFromDirSortsEntriesByName(t *testing.T) {
 		writeSkill(t, root, name, "skill "+name)
 	}
 	result := LoadSkillsFromDir(root)
-	if got, want := strings.Join(skillNames(result), ","), "alpha,mu,zeta"; got != want {
+	if got, want := skillNames(result), []string{"alpha", "mu", "zeta"}; !slices.Equal(got, want) {
 		t.Fatalf("skills = %q, want %q", got, want)
 	}
 }
@@ -253,8 +253,8 @@ func TestLoadSkillsFromDirStopsAtASymlinkCycle(t *testing.T) {
 	go func() { done <- LoadSkillsFromDir(root) }()
 	select {
 	case result := <-done:
-		if got := strings.Join(skillNames(result), ","); got != "inner,top" {
-			t.Fatalf("skills = %q, want inner,top", got)
+		if got, want := skillNames(result), []string{"inner", "top"}; !slices.Equal(got, want) {
+			t.Fatalf("skills = %q, want %q", got, want)
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the walk did not finish: a symlink cycle made it recurse forever")
@@ -272,8 +272,8 @@ func TestLoadSkillsFromDirRootSkillShortCircuits(t *testing.T) {
 	writeSkill(t, root, "child", "child skill")
 
 	result := LoadSkillsFromDir(root)
-	if got := strings.Join(skillNames(result), ","); got != "top" {
-		t.Fatalf("skills = %q, want top only", got)
+	if got, want := skillNames(result), []string{"top"}; !slices.Equal(got, want) {
+		t.Fatalf("skills = %q, want %q", got, want)
 	}
 }
 
@@ -299,9 +299,9 @@ func TestLoadSkillsFromDirConcurrentWalksAgree(t *testing.T) {
 	}
 	wait.Wait()
 
-	want := strings.Join(skillNames(results[0]), ",")
+	want := skillNames(results[0])
 	for index, result := range results {
-		if got := strings.Join(skillNames(result), ","); got != want {
+		if got := skillNames(result); !slices.Equal(got, want) {
 			t.Fatalf("walk %d = %q, want %q", index, got, want)
 		}
 	}
