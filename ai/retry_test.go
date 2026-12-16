@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -471,7 +472,7 @@ func TestRetryProviderRequestReportsErrorResponses(t *testing.T) {
 	}, &ProviderRetryOptions{MaxRetries: &maxRetries, OnErrorResponse: func(response ProviderResponse) {
 		statuses = append(statuses, response.Status)
 	}})
-	if err == nil || attempts != 2 || len(statuses) != 2 || statuses[0] != 503 {
+	if err == nil || attempts != 2 || !slices.Equal(statuses, []int{503, 503}) {
 		t.Fatalf("attempts = %d, statuses = %v, err = %v", attempts, statuses, err)
 	}
 }
