@@ -240,7 +240,7 @@ func TestResolveHeaders(t *testing.T) {
 	}
 
 	_, err := ResolveHeadersOrThrow(headers, "Provider", env)
-	if err == nil || !strings.Contains(err.Error(), `Failed to resolve Provider header "x-missing"`) {
+	if err == nil || err.Error() != `Failed to resolve Provider header "x-missing" from environment variable: MISSING` {
 		t.Fatalf("err = %v", err)
 	}
 	resolved, err = ResolveHeadersOrThrow(map[string]string{"a": "1"}, "Provider", env)
@@ -255,7 +255,7 @@ func TestResolveHeaders(t *testing.T) {
 	// in key order, not whichever Go's map iteration yields.
 	for range 50 {
 		_, err := ResolveHeadersOrThrow(map[string]string{"b": "$MISSING_B", "a": "$MISSING_A", "c": "$MISSING_C"}, "Provider", env)
-		if err == nil || !strings.Contains(err.Error(), `Provider header "a"`) {
+		if err == nil || err.Error() != `Failed to resolve Provider header "a" from environment variable: MISSING_A` {
 			t.Fatalf("err = %v", err)
 		}
 	}
