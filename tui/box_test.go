@@ -3,6 +3,8 @@ package tui
 import (
 	"encoding/json"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -189,8 +191,9 @@ func TestBoxRendersSliceBackedChildTwice(t *testing.T) {
 	box.AddChild(sliceBackedLines{"a", "b"})
 	first := box.Render(20)
 	second := box.Render(20)
-	if len(first) != 2 || len(second) != 2 {
-		t.Fatalf("lines = %q then %q", first, second)
+	want := []string{" a" + strings.Repeat(" ", 18), " b" + strings.Repeat(" ", 18)}
+	if !slices.Equal(first, want) || !slices.Equal(second, want) {
+		t.Fatalf("lines = %q then %q, want %q", first, second, want)
 	}
 }
 
