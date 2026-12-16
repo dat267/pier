@@ -353,6 +353,129 @@ func TestCommandHotkeys(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d interactive-mode.ts builds these command labels through
+// ThemedText, so a theme switch recolors them. A plain tui.Text keeps the old
+// theme's escape codes.
+func TestCommandLabelsFollowThemeChanges(t *testing.T) {
+	fgCode := func(color string) string {
+		return strings.SplitN(ActiveTheme().Fg(color, "x"), "x", 2)[0]
+	}
+	render := func(chat *tui.Container) string {
+		return strings.Join(chat.Render(120), "\n")
+	}
+
+	t.Run("hotkeys", func(t *testing.T) {
+		wiring, _, _ := newCommandTestWiring(t)
+		wiring.HandleHotkeysCommand()
+		if got := render(wiring.Chat); !strings.Contains(got, fgCode("accent")+"Keyboard Shortcuts") {
+			t.Fatalf("dark title missing accent color: %q", got)
+		}
+		InitTheme("light", false)
+		wiring.Chat.Invalidate()
+		if got := render(wiring.Chat); !strings.Contains(got, fgCode("accent")+"Keyboard Shortcuts") {
+			t.Fatalf("light title kept the old color: %q", got)
+		}
+	})
+
+	t.Run("name", func(t *testing.T) {
+		wiring, _, _ := newCommandTestWiring(t)
+		wiring.HandleNameCommand("/name my session")
+		if got := render(wiring.Chat); !strings.Contains(got, fgCode("dim")+"Session name set:") {
+			t.Fatalf("dark name confirmation missing dim color: %q", got)
+		}
+		InitTheme("light", false)
+		wiring.Chat.Invalidate()
+		if got := render(wiring.Chat); !strings.Contains(got, fgCode("dim")+"Session name set:") {
+			t.Fatalf("light name confirmation kept the old color: %q", got)
+		}
+	})
+
+	t.Run("changelog", func(t *testing.T) {
+		wiring, _, _ := newCommandTestWiring(t)
+		wiring.HandleChangelogCommand()
+		if got := render(wiring.Chat); !strings.Contains(got, fgCode("accent")+"What's New") {
+			t.Fatalf("dark changelog title missing accent color: %q", got)
+		}
+		InitTheme("light", false)
+		wiring.Chat.Invalidate()
+		if got := render(wiring.Chat); !strings.Contains(got, fgCode("accent")+"What's New") {
+			t.Fatalf("light changelog title kept the old color: %q", got)
+		}
+	})
+
+	t.Run("clear", func(t *testing.T) {
+		wiring, _, _ := newCommandTestWiring(t)
+		wiring.NewSession = func(context.Context) (bool, error) { return false, nil }
+		wiring.HandleClearCommand(context.Background())
+		if got := render(wiring.Chat); !strings.Contains(got, fgCode("accent")+"✓ New session started") {
+			t.Fatalf("dark clear confirmation missing accent color: %q", got)
+		}
+		InitTheme("light", false)
+		wiring.Chat.Invalidate()
+		if got := render(wiring.Chat); !strings.Contains(got, fgCode("accent")+"✓ New session started") {
+			t.Fatalf("light clear confirmation kept the old color: %q", got)
+		}
+	})
+
+	t.Run("debug", func(t *testing.T) {
+		wiring, _, _ := newCommandTestWiring(t)
+		wiring.UI = tui.NewMainScreen(&fakeRendererTerminal{width: 80, height: 24}, false, "")
+		wiring.WriteDebugLog = func(string) error { return nil }
+		wiring.HandleDebugCommand("now")
+		if got := render(wiring.Chat); !strings.Contains(got, fgCode("accent")+"✓ Debug log written") {
+			t.Fatalf("dark debug confirmation missing accent color: %q", got)
+		}
+		InitTheme("light", false)
+		wiring.Chat.Invalidate()
+		if got := render(wiring.Chat); !strings.Contains(got, fgCode("accent")+"✓ Debug log written") {
+			t.Fatalf("light debug confirmation kept the old color: %q", got)
+		}
+	})
+
+	t.Run("session info", func(t *testing.T) {
+		wiring, _, _ := newCommandTestWiring(t)
+		wiring.HandleSessionCommand(1000)
+		if got := render(wiring.Chat); !strings.Contains(got, fgCode("dim")+"File:") {
+			t.Fatalf("dark session panel missing dim label: %q", got)
+		}
+		InitTheme("light", false)
+		wiring.Chat.Invalidate()
+		if got := render(wiring.Chat); !strings.Contains(got, fgCode("dim")+"File:") {
+			t.Fatalf("light session panel kept the old color: %q", got)
+		}
+	})
+
+	t.Run("reload box", func(t *testing.T) {
+		wiring, _, _ := newCommandTestWiring(t)
+		wiring.EditorContainer = &tui.Container{}
+		wiring.Editor = tui.NewText("editor", 0, 0, nil)
+		wiring.ShowError = func(string) {}
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		wiring.ReloadNow = func() (string, string, bool, error) {
+			close(entered)
+			<-release
+			return "", "", false, errors.New("stop")
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			wiring.HandleReloadCommand()
+		}()
+		<-entered
+		if got := render(wiring.EditorContainer); !strings.Contains(got, fgCode("muted")+"Reloading "+reloadedItems) {
+			t.Fatalf("dark reload box missing muted color: %q", got)
+		}
+		InitTheme("light", false)
+		wiring.EditorContainer.Invalidate()
+		if got := render(wiring.EditorContainer); !strings.Contains(got, fgCode("muted")+"Reloading "+reloadedItems) {
+			t.Fatalf("light reload box kept the old color: %q", got)
+		}
+		close(release)
+		<-done
+	})
+}
+
 func TestCommandChangelog(t *testing.T) {
 	wiring, _, _ := newCommandTestWiring(t)
 	wiring.HandleChangelogCommand()

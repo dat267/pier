@@ -401,11 +401,12 @@ func (w *CommandWiring) HandleReloadCommand() {
 		return
 	}
 
-	theme := ActiveTheme()
 	reloadBox := &tui.Container{}
 	reloadBox.AddChild(NewDynamicBorder(nil))
 	reloadBox.AddChild(tui.NewSpacer(1))
-	reloadBox.AddChild(tui.NewText(theme.Fg("muted", "Reloading "+reloadedItems+"..."), 1, 0, nil))
+	reloadBox.AddChild(NewThemedText(func() string {
+		return ActiveTheme().Fg("muted", "Reloading "+reloadedItems+"...")
+	}, 1, 0))
 	reloadBox.AddChild(tui.NewSpacer(1))
 	reloadBox.AddChild(NewDynamicBorder(nil))
 
@@ -565,9 +566,10 @@ func (w *CommandWiring) HandleNameCommand(text string) {
 		// terminal (D342, D448).
 		currentName := tui.SanitizeUntrustedText(w.SessionInfo.GetSessionName())
 		if currentName != "" {
-			theme := ActiveTheme()
 			w.Chat.AddChild(tui.NewSpacer(1))
-			w.Chat.AddChild(tui.NewText(theme.Fg("dim", "Session name: "+currentName), 1, 0, nil))
+			w.Chat.AddChild(NewThemedText(func() string {
+				return ActiveTheme().Fg("dim", "Session name: "+currentName)
+			}, 1, 0))
 		} else {
 			w.showWarning("Usage: /name <name>")
 		}
@@ -577,7 +579,6 @@ func (w *CommandWiring) HandleNameCommand(text string) {
 
 	w.Session.SetSessionName(name)
 	sessionName := w.SessionInfo.GetSessionName()
-	theme := ActiveTheme()
 	if sessionName != name {
 		w.showWarning("Session name was normalized from " + ai.QuoteJSON(name) + " to " + ai.QuoteJSON(sessionName))
 	}
@@ -586,7 +587,9 @@ func (w *CommandWiring) HandleNameCommand(text string) {
 	if display == "" {
 		display = tui.SanitizeUntrustedText(name)
 	}
-	w.Chat.AddChild(tui.NewText(theme.Fg("dim", "Session name set: "+display), 1, 0, nil))
+	w.Chat.AddChild(NewThemedText(func() string {
+		return ActiveTheme().Fg("dim", "Session name set: "+display)
+	}, 1, 0))
 	w.requestRender()
 }
 
@@ -603,7 +606,7 @@ func (w *CommandWiring) HandleNameCommand(text string) {
 func (w *CommandWiring) HandleSessionCommand(now int64) {
 	if w.Chat == nil || w.UI == nil {
 		// No loop to post to (headless wiring): compute inline, as upstream does.
-		w.addSessionInfoPanel(w.SessionInfoPanel(now))
+		w.addSessionInfoPanel(w.sessionInfoSnapshot(w.Session, w.SessionInfo, now))
 		return
 	}
 	// Resolve the session on the owner loop: the worker must describe the
@@ -611,37 +614,84 @@ func (w *CommandWiring) HandleSessionCommand(now int64) {
 	// rebind, so reading it there mixed the old stats with the new name.
 	session, sessionInfo := w.Session, w.SessionInfo
 	go func() {
-		text := w.sessionInfoPanel(session, sessionInfo, now)
-		w.UI.Post(func() { w.addSessionInfoPanel(text) })
+		snapshot := w.sessionInfoSnapshot(session, sessionInfo, now)
+		w.UI.Post(func() { w.addSessionInfoPanel(snapshot) })
 	}()
 }
 
+// sessionInfoSnapshot is the data /session scanned off the UI loop. Styling is
+// deferred to render time so the panel follows theme changes, like upstream's
+// ThemedText(renderInfo).
+type sessionInfoSnapshot struct {
+	stats              coding.SessionStats
+	sessionName        string
+	cacheWaste         coding.CacheWasteTotals
+	usageBreakdown     []coding.UsageCostBreakdownEntry
+	cacheWarmingMode   string
+	cacheWarmingStatus *coding.CacheWarmingStatus
+	selectedModelKey   string
+	now                int64
+}
+
 // addSessionInfoPanel appends a formatted panel to the chat. Runs on the UI loop.
-func (w *CommandWiring) addSessionInfoPanel(text string) {
+func (w *CommandWiring) addSessionInfoPanel(snapshot sessionInfoSnapshot) {
 	if w.Chat == nil {
 		return
 	}
 	w.Chat.AddChild(tui.NewSpacer(1))
-	w.Chat.AddChild(tui.NewText(text, 1, 0, nil))
+	w.Chat.AddChild(NewThemedText(func() string {
+		return formatSessionInfoSnapshot(snapshot)
+	}, 1, 0))
 	w.requestRender()
 }
 
 // SessionInfoPanel formats the session info panel. It only reads mutex-guarded
 // session state, so it is safe to run off the UI loop.
 func (w *CommandWiring) SessionInfoPanel(now int64) string {
-	return w.sessionInfoPanel(w.Session, w.SessionInfo, now)
+	return formatSessionInfoSnapshot(w.sessionInfoSnapshot(w.Session, w.SessionInfo, now))
 }
 
-// sessionInfoPanel formats the panel from the session the caller resolved, so a
-// worker never reads the live wiring.
-func (w *CommandWiring) sessionInfoPanel(session CommandSession, sessionInfo *coding.SessionManager, now int64) string {
-	theme := ActiveTheme()
+// sessionInfoSnapshot reads the panel data from the session the caller
+// resolved, so a worker never reads the live wiring.
+func (w *CommandWiring) sessionInfoSnapshot(session CommandSession, sessionInfo *coding.SessionManager, now int64) sessionInfoSnapshot {
 	stats := session.GetSessionStats()
-	sessionName := sessionInfo.GetSessionName()
-	// These three walks read through the session's message memo; re-parsing the
-	// session for a panel cost about 1.5s on a 19k-entry session and froze the UI.
-	cacheWaste := sessionInfo.ComputeCacheWaste(session.ModelRuntime())
-	usageBreakdown := sessionInfo.UsageCostBreakdown()
+	snapshot := sessionInfoSnapshot{
+		stats:       *stats,
+		sessionName: sessionInfo.GetSessionName(),
+		// These two walks read through the session's message memo; re-parsing
+		// the session for a panel cost about 1.5s on a 19k-entry session and
+		// froze the UI.
+		cacheWaste:     sessionInfo.ComputeCacheWaste(session.ModelRuntime()),
+		usageBreakdown: sessionInfo.UsageCostBreakdown(),
+		now:            now,
+	}
+	if w.Settings != nil {
+		snapshot.cacheWarmingMode = w.Settings.GetCacheWarmingMode()
+	}
+	if status := session.GetCacheWarmingStatus(); status != nil {
+		copied := *status
+		if status.Decision != nil {
+			decision := *status.Decision
+			copied.Decision = &decision
+		}
+		snapshot.cacheWarmingStatus = &copied
+	}
+	snapshot.selectedModelKey = "undefined/undefined"
+	if model := session.Model(); model != nil {
+		snapshot.selectedModelKey = model.Provider + "/" + model.ID
+	}
+	return snapshot
+}
+
+// formatSessionInfoSnapshot renders a scanned panel with the current theme.
+func formatSessionInfoSnapshot(snapshot sessionInfoSnapshot) string {
+	theme := ActiveTheme()
+	stats := snapshot.stats
+	sessionName := snapshot.sessionName
+	cacheWaste := snapshot.cacheWaste
+	usageBreakdown := snapshot.usageBreakdown
+	cacheWarmingMode := snapshot.cacheWarmingMode
+	status := snapshot.cacheWarmingStatus
 
 	var info strings.Builder
 	info.WriteString(theme.Bold("Session Info"))
@@ -723,18 +773,13 @@ func (w *CommandWiring) sessionInfoPanel(session CommandSession, sessionInfo *co
 	info.WriteString("\n")
 	info.WriteString(theme.Bold("Cache Warming"))
 	info.WriteString("\n")
-	cacheWarmingMode := ""
-	if w.Settings != nil {
-		cacheWarmingMode = w.Settings.GetCacheWarmingMode()
-	}
 	info.WriteString(theme.Fg("dim", "Mode:"))
 	info.WriteString(" ")
 	info.WriteString(cacheWarmingMode)
 	info.WriteString("\n")
-	status := session.GetCacheWarmingStatus()
 	statusText := "Inactive (cache warming unavailable)"
 	if status != nil {
-		statusText = coding.FormatCacheWarmingStatus(*status, now)
+		statusText = coding.FormatCacheWarmingStatus(*status, snapshot.now)
 	}
 	info.WriteString(theme.Fg("dim", "Status:"))
 	info.WriteString(" ")
@@ -760,11 +805,7 @@ func (w *CommandWiring) sessionInfoPanel(session CommandSession, sessionInfo *co
 		info.WriteString(ai.JSNumberToFixed(stats.Cost, 3))
 		// Upstream shows the per-model breakdown unless the only entry names the
 		// selected model (a single entry repeats the total).
-		selectedModelKey := "undefined/undefined"
-		if model := session.Model(); model != nil {
-			selectedModelKey = model.Provider + "/" + model.ID
-		}
-		if len(usageBreakdown) != 1 || usageBreakdown[0].Key != selectedModelKey {
+		if len(usageBreakdown) != 1 || usageBreakdown[0].Key != snapshot.selectedModelKey {
 			for _, entry := range usageBreakdown {
 				info.WriteString("\n  ")
 				info.WriteString(theme.Fg("dim", entry.Key+":"))
@@ -801,7 +842,6 @@ func (w *CommandWiring) sessionInfoPanel(session CommandSession, sessionInfo *co
 
 // HandleHotkeysCommand renders the keyboard-shortcut table.
 func (w *CommandWiring) HandleHotkeysCommand() {
-	theme := ActiveTheme()
 	editorKey := KeyDisplayText
 	row := func(key string, action string) string { return "| `" + key + "` | " + action + " |\n" }
 
@@ -854,7 +894,9 @@ func (w *CommandWiring) HandleHotkeysCommand() {
 
 	w.Chat.AddChild(tui.NewSpacer(1))
 	w.Chat.AddChild(NewDynamicBorder(nil))
-	w.Chat.AddChild(tui.NewText(theme.Bold(theme.Fg("accent", "Keyboard Shortcuts")), 1, 0, nil))
+	w.Chat.AddChild(NewThemedText(func() string {
+		return ActiveTheme().Bold(ActiveTheme().Fg("accent", "Keyboard Shortcuts"))
+	}, 1, 0))
 	w.Chat.AddChild(tui.NewSpacer(1))
 	w.Chat.AddChild(tui.NewMarkdown(strings.TrimSpace(hotkeys.String()), 1, 1, w.markdownTheme(), nil, tui.MarkdownOptions{}))
 	w.Chat.AddChild(NewDynamicBorder(nil))
@@ -1108,7 +1150,6 @@ func (w *CommandWiring) runLoopPrompt(prompt string, status string) {
 }
 
 func (w *CommandWiring) HandleChangelogCommand() {
-	theme := ActiveTheme()
 	entries := coding.ParseChangelog(coding.GetChangelogPath())
 	markdown := "No changelog entries found."
 	if len(entries) > 0 {
@@ -1124,7 +1165,9 @@ func (w *CommandWiring) HandleChangelogCommand() {
 
 	w.Chat.AddChild(tui.NewSpacer(1))
 	w.Chat.AddChild(NewDynamicBorder(nil))
-	w.Chat.AddChild(tui.NewText(theme.Bold(theme.Fg("accent", "What's New")), 1, 0, nil))
+	w.Chat.AddChild(NewThemedText(func() string {
+		return ActiveTheme().Bold(ActiveTheme().Fg("accent", "What's New"))
+	}, 1, 0))
 	w.Chat.AddChild(tui.NewSpacer(1))
 	w.Chat.AddChild(tui.NewMarkdown(markdown, 1, 1, w.markdownTheme(), nil, tui.MarkdownOptions{}))
 	w.Chat.AddChild(NewDynamicBorder(nil))
@@ -1151,9 +1194,10 @@ func (w *CommandWiring) HandleClearCommand(ctx context.Context) {
 	if cancelled {
 		return
 	}
-	theme := ActiveTheme()
 	w.Chat.AddChild(tui.NewSpacer(1))
-	w.Chat.AddChild(tui.NewText(theme.Fg("accent", "✓ New session started"), 1, 1, nil))
+	w.Chat.AddChild(NewThemedText(func() string {
+		return ActiveTheme().Fg("accent", "✓ New session started")
+	}, 1, 1))
 	w.requestRender()
 }
 
@@ -1194,9 +1238,11 @@ func (w *CommandWiring) HandleDebugCommand(now string) {
 		w.showError("Failed to write debug log: " + err.Error())
 		return
 	}
-	theme := ActiveTheme()
 	w.Chat.AddChild(tui.NewSpacer(1))
-	w.Chat.AddChild(tui.NewText(theme.Fg("accent", "✓ Debug log written")+"\n"+theme.Fg("muted", debugLogPath), 1, 1, nil))
+	w.Chat.AddChild(NewThemedText(func() string {
+		theme := ActiveTheme()
+		return theme.Fg("accent", "✓ Debug log written") + "\n" + theme.Fg("muted", debugLogPath)
+	}, 1, 1))
 	w.requestRender()
 }
 
