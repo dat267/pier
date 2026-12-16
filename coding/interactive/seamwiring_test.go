@@ -1,6 +1,7 @@
 package interactive
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/coding"
+	"github.com/dat267/pier/tui"
 )
 
 // ctrl+g hands the prompt to $EDITOR and takes the result back: the editor owns
@@ -110,18 +112,21 @@ func TestTreeLabelChangeWiring(t *testing.T) {
 	}
 }
 
-// The scrollbar row's side effect is wired. This pins the wiring rather than the
-// effect: the closure calls the same routine applyReloadedSettings uses, and the
-// scroll view exposes no getter to assert the scrollbar from here.
+// The scrollbar row's side effect reaches the live transcript scroll view.
 func TestFullscreenScrollbarWiring(t *testing.T) {
 	app, cleanup := newTestApp(t)
 	defer cleanup()
+	app.Init(context.Background())
 
 	wiring := newSettingsWiring(app)
 	if wiring.ApplyFullscreenScrollbarSetting == nil {
 		t.Fatal("the settings wiring cannot apply the scrollbar setting")
 	}
+	app.settings.SetFullscreenScrollbar("hidden")
 	wiring.ApplyFullscreenScrollbarSetting()
+	if got := app.transcriptScrollView.Scrollbar(); got != tui.ScrollbarHidden {
+		t.Fatalf("transcript scrollbar = %q, want %q", got, tui.ScrollbarHidden)
+	}
 }
 
 // selectorIn returns the dialog currently shown.
