@@ -326,30 +326,60 @@ func TestBuildParamsErrorToolResultImagesFollowToolResults(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) api/anthropic-messages.ts getCacheControl
+// returns no cacheControl for cacheRetention "none", which compaction uses with
+// OAuth auth. System, tool and message block paths must all stay unmarked.
 func TestBuildAnthropicOAuthCompactionOmitsCacheControl(t *testing.T) {
-	// Upstream api/anthropic-messages.ts getCacheControl receives OAuth auth
-	// mode; compaction's cacheRetention=none must not add cache_control blocks.
+	system := "You are a test assistant."
 	params, err := BuildAnthropicParams(testAnthropicModel(), NormalizeContext(Context{
-		Messages: []Message{&UserMessage{Content: StringOrBlocks{Text: "Summarize session"}}},
+		SystemPrompt: &system,
+		Tools: []Tool{{
+			Name: "read_file", Description: "Reads a file",
+			Parameters: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}}}`),
+		}},
+		Messages: []Message{&UserMessage{Content: StringOrBlocks{Blocks: ContentList{TextContent{Text: "Summarize session"}}}, Timestamp: 1}},
 	}), true, &AnthropicOptions{CacheRetention: CacheRetentionNone})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, message := range params.Messages {
-		var blocks []AnthropicContentBlock
-		if err := json.Unmarshal(message.Content, &blocks); err != nil {
-			continue
-		}
-		for _, block := range blocks {
-			if block.CacheControl != nil {
-				t.Fatalf("OAuth message block contains cache_control: %+v", block.CacheControl)
-			}
-		}
+	if len(params.Tools) == 0 {
+		t.Fatal("no tools were built")
 	}
 	for _, tool := range params.Tools {
 		if tool.CacheControl != nil {
 			t.Fatalf("OAuth tool contains cache_control: %+v", tool.CacheControl)
 		}
+	}
+	var systemBlocks []AnthropicContentBlock
+	if err := json.Unmarshal(params.System, &systemBlocks); err != nil {
+		t.Fatalf("system = %s: %v", params.System, err)
+	}
+	if len(systemBlocks) == 0 {
+		t.Fatal("no system blocks were built")
+	}
+	checkBlocks := func(where string, blocks []AnthropicContentBlock) {
+		t.Helper()
+		if len(blocks) == 0 {
+			t.Fatalf("%s has no content blocks", where)
+		}
+		for _, block := range blocks {
+			if block.CacheControl != nil {
+				t.Fatalf("%s block contains cache_control: %+v", where, block.CacheControl)
+			}
+		}
+	}
+	checkBlocks("OAuth system", systemBlocks)
+	messagesChecked := 0
+	for _, message := range params.Messages {
+		var blocks []AnthropicContentBlock
+		if err := json.Unmarshal(message.Content, &blocks); err != nil {
+			t.Fatalf("message content = %s: %v", message.Content, err)
+		}
+		checkBlocks("OAuth message", blocks)
+		messagesChecked++
+	}
+	if messagesChecked == 0 {
+		t.Fatal("no messages were built")
 	}
 }
 
