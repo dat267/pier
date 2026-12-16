@@ -148,3 +148,21 @@ func TestReadToolHandlesSpacedImageNames(t *testing.T) {
 		t.Fatalf("the narrow-space variant did not resolve: %#v", result.Content)
 	}
 }
+
+// read.ts assigns imageUnsupportedByModel only when processImage succeeded;
+// an omitted image has no details.
+func TestReadToolFailedImageHasNoNonVisionDetails(t *testing.T) {
+	dir := t.TempDir()
+	webp := append([]byte("RIFF"), make([]byte, 4)...)
+	webp = append(webp, []byte("WEBPVP8 ")...)
+	webp = append(webp, make([]byte, 32)...)
+	if err := os.WriteFile(filepath.Join(dir, "shot.webp"), webp, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	textOnly := &ai.Model{ID: "text-only", Input: []string{"text"}}
+	tool := CreateReadTool(dir, &ReadToolOptions{Model: func() *ai.Model { return textOnly }})
+	result := execTool(t, tool, `{"path":"shot.webp"}`)
+	if len(result.Details) != 0 {
+		t.Fatalf("details = %s, want none for an omitted image", result.Details)
+	}
+}

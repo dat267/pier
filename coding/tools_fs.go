@@ -261,6 +261,12 @@ func readImageFile(ctx context.Context, absolutePath, mimeType string, autoResiz
 	if ctxErrOf(ctx) != nil {
 		return agent.AgentToolResult{}, errOperationAborted
 	}
+	if !processed.OK {
+		text := fmt.Sprintf("Read image file [%s]\n%s", mimeType, processed.Message)
+		return agent.AgentToolResult{
+			Content: []ai.Content{ai.TextContent{Text: text}},
+		}, nil
+	}
 	// The note that the model cannot take images is display state, not model
 	// content: the provider already adds its own placeholder per request, so the
 	// stored result stays correct after a model switch (read.ts, v1.6.0, #12139).
@@ -272,13 +278,6 @@ func readImageFile(ctx context.Context, absolutePath, mimeType string, autoResiz
 	var detailsJSON json.RawMessage
 	if details.ImageUnsupportedByModel != nil {
 		detailsJSON, _ = ai.MarshalJSON(details)
-	}
-	if !processed.OK {
-		text := fmt.Sprintf("Read image file [%s]\n%s", mimeType, processed.Message)
-		return agent.AgentToolResult{
-			Content: []ai.Content{ai.TextContent{Text: text}},
-			Details: detailsJSON,
-		}, nil
 	}
 	text := fmt.Sprintf("Read image file [%s]", processed.MimeType)
 	if len(processed.Hints) > 0 {
