@@ -47,8 +47,12 @@ func TestScrollToEndIndicatorCentersInClipWidth(t *testing.T) {
 		t.Fatal("indicator not composited")
 	}
 	// column = clip.X + (clip.Width-labelWidth)/2 = 0 + (40-26)/2 = 7.
-	if screen.scrollToEndRect.Column != 7 || screen.scrollToEndRect.Width != 26 {
-		t.Fatalf("indicator rect = %+v, want column 7 width 26", *screen.scrollToEndRect)
+	if screen.scrollToEndRect.Row != 4 || screen.scrollToEndRect.Column != 7 || screen.scrollToEndRect.Width != 26 {
+		t.Fatalf("indicator rect = %+v, want row 4 column 7 width 26", *screen.scrollToEndRect)
+	}
+	want := strings.Repeat(" ", 7) + label + strings.Repeat(" ", 7)
+	if got := StripTerminalSequences(lines[4]); got != want {
+		t.Fatalf("composited row = %q, want %q", got, want)
 	}
 }
 
@@ -92,7 +96,11 @@ func TestScrollToEndIndicatorClampsToScrollbar(t *testing.T) {
 	}
 	// label truncates to clip.Width=40, column=0, rightEdge=scrollbar at 39,
 	// so availableWidth=39 and the composited text is 39 cells wide.
-	if screen.scrollToEndRect.Column != 0 || screen.scrollToEndRect.Width != 39 {
-		t.Fatalf("indicator rect = %+v, want column 0 width 39", *screen.scrollToEndRect)
+	if screen.scrollToEndRect.Row != 4 || screen.scrollToEndRect.Column != 0 || screen.scrollToEndRect.Width != 39 {
+		t.Fatalf("indicator rect = %+v, want row 4 column 0 width 39", *screen.scrollToEndRect)
+	}
+	want := strings.Repeat("x", 39) + " "
+	if got := StripTerminalSequences(lines[4]); got != want {
+		t.Fatalf("composited row = %q, want %q", got, want)
 	}
 }
