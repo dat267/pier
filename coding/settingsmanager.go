@@ -1858,6 +1858,10 @@ func (m *SettingsManager) Reload() {
 	}
 	m.modifiedFields = map[string]bool{}
 	m.modifiedNestedFields = map[string]map[string]bool{}
+	m.modifiedProjectFields = map[string]bool{}
+	m.modifiedProjectNested = map[string]map[string]bool{}
+	m.nestedOrder = nil
+	m.nestedProjectOrder = nil
 
 	projectLoad, projectRejected, projectErr := tryLoadFromStorageWithRejects(m.storage, SettingsScopeProject, m.projectTrusted)
 	if projectErr == nil {

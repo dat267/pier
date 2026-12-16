@@ -247,6 +247,54 @@ func TestSettingsReloadWaitsForQueuedWrites(t *testing.T) {
 	}
 }
 
+// failOnceProjectWriteStorage fails the first project write, leaving the
+// manager's project dirty flags in place until a successful save.
+type failOnceProjectWriteStorage struct {
+	inner  SettingsStorage
+	failed bool
+}
+
+func (s *failOnceProjectWriteStorage) WithLock(scope SettingsScope, fn func(current *string) *string) error {
+	if scope == SettingsScopeProject && !s.failed {
+		s.failed = true
+		return os.ErrPermission
+	}
+	return s.inner.WithLock(scope, fn)
+}
+
+// Reference: pi v1.10.0 (23b38e60d) core/settings-manager.ts reload clears
+// both global and project modified sets after re-reading the files. Leaving
+// the project flags set made the next project save rewrite a stale modified
+// field and delete a raw value the reload had preserved.
+func TestSettingsReloadClearsProjectModifiedFields(t *testing.T) {
+	agentDir, projectDir := settingsDirs(t)
+	globalPath := filepath.Join(agentDir, "settings.json")
+	projectPath := filepath.Join(projectDir, ConfigDirName, "settings.json")
+	writeFileMkdir(t, projectPath, `{"packages":"keep"}`)
+
+	inner := &FileSettingsStorage{GlobalSettingsPath: globalPath, ProjectSettingsPath: projectPath}
+	storage := &failOnceProjectWriteStorage{inner: inner}
+	trusted := true
+	manager := newSettingsManagerFromStorage(storage, SettingsManagerCreateOptions{ProjectTrusted: &trusted},
+		settingsPathsFor(projectDir, agentDir))
+
+	manager.SetProjectPackages([]any{"temp"})
+	if len(manager.DrainErrors()) != 1 {
+		t.Fatal("the failed project persist was not recorded")
+	}
+	manager.Reload()
+	manager.SetProjectThemePaths([]string{"themes/custom"})
+
+	saved := readSettingsFile(t, projectPath)
+	if saved["packages"] != "keep" {
+		t.Fatalf("reload left a stale project field dirty; packages = %#v", saved["packages"])
+	}
+	themes, _ := saved["themes"].([]any)
+	if len(themes) != 1 || themes[0] != "themes/custom" {
+		t.Fatalf("themes = %#v", saved["themes"])
+	}
+}
+
 // D280: an earlier successful theme snapshot must not clear a newer value of
 // that same setting if the newer write fails (pi v1.4.0 settings-manager.ts).
 func TestSettingsRetryRetainsNewerValueAfterQueuedSaveFails(t *testing.T) {
