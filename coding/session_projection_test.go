@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -90,24 +91,29 @@ func TestProjectionIsCachedUntilTheBranchChanges(t *testing.T) {
 // messages always reflect the current branch.
 func TestProjectionSeesTheLatestAppend(t *testing.T) {
 	m := newTestSessionForProjection(t)
-	m.AppendMessage(createUserMessage("first"))
+	firstID := m.AppendMessage(createUserMessage("first"))
 	_ = m.Projection()
-	m.AppendMessage(createUserMessage("second"))
+	secondID := m.AppendMessage(createUserMessage("second"))
 
 	context := m.Projection()
-	found := false
-	for _, message := range context.Messages {
-		if user, ok := message.(*ai.UserMessage); ok && user.Content.Text == "second" {
-			found = true
-		}
+	if len(context.Messages) != 2 {
+		t.Fatalf("cached projection has %d messages, want both appends", len(context.Messages))
 	}
-	if !found {
-		t.Fatalf("the cached projection missed the append: %d messages", len(context.Messages))
+	var texts []string
+	for _, message := range context.Messages {
+		user, ok := message.(*ai.UserMessage)
+		if !ok {
+			t.Fatalf("projected message = %#v, want a user message", message)
+		}
+		texts = append(texts, user.Content.Text)
+	}
+	if !slices.Equal(texts, []string{"first", "second"}) {
+		t.Fatalf("projected texts = %v, want first then second", texts)
 	}
 	// The entries travel with the projection (upstream's buildSessionProjection
 	// returns them too), so consumers stop re-walking the branch.
-	if len(context.Entries) != len(context.Messages) {
-		t.Fatalf("entries = %d, messages = %d", len(context.Entries), len(context.Messages))
+	if len(context.Entries) != 2 || context.Entries[0].ID != firstID || context.Entries[1].ID != secondID {
+		t.Fatalf("entries = %+v, want the two appended ids", context.Entries)
 	}
 }
 
