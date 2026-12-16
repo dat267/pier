@@ -902,3 +902,30 @@ func TestBedrockStreamedThinkingWithoutSignatureKeepsEmptySignature(t *testing.T
 		t.Fatalf("thinking JSON = %s, want the empty thinkingSignature member", encoded)
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/ai/src/api/bedrock-converse-stream.ts pushes
+// a start event only inside the messageStart branch. The port also pushed one
+// as soon as the HTTP response arrived, so the stream emitted two start events.
+func TestBedrockStreamEmitsOneStartEvent(t *testing.T) {
+	frames := [][]byte{
+		bedrockEventFrame("messageStart", map[string]any{"role": "assistant"}),
+		bedrockEventFrame("messageStop", map[string]any{"stopReason": "end_turn"}),
+	}
+	server := bedrockTestServer(t, frames, nil, nil)
+	stream := StreamBedrockConverse(bedrockTestModel(server.URL), TranscriptContext{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+	}}, &BedrockOptions{BearerToken: "token"})
+	starts := 0
+	for {
+		event, ok := stream.Next(context.Background())
+		if !ok {
+			break
+		}
+		if event.Type == EventStart {
+			starts++
+		}
+	}
+	if starts != 1 {
+		t.Fatalf("start events = %d, want 1", starts)
+	}
+}

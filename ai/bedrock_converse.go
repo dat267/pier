@@ -1007,7 +1007,6 @@ func StreamBedrockConverse(model *Model, context TranscriptContext, options *Bed
 		requestID := response.Header.Get("x-amzn-requestid")
 		reportResponse(options.OnResponse, response, model)
 
-		stream.Push(AssistantMessageEvent{Type: EventStart, Partial: output})
 		iterErr := readBedrockConverseStream(response.Body, model, output, stream, &blocks, options.OnProviderStreamEvent)
 		if iterErr != nil {
 			fail(iterErr, requestID, response.StatusCode, response.Header)
