@@ -3,6 +3,7 @@ package interactive
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -85,6 +86,7 @@ func logSamples(t *testing.T, label string, samples []keystrokeSample) time.Dura
 // can be shortened to stress the partial-event queue.
 func streamToolOutput(app *App, totalLines, linesPerUpdate int, interval time.Duration) func() {
 	done := make(chan struct{})
+	exited := make(chan struct{})
 	args, _ := ai.MarshalJSON(map[string]any{"command": "go test ./..."})
 	app.sessionEvents.enqueue(&coding.SessionEvent{
 		Type: coding.SessionToolExecutionStart,
@@ -93,6 +95,7 @@ func streamToolOutput(app *App, totalLines, linesPerUpdate int, interval time.Du
 		},
 	})
 	go func() {
+		defer close(exited)
 		accumulator := coding.NewOutputAccumulator(0, 0, "pi-typing-probe")
 		defer accumulator.CloseTempFile()
 		line := 0
@@ -128,7 +131,13 @@ func streamToolOutput(app *App, totalLines, linesPerUpdate int, interval time.Du
 			},
 		})
 	}()
-	return func() { close(done) }
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			close(done)
+			<-exited
+		})
+	}
 }
 
 // slowTerminal simulates a terminal that cannot absorb frames instantly (a
@@ -225,6 +234,7 @@ func TestTypingLatencyDuringToolCall(t *testing.T) {
 
 	// Production cadence: a long command streaming with throttled updates.
 	stopProd := streamToolOutput(app, 20000, 60, coding.BashUpdateThrottleMS)
+	defer stopProd()
 	time.Sleep(30 * time.Millisecond)
 	if w := logSamples(t, "streaming", typeProbe(t, app, "qzy")); w > worst {
 		worst = w
@@ -235,6 +245,7 @@ func TestTypingLatencyDuringToolCall(t *testing.T) {
 	// A hostile producer: an update every 2 ms with full tail windows keeps the
 	// partial-event queue saturated, which must coalesce rather than stall input.
 	stopFast := streamToolOutput(app, 20000, 60, 2*time.Millisecond)
+	defer stopFast()
 	time.Sleep(30 * time.Millisecond)
 	if w := logSamples(t, "streaming-fast", typeProbe(t, app, "qzz")); w > worst {
 		worst = w
@@ -245,6 +256,7 @@ func TestTypingLatencyDuringToolCall(t *testing.T) {
 	// Output expanded: the component restyles its whole tail window per update.
 	onLoop(t, app, func() { app.display.ToolOutputExpanded = true })
 	stopExpanded := streamToolOutput(app, 20000, 60, coding.BashUpdateThrottleMS)
+	defer stopExpanded()
 	time.Sleep(30 * time.Millisecond)
 	if w := logSamples(t, "streaming-expanded", typeProbe(t, app, "qzw")); w > worst {
 		worst = w
@@ -260,6 +272,7 @@ func TestTypingLatencyDuringToolCall(t *testing.T) {
 		perKB:                2 * time.Millisecond,
 	})
 	stopSlow := streamToolOutput(app, 20000, 60, coding.BashUpdateThrottleMS)
+	defer stopSlow()
 	time.Sleep(30 * time.Millisecond)
 	if w := logSamples(t, "slow-terminal", typeProbe(t, app, "qz1")); w > worst {
 		worst = w
