@@ -802,7 +802,10 @@ func (r *ModelRuntime) SettleCredentialWrites(ctx context.Context) error {
 		}
 		r.mu.Unlock()
 		if len(pending) == 0 {
-			return nil
+			if r.creds == nil {
+				return nil
+			}
+			return r.creds.Settled(ctx)
 		}
 		for _, done := range pending {
 			select {

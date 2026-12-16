@@ -86,3 +86,46 @@ func TestSettleCredentialWritesWaitsForPendingChanges(t *testing.T) {
 	}
 	<-writeDone
 }
+
+// pi v1.10.0 (23b38e60d) core/model-runtime.ts settleCredentialWrites calls
+// RuntimeCredentials.settled, which waits for every credential store Modify in
+// flight, such as a background OAuth refresh. ModelRuntime.SettleCredentialWrites
+// only waited for its own credentialOps, so a Modify started by request auth
+// through the overlay could outlive exit.
+func TestSettleCredentialWritesWaitsForOverlayModify(t *testing.T) {
+	store := newBlockingCredentialStore()
+	runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{
+		Credentials: store, DisableModelsJSON: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeDone := make(chan struct{})
+	go func() {
+		defer close(writeDone)
+		_, _ = runtime.creds.Modify(context.Background(), "anthropic", func(current *ai.Credential) (*ai.Credential, error) {
+			return current, nil
+		})
+	}()
+	<-store.entered
+
+	settled := make(chan error, 1)
+	go func() { settled <- runtime.SettleCredentialWrites(context.Background()) }()
+	select {
+	case err := <-settled:
+		t.Fatalf("settle returned before the overlay modify finished: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	close(store.release)
+	select {
+	case err := <-settled:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("settle did not return after the overlay modify finished")
+	}
+	<-writeDone
+}

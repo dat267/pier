@@ -33,11 +33,18 @@ type RuntimeCredentials struct {
 	store     ai.CredentialStore
 	mu        sync.RWMutex
 	overrides map[string]string
+	// pendingModifications mirrors RuntimeCredentials.pendingModifications:
+	// provider auth refreshes write through Modify, so exit must wait too.
+	nextModification     uint64
+	pendingModifications map[uint64]chan struct{}
 }
 
 // NewRuntimeCredentials wraps a credential store.
 func NewRuntimeCredentials(store ai.CredentialStore) *RuntimeCredentials {
-	return &RuntimeCredentials{store: store, overrides: map[string]string{}}
+	return &RuntimeCredentials{
+		store: store, overrides: map[string]string{},
+		pendingModifications: map[uint64]chan struct{}{},
+	}
 }
 
 // SetRuntimeAPIKey records a runtime API key for a provider.
@@ -113,9 +120,47 @@ func (r *RuntimeCredentials) List(ctx context.Context) ([]ai.CredentialInfo, err
 	return out, nil
 }
 
-// Modify delegates to the wrapped store.
+// Modify delegates to the wrapped store while tracking the write for Settled.
 func (r *RuntimeCredentials) Modify(ctx context.Context, providerID string, fn func(current *ai.Credential) (*ai.Credential, error)) (*ai.Credential, error) {
+	r.mu.Lock()
+	if r.pendingModifications == nil {
+		r.pendingModifications = map[uint64]chan struct{}{}
+	}
+	id := r.nextModification
+	r.nextModification++
+	done := make(chan struct{})
+	r.pendingModifications[id] = done
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		delete(r.pendingModifications, id)
+		close(done)
+		r.mu.Unlock()
+	}()
 	return r.store.Modify(ctx, providerID, fn)
+}
+
+// Settled waits until every Modify already started has finished, matching
+// core/runtime-credentials.ts settled().
+func (r *RuntimeCredentials) Settled(ctx context.Context) error {
+	for {
+		r.mu.RLock()
+		pending := make([]chan struct{}, 0, len(r.pendingModifications))
+		for _, done := range r.pendingModifications {
+			pending = append(pending, done)
+		}
+		r.mu.RUnlock()
+		if len(pending) == 0 {
+			return nil
+		}
+		for _, done := range pending {
+			select {
+			case <-done:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+	}
 }
 
 // Delete removes the stored credential and any runtime override.
