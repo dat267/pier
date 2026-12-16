@@ -629,3 +629,38 @@ func TestMatchGlobLiteralDotClassUnderNocase(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d resolves minimatch 11.0.9, whose POSIX classes come
+// from @isaacs/nonrecursive-glob-match parse-class.js: `[:space:]` is
+// `\p{Z}\t\r\n\v\f`, `[:print:]` is not `\p{C}`, `[:graph:]` is neither `\p{Z}`
+// nor `\p{C}`, and `[:upper:]` is `\p{Lu}` (nocase folds through case closure).
+// Go's unicode.IsSpace includes U+0085 (category Cc), and an unassigned or
+// titlecase rune took the wrong branch.
+func TestMatchGlobPosixClassMatchesUnicodeCategory(t *testing.T) {
+	for _, testCase := range []struct {
+		pattern, value string
+		nocase, want   bool
+	}{
+		{"[[:space:]]", "\u0085", false, false},
+		{"[[:space:]]", "\u00a0", false, true},
+		{"[[:space:]]", "\u2028", false, true},
+		{"[[:print:]]", "\u0378", false, false},
+		{"[[:print:]]", "\ue000", false, false},
+		{"[[:print:]]", "\u2028", false, true},
+		{"[[:print:]]", "\u0000", false, false},
+		{"[[:graph:]]", "\u0378", false, false},
+		{"[[:graph:]]", "\u2028", false, false},
+		{"[[:graph:]]", "\u00a0", false, false},
+		{"[[:graph:]]", "a", false, true},
+		{"[[:upper:]]", "\u01c5", false, false},
+		{"[[:upper:]]", "\u01c5", true, true},
+		{"[[:upper:]]", "\u01c4", false, true},
+		{"[[:lower:]]", "\u01c5", false, false},
+		{"[[:alpha:]]", "\u01c5", false, true},
+	} {
+		if got := MatchGlob(testCase.pattern, testCase.value, testCase.nocase); got != testCase.want {
+			t.Errorf("MatchGlob(%q, U+%04X, nocase=%v) = %v, want %v",
+				testCase.pattern, []rune(testCase.value)[0], testCase.nocase, got, testCase.want)
+		}
+	}
+}

@@ -963,9 +963,9 @@ func posixClassMatches(expr []rune, char rune, nocase bool) bool {
 		wantsUpper := string(expr[2:len(expr)-2]) == "upper"
 		hasCase := func(candidate rune) bool {
 			if wantsUpper {
-				return unicode.IsUpper(candidate) || unicode.IsTitle(candidate)
+				return unicode.Is(unicode.Lu, candidate)
 			}
-			return unicode.IsLower(candidate)
+			return unicode.Is(unicode.Ll, candidate)
 		}
 		// Under `iu` a class matches when the character has the class's case in
 		// EITHER direction, so `a` is in `\p{Lu}`; the exception is a character
@@ -1003,19 +1003,22 @@ func posixClassMatches(expr []rune, char rune, nocase bool) bool {
 	case "xdigit":
 		return (char >= '0' && char <= '9') || (char >= 'a' && char <= 'f') || (char >= 'A' && char <= 'F')
 	case "space":
-		return unicode.IsSpace(char) || char == '\v' || char == '\f'
+		// \p{Z}\t\r\n\v\f. unicode.IsSpace also includes U+0085, which is
+		// Cc and not in minimatch's class.
+		return unicode.Is(unicode.Z, char) || char == '\t' || char == '\r' ||
+			char == '\n' || char == '\v' || char == '\f'
 	case "blank":
 		return unicode.Is(unicode.Zs, char) || char == '\t'
 	case "cntrl":
-		return unicode.IsControl(char)
+		return unicode.Is(unicode.Cc, char)
 	case "punct":
 		return unicode.IsPunct(char) || unicode.IsSymbol(char)
 	case "print":
-		return !unicode.IsControl(char) && !unicode.Is(unicode.Cf, char) &&
-			!unicode.Is(unicode.Co, char) && !unicode.Is(unicode.Cs, char)
+		// [^\p{C}]: unassigned code points are in C (Cn) too.
+		return !unicode.Is(unicode.C, char)
 	case "graph":
-		return !unicode.IsSpace(char) && !unicode.IsControl(char) &&
-			!unicode.Is(unicode.Cf, char) && !unicode.Is(unicode.Co, char) && !unicode.Is(unicode.Cs, char)
+		// [^\p{Z}\p{C}].
+		return !unicode.Is(unicode.Z, char) && !unicode.Is(unicode.C, char)
 	case "ascii":
 		return char >= 0 && char <= 0x7f
 	}
