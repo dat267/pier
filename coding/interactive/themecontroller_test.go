@@ -201,6 +201,7 @@ func TestThemeControllerLifecycle(t *testing.T) {
 		TimeoutMS:          1,
 		Env:                func(key string) string { return "" },
 	})
+	defer controller.Dispose()
 	if CurrentThemeName() == "" {
 		t.Fatal("no theme initialized")
 	}
@@ -293,7 +294,6 @@ func TestThemeControllerLifecycle(t *testing.T) {
 	if notifications {
 		t.Fatal("notifications still enabled")
 	}
-	controller.Dispose()
 }
 
 // TestThemeControllerUsesSystemThemeWhenUnset ports v1.2.0
