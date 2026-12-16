@@ -443,7 +443,11 @@ func TestConcurrentProjectionCannotRepopulateDiscardedSessionMemo(t *testing.T) 
 	case <-time.After(5 * time.Second):
 		t.Fatal("old projection did not finish")
 	}
-	<-done
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("old projection goroutine did not exit")
+	}
 	if len(pointers) != 2 {
 		t.Fatalf("old snapshot returned %d user messages, want 2", len(pointers))
 	}
