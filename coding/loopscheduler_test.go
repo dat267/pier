@@ -2,6 +2,7 @@ package coding
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -272,8 +273,8 @@ func TestLoopSchedulerRecurringStays(t *testing.T) {
 		clock = at
 		scheduler.fireDue()
 	}
-	if len(fired) != 2 {
-		t.Fatalf("fired = %v, want two", fired)
+	if want := []string{"poll", "poll"}; !slices.Equal(fired, want) {
+		t.Fatalf("fired = %v, want %v", fired, want)
 	}
 	if _, ok := scheduler.Job(); !ok {
 		t.Fatal("the loop stopped repeating")
@@ -504,6 +505,9 @@ func TestLoopSchedulerMaxAge(t *testing.T) {
 	// Past the maximum age the job is gone rather than rescheduled forever.
 	clock = now.Add(2 * time.Minute)
 	scheduler.fireDue()
+	if fired != 1 {
+		t.Fatalf("fired %d times past the maximum age, want 1", fired)
+	}
 	if job, armed := scheduler.Job(); armed {
 		t.Fatalf("loop = %+v after the maximum age, want none", job)
 	}
@@ -584,7 +588,10 @@ func TestLoopSchedulerDayIntervalCrossesMonthEnd(t *testing.T) {
 		}
 		var runs []time.Time
 		for range 5 {
-			armed, _ := scheduler.Job()
+			armed, ok := scheduler.Job()
+			if !ok {
+				t.Fatalf("%d days: the loop was not armed", days)
+			}
 			next := armed.NextFire
 			runs = append(runs, next)
 			clock = next
@@ -628,8 +635,8 @@ func TestLoopSchedulerPostpone(t *testing.T) {
 	}
 	clock = clock.Add(5 * time.Second)
 	scheduler.fireDue()
-	if len(fired) != 2 {
-		t.Fatalf("the postponed loop did not fire again: %+v", fired)
+	if len(fired) != 2 || fired[1].Prompt != "poll" {
+		t.Fatalf("the postponed loop did not fire again with its prompt: %+v", fired)
 	}
 	// A cleared loop is not revived by a late Postpone.
 	scheduler.Clear()
