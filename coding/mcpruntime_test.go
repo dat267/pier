@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -172,8 +173,8 @@ func TestMcpConnectionDoesNotListResourcesAtConnect(t *testing.T) {
 	if !connection.HasResources {
 		t.Fatal("server resource capability was not retained")
 	}
-	if got := strings.Join(fake.recordedMethods(), ","); got != "initialize,tools/list" {
-		t.Fatalf("connect methods = %q, want initialize,tools/list", got)
+	if got, want := fake.recordedMethods(), []string{"initialize", "tools/list"}; !slices.Equal(got, want) {
+		t.Fatalf("connect methods = %v, want %v", got, want)
 	}
 }
 
@@ -192,8 +193,8 @@ func TestMcpConnectionWithoutToolsCapability(t *testing.T) {
 	if len(connection.Tools) != 0 {
 		t.Fatalf("tools = %+v", connection.Tools)
 	}
-	if got := strings.Join(fake.recordedMethods(), ","); got != "initialize" {
-		t.Fatalf("methods = %s", got)
+	if got, want := fake.recordedMethods(), []string{"initialize"}; !slices.Equal(got, want) {
+		t.Fatalf("methods = %v, want %v", got, want)
 	}
 	if !connection.HasResources == false {
 		t.Fatalf("hasResources = %v", connection.HasResources)
