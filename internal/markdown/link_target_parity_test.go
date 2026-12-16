@@ -117,6 +117,22 @@ func TestInlineLinkTitleBackslashBeforeQuoteFollowsRegex(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) marked 18 rules.ts parenthesized link title
+// `\((?:\\\\)?|[^)\\])*\\)` allows unescaped `(` inside and treats a
+// backslash before `)` as optional-quote escaping, so `a(b` and `a\\)b` are
+// valid titles and the final `)` closes the link.
+func TestInlineLinkParenthesizedTitleContent(t *testing.T) {
+	for _, tc := range []struct{ input, wantTitle string }{
+		{`[t](u (a(b))`, `a(b`},
+		{`[t](u (a\\)b))`, `a\)b`},
+	} {
+		want := []Inline{{Kind: InlineLink, Text: "t", Dest: "u", Title: tc.wantTitle, Children: []Inline{{Kind: InlineText, Text: "t"}}}}
+		if got := ParseInline(tc.input); !reflect.DeepEqual(got, want) {
+			t.Errorf("ParseInline(%q) = %+v, want %+v", tc.input, got, want)
+		}
+	}
+}
+
 // Escaped punctuation in a destination or title is unescaped, matching marked's
 // `replace(anyPunctuation, '$1')` on both fields. The reference link
 // definitions already did this through the same helper.

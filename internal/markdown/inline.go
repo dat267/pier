@@ -658,6 +658,7 @@ func parseLink(src string, i int, image bool, state *inlineState) (Inline, int, 
 // findLinkTargetClosing skips nested URL parentheses and angle/quoted spans.
 func findLinkTargetClosing(src string, start int) int {
 	depth := 0
+	sawHref := false
 	var closing byte
 	for i := start; i < len(src); i++ {
 		c := src[i]
@@ -674,6 +675,7 @@ func findLinkTargetClosing(src string, start int) int {
 			continue
 		}
 		if c == '\\' {
+			sawHref = true
 			i++
 			continue
 		}
@@ -683,16 +685,28 @@ func findLinkTargetClosing(src string, start int) int {
 			}
 			continue
 		}
+		if c != '(' {
+			r, _ := utf8.DecodeRuneInString(src[i:])
+			if !isWhitespaceRune(r) {
+				sawHref = true
+			}
+		}
 		switch c {
 		case '<':
 			closing = '>'
+			sawHref = true
 		case '\'', '"':
 			previous, _ := utf8.DecodeLastRuneInString(src[start:i])
 			if depth == 0 && isWhitespaceRune(previous) {
 				closing = c
 			}
 		case '(':
-			depth++
+			if depth == 0 && sawHref && i > start && (src[i-1] == ' ' || src[i-1] == '\t' || src[i-1] == '\n') {
+				closing = ')'
+			} else {
+				depth++
+				sawHref = true
+			}
 		case ')':
 			if depth == 0 {
 				return i
