@@ -54,10 +54,17 @@ func TestAssistantWithoutTransformersUsesNoTransform(t *testing.T) {
 		Content: ai.ContentList{ai.TextContent{Text: "hello"}},
 	}
 	component := NewAssistantMessageComponent(message, false, nil, "", 0, nil)
+	markdownBlocks := 0
 	for _, child := range component.blockComponents {
-		if markdown, ok := child.(*tui.Markdown); ok && markdown.Options.Transform != nil {
-			t.Fatal("identity transform installed without transformers")
+		if markdown, ok := child.(*tui.Markdown); ok {
+			markdownBlocks++
+			if markdown.Options.Transform != nil {
+				t.Fatal("identity transform installed without transformers")
+			}
 		}
+	}
+	if markdownBlocks != 1 {
+		t.Fatalf("markdown blocks = %d, want 1", markdownBlocks)
 	}
 }
 
