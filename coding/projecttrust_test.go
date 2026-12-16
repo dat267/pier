@@ -363,8 +363,12 @@ func TestSourceInfoAndGuidance(t *testing.T) {
 		t.Fatalf("info = %+v", info)
 	}
 	synthetic := CreateSyntheticSourceInfo("/p", "local", SourceScopeProject, SourceOriginPackage, "/base")
-	if synthetic.Scope != SourceScopeProject || synthetic.Origin != SourceOriginPackage {
-		t.Fatalf("synthetic = %+v", synthetic)
+	wantSynthetic := SourceInfo{
+		Path: "/p", Source: "local", Scope: SourceScopeProject,
+		Origin: SourceOriginPackage, BaseDir: "/base",
+	}
+	if synthetic != wantSynthetic {
+		t.Fatalf("synthetic = %+v, want %+v", synthetic, wantSynthetic)
 	}
 
 	if help := GetProviderLoginHelp(); !strings.Contains(help, "Use /login") || strings.Contains(help, "providers.md") {
