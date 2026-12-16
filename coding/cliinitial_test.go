@@ -80,12 +80,13 @@ func TestBuildInitialPrompt(t *testing.T) {
 	}
 }
 
-// The queued follow-ups must not alias the caller's slice, or a caller that
-// keeps using args.Messages would see its first element silently disappear.
+// D318: unlike upstream's parsed.messages.shift(), BuildInitialPrompt leaves
+// the caller's message slice intact.
 func TestBuildInitialPromptDoesNotMutateMessages(t *testing.T) {
 	messages := []string{"first", "second"}
+	want := []string{"first", "second"}
 	_ = BuildInitialPrompt(messages, "", nil, "")
-	if messages[0] != "first" || len(messages) != 2 {
-		t.Errorf("messages were modified: %#v", messages)
+	if !slices.Equal(messages, want) {
+		t.Errorf("messages = %#v, want %#v", messages, want)
 	}
 }
