@@ -747,7 +747,14 @@ func angleLinkDestination(s string) (dest, rest string, ok bool) {
 	for index := 1; index < len(s); index++ {
 		switch s[index] {
 		case '\\':
-			index++
+			if index+1 >= len(s) {
+				return "", s, false
+			}
+			escaped, size := utf8.DecodeRuneInString(s[index+1:])
+			if escaped == '\n' || escaped == '\r' || escaped == '\u2028' || escaped == '\u2029' {
+				return "", s, false
+			}
+			index += size
 		case '\n', '<':
 			return "", s, false
 		case '>':

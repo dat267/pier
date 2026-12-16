@@ -74,6 +74,28 @@ func TestInlineLinkTargetRejectsUnquotedTitle(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) marked 18 `rules.ts` link rule: the angle href
+// alternative is `<(?:\.|[^\n<>\\])+>` where JavaScript's `.` does not match
+// line terminators. A `\` before U+2028 does not take the angle branch, but the
+// bare href class keeps the whole `<a\<U+2028>b>` and strips brackets; a `\`
+// before LF leaves no link at all.
+func TestInlineLinkTargetAngleEscapeStopsAtLineTerminator(t *testing.T) {
+	src := "[t](<a\\\nb>)"
+	want := []Inline{
+		{Kind: InlineText, Text: "[t](<a"},
+		{Kind: InlineHardBreak},
+		{Kind: InlineText, Text: "b>)"},
+	}
+	if got := ParseInline(src); !reflect.DeepEqual(got, want) {
+		t.Errorf("ParseInline(%q) = %+v, want %+v", src, got, want)
+	}
+	src = "[t](<a\\\u2028b>)"
+	want = []Inline{{Kind: InlineLink, Text: "t", Dest: "a\\\u2028b", Children: []Inline{{Kind: InlineText, Text: "t"}}}}
+	if got := ParseInline(src); !reflect.DeepEqual(got, want) {
+		t.Errorf("ParseInline(%q) = %+v, want %+v", src, got, want)
+	}
+}
+
 // Escaped punctuation in a destination or title is unescaped, matching marked's
 // `replace(anyPunctuation, '$1')` on both fields. The reference link
 // definitions already did this through the same helper.
