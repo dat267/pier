@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -221,8 +222,8 @@ func TestClientSubprocessPromptAndWait(t *testing.T) {
 	for _, event := range events {
 		types = append(types, event.Type())
 	}
-	if strings.Join(types, ",") != "turn_start,agent_settled" {
-		t.Fatalf("event types = %v", types)
+	if want := []string{"turn_start", "agent_settled"}; !slices.Equal(types, want) {
+		t.Fatalf("event types = %v, want %v", types, want)
 	}
 }
 

@@ -3,7 +3,7 @@ package rpcclient
 import (
 	"context"
 	"os"
-	"strings"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -52,8 +52,8 @@ func TestClientListenersRunInRegistrationOrder(t *testing.T) {
 		if _, err := client.State(); err != nil {
 			t.Fatal(err)
 		}
-		if got := strings.Join(order, ","); got != "first,second" {
-			t.Fatalf("listener order = %q, want first,second", got)
+		if want := []string{"first", "second"}; !slices.Equal(order, want) {
+			t.Fatalf("listener order = %v, want %v", order, want)
 		}
 	}
 }
