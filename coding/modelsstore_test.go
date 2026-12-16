@@ -482,11 +482,18 @@ func TestFileModelsStoreKeepsItsSharedReadStateAfterAnotherPath(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// The slot is process-global, so start from a known empty state.
+	// The slot is process-global, so start from a known empty state and restore
+	// the previous one when the test finishes.
 	sharedModelsFileMu.Lock()
+	previousPath, previousData := sharedModelsFilePath, sharedModelsFileData
 	sharedModelsFilePath = ""
 	sharedModelsFileData = nil
 	sharedModelsFileMu.Unlock()
+	t.Cleanup(func() {
+		sharedModelsFileMu.Lock()
+		sharedModelsFilePath, sharedModelsFileData = previousPath, previousData
+		sharedModelsFileMu.Unlock()
+	})
 
 	warm := NewFileModelsStore(first)
 	if _, err := warm.Read(ctxpkg.Background(), "p"); err != nil {
