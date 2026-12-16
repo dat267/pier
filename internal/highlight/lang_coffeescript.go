@@ -1,5 +1,7 @@
 package highlight
 
+import "unicode/utf8"
+
 // coffeeScriptRegexpEnd matches the reference's regexp literal
 // `\/(?![ *]).*?(?![\\]).\/[gim]{0,3}(?=\W)`: a slash, a non-space/non-star
 // body, a final body char that is not a backslash, then a slash and flags
@@ -12,12 +14,13 @@ func coffeeScriptRegexpEnd(s string, pos int) (int, bool) {
 	if pos+1 >= len(s) || s[pos+1] == ' ' || s[pos+1] == '*' {
 		return 0, false
 	}
-	for i := pos + 1; i < len(s); i++ {
-		if s[i] == '\n' {
+	for i := pos + 1; i < len(s); {
+		r, width := utf8.DecodeRuneInString(s[i:])
+		if jsLineEnd(r) {
 			return 0, false
 		}
-		if s[i] != '\\' && i+1 < len(s) && s[i+1] == '/' {
-			j := i + 2
+		if r != '\\' && i+width < len(s) && s[i+width] == '/' {
+			j := i + width + 1
 			for j < len(s) && (s[j] == 'g' || s[j] == 'i' || s[j] == 'm') {
 				j++
 			}
@@ -25,6 +28,7 @@ func coffeeScriptRegexpEnd(s string, pos int) (int, bool) {
 				return j, true
 			}
 		}
+		i += width
 	}
 	return 0, false
 }

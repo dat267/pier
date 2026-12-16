@@ -1,5 +1,7 @@
 package highlight
 
+import "unicode/utf8"
+
 // liveScriptRegexpEnd matches the reference's regexp literal
 // `\/(?![ *])(\\.|[^\\\n])*?\/[gim]*(?=\W)`: a slash, a non-space/non-star
 // body with backslash escapes, a slash and flags, then a non-word char. The lazy
@@ -12,25 +14,31 @@ func liveScriptRegexpEnd(s string, pos int) (int, bool) {
 	if pos+1 >= len(s) || s[pos+1] == ' ' || s[pos+1] == '*' {
 		return 0, false
 	}
-	for i := pos + 1; i < len(s); i++ {
-		switch s[i] {
+	for i := pos + 1; i < len(s); {
+		r, width := utf8.DecodeRuneInString(s[i:])
+		switch r {
 		case '\\':
-			if i+1 >= len(s) || s[i+1] == '\n' {
+			if i+width >= len(s) {
 				return 0, false
 			}
-			i++
+			escaped, escapedWidth := utf8.DecodeRuneInString(s[i+width:])
+			if jsLineEnd(escaped) {
+				return 0, false
+			}
+			i += width + escapedWidth
+			continue
 		case '\n':
 			return 0, false
 		case '/':
-			j := i + 1
+			j := i + width
 			for j < len(s) && (s[j] == 'g' || s[j] == 'i' || s[j] == 'm') {
 				j++
 			}
-			if j >= len(s) || isWordByte(s[j]) {
-				continue
+			if j < len(s) && !isWordByte(s[j]) {
+				return j, true
 			}
-			return j, true
 		}
+		i += width
 	}
 	return 0, false
 }

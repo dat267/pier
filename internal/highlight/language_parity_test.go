@@ -956,3 +956,25 @@ func TestRustRawStringArbitraryHashes(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d coffeeScriptRegexpEnd ports coffeescript.js
+// `\/(?![ *]).*?(?![\\]).\/[gim]{0,3}(?=\W)` whose dot excludes every
+// JavaScript line terminator, while livescript.js `\/(?![ *])(\\.|[^\\\n])*?\/[gim]*(?=\W)`
+// excludes line terminators only when escaped.
+func TestCoffeeScriptAndLiveScriptRegexpLineTerminators(t *testing.T) {
+	for _, tc := range []struct{ name, language, code, want string }{
+		{"coffee raw CR", "coffeescript", "/a\r/;\n", "/a\r/;\n"},
+		{"coffee raw U+2028", "coffeescript", "/a\u2028/;\n", "/a\u2028/;\n"},
+		{"livescript escaped CR", "livescript", "/a\\\r/;\n", "/a<span class=\"hljs-string\">\\</span>\r/;\n"},
+		{"livescript escaped U+2028", "livescript", "/a\\\u2028/;\n", "/a<span class=\"hljs-string\">\\</span>\u2028/;\n"},
+		{"livescript raw U+2028", "livescript", "/a\u2028/;\n", "<span class=\"hljs-regexp\">/a\u2028/</span>;\n"},
+	} {
+		result, err := Highlight(tc.code, tc.language)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want {
+			t.Errorf("%s:\n got %q\nwant %q", tc.name, got, tc.want)
+		}
+	}
+}
