@@ -616,8 +616,12 @@ func TestLoopNoticeQueueDefersUntilTheRunSettles(t *testing.T) {
 	queue.raise("The loop is paused.", true, show)
 	queue.raise("The loop resumes.", true, show)
 	queue.flush(show)
-	if got := shown[len(shown)-1]; got != "The loop resumes." || len(shown) != 3 {
-		t.Fatalf("the deferred notice = %q (shown %q), want the final state once", got, shown)
+	var last string
+	if len(shown) > 0 {
+		last = shown[len(shown)-1]
+	}
+	if len(shown) != 3 || last != "The loop resumes." {
+		t.Fatalf("the deferred notice = %q (shown %q), want the final state once", last, shown)
 	}
 }
 
