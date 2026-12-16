@@ -205,8 +205,8 @@ func TestEditPreviewPathPrecedenceMatchesTheReference(t *testing.T) {
 	if preview == nil || preview.Path != "a.txt" {
 		t.Fatalf("preview path = %+v, want `path` (getRenderablePreviewInput)", preview)
 	}
-	if preview.HasFilePath && preview.FilePath != "b.txt" {
-		t.Fatalf("file_path = %q, want it kept for the header", preview.FilePath)
+	if !preview.HasFilePath || preview.FilePath != "b.txt" {
+		t.Fatalf("file_path = %q (present=%v), want it kept for the header", preview.FilePath, preview.HasFilePath)
 	}
 	theme := newRendererTestTheme(t)
 	if got := stripAnsiEscapes(formatEditCall(preview, theme, "/tmp")); !strings.Contains(got, "b.txt") {
