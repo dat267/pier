@@ -108,12 +108,12 @@ func TestResolveConfigValue(t *testing.T) {
 		t.Fatalf("name = %q", name)
 	}
 	names := GetConfigValueEnvVarNames("${A}-$B-$A")
-	if strings.Join(names, ",") != "A,B" {
-		t.Fatalf("names = %v", names)
+	if want := []string{"A", "B"}; !slices.Equal(names, want) {
+		t.Fatalf("names = %v, want %v", names, want)
 	}
 	missing := GetMissingConfigValueEnvVarNames("$A-$MISSING", map[string]string{"A": "1"})
-	if strings.Join(missing, ",") != "MISSING" {
-		t.Fatalf("missing = %v", missing)
+	if want := []string{"MISSING"}; !slices.Equal(missing, want) {
+		t.Fatalf("missing = %v, want %v", missing, want)
 	}
 	if IsConfigValueConfigured("$A", map[string]string{"A": "1"}) != true {
 		t.Fatal("configured")
