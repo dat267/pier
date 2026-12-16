@@ -126,13 +126,9 @@ func (ansiStyle) Bold(text string) string { return "\x1b[1m" + text + "\x1b[0m" 
 
 func TestLayoutWrappingKeepsEscapesBalanced(t *testing.T) {
 	got := RenderSource("alpha **beta gamma** delta\n", 12, ansiStyle{})
-	for _, line := range got {
-		if got := strings.Count(line, "\x1b"); got%2 != 0 {
-			t.Fatalf("line %q has unbalanced escapes", line)
-		}
-	}
-	if len(got) < 2 {
-		t.Fatalf("expected the line to wrap, got %q", got)
+	want := []string{"alpha \x1b[1mbeta\x1b[0m", "\x1b[1mgamma\x1b[0m delta"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }
 
@@ -176,17 +172,9 @@ func TestRuneWidthMatchesTheTerminalTable(t *testing.T) {
 
 // The consequence: a run of wide emoji must wrap, not stay on one row.
 func TestWideEmojiWrapAtTheirRealWidth(t *testing.T) {
-	rows := wrapPlain(strings.Repeat("✅", 20), 20)
-	if len(rows) < 2 {
-		t.Fatalf("20 check marks at 2 cells each stayed on %d row(s) of width 20", len(rows))
-	}
-	for _, row := range rows {
-		cells := 0
-		for _, r := range row {
-			cells += runeWidth(r)
-		}
-		if cells > 20 {
-			t.Errorf("row %q occupies %d cells, more than 20", row, cells)
-		}
+	got := wrapPlain(strings.Repeat("✅", 20), 20)
+	want := []string{strings.Repeat("✅", 10), strings.Repeat("✅", 10)}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }
