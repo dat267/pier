@@ -1,7 +1,6 @@
 package markdown
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -72,14 +71,27 @@ func TestContainerTokenizersMatchMarked(t *testing.T) {
 // the heading's source: upstream renders `- [ ] [ ] a` and a heading `b`. Pier
 // strips each item's own marker.
 func TestTaskItemStripsItsOwnCheckboxBeforeALazyHeading(t *testing.T) {
-	for _, src := range []string{"- [ ] a\n- [ ] b\n=", "- [x] y\n- [x] z\n--"} {
-		blocks := Lex(src)
+	for _, testCase := range []struct {
+		src          string
+		firstText    string
+		checked      bool
+		headingLevel int
+		headingText  string
+	}{
+		{"- [ ] a\n- [ ] b\n=", "a", false, 1, "[ ] b"},
+		{"- [x] y\n- [x] z\n--", "y", true, 2, "[x] z"},
+	} {
+		blocks := Lex(testCase.src)
 		if len(blocks) != 1 || blocks[0].Kind != BlockList || len(blocks[0].Blocks) != 2 {
-			t.Fatalf("Lex(%q) = %s", src, referenceShape(blocks))
+			t.Fatalf("Lex(%q) = %s", testCase.src, referenceShape(blocks))
 		}
 		first := blocks[0].Blocks[0]
-		if !first.Task || len(first.Blocks) == 0 || strings.Contains(first.Blocks[0].Text, "[") {
-			t.Errorf("Lex(%q) first item = %s, want a task with its marker stripped", src, referenceShape(blocks))
+		if !first.Task || first.Checked != testCase.checked || len(first.Blocks) != 1 || first.Blocks[0].Kind != BlockParagraph || first.Blocks[0].Text != testCase.firstText {
+			t.Errorf("Lex(%q) first item = %+v (%s), want a %v task paragraph %q", testCase.src, first, referenceShape(blocks), testCase.checked, testCase.firstText)
+		}
+		second := blocks[0].Blocks[1]
+		if second.Task || len(second.Blocks) != 1 || second.Blocks[0].Kind != BlockHeading || second.Blocks[0].Level != testCase.headingLevel || second.Blocks[0].Text != testCase.headingText {
+			t.Errorf("Lex(%q) second item = %+v (%s), want a non-task h%d %q", testCase.src, second, referenceShape(blocks), testCase.headingLevel, testCase.headingText)
 		}
 	}
 }
