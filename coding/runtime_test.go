@@ -503,24 +503,21 @@ func TestTimings(t *testing.T) {
 	buffer.Reset()
 	PrintTimings()
 	output := buffer.String()
-	if !strings.Contains(output, "--- Startup Timings: main ---") ||
-		!strings.Contains(output, "  load-config: 0ms") ||
-		!strings.Contains(output, "  load-models: 120ms") {
-		t.Fatalf("output = %q", output)
-	}
-	if !strings.Contains(output, "  TOTAL: 120ms") {
-		t.Fatalf("output = %q", output)
-	}
-	if !strings.Contains(output, strings.Repeat("-", len("Startup Timings: main")+8)) {
-		t.Fatalf("output = %q", output)
+	want := "\n--- Startup Timings: main ---\n" +
+		"  load-config: 0ms\n" +
+		"  load-models: 120ms\n" +
+		"  TOTAL: 120ms\n" +
+		strings.Repeat("-", len("Startup Timings: main")+8) + "\n\n"
+	if output != want {
+		t.Fatalf("output = %q, want %q", output, want)
 	}
 
-	// An empty namespace prints nothing.
+	// Resetting extensions without timing anything adds no group; main stays.
 	ResetTimings(TimingExtensions)
 	buffer.Reset()
 	PrintTimings()
-	if strings.Contains(buffer.String(), "extensions") {
-		t.Fatalf("output = %q", buffer.String())
+	if got := buffer.String(); got != want {
+		t.Fatalf("output after empty extension namespace = %q, want only main %q", got, want)
 	}
 
 	SetTimingsEnabled(nil)
