@@ -119,9 +119,9 @@ body`
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	skill, _ := loadSkillFromFile(path, "user")
-	if skill == nil || skill.DisableModelInvocation {
-		t.Fatalf("skill = %+v, want quoted string true not to disable model invocation", skill)
+	skill, diagnostics := loadSkillFromFile(path, "user")
+	if skill == nil || skill.DisableModelInvocation || len(diagnostics) != 0 {
+		t.Fatalf("skill = %+v diagnostics = %+v, want quoted string true not to disable model invocation", skill, diagnostics)
 	}
 }
 
@@ -165,9 +165,9 @@ func TestLoadSkillYAMLTrueVariantsDisableModelInvocation(t *testing.T) {
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		skill, _ := loadSkillFromFile(path, "user")
-		if skill == nil || !skill.DisableModelInvocation {
-			t.Errorf("value %q produced skill %+v; want model invocation disabled", value, skill)
+		skill, diagnostics := loadSkillFromFile(path, "user")
+		if skill == nil || !skill.DisableModelInvocation || len(diagnostics) != 0 {
+			t.Errorf("value %q produced skill %+v diagnostics %+v; want model invocation disabled without diagnostics", value, skill, diagnostics)
 		}
 	}
 }
@@ -207,13 +207,13 @@ func TestLoadSkillReplacesMalformedUTF8(t *testing.T) {
 	if err := os.WriteFile(path, content, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	skill, _ := loadSkillFromFile(path, "user")
-	if skill == nil || skill.Description != "test\uFFFD" {
+	skill, diagnostics := loadSkillFromFile(path, "user")
+	if skill == nil || skill.Description != "test\uFFFD" || len(diagnostics) != 0 {
 		var got string
 		if skill != nil {
 			got = skill.Description
 		}
-		t.Fatalf("skill description = %q; want replacement-decoded text", got)
+		t.Fatalf("skill description = %q diagnostics = %+v; want replacement-decoded text", got, diagnostics)
 	}
 }
 
