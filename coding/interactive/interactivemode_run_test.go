@@ -126,7 +126,18 @@ func TestRunChecksRenderOnTheUILoop(t *testing.T) {
 		}
 		return &LatestRelease{Version: "v9.9.9"}, true
 	}
-	go wiring.notifyNewVersion(false)
+	checkDone := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-checkDone:
+		case <-time.After(2 * time.Second):
+			t.Error("the version check goroutine did not exit")
+		}
+	})
+	go func() {
+		defer close(checkDone)
+		wiring.notifyNewVersion(false)
+	}()
 	select {
 	case <-checked:
 	case <-time.After(2 * time.Second):
@@ -546,7 +557,9 @@ func TestRunLoopMaterializesPendingWorkWhileIdle(t *testing.T) {
 	wiring.Prompt = func(context.Context, string, []ai.ImageContent) error { return nil }
 
 	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		deadline := time.Now().Add(3 * time.Second)
 		for time.Now().Before(deadline) {
 			if atomic.LoadInt32(&beats) >= 3 {
@@ -557,7 +570,14 @@ func TestRunLoopMaterializesPendingWorkWhileIdle(t *testing.T) {
 		cancel()
 	}()
 	wiring.Run(ctx, InitOptions{QuietStartup: coding.QuietStartupSetting{Enabled: true}, Mount: func() {}}, RunOptions{Offline: true})
-	<-ctx.Done()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("the cancellation goroutine did not exit")
+	}
+	if ctx.Err() == nil {
+		t.Fatal("the loop returned before its context was cancelled")
+	}
 	if got := atomic.LoadInt32(&beats); got < 3 {
 		t.Fatalf("loop ran %d beats, wanted >=3; the loop parked after the first", got)
 	}
