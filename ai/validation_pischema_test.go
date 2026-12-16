@@ -720,3 +720,30 @@ func TestValidateToolArgumentsURIReferenceFormatAcceptsIPv6(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/schema/src/formats/typebox/url.ts IsUrl uses
+// URL.canParse, which runs WHATWG preprocessing and accepts special schemes
+// without // (http:example.com), extra slashes, and backslash separators.
+func TestValidateToolArgumentsURLFormatMatchesWHATWGCanParse(t *testing.T) {
+	schema := json.RawMessage(`{"type":"object","properties":{"value":{"type":"string","format":"url"}}}`)
+	for _, value := range []string{
+		"http:example.com",
+		"http:/example.com",
+		"http:///example.com",
+		"http:\\\\example.com\\a",
+		"http://example.com/a b",
+		" http://example.com ",
+		"http://example.com\t/a",
+	} {
+		args, err := json.Marshal(map[string]string{"value": value})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ValidateToolArguments(Tool{Name: "t", Parameters: schema}, ToolCall{Name: "t", Arguments: args}); err != nil {
+			t.Errorf("value %q rejected: %v", value, err)
+		}
+	}
+	if _, err := ValidateToolArguments(Tool{Name: "t", Parameters: schema}, ToolCall{Name: "t", Arguments: json.RawMessage(`{"value":"not a url"}`)}); err == nil {
+		t.Error("not a url must be rejected")
+	}
+}

@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dat267/pier/internal/jsnum"
+	"github.com/dat267/pier/internal/whatwgurl"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -1138,15 +1139,37 @@ func absoluteURI(value string) bool {
 // ws, wss, ftp) require a host and the rest (mailto, urn, file, any custom
 // scheme) do not.
 func absoluteURL(value string) bool {
+	value = whatwgurl.StripWhitespace(value)
+	schemeEnd := strings.IndexByte(value, ':')
+	if schemeEnd <= 0 {
+		return false
+	}
+	scheme := strings.ToLower(value[:schemeEnd])
+	special := false
+	switch scheme {
+	case "http", "https", "ws", "wss", "ftp":
+		special = true
+		// WHATWG treats backslashes as slashes in special-scheme URLs.
+		value = value[:schemeEnd+1] + strings.ReplaceAll(value[schemeEnd+1:], "\\", "/")
+	}
 	u, err := url.Parse(value)
 	if err != nil || u.Scheme == "" {
 		return false
 	}
-	switch strings.ToLower(u.Scheme) {
-	case "http", "https", "ws", "wss", "ftp":
-		return u.Host != ""
+	if !special {
+		return true
 	}
-	return true
+	if u.Host != "" {
+		return true
+	}
+	// WHATWG special schemes accept omitted or extra slashes after the colon
+	// (http:example.com, http:/example.com, http:///example.com).
+	rest := strings.TrimLeft(value[schemeEnd+1:], "/")
+	if rest == "" {
+		return false
+	}
+	mapped, err := url.Parse(scheme + "://" + rest)
+	return err == nil && mapped.Host != ""
 }
 
 func validIDNLabel(value string) bool {
