@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -86,16 +86,16 @@ func TestAgentSessionQueueTracking(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var queueUpdates []string
+	var queueUpdates [][]string
 	session.Subscribe(func(event *SessionEvent) {
 		if event.Type == SessionQueueUpdate {
-			queueUpdates = append(queueUpdates, strings.Join(event.Steering, "|"))
+			queueUpdates = append(queueUpdates, append([]string(nil), event.Steering...))
 		}
 	})
 
 	session.Steer(createUserMessage("steered"))
-	if len(queueUpdates) != 1 {
-		t.Fatalf("queue updates = %v", queueUpdates)
+	if len(queueUpdates) != 1 || !slices.Equal(queueUpdates[0], []string{"steered"}) {
+		t.Fatalf("queue updates = %v, want [[steered]]", queueUpdates)
 	}
 	// Run: the steering message is delivered and removed from the display
 	// queue at message_start.
