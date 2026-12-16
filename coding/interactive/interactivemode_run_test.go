@@ -370,9 +370,16 @@ func TestRunLoop(t *testing.T) {
 // only a real crash names the issue tracker (interactive-mode.ts
 // handleTerminalLost and D258).
 func TestCrashNoticeText(t *testing.T) {
+	report := " Open an issue at " + coding.PortRepositoryURL + "/issues to report it."
 	crashed := crashNoticeText("pier", &coding.CrashRecord{Timestamp: "2026-01-01", Kind: coding.CrashKindUncaughtException, Message: "kaboom"}, "")
-	if !strings.Contains(crashed, "crashed on 2026-01-01 (kaboom)") || !strings.Contains(crashed, "/issues") {
-		t.Fatalf("crash notice = %q", crashed)
+	wantCrashed := "pier crashed on 2026-01-01 (kaboom)." + report
+	if crashed != wantCrashed {
+		t.Fatalf("crash notice = %q, want %q", crashed, wantCrashed)
+	}
+	withLog := crashNoticeText("pier", &coding.CrashRecord{Timestamp: "2026-01-01", Kind: coding.CrashKindUncaughtException, Message: "kaboom"}, "/tmp/crash.log")
+	wantWithLog := "pier crashed on 2026-01-01 (kaboom). The details are in /tmp/crash.log;" + report
+	if withLog != wantWithLog {
+		t.Fatalf("crash notice with log = %q, want %q", withLog, wantWithLog)
 	}
 	lost := crashNoticeText("pier", &coding.CrashRecord{Timestamp: "2026-01-01", Kind: coding.CrashKindTerminalLost, Message: "write EPIPE"}, "")
 	want := "pier exited on 2026-01-01 because its terminal went away (write EPIPE). Use /resume to continue that session."
