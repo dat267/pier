@@ -190,19 +190,14 @@ func TestAtomicReplaceWritesThroughASymlink(t *testing.T) {
 	}
 }
 
-// The temp file is fsynced before the rename publishes it, so a crash between
-// the write and the rename cannot leave the target naming a file whose bytes are
-// still only in the page cache. What this does NOT do is make the rename itself
-// power-loss durable: that needs an fsync of the parent directory after
-// os.Rename, which this path and upstream core/private-file.ts both skip
-// (`writeFileSync` syncs nothing at all upstream). The guarantee is "a failed
-// write leaves the previous content readable" (D454), not "a committed write
-// survives a power cut".
-func TestAtomicReplaceSyncsTheTempFileBeforeRenaming(t *testing.T) {
+// A producer failure during WritePrivateFileStream removes the temp file and
+// leaves the previous target readable (D454). Power-loss durability of a
+// successful rename, and the fsync before it, are not observable here.
+func TestWritePrivateFileStreamFailureKeepsThePreviousContent(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target.json")
-	// A mid-write failure must leave the previous content untouched: the temp
-	// file is removed, so nothing unsynced can be published.
+	// A mid-write failure must leave the previous content untouched, with no
+	// temp file published or left behind.
 	if err := os.WriteFile(target, []byte("previous"), 0o600); err != nil {
 		t.Fatal(err)
 	}
