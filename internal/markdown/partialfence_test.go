@@ -45,10 +45,10 @@ func TestUnclosedFenceKeepsItsLastLine(t *testing.T) {
 // than n instead of failing. Pier sliced unclamped, which panicked inside
 // Markdown.Render and killed the frame.
 func TestTrimPartialClosingFencesClampsLikeSlice(t *testing.T) {
-	block := &Block{Kind: BlockCode, Raw: "~~~\n~~"}
+	block := &Block{Kind: BlockCode, Raw: "~~~\n~~", Body: "x"}
 	TrimPartialClosingFences([]*Block{block})
 	if block.Body != "" {
-		t.Fatalf("body = %q, want %q", block.Body, "")
+		t.Fatalf("body = %q, want %q (clamped slice drops the short body)", block.Body, "")
 	}
 }
 
