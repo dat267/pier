@@ -833,7 +833,8 @@ func (w *CommandWiring) HandleHotkeysCommand() {
 
 	hotkeys.WriteString("\n**Other**\n| Key | Action |\n|-----|--------|\n")
 	hotkeys.WriteString(row(editorKey("tui.input.tab"), "Path completion / accept autocomplete"))
-	hotkeys.WriteString(row(KeyDisplayText("app.interrupt"), "Cancel autocomplete / abort streaming"))
+	hotkeys.WriteString(row(editorKey("tui.select.cancel"), "Cancel autocomplete"))
+	hotkeys.WriteString(row(KeyDisplayText("app.interrupt"), "Abort streaming or running bash command"))
 	hotkeys.WriteString(row(KeyDisplayText("app.clear"), "Clear editor (first) / exit (second)"))
 	hotkeys.WriteString(row(KeyDisplayText("app.exit"), "Exit (when editor is empty)"))
 	hotkeys.WriteString(row(KeyDisplayText("app.suspend"), "Suspend to background"))

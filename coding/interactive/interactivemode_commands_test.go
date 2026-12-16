@@ -333,16 +333,23 @@ func TestCommandSessionInfo(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d interactive-mode.ts handleHotkeysCommand has a separate
+// `tui.select.cancel` row ("Cancel autocomplete") and gives `app.interrupt` the
+// action "Abort streaming or running bash command".
 func TestCommandHotkeys(t *testing.T) {
 	wiring, _, _ := newCommandTestWiring(t)
 	wiring.HandleHotkeysCommand()
 	lines := coding.StripAnsi(strings.Join(wiring.Chat.Render(120), "\n"))
 	for _, expected := range []string{"Keyboard Shortcuts", "Navigation", "Editing", "Other",
 		"Move cursor / browse history", "Send message", "Slash commands",
-		"Paste files on macOS, images, or text from clipboard"} {
+		"Paste files on macOS, images, or text from clipboard",
+		"Cancel autocomplete", "Abort streaming or running bash command"} {
 		if !strings.Contains(lines, expected) {
 			t.Errorf("missing %q in:\n%s", expected, lines)
 		}
+	}
+	if strings.Contains(lines, "Cancel autocomplete / abort streaming") {
+		t.Errorf("interrupt row still merges the cancel action:\n%s", lines)
 	}
 }
 
