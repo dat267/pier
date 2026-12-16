@@ -460,6 +460,9 @@ func TestMessageComponentsDoNotStackZoneMarkers(t *testing.T) {
 	if got := strings.Count(secondA, osc133ZoneStart); got != 1 {
 		t.Fatalf("assistant zone-start markers = %d, want 1:\n%q", got, secondA)
 	}
+	if got := strings.Count(secondA, osc133ZoneEnd); got != 1 {
+		t.Fatalf("assistant zone-end markers = %d, want 1:\n%q", got, secondA)
+	}
 }
 
 // TestFormatTokensExtendsPastAMillion covers D513: upstream footer.ts
