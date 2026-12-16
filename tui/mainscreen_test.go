@@ -711,3 +711,25 @@ func TestMainScreenDeletesKittyImagesInInsertionOrder(t *testing.T) {
 		t.Fatalf("writes = %q; want prefix %q", written, wantPrefix)
 	}
 }
+
+// pi v1.10.0 (23b38e60d) packages/tui/src/tui-main-screen.ts only falls back
+// to a full redraw during differential rendering when a Kitty image is taller
+// than the screen. Pre-clearing an image appended at the bottom may scroll the
+// screen and still lands on its first row. The port also forced a full redraw
+// whenever the image started near the bottom, clearing the scrollback.
+func TestMainScreenAppendedKittyImageDoesNotForceFullRedraw(t *testing.T) {
+	terminal := &recordingTerminal{width: 20, height: 3}
+	screen := NewMainScreen(terminal, false, t.TempDir())
+	image := "\x1b_Gi=5,r=2;AAAA\x1b\\"
+	component := &staticLinesComponent{lines: []string{"a", "b"}}
+	screen.AddChild(component)
+	screen.RenderNow(true)
+	terminal.resetWrites()
+
+	component.setLines([]string{"a", "b", image, ""})
+	screen.RenderNow(false)
+	want := beginSynchronizedOutput + "\r\n\x1b[2K\r\n\x1b[2K\x1b[1A" + image + "\x1b[1B" + endSynchronizedOutput + "<HIDE>"
+	if got := terminal.takeWrites(); got != want {
+		t.Fatalf("writes = %q\nwant      %q", got, want)
+	}
+}

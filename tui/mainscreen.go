@@ -709,8 +709,7 @@ func (s *MainScreen) doRender() {
 			imageReservedRows = s.getKittyImageReservedRows(newLines, i, renderEnd)
 		}
 		if imageReservedRows > 1 {
-			imageStartScreenRow := i - viewportTop
-			if imageStartScreenRow < 0 || imageStartScreenRow+imageReservedRows > height {
+			if imageReservedRows > height {
 				fullRender(true)
 				return
 			}
