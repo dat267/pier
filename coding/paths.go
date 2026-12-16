@@ -557,7 +557,15 @@ func ShortenHomePath(path, homeDir string) string {
 	if homeDir == "" || !filepath.IsAbs(path) || !IsPathWithin(homeDir, path) {
 		return path
 	}
-	relative, err := filepath.Rel(homeDir, path)
+	absoluteHome, err := filepath.Abs(homeDir)
+	if err != nil {
+		return path
+	}
+	absolutePath, err := filepath.Abs(path)
+	if err != nil {
+		return path
+	}
+	relative, err := filepath.Rel(absoluteHome, absolutePath)
 	if err != nil {
 		return path
 	}

@@ -410,3 +410,23 @@ func TestCanonicalizePathReturnsRawInputWhenRealpathFails(t *testing.T) {
 		t.Fatalf("CanonicalizePath(%q) = %q, want the raw input", missing, got)
 	}
 }
+
+// pi v1.10.0 23b38e60d utils/paths.ts shortenHomePath calls path.relative,
+// which resolves a relative homeDir against cwd before relativizing.
+func TestShortenHomePathResolvesRelativeHome(t *testing.T) {
+	previous, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(previous)
+
+	path := filepath.Join(dir, "sub", "file.txt")
+	want := "~" + string(filepath.Separator) + "file.txt"
+	if got := ShortenHomePath(path, "sub"); got != want {
+		t.Fatalf("ShortenHomePath(%q, %q) = %q, want %q", path, "sub", got, want)
+	}
+}
