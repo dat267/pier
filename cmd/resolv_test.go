@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -28,7 +29,7 @@ func TestNameserversFromResolvConf(t *testing.T) {
 
 	got := nameserversFromResolvConf(body)
 	want := []string{"8.8.8.8:53", "1.1.1.1:53", "[2001:4860:4860::8888]:53", "[2606:4700:4700::1111]:53", "9.9.9.9:53"}
-	if strings.Join(got, " ") != strings.Join(want, " ") {
+	if !slices.Equal(got, want) {
 		t.Fatalf("servers = %v, want %v", got, want)
 	}
 }
@@ -79,7 +80,7 @@ func TestResolverDialerRotatesServers(t *testing.T) {
 		_ = conn.Close()
 	}
 	want := []string{servers[0], servers[1], servers[0], servers[1]}
-	if strings.Join(seen, " ") != strings.Join(want, " ") {
+	if !slices.Equal(seen, want) {
 		t.Fatalf("dialed %v, want %v", seen, want)
 	}
 }
