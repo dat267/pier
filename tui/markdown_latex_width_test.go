@@ -49,6 +49,12 @@ func TestMarkdownLatexWidthFallback(t *testing.T) {
 		if narrow[0] != "\\[" || narrow[len(narrow)-1] != "\\]" {
 			t.Fatalf("narrow render = %q, want the raw \\[ … \\] source", narrow)
 		}
+		raw := strings.Join(narrow, "\n")
+		for _, want := range []string{`\frac`, `\sum`, `\int`} {
+			if !strings.Contains(raw, want) {
+				t.Errorf("narrow render = %q, raw fallback is missing %q", raw, want)
+			}
+		}
 		for _, line := range narrow {
 			if strings.Contains(line, "─") {
 				t.Errorf("narrow render kept a rendered formula line: %q", line)
