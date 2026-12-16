@@ -606,6 +606,12 @@ func (w *SessionWiring) forkResumeIntoSession(ctx context.Context, sourcePath st
 // newModelWiring assembles the ModelWiring (port of the corresponding InteractiveMode wiring).
 func newModelWiring(app *App) *ModelWiring {
 	return &ModelWiring{
+		// The scoped-models catalog refresh gets a ceiling so a stalled provider
+		// cannot leave the selector refreshing forever (upstream setTimeout).
+		ScheduleTimer: func(ms int, fn func()) func() {
+			timer := time.AfterFunc(time.Duration(ms)*time.Millisecond, fn)
+			return func() { timer.Stop() }
+		},
 		Slot:                         app.slot,
 		Settings:                     app.settings,
 		Session:                      app.modelSession(),

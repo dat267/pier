@@ -480,3 +480,34 @@ func TestHandleModelCommandReportsOnlyItsOwnTimeout(t *testing.T) {
 		t.Fatalf("warnings = %q; want the provider-error message", errWarnings)
 	}
 }
+
+// The scoped-models refresh is given a 15s ceiling so a stalled provider
+// cannot leave the selector refreshing forever; the returned function cancels
+// the timer when the refresh settles first.
+func TestModelScheduleTimerWiring(t *testing.T) {
+	app, cleanup := newTestApp(t)
+	defer cleanup()
+
+	wiring := newModelWiring(app)
+	if wiring.ScheduleTimer == nil {
+		t.Fatal("the model wiring arms no timer, so the catalog refresh has no ceiling")
+	}
+
+	fired := make(chan struct{})
+	cancel := wiring.ScheduleTimer(10, func() { close(fired) })
+	select {
+	case <-fired:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the timer never fired")
+	}
+	cancel()
+
+	cancelled := make(chan struct{})
+	stop := wiring.ScheduleTimer(200, func() { close(cancelled) })
+	stop()
+	select {
+	case <-cancelled:
+		t.Error("a cancelled timer still fired")
+	case <-time.After(400 * time.Millisecond):
+	}
+}
