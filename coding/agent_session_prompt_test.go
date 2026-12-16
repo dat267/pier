@@ -133,6 +133,9 @@ func TestPromptExpandsSkillAndTemplate(t *testing.T) {
 	}
 	messages = session.Messages()
 	last := lastUserMessage(messages)
+	if last == nil {
+		t.Fatalf("no user message: %+v", messages)
+	}
 	if contentTextJoinedNoSep(last.Content) != "/skill:missing args" {
 		t.Fatalf("text = %q", contentTextJoinedNoSep(last.Content))
 	}
@@ -143,6 +146,9 @@ func TestPromptExpandsSkillAndTemplate(t *testing.T) {
 	}
 	messages = session.Messages()
 	last = lastUserMessage(messages)
+	if last == nil {
+		t.Fatalf("no user message: %+v", messages)
+	}
 	if !strings.Contains(contentTextJoinedNoSep(last.Content), "Hello world") {
 		t.Fatalf("text = %q", contentTextJoin(last.Content))
 	}
@@ -154,6 +160,9 @@ func TestPromptExpandsSkillAndTemplate(t *testing.T) {
 	}
 	messages = session.Messages()
 	last = lastUserMessage(messages)
+	if last == nil {
+		t.Fatalf("no user message: %+v", messages)
+	}
 	if contentTextJoinedNoSep(last.Content) != "/greet world" {
 		t.Fatalf("text = %q", contentTextJoinedNoSep(last.Content))
 	}
@@ -272,6 +281,9 @@ func TestSendUserMessageAndCustomMessages(t *testing.T) {
 	}
 	messages := session.Messages()
 	last := lastUserMessage(messages)
+	if last == nil {
+		t.Fatalf("no user message: %+v", messages)
+	}
 	// The image survives normalization; the text may carry a processing hint.
 	if !strings.HasPrefix(contentTextJoinedNoSep(last.Content), "with") || len(last.Content.Blocks) != 2 {
 		t.Fatalf("content = %+v", last.Content)
@@ -284,8 +296,8 @@ func TestSendUserMessageAndCustomMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	entries := session.Sessions.GetEntries()
-	if entries[len(entries)-1].Type != "custom_message" {
-		t.Fatalf("entries = %+v", entries[len(entries)-1])
+	if len(entries) == 0 || entries[len(entries)-1].Type != "custom_message" {
+		t.Fatalf("entries = %+v, want a trailing custom_message", entries)
 	}
 
 	// While streaming with triggerTurn=false the message is buffered until the
@@ -306,8 +318,8 @@ func TestSendUserMessageAndCustomMessages(t *testing.T) {
 	session.prompt().mu.Unlock()
 	session.FlushPendingCustomMessages()
 	entries = session.Sessions.GetEntries()
-	if entries[len(entries)-1].Type != "custom_message" {
-		t.Fatalf("entries = %+v", entries[len(entries)-1])
+	if len(entries) == 0 || entries[len(entries)-1].Type != "custom_message" {
+		t.Fatalf("entries = %+v, want a trailing custom_message", entries)
 	}
 
 	// Next-turn messages are injected with the next prompt.
