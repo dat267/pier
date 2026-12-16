@@ -446,10 +446,18 @@ func TestMarkdownProseScansStayLinear(t *testing.T) {
 		src := strings.Repeat(para, repeats)
 		lineStartScannedBytes.Store(0)
 		undecidedTailBytes.Store(0)
-		if _, err := Highlight(src, "markdown"); err != nil {
+		result, err := Highlight(src, "markdown")
+		if err != nil {
 			t.Fatalf("Highlight: %v", err)
 		}
-		return len(src), int(lineStartScannedBytes.Load()), int(undecidedTailBytes.Load())
+		if RenderHTML(result.Nodes) == "" {
+			t.Fatalf("Highlight returned an empty render for %d bytes", len(src))
+		}
+		lineScan = int(lineStartScannedBytes.Load())
+		if lineScan == 0 {
+			t.Fatalf("Highlight reported no line-start scan work for %d bytes", len(src))
+		}
+		return len(src), lineScan, int(undecidedTailBytes.Load())
 	}
 	smallBytes, smallLine, smallTail := measure(50)
 	bigBytes, bigLine, bigTail := measure(200)
@@ -477,11 +485,15 @@ func TestMarkdownProseScansStayLinear(t *testing.T) {
 		src := strings.Repeat("plain words and [x](u) here. ", repeats)
 		lineStartScannedBytes.Store(0)
 		undecidedTailBytes.Store(0)
-		if _, err := Highlight(src, "markdown"); err != nil {
+		result, err := Highlight(src, "markdown")
+		if err != nil {
 			t.Fatalf("Highlight: %v", err)
 		}
-		if scanned := lineStartScannedBytes.Load(); scanned > 4*int64(len(src)) {
-			t.Errorf("%d bytes scanned %d line-start bytes: the scan is not bounded by the input",
+		if RenderHTML(result.Nodes) == "" {
+			t.Fatalf("Highlight returned an empty render for %d bytes", len(src))
+		}
+		if scanned := lineStartScannedBytes.Load(); scanned <= 0 || scanned > 4*int64(len(src)) {
+			t.Errorf("%d bytes scanned %d line-start bytes: want positive work bounded by the input",
 				len(src), scanned)
 		}
 	}
