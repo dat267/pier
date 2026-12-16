@@ -393,6 +393,39 @@ func TestAppShowsStartupChangelogNotice(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d interactive-mode.ts showStartupNoticesIfNeeded renders
+// the expanded "What's New" heading through ThemedText, so it follows a theme
+// switch; the collapsed condensed line stays a plain Text.
+func TestAppStartupChangelogTitleFollowsThemeChanges(t *testing.T) {
+	app, cleanup := newTestApp(t)
+	defer cleanup()
+	fgCode := func(color string) string {
+		return strings.SplitN(ActiveTheme().Fg(color, "x"), "x", 2)[0]
+	}
+	app.settings.SetLastChangelogVersion("0.0.1")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "CHANGELOG.md"), []byte("## [9.9.9]\n\n- a new thing\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	coding.SetPackageDir(dir)
+	t.Cleanup(func() { coding.SetPackageDir("") })
+	app.settings.SetCollapseChangelog(false)
+	app.session.Agent.SetMessages(nil)
+	app.chat.Clear()
+	app.startupNoticesShown = false
+	app.showStartupNoticesIfNeeded()
+	before := strings.Join(app.chat.Render(120), "\n")
+	if !strings.Contains(before, fgCode("accent")+"What's New") {
+		t.Fatalf("dark startup title missing accent color: %q", before)
+	}
+	InitTheme("light", false)
+	app.chat.Invalidate()
+	after := strings.Join(app.chat.Render(120), "\n")
+	if !strings.Contains(after, fgCode("accent")+"What's New") {
+		t.Fatalf("light startup title kept the old color: %q", after)
+	}
+}
+
 // Toggling thinking-block visibility re-renders the existing assistant messages
 // (upstream updateThinkingBlockVisibility).
 func TestUpdateThinkingBlockVisibilityUpdatesComponents(t *testing.T) {

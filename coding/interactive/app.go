@@ -964,7 +964,9 @@ func (a *App) showStartupNoticesIfNeeded() {
 		condensed := "Updated to v" + latestVersion + ". Use " + theme.Bold("/changelog") + " to view full changelog."
 		a.chat.AddChild(tui.NewText(condensed, 1, 0, nil))
 	} else {
-		a.chat.AddChild(tui.NewText(theme.Bold(theme.Fg("accent", "What's New")), 1, 0, nil))
+		a.chat.AddChild(NewThemedText(func() string {
+			return ActiveTheme().Bold(ActiveTheme().Fg("accent", "What's New"))
+		}, 1, 0))
 		a.chat.AddChild(tui.NewSpacer(1))
 		a.chat.AddChild(tui.NewMarkdown(ai.JSTrim(changelogMarkdown), 1, 0, *a.markdownTheme(), nil, tui.MarkdownOptions{}))
 		a.chat.AddChild(tui.NewSpacer(1))
