@@ -2,6 +2,7 @@ package coding
 
 import (
 	"context"
+	"maps"
 	"sync"
 	"time"
 
@@ -52,6 +53,12 @@ type McpManager struct {
 	published      uint64
 	// attachMu orders AttachTo's read-and-attach steps.
 	attachMu sync.Mutex
+	// rebuildMu serializes tool-set rebuilds so toolOwners stays consistent.
+	rebuildMu sync.Mutex
+	// toolOwners maps each assigned MCP tool name to the <server>\x00<tool> it
+	// belongs to, persisting across rebuilds like upstream toolOwners so a
+	// colliding tool keeps its hashed name when the owner withdraws.
+	toolOwners map[string]string
 }
 
 // NewMcpManager connects every enabled server (in configuration order), waits
@@ -80,7 +87,7 @@ func NewMcpManagerAsync(ctx context.Context, options McpManagerOptions) *McpMana
 // newMcpManager builds the manager and starts every connect, returning the
 // WaitGroup the synchronous variant waits on.
 func newMcpManager(ctx context.Context, options McpManagerOptions) (*McpManager, *sync.WaitGroup) {
-	manager := &McpManager{options: options, onToolsChange: options.OnToolsChange}
+	manager := &McpManager{options: options, onToolsChange: options.OnToolsChange, toolOwners: map[string]string{}}
 	if manager.options.CreateTransport == nil {
 		manager.options.CreateTransport = McpDefaultTransport
 	}
@@ -226,12 +233,13 @@ func (m *McpManager) Close(ctx context.Context) error {
 // rebuildTools recomputes the direct tool set from the current tool lists
 // (upstream registers a definition per tool and exposes the direct ones).
 func (m *McpManager) rebuildTools() {
+	m.rebuildMu.Lock()
 	m.mu.Lock()
 	m.rebuildStarted++
 	generation := m.rebuildStarted
 	connections := append([]*McpServerConnection{}, m.connections...)
+	owners := maps.Clone(m.toolOwners)
 	m.mu.Unlock()
-	taken := map[string]bool{}
 	tools := []agent.AgentTool{}
 	for _, connection := range connections {
 		connection.mu.Lock()
@@ -260,11 +268,15 @@ func (m *McpManager) rebuildTools() {
 			seenPlain[tool.Name] = true
 			plainCounts[CreateMcpToolName(name, tool.Name, nil)]++
 		}
+		current := map[string]bool{}
 		for _, tool := range serverTools {
+			owner := name + "\x00" + tool.Name
 			toolName := CreateMcpToolName(name, tool.Name, func(candidate string) bool {
-				return taken[candidate] || plainCounts[candidate] > 1
+				existing, assigned := owners[candidate]
+				return (assigned && existing != owner) || current[candidate] || plainCounts[candidate] > 1
 			})
-			taken[toolName] = true
+			owners[toolName] = owner
+			current[toolName] = true
 			// A direct tool whose parameter names providers reject would make every
 			// request fail, so it is never declared: upstream demotes it to
 			// codemode, which this port has no scripts for, so it is left out
@@ -301,12 +313,15 @@ func (m *McpManager) rebuildTools() {
 	// older set may lack a server and must not replace it.
 	if generation < m.published {
 		m.mu.Unlock()
+		m.rebuildMu.Unlock()
 		return
 	}
 	m.published = generation
 	m.tools = tools
+	m.toolOwners = owners
 	changed := m.onToolsChange
 	m.mu.Unlock()
+	m.rebuildMu.Unlock()
 	// Delivered outside the lock: the callback re-enters the manager via
 	// DirectTools (the no-user-code-under-a-lock rule).
 	if changed != nil {

@@ -386,3 +386,60 @@ func TestMcpManagerDoesNotDeclareUndeclarableSchemas(t *testing.T) {
 		t.Fatalf("tools = %s, want %s", got, want)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) extensions/mcp/index.ts registerTools keeps
+// a toolOwners map across re-registrations, so a tool that had to take the
+// hashed name because another server owned the plain candidate keeps it when
+// that owner withdraws its tool. Recomputing names from scratch let the
+// surviving tool switch to the plain name mid-session.
+func TestMcpToolNameStaysStableWhenACollidingToolIsWithdrawn(t *testing.T) {
+	direct := McpExposureDirect
+	config := LoadedMcpConfig{Servers: []McpServerEntry{
+		{Name: "a", Scope: McpScopeGlobal, Config: &McpServerConfig{Command: "unused", Exposure: &direct}},
+		{Name: "a__b", Scope: McpScopeGlobal, Config: &McpServerConfig{Command: "unused", Exposure: &direct}},
+	}}
+	manager := NewMcpManager(context.Background(), McpManagerOptions{
+		Config: config,
+		CreateTransport: func(entry McpServerEntry, _ string, _ mcp.AuthProvider) (mcp.Transport, error) {
+			tools := []protocol.Tool{{Name: "b__c"}}
+			if entry.Name == "a__b" {
+				tools = []protocol.Tool{{Name: "c"}}
+			}
+			_, client := newMCPFakeServerTools(t, entry.Name, tools)
+			return client, nil
+		},
+	})
+	defer func() { _ = manager.Close(context.Background()) }()
+	tools := manager.DirectTools()
+	if len(tools) != 2 {
+		t.Fatalf("tools = %+v, want two colliding direct tools", tools)
+	}
+	connections := manager.Connections()
+	if len(connections) != 2 {
+		t.Fatalf("connections = %+v, want two", connections)
+	}
+	// connections and DirectTools both follow config order, so tools[0]
+	// belongs to "a" and tools[1] to "a__b". One keeps the plain candidate and
+	// the other is hashed; withdraw the plain owner and require the survivor to
+	// keep its hashed name.
+	plainConnection := connections[0]
+	survivorName := tools[1].Name
+	if tools[0].Name != "mcp__a__b__c" {
+		plainConnection = connections[1]
+		survivorName = tools[0].Name
+	}
+	if !isHashedMcpToolName(survivorName) {
+		t.Fatalf("initial tools = %s/%s, want one hashed colliding name", tools[0].Name, tools[1].Name)
+	}
+	plainConnection.mu.Lock()
+	plainConnection.Tools = nil
+	plainConnection.mu.Unlock()
+	manager.rebuildTools()
+	after := manager.DirectTools()
+	if len(after) != 1 {
+		t.Fatalf("tools after withdrawal = %+v, want one", after)
+	}
+	if after[0].Name != survivorName {
+		t.Fatalf("surviving tool name changed from %q to %q; upstream toolOwners keeps it stable", survivorName, after[0].Name)
+	}
+}
