@@ -1561,7 +1561,7 @@ func ListAllSessionsWithProgress(ctx context.Context, sessionDir string, onProgr
 	if err != nil {
 		return nil, nil
 	}
-	sessions, err := buildSessionInfosWithProgress(ctx, paths, onProgress)
+	sessions, err := buildSessionInfosWithProgress(ctx, paths, onProgress, true)
 	if err != nil {
 		return nil, err
 	}
@@ -1676,14 +1676,14 @@ func scanSessionDirWithProgress(ctx context.Context, dir string, onProgress Sess
 	for _, name := range names {
 		paths = append(paths, filepath.Join(dir, name))
 	}
-	return buildSessionInfosWithProgress(ctx, paths, onProgress)
+	return buildSessionInfosWithProgress(ctx, paths, onProgress, false)
 }
 
 // buildSessionInfosWithProgress reads the listed files maxConcurrentSessionInfoLoads
 // at a time, publishing the rows found so far when the first finishes, every
 // currentSessionListPublishInterval files, and at the end (upstream
 // buildSessionInfosWithConcurrency plus listSessionsFromDir's publish rule).
-func buildSessionInfosWithProgress(ctx context.Context, paths []string, onProgress SessionListProgress) ([]SessionInfo, error) {
+func buildSessionInfosWithProgress(ctx context.Context, paths []string, onProgress SessionListProgress, allCandidates bool) ([]SessionInfo, error) {
 	total := len(paths)
 	if total == 0 {
 		return nil, nil
@@ -1726,14 +1726,32 @@ func buildSessionInfosWithProgress(ctx context.Context, paths []string, onProgre
 
 	partial := make([]SessionInfo, 0, total)
 	loaded := 0
+	firstCandidateLoaded := false
 	for item := range finished {
 		results[item.index] = item.info
 		loaded++
 		if item.info != nil {
 			partial = append(partial, *item.info)
 		}
-		if onProgress != nil && (loaded == 1 || loaded%currentSessionListPublishInterval == 0 || loaded == total) {
-			onProgress(loaded, total, sortSessionInfos(append([]SessionInfo(nil), partial...)))
+		if onProgress != nil {
+			// pi v1.10.0 (23b38e60d) core/session-manager.ts calls progress on
+			// every completed file, passing undefined partials between publish
+			// points. listAll additionally waits for candidate index 0 (the
+			// newest file) before publishing the first partial rows.
+			publish := loaded == 1 || loaded%currentSessionListPublishInterval == 0 || loaded == total
+			if allCandidates {
+				if item.index == 0 {
+					firstCandidateLoaded = true
+				}
+				publish = firstCandidateLoaded && (item.index == 0 || loaded%currentSessionListPublishInterval == 0 || loaded == total)
+			}
+			var published []SessionInfo
+			if publish {
+				published = make([]SessionInfo, len(partial))
+				copy(published, partial)
+				published = sortSessionInfos(published)
+			}
+			onProgress(loaded, total, published)
 		}
 	}
 	if err := ctx.Err(); err != nil {

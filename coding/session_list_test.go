@@ -106,16 +106,18 @@ func writeListingFixture(t testing.TB, count int, size int) string {
 func TestListSessionsWithProgressReportsPartials(t *testing.T) {
 	dir := writeListingFixture(t, 12, 1024)
 	var updates []struct {
-		loaded int
-		total  int
-		rows   int
+		loaded      int
+		total       int
+		rows        int
+		hasPartials bool
 	}
 	sessions, err := ListSessionsWithProgress(context.Background(), dir, dir, func(loaded int, total int, partial []SessionInfo) {
 		updates = append(updates, struct {
-			loaded int
-			total  int
-			rows   int
-		}{loaded: loaded, total: total, rows: len(partial)})
+			loaded      int
+			total       int
+			rows        int
+			hasPartials bool
+		}{loaded: loaded, total: total, rows: len(partial), hasPartials: partial != nil})
 	})
 	if err != nil {
 		t.Fatalf("list: %v", err)
@@ -123,25 +125,24 @@ func TestListSessionsWithProgressReportsPartials(t *testing.T) {
 	if len(sessions) != 12 {
 		t.Fatalf("sessions = %d, want 12", len(sessions))
 	}
-	if len(updates) < 3 {
-		t.Fatalf("progress updates = %d, want at least 3 (first, every 10, last): %v", len(updates), updates)
-	}
-	if updates[0].loaded != 1 || updates[0].rows != 1 {
-		t.Fatalf("first update = %+v, want one row of one file", updates[0])
+	// pi v1.10.0 (23b38e60d) core/session-manager.ts listSessionsFromDir calls
+	// onProgress for every completed file, with undefined partials except at the
+	// first file, every publish interval (10) and the last.
+	if len(updates) != 12 {
+		t.Fatalf("progress updates = %d, want one per file (12): %v", len(updates), updates)
 	}
 	for index, update := range updates {
-		if update.total != 12 {
-			t.Fatalf("update %d total = %d, want 12", index, update.total)
+		if update.loaded != index+1 || update.total != 12 {
+			t.Fatalf("update %d = %+v, want loaded %d of 12", index, update, index+1)
 		}
-		if index > 0 && update.loaded <= updates[index-1].loaded {
-			t.Fatalf("loaded did not grow: %v", updates)
+		publish := update.loaded == 1 || update.loaded%10 == 0 || update.loaded == 12
+		if publish {
+			if !update.hasPartials || update.rows != update.loaded {
+				t.Fatalf("update %d = %+v, want a sorted partial of %d rows", index, update, update.loaded)
+			}
+		} else if update.hasPartials {
+			t.Fatalf("update %d = %+v, want nil partial between publishes", index, update)
 		}
-		if update.rows != update.loaded {
-			t.Fatalf("update %d carried %d rows for %d files", index, update.rows, update.loaded)
-		}
-	}
-	if last := updates[len(updates)-1]; last.loaded != 12 || last.rows != 12 {
-		t.Fatalf("last update = %+v, want all 12", last)
 	}
 }
 
