@@ -232,7 +232,11 @@ func TestRPCPromptAdmissionIsBounded(t *testing.T) {
 	session, started := preflightRPCSession(t)
 	client := startRPCTest(t, session)
 	client.send(t, `{"id":"0","type":"prompt","message":"hello"}`)
-	<-started
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the prompt did not reach auth preflight")
+	}
 	for i := 1; i <= 4; i++ {
 		client.send(t, fmt.Sprintf(`{"id":"%d","type":"prompt","message":"hello"}`, i))
 	}
