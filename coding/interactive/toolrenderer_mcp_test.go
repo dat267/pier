@@ -108,6 +108,9 @@ func TestMcpToolResultFramesLimitVisualLines(t *testing.T) {
 	// one: "1 earlier lines" was wrong (the shell's card counts the same way, so the
 	// two now agree on the shape).
 	oneHidden := renderMcpResultAt(t, textResult(strings.Repeat("y", 205)), false, theme, 40)
+	if len(oneHidden) < 2 {
+		t.Fatalf("one-hidden result rows = %d, want spacer and hint", len(oneHidden))
+	}
 	if got := oneHidden[1]; !strings.Contains(got, "... (1 earlier line,") {
 		t.Errorf("hint = %q, want 1 earlier line", got)
 	}
@@ -274,6 +277,12 @@ func TestMcpResultPreviewWrapsAtTheRenderWidth(t *testing.T) {
 	for _, width := range []int{160, 120, 100, 72} {
 		collapsed := renderMcpResultAt(t, result, false, theme, width)
 		expanded := renderMcpResultAt(t, result, true, theme, width)
+		if len(collapsed) < mcpOutputPreviewLines+2 {
+			t.Fatalf("width %d: collapsed rows = %d, want spacer, hint and %d preview rows", width, len(collapsed), mcpOutputPreviewLines)
+		}
+		if len(expanded) < mcpOutputPreviewLines {
+			t.Fatalf("width %d: expanded rows = %d, want at least %d preview rows", width, len(expanded), mcpOutputPreviewLines)
+		}
 		// The preview wraps identically in both states: collapsing adds the hint
 		// row above it and drops everything before the last preview lines.
 		if !strings.Contains(collapsed[1], "earlier lines,") {
@@ -304,6 +313,9 @@ func TestMcpResultPreviewHintCountsVisualLines(t *testing.T) {
 	}
 	result := textResult(strings.Join(lines, "\n"))
 	narrow := renderMcpResultAt(t, result, false, theme, 40)
+	if len(narrow) < 2 {
+		t.Fatalf("narrow rows = %d, want spacer and hint", len(narrow))
+	}
 	hint := narrow[1]
 	if !strings.Contains(hint, "15 earlier lines") {
 		t.Errorf("hint at width 40 = %q, want 15 earlier lines (20 lines minus the 5 shown)", hint)
@@ -340,6 +352,9 @@ func TestMcpResultExpansionKeepsThePreviewInPlace(t *testing.T) {
 	result := textResult(strings.Join(lines, "\n"))
 	collapsed := strings.Split(renderMcpResult(t, result, false, theme), "\n")
 	expanded := strings.Split(renderMcpResult(t, result, true, theme), "\n")
+	if len(collapsed) < mcpOutputPreviewLines+2 {
+		t.Fatalf("collapsed result = %d lines, want spacer, hint and %d preview rows", len(collapsed), mcpOutputPreviewLines)
+	}
 	if len(expanded) <= len(collapsed) {
 		t.Fatalf("expanded result = %d lines, want more than collapsed %d", len(expanded), len(collapsed))
 	}
@@ -371,6 +386,9 @@ func TestMcpToolHintTruncatesToTheFrameWidth(t *testing.T) {
 	}
 	const width = 24
 	rendered := renderMcpResultAt(t, textResult(strings.Join(lines, "\n")), false, theme, width)
+	if len(rendered) < 2 {
+		t.Fatalf("hint rows = %d, want spacer and hint", len(rendered))
+	}
 	hint := rendered[1]
 	if got := tui.VisibleWidth(hint); got > width {
 		t.Fatalf("hint = %q (%d columns), want at most %d", hint, got, width)
