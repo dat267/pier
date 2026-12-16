@@ -73,8 +73,8 @@ func TestPrepareAndCompactFlow(t *testing.T) {
 func TestSummarizationFailureGuards(t *testing.T) {
 	// A length stop must not become a checkpoint.
 	response := &ai.AssistantMessage{StopReason: ai.StopLength}
-	if got := GetSummarizationFailure(response, "Summarization"); !strings.Contains(got, "token cap") {
-		t.Fatalf("failure = %q", got)
+	if got, want := GetSummarizationFailure(response, "Summarization"), "Summarization failed: generation hit the token cap and the summary is incomplete"; got != want {
+		t.Fatalf("failure = %q, want %q", got, want)
 	}
 	errored := &ai.AssistantMessage{StopReason: ai.StopError, ErrorMessage: new("boom")}
 	if got := GetSummarizationFailure(errored, "Summarization"); got != "Summarization failed: boom" {
@@ -314,16 +314,16 @@ func TestSummarizationRetriesOnceWhenTheTokenCapIsHit(t *testing.T) {
 	if requests[0].Reasoning != ai.ThinkHigh {
 		t.Fatalf("first request reasoning = %q; want the configured level", requests[0].Reasoning)
 	}
-	if requests[1].Reasoning != "" && requests[1].Reasoning != ai.ThinkOff {
-		t.Fatalf("retry reasoning = %q; want off", requests[1].Reasoning)
+	if requests[1].Reasoning != "" {
+		t.Fatalf("retry reasoning = %q; want no reasoning level", requests[1].Reasoning)
 	}
 	for index, request := range requests {
 		if request.MaxTokens != nil {
 			t.Fatalf("request %d sent maxTokens %d; summaries take no output limit", index, *request.MaxTokens)
 		}
 	}
-	if !strings.Contains(result.text, "complete summary") {
-		t.Fatalf("summary = %q", result.text)
+	if want := "## Goal\ncomplete summary"; result.text != want {
+		t.Fatalf("summary = %q, want %q", result.text, want)
 	}
 	if requests[0].SessionID == "" || requests[0].SessionID != requests[1].SessionID {
 		t.Fatalf("routing ids = %q, %q; want one shared id", requests[0].SessionID, requests[1].SessionID)
@@ -352,8 +352,8 @@ func TestSummarizationRetryIsBoundedAndStillFailsLoudly(t *testing.T) {
 		CompactionOptions{Model: model, StreamFn: streamFn, ThinkingLevel: ai.ThinkHigh},
 		"",
 	)
-	if err == nil || !strings.Contains(err.Error(), "token cap") {
-		t.Fatalf("err = %v; want the upstream failure", err)
+	if want := "Summarization failed: generation hit the token cap and the summary is incomplete"; err == nil || err.Error() != want {
+		t.Fatalf("err = %v; want %q", err, want)
 	}
 	if calls != 2 {
 		t.Fatalf("summarization calls = %d; want 2 (one retry, then fail)", calls)
@@ -380,8 +380,8 @@ func TestSummarizationDoesNotRetryWithoutALever(t *testing.T) {
 		CompactionOptions{Model: model, StreamFn: streamFn},
 		"",
 	)
-	if err == nil || !strings.Contains(err.Error(), "token cap") {
-		t.Fatalf("err = %v; want the upstream failure", err)
+	if want := "Summarization failed: generation hit the token cap and the summary is incomplete"; err == nil || err.Error() != want {
+		t.Fatalf("err = %v; want %q", err, want)
 	}
 	if calls != 1 {
 		t.Fatalf("calls = %d; want 1 (no lever left, no retry)", calls)
