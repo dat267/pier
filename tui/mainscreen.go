@@ -89,8 +89,8 @@ type kittyImageHeader struct {
 }
 
 // kittyImageIDMax is the largest kitty image id (a uint32). It is typed int64
-// so the comparison compiles where int is 32 bits, where strconv.Atoi has
-// already rejected anything above the id range.
+// so the bound comparison works where int is 32 bits; ids above int's range
+// are rejected by the intValue round-trip check.
 const kittyImageIDMax = int64(0xffffffff)
 
 func parseKittyImageHeader(line string) (kittyImageHeader, bool) {
