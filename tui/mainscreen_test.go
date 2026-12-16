@@ -838,3 +838,17 @@ func TestBoundedTerminalWriterWritesContinuationBytes(t *testing.T) {
 		t.Fatalf("joined output changed %d bytes; want %d", len(got), len(value))
 	}
 }
+
+// pi v1.10.0 (23b38e60d) packages/tui/src/tui-main-screen.ts names the helpers
+// in its over-wide-line error as visibleWidth() and truncateToWidth().
+func TestMainScreenOverwideErrorMatchesUpstreamWording(t *testing.T) {
+	screen := NewMainScreen(&recordingTerminal{width: 10, height: 5}, false, t.TempDir())
+	err := screen.reportOverwideLine([]string{"0123456789ABCDEF"}, 0, 10)
+	if err == nil {
+		t.Fatal("an over-wide line must report an error")
+	}
+	want := "Use visibleWidth() to measure and truncateToWidth() to truncate lines."
+	if !strings.Contains(err.Error(), want) {
+		t.Fatalf("error = %q; want sentence %q", err.Error(), want)
+	}
+}

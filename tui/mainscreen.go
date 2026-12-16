@@ -842,7 +842,7 @@ func (e *overwideLineError) Error() string {
 	return "Rendered line " + strconv.Itoa(e.index) + " exceeds terminal width (" +
 		strconv.Itoa(e.width) + " > " + strconv.Itoa(e.terminal) + ").\n\n" +
 		"This is likely caused by a custom TUI component not truncating its output.\n" +
-		"Use VisibleWidth() to measure and TruncateToWidth() to truncate lines.\n\n" +
+		"Use visibleWidth() to measure and truncateToWidth() to truncate lines.\n\n" +
 		e.logStatus
 }
 
