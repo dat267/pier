@@ -878,7 +878,7 @@ func TestPrepareTextLineAndResolveFakeCursor(t *testing.T) {
 	focusedLine := CursorMarker + FakeCursorStart + "focused" + FakeCursorEnd
 	renderer.ShowHardwareCursor = true
 	focused := renderer.resolveFakeCursor(focusedLine)
-	if strings.Contains(focused, FakeCursorStart) || !strings.Contains(focused, "focused") {
+	if strings.Contains(focused, FakeCursorStart) || strings.Contains(focused, FakeCursorEnd) || !strings.Contains(focused, "focused") {
 		t.Fatalf("focused resolution = %q", focused)
 	}
 
