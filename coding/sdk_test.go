@@ -57,6 +57,9 @@ func TestCreateAgentSessionDefaults(t *testing.T) {
 	}
 	// The initial state is persisted for resume.
 	entries := session.Sessions.GetEntries()
+	if len(entries) == 0 {
+		t.Fatal("no session entries persisted")
+	}
 	last := entries[len(entries)-1]
 	if last.Type != "thinking_level_change" {
 		t.Fatalf("last entry = %+v", last)
