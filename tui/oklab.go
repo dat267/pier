@@ -274,15 +274,16 @@ func RgbToOklch(color RgbColor) OklchChannels {
 	}
 }
 
-const colorNumberPattern = `[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?`
+const colorNumberPattern = `[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?`
 const jsWhitespaceClass = `[	\n\v\f\r \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]`
 
 var (
 	themeHexColorPattern = regexp.MustCompile(`(?i)^#([0-9a-f]{3}|[0-9a-f]{6})$`)
-	oklchColorPattern    = regexp.MustCompile(`(?i)^oklch\(` + jsWhitespaceClass + `*(` + colorNumberPattern + `)(%)?` + jsWhitespaceClass + `+(` + colorNumberPattern + `)` + jsWhitespaceClass + `+(` + colorNumberPattern + `)(?:deg)?` + jsWhitespaceClass + `*\)$`)
-	// D828: the reference's `"i"` flag folds ASCII only, so "okhsl" spells its
-	// case pairs out; Go's `(?i)` would also fold U+017F onto "s".
-	okhslColorPattern = regexp.MustCompile(`^[oO][kK][hH][sS][lL]\(` + jsWhitespaceClass + `*(` + colorNumberPattern + `)(?:deg)?` + jsWhitespaceClass + `+(` + colorNumberPattern + `)(%)?` + jsWhitespaceClass + `+(` + colorNumberPattern + `)(%)?` + jsWhitespaceClass + `*\)$`)
+	// D828: the reference's `"i"` flag folds ASCII only, so both color patterns
+	// spell their ASCII case pairs out; Go's `(?i)` would also fold U+212A onto
+	// "k" and U+017F onto "s".
+	oklchColorPattern = regexp.MustCompile(`^[oO][kK][lL][cC][hH]\(` + jsWhitespaceClass + `*(` + colorNumberPattern + `)(%)?` + jsWhitespaceClass + `+(` + colorNumberPattern + `)` + jsWhitespaceClass + `+(` + colorNumberPattern + `)(?:[dD][eE][gG])?` + jsWhitespaceClass + `*\)$`)
+	okhslColorPattern = regexp.MustCompile(`^[oO][kK][hH][sS][lL]\(` + jsWhitespaceClass + `*(` + colorNumberPattern + `)(?:[dD][eE][gG])?` + jsWhitespaceClass + `+(` + colorNumberPattern + `)(%)?` + jsWhitespaceClass + `+(` + colorNumberPattern + `)(%)?` + jsWhitespaceClass + `*\)$`)
 )
 
 func colorClamp01(value float64) float64 { return math.Min(1, math.Max(0, value)) }

@@ -225,6 +225,28 @@ func TestStyleTextClosesInReverseOrder(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d packages/tui/src/colors.ts: both OKLCH_PATTERN and
+// OKHSL_PATTERN use the "i" flag, which folds ASCII only. Exponents and "deg"
+// accept either ASCII case, while non-ASCII fold-alikes such as the Kelvin sign
+// for k must be rejected.
+func TestParseColorPatternsFoldASCIIOnly(t *testing.T) {
+	for _, text := range []string{
+		"OKLCH(62% 0.1 200)",
+		"oklch(0.5 0.1 1E2)",
+		"oklch(0.5 0.1 100DEG)",
+		"OKHSL(250 60% 55%)",
+		"okhsl(2.5E2 60% 55%)",
+		"okhsl(250DEG 60% 55%)",
+	} {
+		if _, err := ParseColor(text); err != nil {
+			t.Errorf("ParseColor(%q) = %v, want an ASCII-case parse", text, err)
+		}
+	}
+	if _, err := ParseColor("o\u212Alch(0.5 0.1 100)"); err == nil {
+		t.Error("a Kelvin sign was read as the k in oklch")
+	}
+}
+
 // colors.ts interpolates the rejected channel with `${value}`, i.e.
 // String(number): fixed notation up to 1e21 and from 1e-6, so 1e21% lightness
 // reads 10000000000000000000 rather than Go's 1e+19 (pi v1.5.0
