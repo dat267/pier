@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -177,7 +178,7 @@ func TestSessionAppendMatchesReferenceKeyOrder(t *testing.T) {
 		}
 		checked++
 		got := topLevelKeyOrder(line)
-		if strings.Join(got, ",") != strings.Join(want, ",") {
+		if !slices.Equal(got, want) {
 			t.Errorf("%s key order = %v, want the reference's %v", key, got, want)
 		}
 	}
