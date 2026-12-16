@@ -61,9 +61,12 @@ func TestThinkingItalicRespectsDisabledStyles(t *testing.T) {
 	component := NewAssistantMessageComponent(&ai.AssistantMessage{
 		Content: ai.ContentList{ai.ThinkingContent{Thinking: "# Heading\n\n`inline`"}}, StopReason: ai.StopStop,
 	}, false, &theme, "", 0, nil)
-	if lines := component.Render(40); strings.Contains(strings.Join(lines, "\n"), "\x1b[3m") {
+	lines := component.Render(40)
+	if strings.Contains(strings.Join(lines, "\n"), "\x1b[3m") {
 		t.Fatalf("italic emitted while styles are disabled: %q", lines)
 	}
+	assertRenderedItalic(t, lines, "Heading", false)
+	assertRenderedItalic(t, lines, "inline", false)
 }
 
 // Inspect terminal state, rather than only testing for an italic opener: an
