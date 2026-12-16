@@ -191,8 +191,8 @@ func TestStreamingTransitionRerenders(t *testing.T) {
 
 	component.UpdateContent(message, false)
 	got := strings.Join(component.Render(80), "\n")
-	if strings.Contains(got, "streaming-marker") {
-		t.Errorf("the finished render still shows the streaming output:\n%s", got)
+	if !strings.Contains(got, "hello") || strings.Contains(got, "streaming-marker") {
+		t.Errorf("finished render = %q, want hello without the streaming marker", got)
 	}
 }
 
