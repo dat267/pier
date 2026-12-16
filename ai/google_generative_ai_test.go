@@ -779,24 +779,17 @@ func TestConvertGoogleMessagesKeepsAURLSafeThoughtSignature(t *testing.T) {
 		"AY89a18tFAnVDb0ig/7rIyoV", // the standard-base64 twin
 		"a-b_cd-_",                 // 8 chars with both URL-safe characters
 	} {
+		// The signature rides on the thinking part that precedes the call.
 		messages := []Message{
 			&UserMessage{Content: StringOrBlocks{Text: "run it"}, Timestamp: 1},
 			&AssistantMessage{
 				Content: ContentList{
+					ThinkingContent{Thinking: "plan", ThinkingSignature: new(signature)},
 					ToolCall{ID: "call_1", Name: "bash", Arguments: json.RawMessage(`{"cmd":"ls"}`)},
 				},
 				API: APIGoogleGenerativeAI, Provider: "google", Model: "gemini-2.5-flash",
 				StopReason: StopToolUse, Timestamp: 2,
 			},
-		}
-		// The signature rides on the thinking part that precedes the call.
-		messages[1] = &AssistantMessage{
-			Content: ContentList{
-				ThinkingContent{Thinking: "plan", ThinkingSignature: new(signature)},
-				ToolCall{ID: "call_1", Name: "bash", Arguments: json.RawMessage(`{"cmd":"ls"}`)},
-			},
-			API: APIGoogleGenerativeAI, Provider: "google", Model: "gemini-2.5-flash",
-			StopReason: StopToolUse, Timestamp: 2,
 		}
 		contents, err := ConvertGoogleMessages(model, TranscriptContext{Messages: messages})
 		if err != nil {
