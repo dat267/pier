@@ -670,7 +670,9 @@ func (e *Editor) handleInputLocked(data string) {
 			e.autocompleteList.HandleInput(data)
 			return
 		}
-		if kb.Matches(data, "tui.input.tab") || kb.Matches(data, "tui.select.confirm") {
+		isTab := kb.Matches(data, "tui.input.tab")
+		isConfirm := kb.Matches(data, "tui.select.confirm")
+		if isTab || isConfirm {
 			selected, ok := e.autocompleteList.GetSelectedItem()
 			if ok && e.autocompleteProvider != nil {
 				// Enter runs a slash command only from the command-name menu. A path
@@ -684,7 +686,7 @@ func (e *Editor) handleInputLocked(data string) {
 				result := e.autocompleteProvider.ApplyCompletion(
 					e.state.lines, e.state.cursorLine, e.state.cursorCol, autocompleteItemFromSelect(selected), e.autocompletePrefix)
 				e.applyCompletionResultLocked(result)
-				if kb.Matches(data, "tui.select.confirm") && e.isInSlashCommandNameContext(beforeCursor) {
+				if isConfirm && !isTab && e.isInSlashCommandNameContext(beforeCursor) {
 					e.cancelAutocompleteLocked()
 					// Fall through to submit.
 				} else {
@@ -694,7 +696,7 @@ func (e *Editor) handleInputLocked(data string) {
 					}
 					return
 				}
-			} else if kb.Matches(data, "tui.select.confirm") {
+			} else if isConfirm && !isTab {
 				// No selection: fall through to submit.
 			} else {
 				return

@@ -398,6 +398,57 @@ func TestEditorClampsAutocompleteMaxVisibleOnConstruction(t *testing.T) {
 	}
 }
 
+type slashMenuCompletionProvider struct{}
+
+func (p *slashMenuCompletionProvider) TriggerCharacters() []string { return nil }
+
+func (p *slashMenuCompletionProvider) GetSuggestions(_ context.Context, lines []string, cursorLine, cursorCol int, _ bool) *AutocompleteSuggestions {
+	if cursorLine < 0 || cursorLine >= len(lines) || cursorCol > len(lines[cursorLine]) {
+		return nil
+	}
+	return &AutocompleteSuggestions{
+		Prefix: lines[cursorLine][:cursorCol],
+		Items:  []AutocompleteItem{{Value: "/help", Label: "/help"}},
+	}
+}
+
+func (p *slashMenuCompletionProvider) ApplyCompletion(lines []string, cursorLine, _ int, item AutocompleteItem, _ string) CompletionResult {
+	lines = append([]string(nil), lines...)
+	lines[cursorLine] = item.Value
+	return CompletionResult{Lines: lines, CursorLine: cursorLine, CursorCol: len(item.Value)}
+}
+
+// pi v1.10.0 (23b38e60d) packages/tui/src/components/editor.ts handleInput
+// checks tui.input.tab before tui.select.confirm, so a key input matching both
+// bindings applies the selected completion and returns. The port combined both
+// checks and then treated the key as confirm, falling through to submit.
+func TestEditorTabBindingWinsOverSelectConfirmBinding(t *testing.T) {
+	previous := GetKeybindings()
+	manager := NewKeybindingsManager(TUIKeybindings, map[string][]string{"tui.input.tab": {"enter"}})
+	SetKeybindings(manager)
+	t.Cleanup(func() { SetKeybindings(previous) })
+
+	editor := NewEditor(&editorHost{rows: 10}, editorTestTheme(), EditorOptions{})
+	editor.SetAutocompleteProvider(&slashMenuCompletionProvider{})
+	submitted := false
+	editor.OnSubmit = func(string) { submitted = true }
+	editor.SetText("/")
+	editor.HandleInput("h")
+	if !editor.IsShowingAutocomplete() {
+		t.Fatal("slash completion menu did not open")
+	}
+	editor.HandleInput("\r")
+	if submitted {
+		t.Fatal("a key bound to both tab and confirm submitted instead of applying the completion")
+	}
+	if editor.IsShowingAutocomplete() {
+		t.Fatal("autocomplete menu stayed open after applying the completion")
+	}
+	if got := editor.GetText(); got != "/help" {
+		t.Fatalf("text after combined tab/confirm key = %q, want %q", got, "/help")
+	}
+}
+
 // TestEditorSanitizesTextOnEntry pins the editor against terminal control
 // injection through its buffer (D452). The editor draws its buffer,
 // and text can arrive from a paste or a completion rather than a keystroke, which
