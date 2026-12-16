@@ -80,6 +80,14 @@ func TestAppEndToEndLoop(t *testing.T) {
 		defer close(done)
 		app.Run(ctx)
 	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Error("run loop did not exit on cleanup after cancellation")
+		}
+	})
 
 	// These deadlines must cover a loaded 2-core runner: the whole package took
 	// 63 s there and init missed 6 s (CI 36266574631), and 95 s on a loaded
