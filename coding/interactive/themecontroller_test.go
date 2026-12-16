@@ -230,8 +230,8 @@ func TestThemeControllerLifecycle(t *testing.T) {
 	if controller.ActiveThemeName() != SystemThemeName {
 		t.Fatalf("active = %q", controller.ActiveThemeName())
 	}
-	if len(errors) != 1 || !strings.Contains(errors[0], "Fell back to the system theme.") {
-		t.Fatalf("errors = %v", errors)
+	if want := "Failed to load theme \"missing\": Theme not found: missing\nFell back to the system theme."; len(errors) != 1 || errors[0] != want {
+		t.Fatalf("errors = %v, want %q", errors, want)
 	}
 
 	// Auto settings sync with the terminal color scheme.
