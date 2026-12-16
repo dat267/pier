@@ -112,6 +112,14 @@ func TestEmptyExportPayloadHasAnEntriesArray(t *testing.T) {
 	InitTheme("dark", false)
 	data := &exportSessionData{Header: json.RawMessage(`{"type":"session"}`)}
 	want := GenerateSessionHTML(data, "dark")
+	payload := decodeExportPayload(t, want)
+	var document map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(payload), &document); err != nil {
+		t.Fatalf("empty export payload: %v", err)
+	}
+	if got := string(document["entries"]); got != "[]" {
+		t.Fatalf("empty export entries = %s, want []", got)
+	}
 	var builder bytes.Buffer
 	if err := WriteSessionHTML(&builder, data, nil, "dark"); err != nil {
 		t.Fatal(err)
