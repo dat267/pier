@@ -44,11 +44,10 @@ func TestEditToolMatchesUpstream(t *testing.T) {
 		"no-trailing.txt": "alpha\nbeta",
 		"long.txt":        manyLines(100),
 	}
-	tool := CreateEditTool(t.TempDir())
 	for _, fixture := range fixtures {
 		t.Run(fixture.Name, func(t *testing.T) {
 			dir := t.TempDir()
-			tool = CreateEditTool(dir)
+			tool := CreateEditTool(dir)
 			for name, content := range seed {
 				if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
 					t.Fatal(err)
