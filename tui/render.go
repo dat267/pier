@@ -947,7 +947,11 @@ func (t *Renderer) resolveFakeCursor(line string) string {
 		return line
 	}
 	if t.ShowHardwareCursor {
-		line = focusedFakeCursorPattern.ReplaceAllString(line, "$1$2")
+		if match := focusedFakeCursorPattern.FindStringSubmatchIndex(line); match != nil {
+			var expanded []byte
+			expanded = focusedFakeCursorPattern.ExpandString(expanded, "$1$2", line, match)
+			line = line[:match[0]] + string(expanded) + line[match[1]:]
+		}
 	}
 	line = strings.ReplaceAll(line, FakeCursorStart, "\x1b[7m")
 	return strings.ReplaceAll(line, FakeCursorEnd, "\x1b[27m")

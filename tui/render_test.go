@@ -1056,3 +1056,19 @@ func TestNextAnimationKeepsAnImmediateScreenDeadline(t *testing.T) {
 		t.Fatalf("NextAnimation = (%v, %v), want (true, 0)", need, delay)
 	}
 }
+
+// pi v1.10.0 (23b38e60d) packages/tui/src/tui.ts resolveFakeCursor uses
+// String.replace(FOCUSED_FAKE_CURSOR, "$1$2"), which removes the fake cursor
+// markers from only the first match on the line; later marker pairs resolve to
+// reverse video. The port used ReplaceAllString and stripped them all.
+func TestResolveFakeCursorReplacesOnlyFirstFocusedCursor(t *testing.T) {
+	renderer := NewRenderer(&fakeTerminal{width: 20, height: 6})
+	renderer.ShowHardwareCursor = true
+	line := CursorMarker + FakeCursorStart + "a" + FakeCursorEnd +
+		CursorMarker + FakeCursorStart + "b" + FakeCursorEnd
+	got := renderer.resolveFakeCursor(line)
+	want := CursorMarker + "a" + CursorMarker + "\x1b[7mb\x1b[27m"
+	if got != want {
+		t.Fatalf("resolved = %q, want %q", got, want)
+	}
+}
