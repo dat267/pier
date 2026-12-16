@@ -942,6 +942,7 @@ func ComposeModelProvider(providerID string, base *ai.Provider, modelConfig *Mod
 	})
 	if base != nil {
 		provider.RefreshModels = base.RefreshModels
+		provider.RefreshModelsAuth = base.RefreshModelsAuth
 		provider.FilterModels = base.FilterModels
 		provider.FilterAllModels = base.FilterAllModels
 	}

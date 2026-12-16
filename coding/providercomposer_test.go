@@ -859,3 +859,23 @@ func TestApplyModelsJSONAcceptsEmptyHeadersAndCompat(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d core/provider-composer.ts sets the composed provider's
+// refreshModelsAuth to base?.refreshModelsAuth when no extension hooks exist,
+// so a pi.dev catalog wrapper keeps its "configured" auth mode after models.json
+// layers are composed over it. The composed provider dropped the field and fell
+// back to resolving a credential for network refreshes.
+func TestComposeModelProviderPreservesBaseRefreshModelsAuth(t *testing.T) {
+	base := ai.CreateProvider(ai.CreateProviderOptions{
+		ID:                "openai",
+		Auth:              ai.ProviderAuth{APIKey: &ai.ApiKeyAuth{Name: "OpenAI"}},
+		RefreshModelsAuth: "configured",
+	})
+	composed, err := ComposeModelProvider("openai", base, &ModelConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if composed.RefreshModelsAuth != "configured" {
+		t.Fatalf("composed RefreshModelsAuth = %q, want %q", composed.RefreshModelsAuth, "configured")
+	}
+}
