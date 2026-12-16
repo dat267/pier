@@ -649,9 +649,11 @@ func TestCreateModelRuntimeClampsLargeRefreshTimeoutLikeNode(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		if wasSet {
-			_ = os.Setenv("PI_OFFLINE", previous)
-		} else {
-			_ = os.Unsetenv("PI_OFFLINE")
+			if err := os.Setenv("PI_OFFLINE", previous); err != nil {
+				t.Errorf("restore PI_OFFLINE: %v", err)
+			}
+		} else if err := os.Unsetenv("PI_OFFLINE"); err != nil {
+			t.Errorf("unset PI_OFFLINE: %v", err)
 		}
 	})
 
