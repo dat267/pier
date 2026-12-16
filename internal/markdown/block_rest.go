@@ -415,10 +415,19 @@ func setextLevel(line string) (int, bool) {
 func (l *blockLexer) lexHTML(start int) (*Block, int) {
 	src := l.src
 	end := len(src)
-	if closer := htmlBlockCloser(nextLine(src, start).text); closer != "" {
+	firstLine := nextLine(src, start).text
+	if closer := htmlBlockCloser(firstLine); closer != "" {
 		// Types 1-5 end at their own closing token, which takes the rest of
 		// its line with it; an unclosed block runs to the end of the source.
-		if index := closingTokenIndex(src, closer, start); index >= 0 {
+		searchFrom := start
+		if closer == "?>" {
+			// The type 3 opener `<?` cannot supply the `?` of its `?>`
+			// closer (`<?>` is unclosed; marked 18 block html rule).
+			if lt := strings.IndexByte(firstLine, '<'); lt >= 0 {
+				searchFrom = start + lt + 2
+			}
+		}
+		if index := closingTokenIndex(src, closer, searchFrom); index >= 0 {
 			end = nextLine(src, index).next
 			// The rule's tail is `\n*` (type 1) or `(\n+|$)` (types 2-5), so
 			// the empty lines after the closer belong to the match.

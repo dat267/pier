@@ -124,6 +124,29 @@ func TestHTMLBlockEndsAtItsClosingToken(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) marked 18 block html rule: type 3 is
+// `<\?[\s\S]*?(?:\?>[^\n]*\n*|$)`, so `<?>` has no closing `?>` after its
+// opener and runs to the end of the source; `<?x?>` and `<!-->` close and let
+// the following paragraph lex separately.
+func TestProcessingInstructionNeedsItsOwnQuestionMark(t *testing.T) {
+	for _, testCase := range []struct{ src, raw, after string }{
+		{"<?>\nafter\n", "<?>\nafter\n", ""},
+		{"<?x?>\nafter\n", "<?x?>\n", `p:"after"`},
+		{"<!-->\nafter\n", "<!-->\n", `p:"after"`},
+	} {
+		blocks := Lex(testCase.src)
+		if len(blocks) == 0 || blocks[0].Kind != BlockHTML {
+			t.Fatalf("%q: blocks = %s, want html", testCase.src, referenceShape(blocks))
+		}
+		if blocks[0].Raw != testCase.raw {
+			t.Errorf("%q: html raw = %q, want %q", testCase.src, blocks[0].Raw, testCase.raw)
+		}
+		if got := referenceShape(blocks[1:]); got != testCase.after {
+			t.Errorf("%q: blocks after html = %s, want %s", testCase.src, got, testCase.after)
+		}
+	}
+}
+
 // TestHTMLBlockClosingTokenIsCaseInsensitive: the reference matches type 1 with
 // the `i` flag, so `</PRE>` closes `<pre>`.
 func TestHTMLBlockClosingTokenIsCaseInsensitive(t *testing.T) {
