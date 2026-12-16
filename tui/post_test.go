@@ -96,8 +96,15 @@ func TestPostCallbackMayRequestRender(t *testing.T) {
 	}()
 	screen.Start()
 	defer func() {
-		<-drain // the owner loop stops painting before Stop reads render state
-		screen.Stop(TuiStopOptions{})
+		// The owner loop stops painting before Stop reads render state. Bound
+		// the wait so a deadlocked loop still reports the timeout failure
+		// instead of blocking the deferred cleanup forever.
+		select {
+		case <-drain:
+			screen.Stop(TuiStopOptions{})
+		case <-time.After(5 * time.Second):
+			t.Error("owner loop did not drain after callback timeout")
+		}
 	}()
 	screen.Post(func() {
 		screen.RequestRender(false)
