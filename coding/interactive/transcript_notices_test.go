@@ -2,6 +2,7 @@ package interactive
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -497,8 +498,8 @@ func TestDroppedReasoningCoversBothProviders(t *testing.T) {
 		Details: []byte(`{"transformations":[{"type":"thinking_dropped","reason":"signature"}]}`),
 	}}}
 	dropped := GetDroppedReasoning(anthropic)
-	if dropped == nil || dropped.Provider != "Anthropic" || dropped.Count != 1 ||
-		dropped.Singular != "thinking block" || len(dropped.Reasons) != 1 {
+	if dropped == nil || dropped.Provider != "Anthropic" || dropped.Diagnostic != "anthropic_input_transformations" ||
+		dropped.Count != 1 || dropped.Singular != "thinking block" || !slices.Equal(dropped.Reasons, []string{"signature"}) {
 		t.Fatalf("anthropic = %+v", dropped)
 	}
 
@@ -507,8 +508,8 @@ func TestDroppedReasoningCoversBothProviders(t *testing.T) {
 		Details: []byte(`{"transformations":[{"type":"reasoning","reason":"prefix_mismatch"},{"type":"reasoning","reason":"org"}]}`),
 	}}}
 	dropped = GetDroppedReasoning(openai)
-	if dropped == nil || dropped.Provider != "OpenAI" || dropped.Count != 2 ||
-		dropped.Plural != "reasoning items" || len(dropped.Reasons) != 2 {
+	if dropped == nil || dropped.Provider != "OpenAI" || dropped.Diagnostic != "openai_input_transformations" ||
+		dropped.Count != 2 || dropped.Plural != "reasoning items" || !slices.Equal(dropped.Reasons, []string{"prefix_mismatch", "org"}) {
 		t.Fatalf("openai = %+v", dropped)
 	}
 
