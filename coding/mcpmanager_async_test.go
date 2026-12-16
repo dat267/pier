@@ -49,7 +49,6 @@ func TestNewMcpManagerAsyncConnectsInTheBackground(t *testing.T) {
 	config := LoadedMcpConfig{Servers: []McpServerEntry{
 		{Name: "docs", Scope: McpScopeGlobal, Config: &McpServerConfig{Command: "unused", Exposure: &direct}},
 	}}
-	started := make(chan struct{})
 	release := make(chan struct{})
 	var releaseOnce sync.Once
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }
@@ -58,7 +57,6 @@ func TestNewMcpManagerAsyncConnectsInTheBackground(t *testing.T) {
 		constructed <- NewMcpManagerAsync(context.Background(), McpManagerOptions{
 			Config: config,
 			CreateTransport: func(entry McpServerEntry, _ string, _ mcp.AuthProvider) (mcp.Transport, error) {
-				close(started)
 				<-release
 				_, client := newMCPFakeServerTools(t, entry.Name, []protocol.Tool{{Name: "echo"}})
 				return client, nil
