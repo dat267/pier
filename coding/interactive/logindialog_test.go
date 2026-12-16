@@ -305,3 +305,24 @@ func TestLoginDialogPromptCleanupRunsOnUI(t *testing.T) {
 		t.Fatalf("prompt did not render after the UI post: %q", lines)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) modes/interactive/components/login-dialog.ts
+// showDeviceCode only adds the confirm hint and action when the login signal is
+// not aborted.
+func TestLoginDialogAbortedDeviceCodeHasNoAction(t *testing.T) {
+	InitTheme("dark", false)
+	dialog := NewLoginDialogComponent(nil, nil, "p", nil, "", "")
+	dialog.SetFocused(true)
+	dialog.HandleInput("\x1b") // cancel before the late device-code event arrives
+	dialog.ShowDeviceCode("https://example.com/device", "CODE")
+	lines := strings.Join(dialog.ContentLines(120), "\n")
+	if !strings.Contains(lines, "Enter code: CODE") {
+		t.Fatalf("late device-code details missing: %q", lines)
+	}
+	if strings.Contains(lines, "to open browser and copy code") {
+		t.Fatalf("aborted dialog offered a dead device-code action: %q", lines)
+	}
+	if dialog.deviceCode != nil {
+		t.Fatal("aborted dialog installed a device-code action")
+	}
+}

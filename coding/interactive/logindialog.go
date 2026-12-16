@@ -251,9 +251,11 @@ func (c *LoginDialogComponent) ShowDeviceCode(verificationURI string, userCode s
 		c.contentContainer.AddChild(tui.NewText(theme.Fg("dim", webLink(clickHint, verificationURI)), 1, 0, nil))
 		c.contentContainer.AddChild(tui.NewSpacer(1))
 		c.contentContainer.AddChild(tui.NewText(theme.Fg("warning", "Enter code: "+tui.SanitizeUntrustedText(userCode)), 1, 0, nil))
-		hint := tui.NewTruncatedText("("+KeyHint("tui.select.confirm", "to open browser and copy code")+")", 1, 0)
-		c.contentContainer.AddChild(hint)
-		c.deviceCode = &deviceCodeAction{verificationURI: verificationURI, userCode: userCode, hint: hint}
+		if !c.isAborted() {
+			hint := tui.NewTruncatedText("("+KeyHint("tui.select.confirm", "to open browser and copy code")+")", 1, 0)
+			c.contentContainer.AddChild(hint)
+			c.deviceCode = &deviceCodeAction{verificationURI: verificationURI, userCode: userCode, hint: hint}
+		}
 		c.requestRender()
 	})
 }
@@ -292,7 +294,7 @@ func (c *LoginDialogComponent) activateDeviceCode(action *deviceCodeAction) {
 }
 
 func (c *LoginDialogComponent) setDeviceCodeStatus(hint *tui.TruncatedText, message string) {
-	if hint == nil || !c.focused || !slices.Contains(c.contentContainer.Children, tui.Component(hint)) {
+	if hint == nil || c.isAborted() || !c.focused || !slices.Contains(c.contentContainer.Children, tui.Component(hint)) {
 		return
 	}
 	hint.Text = ActiveTheme().Fg("dim", message)
