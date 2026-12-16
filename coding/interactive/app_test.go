@@ -326,8 +326,9 @@ func TestAppResumeMessageIsTwoLines(t *testing.T) {
 	app, cleanup := newTestApp(t)
 	defer cleanup()
 	message := app.lifecycle.options.FormatResumeMessage("pier --session abc")
-	if !strings.HasSuffix(message, "\npier --session abc") {
-		t.Fatalf("resume message = %q, want the command on its own line", message)
+	want := "\x1b[2mTo resume this session:\x1b[22m\npier --session abc"
+	if message != want {
+		t.Fatalf("resume message = %q, want %q", message, want)
 	}
 }
 
