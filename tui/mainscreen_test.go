@@ -669,3 +669,22 @@ func TestMainScreenFullRedrawDeletesImagesOnReusedRows(t *testing.T) {
 		t.Fatalf("the reused image row was not deleted on a full redraw: %q", written)
 	}
 }
+
+// pi v1.10.0 (23b38e60d) packages/tui/src/tui-main-screen.ts
+// parseKittyImageHeader splits each param with split("=", 2) and parses the
+// value with Number(), accepting non-canonical integer spellings that Number
+// yields; the port used strconv.Atoi and kept every extra "=" in the value.
+func TestMainScreenKittyHeaderParsesNumbersLikeJavaScript(t *testing.T) {
+	header, ok := parseKittyImageHeader("\x1b_Gi=1=ignored,r=2.0;payload\x1b\\")
+	if !ok || header.Rows != 2 || !slices.Equal(header.IDs, []int{1}) {
+		t.Fatalf("header with extra equals and fractional spelling = %+v, ok=%v; want id 1 rows 2", header, ok)
+	}
+	header, ok = parseKittyImageHeader("\x1b_Gi= 3 ,r=0x2;payload\x1b\\")
+	if !ok || header.Rows != 2 || !slices.Equal(header.IDs, []int{3}) {
+		t.Fatalf("header with JS whitespace and hex = %+v, ok=%v; want id 3 rows 2", header, ok)
+	}
+	header, ok = parseKittyImageHeader("\x1b_Gi=1_0,r=2e0;payload\x1b\\")
+	if !ok || header.Rows != 2 || len(header.IDs) != 0 {
+		t.Fatalf("header with separator and exponent = %+v, ok=%v; want rows 2 and no id", header, ok)
+	}
+}

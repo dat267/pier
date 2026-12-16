@@ -4,11 +4,14 @@ import (
 	"errors"
 	"io"
 	"maps"
+	"math"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dat267/pier/internal/jsnum"
 )
 
 // Port of src/tui-main-screen.ts: the differential renderer that writes into
@@ -109,15 +112,23 @@ func parseKittyImageHeader(line string) (kittyImageHeader, bool) {
 		if !ok {
 			continue
 		}
-		numberValue, err := strconv.Atoi(value)
-		if err != nil || numberValue <= 0 || int64(numberValue) > kittyImageIDMax {
+		// JS split("=", 2) keeps only the text before a second "=".
+		if index := strings.IndexByte(value, '='); index >= 0 {
+			value = value[:index]
+		}
+		numberValue, finite := jsnum.Number(value)
+		if !finite || numberValue <= 0 || numberValue > float64(kittyImageIDMax) || math.Trunc(numberValue) != numberValue {
+			continue
+		}
+		intValue := int(numberValue)
+		if int64(intValue) != int64(numberValue) {
 			continue
 		}
 		switch key {
 		case "i":
-			header.IDs = append(header.IDs, numberValue)
+			header.IDs = append(header.IDs, intValue)
 		case "r":
-			header.Rows = numberValue
+			header.Rows = intValue
 		}
 	}
 	return header, true
