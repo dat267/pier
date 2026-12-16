@@ -1293,6 +1293,48 @@
     "body": "Body"
   },
   {
+    "name": "plain scalar on next line",
+    "content": "---\ndescription:\n  next line\n---\nBody\n",
+    "strings": {
+      "description": "next line"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "plain scalar on next line folded",
+    "content": "---\ndescription:\n  one\n  two\n---\nBody\n",
+    "strings": {
+      "description": "one two"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "plain scalar after comment",
+    "content": "---\ndescription: # note\n  next line\n---\nBody\n",
+    "strings": {
+      "description": "next line"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "anchor on next-line scalar",
+    "content": "---\ndescription: &x\n  next line\nname: *x\n---\nBody\n",
+    "strings": {
+      "description": "next line",
+      "name": "next line"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "anchor comment on next-line scalar",
+    "content": "---\ndescription: &x # note\n  next line\nname: *x\n---\nBody\n",
+    "strings": {
+      "description": "next line",
+      "name": "next line"
+    },
+    "body": "Body"
+  },
+  {
     "name": "anchor plain string",
     "content": "---\ndescription: &x hello\n---\nBody\n",
     "strings": {

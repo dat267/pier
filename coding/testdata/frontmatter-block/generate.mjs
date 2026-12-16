@@ -85,6 +85,11 @@ add("plain blank continuation", `---\ndescription: one\n\n  two\n---\n${body}`);
 add("plain two blank continuation", `---\ndescription: one\n\n\n  two\n---\n${body}`);
 add("plain trailing blank then key", `---\ndescription: one\n  two\n\nname: n\n---\n${body}`);
 add("plain url continuation", `---\ndescription: see\n  https://example.com/x\n---\n${body}`);
+add("plain scalar on next line", `---\ndescription:\n  next line\n---\n${body}`);
+add("plain scalar on next line folded", `---\ndescription:\n  one\n  two\n---\n${body}`);
+add("plain scalar after comment", `---\ndescription: # note\n  next line\n---\n${body}`);
+add("anchor on next-line scalar", `---\ndescription: &x\n  next line\nname: *x\n---\n${body}`);
+add("anchor comment on next-line scalar", `---\ndescription: &x # note\n  next line\nname: *x\n---\n${body}`);
 // Scalar anchors, aliases and tags: yaml resolves `&x`/`*x` and explicit tags
 // on the block's scalar values.
 add("anchor plain string", `---\ndescription: &x hello\n---\n${body}`);

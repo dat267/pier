@@ -183,7 +183,15 @@ func ParseFrontmatter(content string) ParsedFrontmatter {
 		quoted := len(value) >= 2 && (value[0] == '"' && value[len(value)-1] == '"' || value[0] == '\'' && value[len(value)-1] == '\'')
 		if quoted {
 			value = yamlQuotedScalar(value)
-		} else if value != "" {
+		} else if value == "" {
+			if nextValue, next, found, nested := yamlNextLinePlainScalar(lines, index+1, yamlIndentWidth(rawLine)); found {
+				value = nextValue
+				index = max(index, next)
+				if nested {
+					result.Err = "Nested mappings are not allowed in compact mappings"
+				}
+			}
+		} else {
 			// YAML folds a plain scalar that continues on more-indented lines
 			// (yaml's parse, which utils/frontmatter.ts reads the block with),
 			// so a wrapped description keeps its text.
@@ -411,6 +419,58 @@ func yamlIndentWidth(line string) int {
 		width++
 	}
 	return width
+}
+
+// yamlNextLinePlainScalar reads a plain scalar that starts on an indented
+// line after a key with no inline value. It leaves nested mappings and
+// sequences alone (D380) and reports whether it consumed a scalar.
+func yamlNextLinePlainScalar(lines []string, start, keyIndent int) (string, int, bool, bool) {
+	first := -1
+	content := ""
+	for index := start; index < len(lines); index++ {
+		line := lines[index]
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if yamlIndentWidth(line) <= keyIndent {
+			return "", start - 1, false, false
+		}
+		content = trimmed
+		if commentIndex := yamlInlineCommentIndex(content); commentIndex >= 0 {
+			content = strings.TrimSpace(content[:commentIndex])
+		}
+		if content == "" {
+			continue
+		}
+		if yamlMappingStart(content) || yamlSequenceStart(content) || yamlScalarIndicatorStart(content) {
+			return "", start - 1, false, false
+		}
+		first = index
+		break
+	}
+	if first < 0 {
+		return "", start - 1, false, false
+	}
+	tail, last, nested := yamlPlainScalarContinuation(lines, first+1, keyIndent)
+	return content + tail, max(first, last), true, nested
+}
+
+func yamlSequenceStart(line string) bool {
+	return line == "-" || strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "-\t")
+}
+
+// yamlScalarIndicatorStart reports indicators that start a quoted scalar,
+// block scalar or collection rather than a plain scalar on a continuation line.
+func yamlScalarIndicatorStart(line string) bool {
+	if line == "" {
+		return false
+	}
+	switch line[0] {
+	case '"', '\'', '|', '>', '[', '{', '&', '*', '!', '%', '@', '`':
+		return true
+	}
+	return false
 }
 
 // yamlPlainScalarContinuation folds the more-indented lines that continue a

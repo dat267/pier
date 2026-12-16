@@ -138,6 +138,9 @@ func TestParseFrontmatterResolvesScalarAnchorsAliasesAndTags(t *testing.T) {
 		{"anchor number alias", "a: &x 42\nb: *x", "42", true, false, ""},
 		{"anchor boolean alias", "a: &x true\nb: *x", "true", true, true, ""},
 		{"tag int quoted", `a: !!int "12"`, "12", true, false, ""},
+		{"tag int next line", "a: !!int\n  12", "12", true, false, ""},
+		{"tag int comment next line", "a: !!int # note\n  12", "12", true, false, ""},
+		{"anchor next line", "a: &x\n  12", "12", true, false, ""},
 		{"tag bool quoted", `a: !!bool "true"`, "true", true, true, ""},
 		{"tag null quoted", `a: !!null ""`, "", true, false, ""},
 		{"tag float quoted", `a: !!float "1.5"`, "1.5", true, false, ""},
@@ -164,6 +167,10 @@ func TestParseFrontmatterResolvesScalarAnchorsAliasesAndTags(t *testing.T) {
 					got, parsed.NonStrings[key], parsed.Booleans[key], tc.want, tc.nonString, tc.boolean)
 			}
 		})
+	}
+	parsed = ParseFrontmatter("---\na: &x\n  value\nb: *x\n---\nbody")
+	if parsed.Err != "" || parsed.Frontmatter["a"] != "value" || parsed.Frontmatter["b"] != "value" {
+		t.Fatalf("next-line anchor and alias = %+v", parsed)
 	}
 }
 
