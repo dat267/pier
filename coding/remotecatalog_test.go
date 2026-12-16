@@ -189,18 +189,22 @@ func TestRemoteCatalogOverlayAndRefresh(t *testing.T) {
 	}
 	// Refresh with an empty store: restores nothing, then fetches.
 	ctx := context.Background()
+	var persistErr error
 	if err := wrapped.RefreshModels(&ai.RefreshModelsContext{
 		AllowNetwork: true, Ctx: ctx, Publish: func(p ai.ModelsPublication) bool {
 			if p.Update != nil {
 				p.Update()
 			}
 			if p.Persist != nil {
-				_ = store.Write(ctx, "anthropic", p.Persist)
+				persistErr = store.Write(ctx, "anthropic", p.Persist)
 			}
 			return true
 		},
 	}); err != nil {
 		t.Fatal(err)
+	}
+	if persistErr != nil {
+		t.Fatalf("persist remote catalog: %v", persistErr)
 	}
 	if len(requests) != 1 {
 		t.Fatalf("requests = %d", len(requests))
@@ -223,7 +227,10 @@ func TestRemoteCatalogOverlayAndRefresh(t *testing.T) {
 		t.Fatalf("models = %+v", models)
 	}
 	// The persisted entry carries the etag and timestamps.
-	stored, _ := store.Read(ctx, "anthropic")
+	stored, readErr := store.Read(ctx, "anthropic")
+	if readErr != nil {
+		t.Fatalf("read stored catalog: %v", readErr)
+	}
 	if stored == nil || stored.Etag == nil || *stored.Etag != etag || stored.CheckedAt == nil {
 		t.Fatalf("stored = %+v", stored)
 	}
@@ -243,23 +250,30 @@ func TestRemoteCatalogOverlayAndRefresh(t *testing.T) {
 	// Force bypasses the window; the etag yields a 304 that only moves the
 	// freshness timestamp.
 	force := true
+	persistErr = nil
 	if err := wrapped.RefreshModels(&ai.RefreshModelsContext{
 		AllowNetwork: true, Ctx: ctx, Stored: stored, Force: &force,
 		Publish: func(p ai.ModelsPublication) bool {
 			if p.Persist != nil {
-				_ = store.Write(ctx, "anthropic", p.Persist)
+				persistErr = store.Write(ctx, "anthropic", p.Persist)
 			}
 			return true
 		},
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if persistErr != nil {
+		t.Fatalf("persist revalidated catalog: %v", persistErr)
+	}
 	if len(requests) != 1 || requests[0].Header.Get("if-none-match") != etag {
 		t.Fatalf("requests = %d", len(requests))
 	}
-	revalidated, _ := store.Read(ctx, "anthropic")
+	revalidated, readErr := store.Read(ctx, "anthropic")
+	if readErr != nil {
+		t.Fatalf("read revalidated catalog: %v", readErr)
+	}
 	// Same-millisecond fetches can produce equal timestamps.
-	if revalidated.CheckedAt == nil || *revalidated.CheckedAt < *stored.CheckedAt {
+	if revalidated == nil || revalidated.CheckedAt == nil || *revalidated.CheckedAt < *stored.CheckedAt {
 		t.Fatalf("checkedAt must move: %+v", revalidated)
 	}
 	if len(revalidated.Models) != len(stored.Models) {
@@ -281,27 +295,37 @@ func TestRemoteCatalog404AndError(t *testing.T) {
 		Models: []*ai.Model{{ID: "gone", Provider: "p"}}, CheckedAt: &lastModified,
 		LastModified: &lastModified, Etag: &etag,
 	}
-	_ = store.Write(ctx, "p", stored)
+	if err := store.Write(ctx, "p", stored); err != nil {
+		t.Fatal(err)
+	}
 
 	base := ai.CreateProvider(ai.CreateProviderOptions{
 		ID: "p", Name: "p", Single: funcStreams{},
 		Models: []*ai.Model{{ID: "base", Provider: "p"}},
 	})
 	wrapped := WithRemoteCatalog(base, server.URL, 0, false, nil)
+	var persistErr error
 	if err := wrapped.RefreshModels(&ai.RefreshModelsContext{
 		AllowNetwork: true, Ctx: ctx, Stored: stored,
 		Publish: func(p ai.ModelsPublication) bool {
 			if p.Persist != nil {
-				_ = store.Write(ctx, "p", p.Persist)
+				persistErr = store.Write(ctx, "p", p.Persist)
 			}
 			return true
 		},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	cleared, _ := store.Read(ctx, "p")
+	if persistErr != nil {
+		t.Fatalf("persist cleared catalog: %v", persistErr)
+	}
+	cleared, readErr := store.Read(ctx, "p")
+	if readErr != nil {
+		t.Fatalf("read cleared catalog: %v", readErr)
+	}
 	// core/remote-catalog-provider.ts spreads stored, including its models array.
-	if len(cleared.Models) != 1 || cleared.Models[0].ID != "gone" || cleared.Etag != nil || *cleared.LastModified != 0 {
+	if cleared == nil || len(cleared.Models) != 1 || cleared.Models[0].ID != "gone" || cleared.Etag != nil ||
+		cleared.LastModified == nil || *cleared.LastModified != 0 {
 		t.Fatalf("cleared = %+v", cleared)
 	}
 
@@ -310,13 +334,16 @@ func TestRemoteCatalog404AndError(t *testing.T) {
 		writer.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer failing.Close()
-	_ = store.Write(ctx, "p", stored)
+	if err := store.Write(ctx, "p", stored); err != nil {
+		t.Fatal(err)
+	}
 	wrapped = WithRemoteCatalog(base, failing.URL, 0, false, nil)
+	persistErr = nil
 	err := wrapped.RefreshModels(&ai.RefreshModelsContext{
 		AllowNetwork: true, Ctx: ctx, Stored: stored,
 		Publish: func(p ai.ModelsPublication) bool {
 			if p.Persist != nil {
-				_ = store.Write(ctx, "p", p.Persist)
+				persistErr = store.Write(ctx, "p", p.Persist)
 			}
 			return true
 		},
@@ -324,11 +351,17 @@ func TestRemoteCatalog404AndError(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "Model catalog request failed for p: 500") {
 		t.Fatalf("err = %v", err)
 	}
-	kept, _ := store.Read(ctx, "p")
-	if kept.Etag == nil || *kept.Etag != etag || len(kept.Models) != 1 {
+	if persistErr != nil {
+		t.Fatalf("persist failed catalog: %v", persistErr)
+	}
+	kept, readErr := store.Read(ctx, "p")
+	if readErr != nil {
+		t.Fatalf("read kept catalog: %v", readErr)
+	}
+	if kept == nil || kept.Etag == nil || *kept.Etag != etag || len(kept.Models) != 1 {
 		t.Fatalf("kept = %+v", kept)
 	}
-	if *kept.CheckedAt == *stored.CheckedAt {
+	if kept.CheckedAt == nil || stored.CheckedAt == nil || *kept.CheckedAt == *stored.CheckedAt {
 		t.Fatal("checkedAt must move on failures")
 	}
 }
