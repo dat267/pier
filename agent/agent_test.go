@@ -258,8 +258,8 @@ func TestAgentUnsubscribeDuringDispatchUsesListenerSnapshot(t *testing.T) {
 	if err := agent.processEvents(context.Background(), AgentEvent{Type: TurnStart}); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(seen, ","); got != "first,second" {
-		t.Fatalf("listeners invoked = %q, want snapshot order", got)
+	if want := []string{"first", "second"}; !slices.Equal(seen, want) {
+		t.Fatalf("listeners invoked = %v, want snapshot order %v", seen, want)
 	}
 }
 
@@ -282,17 +282,17 @@ func TestAgentSubscribeAndLifecycle(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(events) == 0 || events[len(events)-1] != AgentEnd {
-		t.Fatalf("events = %v", events)
+	wantEvents := []string{AgentStart, TurnStart, MessageStart, MessageEnd, MessageStart, MessageEnd, TurnEnd, AgentEnd}
+	if !slices.Equal(events, wantEvents) {
+		t.Fatalf("events = %v, want %v", events, wantEvents)
 	}
 	// isStreaming false after settle.
 	if agent.State().IsStreaming {
 		t.Fatal("agent should be idle")
 	}
 	// Transcript grew with the assistant reply.
-	roles := messageRoles(agent.State().Messages)
-	if len(roles) != 2 || roles[1] != "assistant" {
-		t.Fatalf("transcript = %v", roles)
+	if got, want := messageRoles(agent.State().Messages), []string{"user", "assistant"}; !slices.Equal(got, want) {
+		t.Fatalf("transcript = %v, want %v", got, want)
 	}
 }
 
@@ -355,10 +355,9 @@ func TestAgentContinueFromAssistantTail(t *testing.T) {
 	if *calls != 2 {
 		t.Fatalf("calls = %d; want 2", *calls)
 	}
-	roles := messageRoles(agent.State().Messages)
 	// user(start), assistant, user(queued steer), assistant(reply).
-	if len(roles) != 4 || roles[2] != "user" || roles[3] != "assistant" {
-		t.Fatalf("transcript = %v", roles)
+	if got, want := messageRoles(agent.State().Messages), []string{"user", "assistant", "user", "assistant"}; !slices.Equal(got, want) {
+		t.Fatalf("transcript = %v, want %v", got, want)
 	}
 	// A second continue with empty queues errors.
 	if err := agent.Continue(context.Background()); err == nil ||

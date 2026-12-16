@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -91,14 +92,13 @@ func TestAgentLoopEventSequence(t *testing.T) {
 	if len(messages) != 2 || ai.RoleOf(messages[0]) != "user" || ai.RoleOf(messages[1]) != "assistant" {
 		t.Fatalf("messages = %v", messageRoles(messages))
 	}
-	eventTypes := map[string]bool{}
+	var eventTypes []string
 	for _, e := range events {
-		eventTypes[e.Type] = true
+		eventTypes = append(eventTypes, e.Type)
 	}
-	for _, want := range []string{AgentStart, TurnStart, MessageStart, MessageEnd, TurnEnd, AgentEnd} {
-		if !eventTypes[want] {
-			t.Fatalf("events missing %s: %v", want, eventTypes)
-		}
+	wantEvents := []string{AgentStart, TurnStart, MessageStart, MessageEnd, MessageStart, MessageEnd, TurnEnd, AgentEnd}
+	if !slices.Equal(eventTypes, wantEvents) {
+		t.Fatalf("events = %v, want %v", eventTypes, wantEvents)
 	}
 }
 
@@ -154,8 +154,8 @@ func TestAgentLoopCustomMessagesViaConvertToLlm(t *testing.T) {
 	drainAgentStream(t, stream)
 
 	// The notification was filtered out; only the user message converted.
-	if len(convertedRoles) != 1 || convertedRoles[0] != "user" {
-		t.Fatalf("converted = %v", convertedRoles)
+	if want := []string{"user"}; !slices.Equal(convertedRoles, want) {
+		t.Fatalf("converted = %v, want %v", convertedRoles, want)
 	}
 }
 
@@ -199,9 +199,8 @@ func TestAgentLoopToolCallsAndResults(t *testing.T) {
 		t.Fatalf("stream calls = %d; want 2 (tool loop)", *calls)
 	}
 	// declareToolChanges emits a system message declaring the executable tools.
-	roles := messageRoles(messages)
-	if len(roles) != 5 || roles[0] != "system" || roles[1] != "user" || roles[2] != "assistant" || roles[3] != "toolResult" || roles[4] != "assistant" {
-		t.Fatalf("messages = %v", roles)
+	if got, want := messageRoles(messages), []string{"system", "user", "assistant", "toolResult", "assistant"}; !slices.Equal(got, want) {
+		t.Fatalf("messages = %v, want %v", got, want)
 	}
 	toolResult, ok := messages[3].(*ai.ToolResultMessage)
 	if !ok || toolResult.ToolName != "echo" || toolResult.IsError {
@@ -297,8 +296,8 @@ func TestAgentLoopParallelCompletionOrderVsSourceOrder(t *testing.T) {
 	stream := AgentLoop(nil, []ai.Message{createUserMessage("run")}, AgentContext{Tools: []AgentTool{slow, fast}}, config, streamFn)
 	events, messages := drainAgentStream(t, stream)
 
-	if len(endOrder) != 2 || endOrder[0] != "fast" || endOrder[1] != "slow" {
-		t.Fatalf("endOrder = %v; want fast,slow", endOrder)
+	if want := []string{"fast", "slow"}; !slices.Equal(endOrder, want) {
+		t.Fatalf("endOrder = %v; want %v", endOrder, want)
 	}
 	// Persisted tool results are in assistant source order: slow, fast.
 	// (messages[2] is declareToolChanges' system message.)
@@ -314,8 +313,8 @@ func TestAgentLoopParallelCompletionOrderVsSourceOrder(t *testing.T) {
 			endEvents = append(endEvents, e.ToolName)
 		}
 	}
-	if len(endEvents) != 2 || endEvents[0] != "fast" {
-		t.Fatalf("end events = %v", endEvents)
+	if want := []string{"fast", "slow"}; !slices.Equal(endEvents, want) {
+		t.Fatalf("end events = %v; want %v (completion order)", endEvents, want)
 	}
 }
 
@@ -423,15 +422,11 @@ func TestAgentLoopSteeringAndFollowUp(t *testing.T) {
 	if *calls != 3 {
 		t.Fatalf("calls = %d; want 3 (steer + follow-up continue the run)", *calls)
 	}
-	roles := messageRoles(messages)
 	// The loop polls steering AT START (upstream runLoop) and again after
 	// each turn: user(start), user(steer), assistant, user(steer2),
 	// assistant, user(follow-up), assistant.
-	if len(roles) != 7 {
-		t.Fatalf("messages = %v", roles)
-	}
-	if roles[1] != "user" || roles[3] != "user" || roles[5] != "user" {
-		t.Fatalf("injected messages = %v", roles)
+	if got, want := messageRoles(messages), []string{"user", "user", "assistant", "user", "assistant", "user", "assistant"}; !slices.Equal(got, want) {
+		t.Fatalf("messages = %v, want %v", got, want)
 	}
 	var agentEnds int
 	for _, e := range events {
