@@ -172,10 +172,10 @@ func TestBuildSystemPromptFullRender(t *testing.T) {
 	// Section order: preamble, addendum?, project_context, cwd...
 	parts := strings.Split(prompt, "\n\n")
 	if !strings.HasPrefix(parts[0], "You are a coding assistant running inside pi") {
-		t.Fatalf("prompt head = %q", parts[0][:40])
+		t.Fatalf("prompt head = %q", parts[0])
 	}
 	if !strings.Contains(prompt, "<project_instructions path=\"AGENTS.md\">\nProject rules here.\n</project_instructions>") {
-		t.Fatalf("project context missing: %q", prompt[len(prompt)-200:])
+		t.Fatalf("project context missing: %q", prompt)
 	}
 	if !strings.HasSuffix(prompt, "</cwd>") {
 		t.Fatal("cwd section must be last")
