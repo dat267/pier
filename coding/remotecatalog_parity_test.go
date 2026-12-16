@@ -56,6 +56,9 @@ func TestRemoteCatalogMissingRetainsCachedBody(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				if saved == nil {
+					t.Fatal("catalog was not persisted")
+				}
 				want := []string{}
 				if cached {
 					want = append(want, "cached")
@@ -155,6 +158,9 @@ func TestCatalogGetModelsExcludesNonChat(t *testing.T) {
 				return true
 			}}); err != nil {
 				t.Fatal(err)
+			}
+			if saved == nil {
+				t.Fatal("catalog was not persisted")
 			}
 			want := []string{"builtin", "legacy", "chat"}
 			if got := catalogModelIDs(provider.GetModels()); !reflect.DeepEqual(got, want) {
