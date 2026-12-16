@@ -214,12 +214,7 @@ func modelDisplayLabel(model *ai.Model) string {
 }
 
 func modelThinkingOverridesSummary(overrides map[string]string) string {
-	count := 0
-	for _, level := range overrides {
-		if level != "" {
-			count++
-		}
-	}
+	count := len(overrides)
 	if count == 0 {
 		return "none"
 	}
@@ -720,7 +715,7 @@ func NewSettingsSelectorComponent(config SettingsConfig, callbacks SettingsCallb
 							for _, model := range sorted {
 								key := modelSettingKey(model)
 								item := tui.SelectItem{Value: key, Label: modelItemLabel(model)}
-								if level, ok := currentModelThinkingLevels[key]; ok && level != "" {
+								if level, ok := currentModelThinkingLevels[key]; ok {
 									item.Description = level
 								}
 								items = append(items, item)
@@ -767,7 +762,7 @@ func NewSettingsSelectorComponent(config SettingsConfig, callbacks SettingsCallb
 							} else {
 								levels = []string{"off"}
 							}
-							activeLevel := currentModelThinkingLevels[ctx["model"]]
+							activeLevel, hasOverride := currentModelThinkingLevels[ctx["model"]]
 							items := make([]tui.SelectItem, 0, len(levels)+1)
 							for _, level := range levels {
 								prefix := "  "
@@ -780,7 +775,7 @@ func NewSettingsSelectorComponent(config SettingsConfig, callbacks SettingsCallb
 									Description: thinkingDescriptions[level],
 								})
 							}
-							if activeLevel != "" {
+							if hasOverride {
 								items = append(items, tui.SelectItem{
 									Value:       clearOverrideValue,
 									Label:       "  (clear override)",

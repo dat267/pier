@@ -575,6 +575,37 @@ func TestSettingsSelectorModelLabelsCannotEmitTerminalControls(t *testing.T) {
 	}
 }
 
+// Upstream counts every key in modelThinkingLevels and shows the clear row
+// when the key exists, even when its value is the empty string from an
+// unvalidated settings file (settings-selector.ts modelThinkingOverridesSummary
+// and `currentModelThinkingLevels[ctx.model] !== undefined`).
+func TestSettingsSelectorTreatsEmptyThinkingOverrideAsConfigured(t *testing.T) {
+	SetCustomThemesDir(t.TempDir())
+	SetRegisteredThemes(nil)
+	SetTrueColorSupport(true)
+	SetStyleColorsEnabled(true)
+	InitTheme("dark", false)
+
+	model := &ai.Model{Provider: "anthropic", ID: "claude", Name: "Claude", Reasoning: true}
+	config := baseSettingsConfig(t)
+	config.AvailableDefaultModels = []*ai.Model{model}
+	config.DefaultModel = "anthropic/claude"
+	config.CurrentModel = model
+	config.ModelThinkingLevels = map[string]string{"anthropic/claude": ""}
+	events := []string{}
+	component := NewSettingsSelectorComponent(config, recordingCallbacks(&events))
+	list := component.GetSettingsList()
+	list.SelectItem("model-thinking")
+	if rendered := coding.StripAnsi(strings.Join(component.Render(120), "\n")); !strings.Contains(rendered, "1 configured") {
+		t.Fatalf("empty override not counted in the summary: %q", rendered)
+	}
+	list.HandleInput("\r")
+	list.HandleInput("\r")
+	if rendered := coding.StripAnsi(strings.Join(component.Render(120), "\n")); !strings.Contains(rendered, "(clear override)") {
+		t.Fatalf("empty override missing the clear row: %q", rendered)
+	}
+}
+
 // The show-images and image-width rows exist only when the terminal supports
 // inline images (upstream getCapabilities().images).
 func TestSettingsSelectorImageRows(t *testing.T) {
