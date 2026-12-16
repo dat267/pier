@@ -35,8 +35,9 @@ func TestSplitMouseReportAcrossTheDeadline(t *testing.T) {
 	var runes []string
 	shredded.OnData = func(sequence string) { runes = append(runes, sequence) }
 	shredded.ProcessString("[<65;59;42M")
-	if len(runes) != 11 {
-		t.Fatalf("a bare tail produced %d sequences (%q), want one rune each", len(runes), runes)
+	wantRunes := []string{"[", "<", "6", "5", ";", "5", "9", ";", "4", "2", "M"}
+	if !slices.Equal(runes, wantRunes) {
+		t.Fatalf("a bare tail produced %q, want one rune each %q", runes, wantRunes)
 	}
 
 	// After the head was force-flushed, the tail is recognised and re-joined, so
