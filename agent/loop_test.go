@@ -562,3 +562,35 @@ func TestRunAgentLoopFailsWhenTheStreamEndsWithoutATerminalEvent(t *testing.T) {
 		t.Fatal("the loop blocked on a stream that ended without a terminal event")
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) packages/agent/src/agent-loop.ts
+// streamAssistantResponse emits message_start with a shallow copy of the final
+// message when the stream sent done/error without a start event. The port passed
+// the same pointer used for message_end and the transcript, so a listener that
+// mutated the message_start event corrupted the stored assistant message.
+func TestStreamAssistantWithoutStartSnapshotsMessageStart(t *testing.T) {
+	final := createAssistantMessage(ai.ContentList{ai.TextContent{Text: "original"}}, ai.StopStop)
+	streamFn := func(*ai.Model, ai.TranscriptContext, *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+		stream := ai.NewAssistantMessageEventStream()
+		stream.Push(ai.AssistantMessageEvent{Type: ai.EventDone, Reason: ai.StopStop, Message: final})
+		return stream
+	}
+	config := &AgentLoopConfig{Model: createModel(), ConvertToLlm: defaultConvertToLlm}
+	messages := RunAgentLoop(context.Background(), []ai.Message{createUserMessage("hi")}, AgentContext{}, config, func(event AgentEvent) error {
+		if event.Type == MessageStart {
+			if assistant, ok := event.Message.(*ai.AssistantMessage); ok {
+				assistant.Model = "mutated"
+				assistant.Content = ai.ContentList{ai.TextContent{Text: "mutated"}}
+			}
+		}
+		return nil
+	}, streamFn)
+	assistant, ok := messages[len(messages)-1].(*ai.AssistantMessage)
+	if !ok {
+		t.Fatalf("last message = %T, want assistant", messages[len(messages)-1])
+	}
+	if assistant.Model != "mock" || len(assistant.Content) != 1 ||
+		assistant.Content[0].(ai.TextContent).Text != "original" {
+		t.Fatalf("stored assistant was mutated through message_start: %+v", assistant)
+	}
+}

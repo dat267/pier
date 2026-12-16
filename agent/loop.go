@@ -536,7 +536,8 @@ func streamAssistantResponse(
 				context.Messages = append(context.Messages, finalMessage)
 			}
 			if !addedPartial {
-				mustEmit(emit, AgentEvent{Type: MessageStart, Message: finalMessage})
+				snapshot := *finalMessage
+				mustEmit(emit, AgentEvent{Type: MessageStart, Message: &snapshot})
 			}
 			mustEmit(emit, AgentEvent{Type: MessageEnd, Message: finalMessage})
 			return finalMessage
