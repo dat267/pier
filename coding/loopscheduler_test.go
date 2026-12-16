@@ -192,8 +192,8 @@ func TestLoopSchedulerAddUsesTheInterval(t *testing.T) {
 		{5 * time.Minute, "Every 5 minutes"},
 		{7 * time.Minute, "Every 7 minutes"},
 		{45 * time.Minute, "Every 45 minutes"},
-		{90 * time.Minute, "Every 1 hour"},
-		{24 * time.Hour, "Every 1 hour"},
+		{90 * time.Minute, "Every 90 minutes"},
+		{24 * time.Hour, "Every 24 hours"},
 	} {
 		job, err := scheduler.Add(test.interval, "tick", 0)
 		if err != nil {
@@ -201,6 +201,9 @@ func TestLoopSchedulerAddUsesTheInterval(t *testing.T) {
 		}
 		if job.Interval != test.interval {
 			t.Fatalf("Add(%v) stored %v", test.interval, job.Interval)
+		}
+		if job.HumanSchedule != test.want {
+			t.Fatalf("Add(%v) schedule = %q, want %q", test.interval, job.HumanSchedule, test.want)
 		}
 		if !job.NextFire.Equal(now.Add(test.interval)) {
 			t.Fatalf("Add(%v) fires at %v, want %v", test.interval, job.NextFire, now.Add(test.interval))
