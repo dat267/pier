@@ -2,7 +2,7 @@ package coding
 
 import (
 	"fmt"
-	"strings"
+	"slices"
 	"testing"
 )
 
@@ -22,9 +22,9 @@ func TestEventBusDispatchesInSubscriptionOrder(t *testing.T) {
 	for range 10 {
 		order = order[:0]
 		bus.Emit("channel", nil)
-		want := "handler-0,handler-1,handler-2,handler-3,handler-4"
-		if got := strings.Join(order, ","); got != want {
-			t.Fatalf("dispatch order = %s; want subscription order %s", got, want)
+		want := []string{"handler-0", "handler-1", "handler-2", "handler-3", "handler-4"}
+		if !slices.Equal(order, want) {
+			t.Fatalf("dispatch order = %v; want subscription order %v", order, want)
 		}
 	}
 }
@@ -39,7 +39,7 @@ func TestEventBusUnsubscribeKeepsOrder(t *testing.T) {
 	off()
 	off() // idempotent
 	bus.Emit("channel", nil)
-	if got, want := strings.Join(order, ","), "second,third"; got != want {
-		t.Fatalf("dispatch order = %s; want %s", got, want)
+	if want := []string{"second", "third"}; !slices.Equal(order, want) {
+		t.Fatalf("dispatch order = %v; want %v", order, want)
 	}
 }
