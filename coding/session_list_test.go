@@ -502,8 +502,9 @@ func TestBuildSessionInfoDoesNotCopyTheWholeFile(t *testing.T) {
 
 	allocated := allocatedBytesPerRun(t, 1, func() {
 		built := buildSessionInfoContext(context.Background(), path)
-		if built == nil || built.ID != "s1" {
-			t.Fatalf("buildSessionInfo = %+v", built)
+		if built == nil || built.ID != "s1" || built.MessageCount != 20000 ||
+			built.FirstMessage != "hello 0" || !strings.HasSuffix(built.AllMessagesText, "hello 19999") {
+			t.Fatalf("buildSessionInfo = %+v, want the full 20k-message scan", built)
 		}
 	})
 	// The whole-file read this replaced measured above 8x the file size, and
