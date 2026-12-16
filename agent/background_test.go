@@ -974,3 +974,47 @@ func TestBackgroundUnopenableOutputPathIsNotAdvertised(t *testing.T) {
 	close(run.release)
 	_ = handles[0].Wait()
 }
+
+// When the background registry is already closed, a call that reaches the
+// threshold has still executed once. backgroundOutcome cancelled it and returned
+// its "Operation aborted" error result, but reported backgrounded=false to the
+// caller, which then executed the tool a second time on the foreground path.
+func TestBackgroundClosedRegistryDoesNotRerunTheTool(t *testing.T) {
+	registry := newBackgroundRegistry()
+	registry.close()
+	var started atomic.Int32
+	firstFinished := make(chan struct{})
+	tool := AgentTool{
+		Name: "bash",
+		Execute: func(ctx context.Context, _ string, _ json.RawMessage, _ func(AgentToolResult)) (AgentToolResult, error) {
+			if started.Add(1) == 1 {
+				<-ctx.Done()
+				close(firstFinished)
+				return AgentToolResult{}, ctx.Err()
+			}
+			return AgentToolResult{Content: []ai.Content{ai.TextContent{Text: "ran twice"}}}, nil
+		},
+	}
+	policy := &backgroundPolicy{
+		threshold:  5 * time.Millisecond,
+		registry:   registry,
+		outputPath: func(string) string { return "" },
+		nextID:     func() string { return "bg-closed" },
+	}
+	prepared := &preparedToolCallValue{
+		toolCall: ai.ToolCall{ID: "c-closed", Name: "bash"},
+		tool:     &tool,
+	}
+	outcome := executePreparedToolCall(context.Background(), prepared, func(AgentEvent) error { return nil }, policy)
+	select {
+	case <-firstFinished:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the first execution was never cancelled")
+	}
+	if got := started.Load(); got != 1 {
+		t.Fatalf("tool executed %d times, want 1 (the second execution must not happen)", got)
+	}
+	if !outcome.isError || !strings.Contains(text(outcome.result), "Operation aborted") {
+		t.Fatalf("outcome = %+v, want the Operation aborted error result", outcome)
+	}
+}

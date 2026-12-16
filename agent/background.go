@@ -506,7 +506,7 @@ func backgroundOutcome(
 		cancel()
 		return executedToolCallOutcome{
 			result: createErrorToolResult("Operation aborted"), isError: true,
-		}, false
+		}, true
 	}
 	if policy.onRegister != nil {
 		policy.onRegister(handle)
