@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -41,17 +42,20 @@ func TestFooterDataProviderSeesASwitchMadeBeforeTheWatcherRuns(t *testing.T) {
 		t.Run(format, func(t *testing.T) {
 			dir, run := newGitRepo(t, format)
 			release := make(chan struct{})
+			var releaseOnce sync.Once
+			releaseWatcher := func() { releaseOnce.Do(func() { close(release) }) }
 			started := make(chan struct{})
 			footerWatchStartHook = func() { close(started); <-release }
 			t.Cleanup(func() { footerWatchStartHook = nil })
 			provider := NewFooterDataProvider(dir, FooterDataProviderOptions{PollIntervalMS: 20})
 			defer provider.Dispose()
+			defer releaseWatcher()
 			if branch, ok := provider.GetGitBranch(); !ok || branch == "" {
 				t.Fatalf("initial branch = %q, %v; want a name", branch, ok)
 			}
 			<-started
 			run("switch", "-q", "-c", "feature")
-			close(release)
+			releaseWatcher()
 			waitForBranch(t, provider, "feature")
 		})
 	}
@@ -116,6 +120,7 @@ func waitForBranch(t *testing.T, provider *FooterDataProvider, want string) {
 func TestFooterDataProviderDisposeFromBranchCallbackDoesNotDeadlock(t *testing.T) {
 	dir, run := newGitRepo(t, "files")
 	provider := NewFooterDataProvider(dir, FooterDataProviderOptions{PollIntervalMS: 20})
+	defer provider.Dispose()
 	// Resolving first makes the switch a change rather than the initial read.
 	if branch, ok := provider.GetGitBranch(); !ok || branch == "" {
 		t.Fatalf("initial branch = %q, %v; want a name", branch, ok)
