@@ -3,6 +3,7 @@ package interactive
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -164,6 +165,9 @@ func TestThemeSwitchDuringAWatcherReloadStands(t *testing.T) {
 	writeThemeFile(t, dir, "mytheme.json", "mytheme", "#ff0000")
 	entered := make(chan struct{})
 	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	defer unblock()
 	original := themeWatcherLoad
 	themeWatcherLoad = func(path string, mode ColorMode) (*Theme, error) {
 		close(entered)
@@ -201,12 +205,16 @@ func TestThemeSwitchDuringAWatcherReloadStands(t *testing.T) {
 	if ok, message := SetTheme("dark", false); !ok {
 		t.Fatalf("SetTheme = %q", message)
 	}
-	close(release)
+	unblock()
 	// The reload publishes immediately after its load returns, if it does.
 	deadline := time.After(200 * time.Millisecond)
 	for {
 		if current := CurrentTheme(); current == nil || current.Name != "dark" {
-			t.Fatalf("theme = %v after the switch to dark; the reload overwrote it", current.Name)
+			name := "<nil>"
+			if current != nil {
+				name = current.Name
+			}
+			t.Fatalf("theme = %q after the switch to dark; the reload overwrote it", name)
 		}
 		select {
 		case <-deadline:
