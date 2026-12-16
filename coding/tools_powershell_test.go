@@ -36,7 +36,7 @@ func TestGetShellConfigResolution(t *testing.T) {
 
 	// A missing custom shell path keeps upstream's message.
 	if _, err := GetShellConfig("/definitely/missing/bash"); err == nil ||
-		!strings.Contains(err.Error(), "Custom shell path not found: /definitely/missing/bash") {
+		err.Error() != "Custom shell path not found: /definitely/missing/bash" {
 		t.Fatalf("err = %v", err)
 	}
 
@@ -267,7 +267,7 @@ func TestToolRegistry(t *testing.T) {
 		}
 	}
 	if _, err := CreateTool("unknown", cwd, nil); err == nil ||
-		!strings.Contains(err.Error(), "Unknown tool name: unknown") {
+		err.Error() != "Unknown tool name: unknown" {
 		t.Fatalf("err = %v", err)
 	}
 
