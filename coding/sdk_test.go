@@ -342,11 +342,10 @@ func TestReloadKeepsToolsAttachedWhileItRuns(t *testing.T) {
 }
 
 func TestFilterImageBlocksMatchesTheReferencePlaceholderRule(t *testing.T) {
-	// Reference: api/transform-messages.ts replaceImagesWithPlaceholder. The
-	// running "previous was a placeholder" state is set by EVERY block, so a
-	// placeholder already in the content suppresses only the one that would
-	// replace the image right after it; the port also deduped consecutive
-	// placeholders that were already there.
+	// Reference: pi v1.10.0 23b38e60d core/sdk.ts convertToLlmWithBlockImages.
+	// Every image maps to the placeholder and then a filter drops any placeholder
+	// whose preceding mapped entry is also that placeholder, whether the entry
+	// came from an image or was already in the content.
 	const p = "PH"
 	img := ai.ImageContent{Data: "x", MimeType: "image/png"}
 	tx := func(s string) ai.TextContent { return ai.TextContent{Text: s} }
@@ -358,6 +357,7 @@ func TestFilterImageBlocksMatchesTheReferencePlaceholderRule(t *testing.T) {
 		{tx(p), img},
 		{tx(p), tx(p), img},
 		{img, tx(p), img},
+		{img, tx(p)},
 		{tx("a"), tx(p), img},
 		{tx(p)},
 		{img, tx("a"), img, img, tx("b")},
@@ -368,8 +368,9 @@ func TestFilterImageBlocksMatchesTheReferencePlaceholderRule(t *testing.T) {
 		{"text:" + p},
 		{"text:a", "text:" + p, "text:b", "text:" + p},
 		{"text:" + p},
-		{"text:" + p, "text:" + p},
-		{"text:" + p, "text:" + p},
+		{"text:" + p},
+		{"text:" + p},
+		{"text:" + p},
 		{"text:a", "text:" + p},
 		{"text:" + p},
 		// Consecutive images share ONE placeholder: the state stays true.

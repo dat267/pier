@@ -716,17 +716,11 @@ func hasImageBlocks[L ~[]C, C any](blocks L) bool {
 	return false
 }
 
-// filterImageBlocks replaces images with the disabled text, deduplicating
-// consecutive disabled texts. It serves both assistant/user content lists and
-// tool-result content.
+// filterImageBlocks replaces images with the disabled text and drops a
+// placeholder whose preceding mapped block is also that placeholder, matching
+// core/sdk.ts convertToLlmWithBlockImages' map-then-filter. It serves both
+// user/assistant content lists and tool-result content.
 func filterImageBlocks[L ~[]C, C any](blocks L, disabledText string) L {
-	// Reference: `previousWasPlaceholder = block.text === placeholder` for every
-	// non-image block. The reference's parameter is `(TextContent | ImageContent)[]`,
-	// so that assignment always has a text to compare; pier's lists are UserContentList,
-	// documented as text and images, so the TextContent arm covers the same domain and
-	// the else is defensive. A placeholder already in the content therefore suppresses
-	// only the one that would replace the image right after it; two placeholders in a
-	// row are both kept, and two images in a row yield one placeholder.
 	filtered := make(L, 0, len(blocks))
 	previousWasDisabled := false
 	for _, block := range blocks {
@@ -737,12 +731,16 @@ func filterImageBlocks[L ~[]C, C any](blocks L, disabledText string) L {
 			previousWasDisabled = true
 			continue
 		}
-		filtered = append(filtered, block)
 		if text, ok := any(block).(ai.TextContent); ok {
+			if text.Text == disabledText && previousWasDisabled {
+				continue
+			}
+			filtered = append(filtered, block)
 			previousWasDisabled = text.Text == disabledText
-		} else {
-			previousWasDisabled = false
+			continue
 		}
+		filtered = append(filtered, block)
+		previousWasDisabled = false
 	}
 	return filtered
 }
