@@ -3,6 +3,7 @@ package coding
 import (
 	ctxpkg "context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -114,8 +115,8 @@ func TestReloadKeepsTheActiveTools(t *testing.T) {
 	}
 	// The prompt is built from the selected tool names, so they are recorded at
 	// session creation (upstream _buildRuntime passes activeToolNames).
-	if got := strings.Join(selected(), ","); got != "read,grep" {
-		t.Fatalf("selected tools = %q", got)
+	if got := selected(); !slices.Equal(got, []string{"read", "grep"}) {
+		t.Fatalf("selected tools = %v", got)
 	}
 
 	session.Reload()
@@ -123,8 +124,8 @@ func TestReloadKeepsTheActiveTools(t *testing.T) {
 	if names := session.ActiveToolNames(); len(names) != 2 {
 		t.Fatalf("reload changed the active tools: %v", names)
 	}
-	if got := strings.Join(selected(), ","); got != "read,grep" {
-		t.Fatalf("reload lost the tool selection: %q", got)
+	if got := selected(); !slices.Equal(got, []string{"read", "grep"}) {
+		t.Fatalf("reload lost the tool selection: %v", got)
 	}
 }
 
