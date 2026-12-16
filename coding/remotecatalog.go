@@ -398,6 +398,35 @@ func WithRemoteCatalog(provider *ai.Provider, catalogBaseURL string, localGenera
 // CatalogPersonalizer applies credential-specific availability and metadata to a catalog.
 type CatalogPersonalizer func(catalog []*ai.Model, refresh *ai.RefreshModelsContext) ([]*ai.Model, error)
 
+// migrateOpenRouterChatImageAPI rewrites a saved pre-1.8 OpenRouter image list
+// from openrouter-images to openrouter-chat-images, leaving the list alone
+// when an entry already uses the new API (remote-catalog-provider.ts).
+func migrateOpenRouterChatImageAPI(models []*ai.Model) []*ai.Model {
+	hasOld, hasNew := false, false
+	for _, model := range models {
+		switch model.API {
+		case "openrouter-images":
+			hasOld = true
+		case "openrouter-chat-images":
+			hasNew = true
+		}
+	}
+	if !hasOld || hasNew {
+		return models
+	}
+	migrated := make([]*ai.Model, len(models))
+	for index, model := range models {
+		if model.API != "openrouter-images" {
+			migrated[index] = model
+			continue
+		}
+		copied := *model
+		copied.API = "openrouter-chat-images"
+		migrated[index] = &copied
+	}
+	return migrated
+}
+
 // WithPersonalizedCatalog replaces a provider catalog with a credential-specific list. The stored
 // list is the personalized catalog, so it remains available offline. The optional pi.dev overlay
 // is merged before personalization; unlike WithRemoteCatalog, this wrapper does not reuse its ETag
@@ -462,6 +491,7 @@ func WithPersonalizedCatalog(
 					stored = append(stored, model)
 				}
 			}
+			stored = migrateOpenRouterChatImageAPI(stored)
 		}
 		if !refresh.Publish(ai.ModelsPublication{Update: func() { setPersonalModels(stored) }}) {
 			return nil
@@ -500,7 +530,7 @@ func WithPersonalizedCatalog(
 				lastModified = parsedTime.UnixMilli()
 			}
 			if !hasLocalGeneratedAt || lastModified > localGeneratedAt {
-				remote = parsed
+				remote = migrateOpenRouterChatImageAPI(parsed)
 			}
 		}
 		catalog := mergeCatalogModels(provider.GetAllModels(), remote)

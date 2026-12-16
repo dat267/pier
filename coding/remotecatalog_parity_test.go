@@ -374,3 +374,99 @@ func TestParseRemoteCatalogKeepsAModelWithWrongTypedMembers(t *testing.T) {
 		})
 	}
 }
+
+// pi v1.10.0 23b38e60d core/remote-catalog-provider.ts
+// migrateOpenRouterChatImageApi rewrites a pre-1.8 OpenRouter image list to
+// openrouter-chat-images only when no entry already uses the new API.
+func TestPersonalizedCatalogMigratesOpenRouterChatImageAPI(t *testing.T) {
+	oldImage := func(id string) *ai.Model {
+		return &ai.Model{ID: id, Provider: "openrouter", Type: "image", API: "openrouter-images"}
+	}
+	newImage := func(id string) *ai.Model {
+		return &ai.Model{ID: id, Provider: "openrouter", Type: "image", API: "openrouter-chat-images"}
+	}
+	refresh := func(t *testing.T, provider *ai.Provider, stored *ai.ModelsStoreEntry, ctx context.Context, network bool) []*ai.Model {
+		t.Helper()
+		var saved []*ai.Model
+		err := provider.RefreshModels(&ai.RefreshModelsContext{
+			Ctx: ctx, Stored: stored, AllowNetwork: network,
+			Publish: func(p ai.ModelsPublication) bool {
+				if p.Update != nil {
+					p.Update()
+				}
+				if p.Persist != nil {
+					saved = p.Persist.Models
+				}
+				return true
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return saved
+	}
+	base := func() *ai.Provider {
+		return ai.CreateProvider(ai.CreateProviderOptions{
+			ID: "openrouter", Models: []*ai.Model{{ID: "builtin", Provider: "openrouter"}},
+		})
+	}
+
+	t.Run("restored old list", func(t *testing.T) {
+		provider := WithPersonalizedCatalog(base(), func(models []*ai.Model, _ *ai.RefreshModelsContext) ([]*ai.Model, error) {
+			return models, nil
+		}, "https://catalog.invalid", 1000, true, nil)
+		refresh(t, provider, &ai.ModelsStoreEntry{Models: []*ai.Model{oldImage("old")}}, context.Background(), false)
+		all := provider.GetAllModels()
+		if len(all) != 1 || all[0].API != "openrouter-chat-images" {
+			t.Fatalf("restored models = %+v, want old image API migrated", all)
+		}
+	})
+
+	t.Run("restored mixed list", func(t *testing.T) {
+		provider := WithPersonalizedCatalog(base(), func(models []*ai.Model, _ *ai.RefreshModelsContext) ([]*ai.Model, error) {
+			return models, nil
+		}, "https://catalog.invalid", 1000, true, nil)
+		refresh(t, provider, &ai.ModelsStoreEntry{Models: []*ai.Model{oldImage("old"), newImage("new")}}, context.Background(), false)
+		all := provider.GetAllModels()
+		if len(all) != 2 || all[0].API != "openrouter-images" || all[1].API != "openrouter-chat-images" {
+			t.Fatalf("mixed models = %+v, want old API unchanged when a new entry exists", all)
+		}
+	})
+
+	for _, tc := range []struct {
+		name      string
+		body      string
+		wantOldAP string
+	}{
+		{"remote old list", `[{"type":"image","id":"old","api":"openrouter-images"}]`, "openrouter-chat-images"},
+		{"remote mixed list", `[{"type":"image","id":"old","api":"openrouter-images"},{"type":"image","id":"new","api":"openrouter-chat-images"}]`, "openrouter-images"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fetch := func(context.Context, *http.Request) (*http.Response, error) {
+				header := make(http.Header)
+				header.Set("last-modified", "Thu, 01 Jan 1970 00:00:02 GMT")
+				return &http.Response{StatusCode: 200, Header: header, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+			}
+			var seen []*ai.Model
+			provider := WithPersonalizedCatalog(base(), func(models []*ai.Model, _ *ai.RefreshModelsContext) ([]*ai.Model, error) {
+				seen = append([]*ai.Model{}, models...)
+				return models, nil
+			}, "https://catalog.invalid", 1000, true, fetch)
+			saved := refresh(t, provider, nil, context.Background(), true)
+			find := func(models []*ai.Model, id string) *ai.Model {
+				for _, model := range models {
+					if model.ID == id {
+						return model
+					}
+				}
+				return nil
+			}
+			if got := find(seen, "old"); got == nil || got.API != tc.wantOldAP {
+				t.Fatalf("personalize input = %+v, want old API %q", seen, tc.wantOldAP)
+			}
+			if got := find(saved, "old"); got == nil || got.API != tc.wantOldAP {
+				t.Fatalf("saved = %+v, want old API %q", saved, tc.wantOldAP)
+			}
+		})
+	}
+}
