@@ -460,7 +460,7 @@ func (b *StdinBuffer) finishPaste(pastedContent string, remaining string) {
 // emitDataSequence deduplicates the raw character duplicate that
 // terminals echo after an unmodified Kitty printable sequence.
 func (b *StdinBuffer) emitDataSequence(sequence string) {
-	if utf8.RuneCountInString(sequence) == 1 {
+	if ai.JSLength(sequence) == 1 {
 		codepoint, _ := utf8.DecodeRuneInString(sequence)
 		if b.hasPendingCodepoint && int(codepoint) == b.pendingCodepoint {
 			b.pendingCodepoint = 0

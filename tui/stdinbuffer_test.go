@@ -321,6 +321,17 @@ func TestStdinBufferKittyProtocol(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 
+	// pi v1.10.0 23b38e60d stdin-buffer.ts emitDataSequence checks
+	// `sequence.length === 1` in UTF-16 code units. An astral raw character is
+	// 2 units, so it must not be suppressed as a duplicate even after a Kitty
+	// sequence for the same codepoint; D49 delivers it as one rune.
+	buffer.Clear()
+	resetEmitted()
+	buffer.ProcessString("\x1b[128512u\U0001F600")
+	if got := emitted(); !slices.Equal(got, []string{"\x1b[128512u", "\U0001F600"}) {
+		t.Fatalf("astral duplicate suppression: got %q", got)
+	}
+
 	// Modified Kitty sequences do not suppress the raw character.
 	buffer.Clear()
 	resetEmitted()
