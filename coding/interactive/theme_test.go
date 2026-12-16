@@ -475,12 +475,13 @@ func TestInvalidThemeFallsBackToSystem(t *testing.T) {
 			SetRegisteredThemes(nil)
 			InitTheme("light", false)
 			const missing = "missing-parity-theme"
+			wantMissing := "Theme not found: " + missing
 			switch entry {
 			case "initial":
 				InitTheme(missing, false)
 			case "switch":
-				if success, _ := SetTheme(missing, false); success {
-					t.Fatal("missing theme was accepted")
+				if success, message := SetTheme(missing, false); success || message != wantMissing {
+					t.Fatalf("missing theme = %v %q, want %v", success, message, wantMissing)
 				}
 			default:
 				var message string
@@ -499,8 +500,8 @@ func TestInvalidThemeFallsBackToSystem(t *testing.T) {
 				if got := controller.ActiveThemeName(); got != SystemThemeName {
 					t.Errorf("controller fallback = %q, want system", got)
 				}
-				if !strings.Contains(message, "Fell back to the system theme.") {
-					t.Errorf("missing system fallback diagnostic: %q", message)
+				if want := "Failed to load theme \"" + missing + "\": " + wantMissing + "\nFell back to the system theme."; message != want {
+					t.Errorf("missing system fallback diagnostic = %q, want %q", message, want)
 				}
 			}
 			if got := CurrentThemeName(); got != SystemThemeName {
