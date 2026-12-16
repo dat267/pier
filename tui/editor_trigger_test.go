@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"testing"
 )
 
@@ -23,10 +24,8 @@ func (p *astralTriggerProvider) ApplyCompletion([]string, int, int, Autocomplete
 func TestEditorRejectsAstralAutocompleteTrigger(t *testing.T) {
 	editor := NewEditor(&editorHost{rows: 10}, editorTestTheme(), EditorOptions{})
 	editor.SetAutocompleteProvider(&astralTriggerProvider{})
-	for _, trigger := range editor.autocompleteTriggers {
-		if trigger == "\U0001F600" {
-			t.Fatal("astral trigger character was accepted")
-		}
+	if want := []string{"@", "#"}; !slices.Equal(editor.autocompleteTriggers, want) {
+		t.Fatalf("autocomplete triggers = %q, want %q", editor.autocompleteTriggers, want)
 	}
 }
 
