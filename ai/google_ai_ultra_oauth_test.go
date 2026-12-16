@@ -914,10 +914,9 @@ func TestGoogleAIUltraCallbackServerCloseUnblocksWait(t *testing.T) {
 // expires_in is a JSON number and accessExpiry keeps a fractional lifetime.
 // The port decoded it into int64, so 3599.5 rejected the whole token response.
 func TestGoogleAIUltraRefreshAcceptsAFractionalExpiresIn(t *testing.T) {
-	state, server := newGoogleAIUltraTokenServer(t,
+	_, server := newGoogleAIUltraTokenServer(t,
 		googleAIUltraTestResponse{status: 200, body: `{"access_token":"new","expires_in":3599.5}`})
 	defer server.Close()
-	_ = state
 	previous := googleAIUltraTokenURLValue
 	googleAIUltraTokenURLValue = server.URL
 	defer func() { googleAIUltraTokenURLValue = previous }()
