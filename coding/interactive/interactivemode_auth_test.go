@@ -511,6 +511,9 @@ func TestLoginBlockedStatusNamesTheProvider(t *testing.T) {
 	reporter, statuses := newProgramStatusReport(t, "fixture")
 	wiring.ProgramStatus = reporter
 	entered, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	releaseLogin := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseLogin)
 	provider := session.runtime.GetProvider("openai")
 	provider.Auth.APIKey.Login = func(*ai.AuthInteraction) (*ai.ApiKeyCredential, error) {
 		close(entered)
@@ -518,9 +521,14 @@ func TestLoginBlockedStatusNamesTheProvider(t *testing.T) {
 		return nil, errors.New("synthetic login failure")
 	}
 	wiring.ShowApiKeyLoginDialog(context.Background(), "openai", "OpenAI")
-	<-entered
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		releaseLogin()
+		t.Fatal("API key login did not start")
+	}
 	blocked := lastStatus(t, statuses())
-	close(release)
+	releaseLogin()
 	select {
 	case apply := <-capture.posts:
 		apply()
