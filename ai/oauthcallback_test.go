@@ -38,6 +38,8 @@ func TestOAuthCallbackServer(t *testing.T) {
 	if !ok || result.Code != "abc" || result.State != "expected-state" {
 		t.Fatalf("result = %+v ok = %v", result, ok)
 	}
+	// Release the fixed callback port before binding it again below.
+	server.Close()
 
 	// A state mismatch serves the failure page and does not settle.
 	server2, err := StartOAuthCallbackServer("expected-2", AnthropicCallbackPort)
