@@ -101,7 +101,7 @@ func TestSelectListCallbacks(t *testing.T) {
 	// Wheel scrolling moves the selection and reports a render.
 	previous := list.SelectedIndex()
 	result := list.HandleMouse(TuiMouseEvent{Type: MouseWheel, HasWheel: true, WheelDelta: -1, Width: 60, Height: 5})
-	if result == nil || !result.Render {
+	if result == nil || !result.Handled || !result.Render || !result.HasRender {
 		t.Fatalf("wheel result = %+v", result)
 	}
 	if list.SelectedIndex() != previous-1 {
@@ -120,12 +120,15 @@ func TestSelectListCallbacks(t *testing.T) {
 	clicked := ""
 	list.OnSelect = func(item SelectItem) { clicked = item.Value }
 	press := list.HandleMouse(TuiMouseEvent{Type: MousePress, Button: MouseButtonLeft, Y: 2, Width: 60, Height: 5})
-	if press == nil || !press.Focus {
+	if press == nil || !press.Handled || !press.Focus {
 		t.Fatalf("press = %+v", press)
 	}
+	if got := list.SelectedIndex(); got != 2 {
+		t.Fatalf("press selected index = %d, want 2", got)
+	}
 	click := list.HandleMouse(TuiMouseEvent{Type: MouseClick, Button: MouseButtonLeft, Y: 2, Width: 60, Height: 5})
-	if click == nil || !click.Handled || clicked == "" {
-		t.Fatalf("click = %+v clicked=%q", click, clicked)
+	if click == nil || !click.Handled || clicked != "gamma" {
+		t.Fatalf("click = %+v clicked=%q, want gamma", click, clicked)
 	}
 	// Out-of-range rows are ignored.
 	if got := list.HandleMouse(TuiMouseEvent{Type: MousePress, Button: MouseButtonLeft, Y: 99, Width: 60, Height: 5}); got != nil {
