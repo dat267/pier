@@ -2,6 +2,7 @@ package coding
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -56,7 +57,7 @@ func TestSessionFileRoundTripPreservesInvariants(t *testing.T) {
 		t.Fatal("goal not set")
 	}
 
-	wantTools := strings.Join(session.GetActiveToolNames(), ",")
+	wantTools := slices.Clone(session.GetActiveToolNames())
 	wantProvider, wantModelID := session.Model().Provider, session.Model().ID
 	wantThinking := session.ThinkingLevel()
 	wantMessages := len(session.Messages())
@@ -82,7 +83,7 @@ func TestSessionFileRoundTripPreservesInvariants(t *testing.T) {
 	}
 	r := resumed.Session
 
-	if got := strings.Join(r.GetActiveToolNames(), ","); got != wantTools {
+	if got := r.GetActiveToolNames(); !slices.Equal(got, wantTools) {
 		t.Fatalf("resumed tools = %q; want %q", got, wantTools)
 	}
 	if !r.HasModel() || r.Model().Provider != wantProvider || r.Model().ID != wantModelID {
