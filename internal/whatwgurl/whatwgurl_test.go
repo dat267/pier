@@ -43,6 +43,9 @@ func TestOriginNormalizes(t *testing.T) {
 		{"https://example.com:08443/z", "https://example.com:8443"},
 		{"http://[::1]:0080/z", "http://[::1]"},
 		{"http://example.com:0000/z", "http://example.com:0"},
+		// pi v1.10.0 (23b38e60d) auth/oauth/openai-chatgpt.ts compares url.origin, and
+		// an empty port is dropped by the URL parser rather than kept as a colon.
+		{"http://h:/x", "http://h"},
 	} {
 		u, err := url.Parse(tc.in)
 		if err != nil {
@@ -93,6 +96,10 @@ func TestDefaultPortCoversEverySpecialScheme(t *testing.T) {
 		{"ws://h:443/a", "ws://h:443/a"},
 		{"wss://h:80/a", "wss://h:80/a"},
 		{"ftp://h:80/a", "ftp://h:80/a"},
+		// pi v1.10.0 (23b38e60d) auth/oauth/trusted-url.ts returns new URL(value).href,
+		// which serializes every port as a number without leading zeros.
+		{"https://h:08443/a", "https://h:8443/a"},
+		{"http://h:0000/a", "http://h:0/a"},
 		// A non-special scheme keeps its port.
 		{"gopher://h:21/a", "gopher://h:21/a"},
 		{"foo://h:80/a", "foo://h:80/a"},

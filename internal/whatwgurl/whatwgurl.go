@@ -58,6 +58,8 @@ func Origin(u *url.URL) string {
 				host += ":" + normalized
 			}
 		}
+	} else {
+		host = strings.TrimSuffix(host, ":")
 	}
 	return scheme + "://" + host
 }
@@ -139,8 +141,12 @@ func Serialize(value *url.URL) string {
 	serialized.Scheme = strings.ToLower(serialized.Scheme)
 	host := strings.ToLower(value.Hostname())
 	port := value.Port()
-	if normalized, ok := normalizePort(port); ok && normalized == defaultPort(serialized.Scheme) {
-		port = ""
+	if normalized, ok := normalizePort(port); ok {
+		if normalized == defaultPort(serialized.Scheme) {
+			port = ""
+		} else {
+			port = normalized
+		}
 	}
 	if strings.Contains(host, ":") {
 		// An IPv6 literal is compressed per RFC 5952 and keeps its brackets.
