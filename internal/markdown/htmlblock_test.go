@@ -147,6 +147,28 @@ func TestProcessingInstructionNeedsItsOwnQuestionMark(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) marked 18 block html rule: type 1 starts with
+// `<(script|pre|style|textarea)[\s>]` using JavaScript's `\s` (which
+// includes NBSP, form feed and vertical tab, and a newline after the tag
+// name), so `<pre` at EOF is a paragraph while `<pre\n` is an unclosed type 1
+// block; type 6 starts only with ` +`, `\n` or `/?>` after the tag name.
+func TestHTMLBlockTypeWhitespaceAndEOF(t *testing.T) {
+	for _, testCase := range []struct{ src, want string }{
+		{"<pre", `p:"<pre"`},
+		{"<pre\n", "html"},
+		{"<pre\u00a0x\n", "html"},
+		{"<pre\fx\n", "html"},
+		{"<script\u000b\n", "html"},
+		{"<pre\n\nx\n", "html"},
+		{"<div", `p:"<div"`},
+		{"<div\n", "html"},
+	} {
+		if got := referenceShape(Lex(testCase.src)); got != testCase.want {
+			t.Errorf("%q: got %s, want %s", testCase.src, got, testCase.want)
+		}
+	}
+}
+
 // TestHTMLBlockClosingTokenIsCaseInsensitive: the reference matches type 1 with
 // the `i` flag, so `</PRE>` closes `<pre>`.
 func TestHTMLBlockClosingTokenIsCaseInsensitive(t *testing.T) {

@@ -276,7 +276,7 @@ func (l *blockLexer) lexBlock(start int, raw string, ln line) (*Block, int, bool
 		return b, next, ok
 	}
 	// HTML block (a tag at the line start).
-	if isHTMLBlockStart(raw) {
+	if isHTMLBlockStart(raw, start+len(raw) < len(l.src)) {
 		b, next := l.lexHTML(start)
 		return b, next, true
 	}

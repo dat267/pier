@@ -416,7 +416,7 @@ func (l *blockLexer) lexHTML(start int) (*Block, int) {
 	src := l.src
 	end := len(src)
 	firstLine := nextLine(src, start).text
-	if closer := htmlBlockCloser(firstLine); closer != "" {
+	if closer := htmlBlockCloser(firstLine, start+len(firstLine) < len(src)); closer != "" {
 		// Types 1-5 end at their own closing token, which takes the rest of
 		// its line with it; an unclosed block runs to the end of the source.
 		searchFrom := start
@@ -483,7 +483,7 @@ func trimTrailingBlankLines(raw string) string {
 // pre, style or textarea element, a comment, a processing instruction, a
 // declaration and a CDATA section. The reference's html rule carries the `i`
 // flag, so the element names match case-insensitively.
-func htmlBlockCloser(line string) string {
+func htmlBlockCloser(line string, hasNewline bool) string {
 	i, width := skipIndent(line)
 	if width >= 4 || i >= len(line) || line[i] != '<' {
 		return ""
@@ -500,10 +500,17 @@ func htmlBlockCloser(line string) string {
 		return ">"
 	}
 	for _, name := range []string{"script", "pre", "style", "textarea"} {
-		if !hasPrefixFold(rest, name) || len(rest) == len(name) {
+		if !hasPrefixFold(rest, name) || len(rest) < len(name) {
 			continue
 		}
-		if c := rest[len(name)]; c == ' ' || c == '\t' || c == '>' {
+		if len(rest) == len(name) {
+			if hasNewline {
+				return "</" + name + ">"
+			}
+			continue
+		}
+		r, _ := utf8.DecodeRuneInString(rest[len(name):])
+		if r == '>' || isWhitespaceRune(r) {
 			return "</" + name + ">"
 		}
 	}
@@ -716,7 +723,7 @@ func lexBlocksIn(src string) []*Block {
 // complete open or closing tag of any other name alone on its line (type 7).
 // An inline tag followed by text on its line (`<span>x</span>`, `<kbd>a</kbd>
 // b`) is not a block start: the line is paragraph text with inline HTML.
-func isHTMLBlockStart(line string) bool {
+func isHTMLBlockStart(line string, hasNewline bool) bool {
 	i, width := skipIndent(line)
 	if width >= 4 || i+1 >= len(line) || line[i] != '<' {
 		return false
@@ -747,7 +754,11 @@ func isHTMLBlockStart(line string) bool {
 	after := rest[j:]
 	// Type 1: `<(script|pre|style|textarea)[\s>]`, opening tags only.
 	if !closing && (name == "script" || name == "pre" || name == "style" || name == "textarea") {
-		return after == "" || after[0] == '>' || after[0] == ' ' || after[0] == '\t'
+		if after == "" {
+			return hasNewline
+		}
+		r, _ := utf8.DecodeRuneInString(after)
+		return r == '>' || isWhitespaceRune(r)
 	}
 	// Type 6: a block tag name, then ` +`, the line end, `>` or `/>`. The
 	// tag alternation is tried prefix-first, so the name may be a prefix of
@@ -757,7 +768,7 @@ func isHTMLBlockStart(line string) bool {
 			continue
 		}
 		tail := rest[nameStart+k:]
-		if tail == "" || tail[0] == ' ' || tail[0] == '>' || strings.HasPrefix(tail, "/>") {
+		if (tail == "" && hasNewline) || (tail != "" && (tail[0] == ' ' || tail[0] == '>' || strings.HasPrefix(tail, "/>"))) {
 			return true
 		}
 	}
