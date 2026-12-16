@@ -52,7 +52,7 @@ func pumpUntilBashOutput(t *testing.T, app *App, want string) *ToolExecutionComp
 }
 
 // recordedBashMessage returns the session's bash-execution message, decoded.
-func recordedBashMessage(t *testing.T, app *App) (command, output string, excludeFromContext bool) {
+func recordedBashMessage(t *testing.T, app *App) (command, output string, excludeFromContext, found bool) {
 	t.Helper()
 	for _, message := range app.session.Agent.State().Messages {
 		custom, ok := message.(*ai.CustomMessage)
@@ -67,24 +67,25 @@ func recordedBashMessage(t *testing.T, app *App) (command, output string, exclud
 		if err := json.Unmarshal(custom.Content, &fields); err != nil {
 			t.Fatalf("decode bash message: %v", err)
 		}
-		return fields.Command, fields.Output, fields.ExcludeFromContext
+		return fields.Command, fields.Output, fields.ExcludeFromContext, true
 	}
-	return "", "", false
+	return "", "", false, false
 }
 
-// pumpUntilRecorded drains the loop until the command's result has been
+// pumpUntilRecorded drains the loop until a bash command's result has been
 // recorded in the session. The output appears a callback earlier than the
 // record, so waiting for output alone leaves the recording to chance.
-func pumpUntilRecorded(t *testing.T, app *App, want string) (command, output string, exclude bool) {
+func pumpUntilRecorded(t *testing.T, app *App) (command, output string, exclude bool) {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		app.ui.RenderNow(true)
-		if command, output, exclude = recordedBashMessage(t, app); command == want {
+		var found bool
+		if command, output, exclude, found = recordedBashMessage(t, app); found {
 			return command, output, exclude
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("no recorded bash message for %q (got %q)", want, command)
+			t.Fatal("no bash execution message was recorded")
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -117,7 +118,7 @@ func TestBashCommandFromTheEditor(t *testing.T) {
 
 	// The result also joins the session, which is what keeps it in the
 	// transcript replay.
-	command, output, exclude := pumpUntilRecorded(t, app, "echo hello-from-bash")
+	command, output, exclude := pumpUntilRecorded(t, app)
 	if command != "echo hello-from-bash" || !strings.Contains(output, "hello-from-bash") {
 		t.Errorf("recorded command = %q output = %q", command, output)
 	}
@@ -138,9 +139,9 @@ func TestBashCommandExcludedForm(t *testing.T) {
 	}
 	pumpUntilBashOutput(t, app, "not-for-the-model")
 
-	_, _, exclude := pumpUntilRecorded(t, app, "echo not-for-the-model")
-	if !exclude {
-		t.Error("the !! form must record excludeFromContext")
+	command, _, exclude := pumpUntilRecorded(t, app)
+	if command != "echo not-for-the-model" || !exclude {
+		t.Errorf("recorded command = %q exclude = %v", command, exclude)
 	}
 }
 
@@ -215,7 +216,10 @@ func TestBashCommandIsRecordedOnce(t *testing.T) {
 	if err := run("exit 3", false); err != nil {
 		t.Fatal(err)
 	}
-	pumpUntilRecorded(t, app, "exit 3")
+	command, _, _ := pumpUntilRecorded(t, app)
+	if command != "exit 3" {
+		t.Fatalf("recorded command = %q, want exit 3", command)
+	}
 	waitForBashFinished(t, app)
 
 	if count := countBashExecutionEntries(t, app); count != 1 {
@@ -234,7 +238,7 @@ func TestBashCommandThroughSubmit(t *testing.T) {
 	wiring.HandleSubmit(context.Background(), "!echo through-submit")
 
 	pumpUntilBashOutput(t, app, "through-submit")
-	if command, _, exclude := pumpUntilRecorded(t, app, "echo through-submit"); command != "echo through-submit" || exclude {
+	if command, _, exclude := pumpUntilRecorded(t, app); command != "echo through-submit" || exclude {
 		t.Errorf("recorded command = %q exclude = %v", command, exclude)
 	}
 }
@@ -248,8 +252,8 @@ func TestBashCommandExcludedThroughSubmit(t *testing.T) {
 	wiring.HandleSubmit(context.Background(), "!!echo excluded-submit")
 
 	pumpUntilBashOutput(t, app, "excluded-submit")
-	if _, _, exclude := pumpUntilRecorded(t, app, "echo excluded-submit"); !exclude {
-		t.Error("the !! form did not reach the handler as excluded")
+	if command, _, exclude := pumpUntilRecorded(t, app); command != "echo excluded-submit" || !exclude {
+		t.Errorf("recorded command = %q exclude = %v", command, exclude)
 	}
 }
 
@@ -286,7 +290,7 @@ func TestBashCommandTrimsJSUrFEFF(t *testing.T) {
 	wiring.HandleSubmit(context.Background(), "!\uFEFFecho js-ws")
 
 	pumpUntilBashOutput(t, app, "js-ws")
-	if command, _, _ := pumpUntilRecorded(t, app, "echo js-ws"); command != "echo js-ws" {
+	if command, _, _ := pumpUntilRecorded(t, app); command != "echo js-ws" {
 		t.Errorf("recorded command = %q", command)
 	}
 }
