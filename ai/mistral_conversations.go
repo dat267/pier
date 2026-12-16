@@ -1041,7 +1041,7 @@ func buildMistralChatPayload(model *Model, context TranscriptContext, messages [
 	if options.MaxTokens != nil {
 		payload.MaxTokens = options.MaxTokens
 	}
-	if options.ToolChoice != "" {
+	if options.ToolChoice != "" || options.ToolChoiceFunction != "" {
 		payload.ToolChoice = mapMistralToolChoice(options)
 	}
 	if options.PromptMode != "" {

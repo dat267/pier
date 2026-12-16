@@ -703,3 +703,29 @@ func TestMistralNonArrayChoicesReportsTheReferenceMessage(t *testing.T) {
 		t.Fatalf("message = %+v, want an accepted empty choice list", message)
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/ai/src/api/mistral-conversations.ts
+// buildChatPayload maps a forced tool choice whenever options.toolChoice is
+// truthy; the port exposes that object as ToolChoiceFunction, which must be
+// enough on its own to emit tool_choice {"type":"function",...}.
+func TestMistralForcedToolChoiceFunctionIsSentWithoutASentinelChoice(t *testing.T) {
+	model := mistralModel("https://api.mistral.ai")
+	payload, err := buildMistralChatPayload(model, helloUserContext(), helloUserContext().Messages,
+		&MistralOptions{ToolChoiceFunction: "lookup"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := mistralWirePayload(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire map[string]any
+	if err := json.Unmarshal(encoded, &wire); err != nil {
+		t.Fatal(err)
+	}
+	choice, _ := wire["tool_choice"].(map[string]any)
+	function, _ := choice["function"].(map[string]any)
+	if choice["type"] != "function" || function["name"] != "lookup" {
+		t.Fatalf("tool_choice = %#v, want forced lookup", wire["tool_choice"])
+	}
+}
