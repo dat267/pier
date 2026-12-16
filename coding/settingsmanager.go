@@ -1845,6 +1845,7 @@ func (m *SettingsManager) applyProjectTrustLocked(trusted bool) {
 
 // Reload re-reads both scopes from storage.
 func (m *SettingsManager) Reload() {
+	m.FlushPersists()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	globalLoad, globalErr := tryLoadFromStorage(m.storage, SettingsScopeGlobal, true)

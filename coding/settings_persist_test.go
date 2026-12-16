@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -154,6 +155,95 @@ func TestSettingsRetryRetainsChangesAfterOverlappingQueuedSaveFails(t *testing.T
 	}
 	if saved["defaultThinkingLevel"] != "high" || saved["theme"] != "dark" || saved["defaultProvider"] != "openai" {
 		t.Fatalf("next save did not retain settings: %#v", saved)
+	}
+}
+
+// Reference: pi v1.10.0 (23b38e60d) core/settings-manager.ts reload awaits
+// writeQueue before reading the files. A queued save still in flight must
+// finish before reload reads, or reload loads stale content and drops the
+// change the queue later writes.
+type reloadBlockingSettingsStorage struct {
+	mu                sync.Mutex
+	contents          map[SettingsScope]string
+	writePending      bool
+	firstWriteStarted chan struct{}
+	releaseFirstWrite chan struct{}
+	readWhileWriting  chan struct{}
+	readOnce          sync.Once
+	wroteOnce         bool
+}
+
+func (s *reloadBlockingSettingsStorage) WithLock(scope SettingsScope, fn func(current *string) *string) error {
+	s.mu.Lock()
+	text, ok := s.contents[scope]
+	var current *string
+	if ok {
+		current = &text
+	}
+	next := fn(current)
+	if next == nil {
+		pending := s.writePending
+		s.mu.Unlock()
+		if pending {
+			s.readOnce.Do(func() { close(s.readWhileWriting) })
+		}
+		return nil
+	}
+	first := !s.wroteOnce
+	if first {
+		s.wroteOnce = true
+		s.writePending = true
+		s.mu.Unlock()
+		close(s.firstWriteStarted)
+		<-s.releaseFirstWrite
+		s.mu.Lock()
+	}
+	s.contents[scope] = *next
+	s.writePending = false
+	s.mu.Unlock()
+	return nil
+}
+
+func TestSettingsReloadWaitsForQueuedWrites(t *testing.T) {
+	storage := &reloadBlockingSettingsStorage{
+		contents:          map[SettingsScope]string{SettingsScopeGlobal: `{"theme":"light"}`},
+		firstWriteStarted: make(chan struct{}),
+		releaseFirstWrite: make(chan struct{}),
+		readWhileWriting:  make(chan struct{}),
+	}
+	queue := offloop.New()
+	defer queue.Stop()
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(storage.releaseFirstWrite) }) }
+	defer release()
+	manager := newSettingsManagerFromStorage(storage, SettingsManagerCreateOptions{PersistQueue: queue}, nil)
+	manager.SetTheme("dark")
+	select {
+	case <-storage.firstWriteStarted:
+	case <-time.After(time.Second):
+		t.Fatal("queued write did not reach storage")
+	}
+	reloadDone := make(chan struct{})
+	go func() {
+		manager.Reload()
+		close(reloadDone)
+	}()
+	select {
+	case <-storage.readWhileWriting:
+		t.Fatal("Reload read storage while a queued persist was still pending")
+	case <-reloadDone:
+		t.Fatal("Reload returned while a queued persist was still pending")
+	case <-time.After(100 * time.Millisecond):
+	}
+	release()
+	select {
+	case <-reloadDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Reload did not finish after the queued write completed")
+	}
+	manager.FlushPersists()
+	if theme := manager.GetTheme(); theme == nil || *theme != "dark" {
+		t.Fatalf("theme after reload = %v, want the persisted dark", theme)
 	}
 }
 
