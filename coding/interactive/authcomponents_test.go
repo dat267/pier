@@ -314,9 +314,10 @@ func TestBrowserOpenerHook(t *testing.T) {
 	SetCustomThemesDir(t.TempDir())
 	SetRegisteredThemes(nil)
 	InitTheme("dark", false)
+	originalOpener := BrowserOpener()
+	defer SetBrowserOpener(originalOpener)
 	var opened []string
 	SetBrowserOpener(func(url string) { opened = append(opened, url) })
-	defer SetBrowserOpener(nil)
 
 	component := NewLoginDialogComponent(nil, nil, "test", nil, "", "")
 	component.ShowAuth("https://example.com/auth", "instructions")
@@ -371,9 +372,10 @@ func TestShowAuthRejectsUntrustedURL(t *testing.T) {
 	SetCustomThemesDir(t.TempDir())
 	SetRegisteredThemes(nil)
 	InitTheme("dark", false)
+	originalOpener := BrowserOpener()
+	defer SetBrowserOpener(originalOpener)
 	var opened []string
 	SetBrowserOpener(func(url string) { opened = append(opened, url) })
-	defer SetBrowserOpener(nil)
 
 	component := NewLoginDialogComponent(nil, nil, "test", nil, "", "")
 	component.ShowAuth("file:///etc/passwd", "")
