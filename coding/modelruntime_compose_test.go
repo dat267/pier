@@ -308,15 +308,16 @@ func TestModelRuntimeStreamingRequiresAuth(t *testing.T) {
 	stream := runtime.Stream(model, ai.Context{}, &ai.ModelsStreamOptions{})
 	message, _ := stream.Result(ctx)
 	if message.StopReason != ai.StopError || message.ErrorMessage == nil ||
-		!strings.Contains(*message.ErrorMessage, "Provider is not configured: alpha") {
-		t.Fatalf("message = %+v", message)
+		*message.ErrorMessage != "Provider is not configured: alpha" {
+		t.Fatalf("message = %+v, want exact not-configured error", message)
 	}
 	// An unknown provider fails too.
 	unknown := &ai.Model{ID: "x", API: ai.APIOpenAICompletions, Provider: "nope"}
 	stream = runtime.StreamSimple(unknown, ai.Context{}, nil)
 	message, _ = stream.Result(ctx)
-	if message.ErrorMessage == nil || !strings.Contains(*message.ErrorMessage, "Unknown provider: nope") {
-		t.Fatalf("message = %+v", message)
+	if message.StopReason != ai.StopError || message.ErrorMessage == nil ||
+		*message.ErrorMessage != "Unknown provider: nope" {
+		t.Fatalf("message = %+v, want exact unknown-provider error", message)
 	}
 }
 
