@@ -463,3 +463,28 @@ func TestUIStateReboundListenerUnsubscribeRemovesCurrentListener(t *testing.T) {
 		t.Fatalf("subscriptions after unsubscribe = %d", len(state.inputSubscriptions))
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) modes/interactive/interactive-mode.ts
+// setExtensionWidget renders the truncation notice with ThemedText, so a theme
+// change recolors it.
+func TestUIStateWidgetTruncationFollowsThemeChanges(t *testing.T) {
+	state, _ := newUIStateTestState(t, false)
+	lines := make([]string, MaxWidgetLines+1)
+	for i := range lines {
+		lines[i] = "line"
+	}
+	state.SetExtensionWidget("w", lines, true, ExtensionWidgetOptions{})
+	dark := ActiveTheme()
+	before := strings.Join(state.WidgetContainerAbove.Render(80), "\n")
+	if want := dark.Fg("muted", "... (widget truncated)"); !strings.Contains(before, want) {
+		t.Fatalf("dark widget truncation missing %q: %q", want, before)
+	}
+
+	InitTheme("light", false)
+	light := ActiveTheme()
+	state.WidgetContainerAbove.Invalidate()
+	after := strings.Join(state.WidgetContainerAbove.Render(80), "\n")
+	if want := light.Fg("muted", "... (widget truncated)"); !strings.Contains(after, want) {
+		t.Fatalf("light widget truncation missing %q: %q", want, after)
+	}
+}

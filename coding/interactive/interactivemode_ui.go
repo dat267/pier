@@ -426,7 +426,9 @@ func (s *InteractiveUIState) SetExtensionWidget(key string, content []string, ha
 		container.AddChild(tui.NewText(line, 1, 0, nil))
 	}
 	if len(content) > MaxWidgetLines {
-		container.AddChild(tui.NewText(ActiveTheme().Fg("muted", "... (widget truncated)"), 1, 0, nil))
+		container.AddChild(NewThemedText(func() string {
+			return ActiveTheme().Fg("muted", "... (widget truncated)")
+		}, 1, 0))
 	}
 
 	target[key] = container
