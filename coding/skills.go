@@ -65,6 +65,12 @@ func ParseFrontmatter(content string) ParsedFrontmatter {
 	// newline is the delimiter's own and not a content line.
 	yamlString = strings.TrimSuffix(yamlString, "\n")
 	lines := strings.Split(yamlString, "\n")
+	// Strings.Split adds a final empty element after a trailing newline; that
+	// position is the end of the last line, not an empty content line. Keeping
+	// it made a block scalar followed by another key lose its last blank line.
+	if strings.HasSuffix(yamlString, "\n") {
+		lines = lines[:len(lines)-1]
+	}
 	// A nested mapping is content of its parent key, not a top-level entry: the
 	// reference parses the block with yaml, so `metadata:` followed by an
 	// indented `description:` yields frontmatter.metadata.description and leaves
@@ -515,24 +521,17 @@ func yamlBlockScalarLines(lines []string, start int, keyIndent int, header yamlB
 // renderYAMLBlockScalar applies the literal or folded style and the chomping
 // indicator to the block's lines.
 func renderYAMLBlockScalar(lines []string, header yamlBlockScalarHeader) string {
-	// Trailing empty lines are the chomping region. Keep preserves them as one
-	// break each; clip and strip drop them and clip adds a single break.
-	trailing := 1
-	if header.keep {
-		trailing = 0
-		for len(lines) > 0 && lines[len(lines)-1] == "" {
-			lines = lines[:len(lines)-1]
-			trailing++
-		}
-		if trailing == 0 {
-			trailing = 1
-		}
-	} else {
-		for len(lines) > 0 && lines[len(lines)-1] == "" {
-			lines = lines[:len(lines)-1]
-		}
+	// Trailing empty lines are the chomping region: keep preserves each one's
+	// break in addition to the final content line's break.
+	trailing := 0
+	for len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+		trailing++
 	}
 	if len(lines) == 0 {
+		if header.keep {
+			return strings.Repeat("\n", trailing)
+		}
 		return ""
 	}
 	text := strings.Join(lines, "\n")
@@ -542,7 +541,10 @@ func renderYAMLBlockScalar(lines []string, header yamlBlockScalarHeader) string 
 	if header.strip {
 		return text
 	}
-	return text + strings.Repeat("\n", trailing)
+	if header.keep {
+		return text + strings.Repeat("\n", trailing+1)
+	}
+	return text + "\n"
 }
 
 // foldYAMLBlockScalar folds line breaks to spaces. Consecutive content lines

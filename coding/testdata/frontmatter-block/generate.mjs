@@ -63,6 +63,13 @@ add("block scalar then empty value", `---\ndescription: |\n  a\nargument-hint:\n
 add("literal with trailing tab", `---\ndescription: |\n  a\t\n  b\n---\n${body}`);
 add("folded single word per line", `---\ndescription: >\n  one\n  two\n  three\n---\n${body}`);
 add("keep two trailing blank lines", `---\ndescription: |+\n  a\n\n\n---\n${body}`);
+add("keep trailing blank then key", `---\ndescription: |+\n  a\n\nname: n\n---\n${body}`);
+add("keep two trailing blanks then key", `---\ndescription: |+\n  a\n\n\nname: n\n---\n${body}`);
+add("fold keep trailing blank then key", `---\ndescription: >+\n  a\n\nname: n\n---\n${body}`);
+add("keep blank line only then key", `---\ndescription: |+\n\nname: n\n---\n${body}`);
+add("keep two blank lines only then key", `---\ndescription: |+\n\n\nname: n\n---\n${body}`);
+add("keep spaces-only line", `---\ndescription: |+\n  \n---\n${body}`);
+add("keep spaces-only line then key", `---\ndescription: |+\n  \n\nname: n\n---\n${body}`);
 add("strip leading and trailing blanks", `---\ndescription: |-\n\n  a\n\n---\n${body}`);
 add("plain scalar with pipe", `---\ndescription: a | b\n---\n${body}`);
 add("quoted pipe", `---\ndescription: "|"\n---\n${body}`);

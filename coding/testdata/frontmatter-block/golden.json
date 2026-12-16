@@ -1136,6 +1136,68 @@
     "body": "Body"
   },
   {
+    "name": "keep trailing blank then key",
+    "content": "---\ndescription: |+\n  a\n\nname: n\n---\nBody\n",
+    "strings": {
+      "description": "a\n\n",
+      "name": "n"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "keep two trailing blanks then key",
+    "content": "---\ndescription: |+\n  a\n\n\nname: n\n---\nBody\n",
+    "strings": {
+      "description": "a\n\n\n",
+      "name": "n"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "fold keep trailing blank then key",
+    "content": "---\ndescription: >+\n  a\n\nname: n\n---\nBody\n",
+    "strings": {
+      "description": "a\n\n",
+      "name": "n"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "keep blank line only then key",
+    "content": "---\ndescription: |+\n\nname: n\n---\nBody\n",
+    "strings": {
+      "description": "\n",
+      "name": "n"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "keep two blank lines only then key",
+    "content": "---\ndescription: |+\n\n\nname: n\n---\nBody\n",
+    "strings": {
+      "description": "\n\n",
+      "name": "n"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "keep spaces-only line",
+    "content": "---\ndescription: |+\n  \n---\nBody\n",
+    "strings": {
+      "description": "\n"
+    },
+    "body": "Body"
+  },
+  {
+    "name": "keep spaces-only line then key",
+    "content": "---\ndescription: |+\n  \n\nname: n\n---\nBody\n",
+    "strings": {
+      "description": "\n\n",
+      "name": "n"
+    },
+    "body": "Body"
+  },
+  {
     "name": "strip leading and trailing blanks",
     "content": "---\ndescription: |-\n\n  a\n\n---\nBody\n",
     "strings": {
