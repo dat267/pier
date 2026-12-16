@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -308,8 +309,8 @@ func TestRendererQueryTerminalColorsResolvesOnAllReplies(t *testing.T) {
 	if got.Background == nil || *got.Background != (RgbColor{}) {
 		t.Fatalf("background = %+v", got.Background)
 	}
-	if len(got.Palette) != 16 {
-		t.Fatalf("palette = %d", len(got.Palette))
+	if !slices.Equal(got.Palette, make([]RgbColor, 16)) {
+		t.Fatalf("palette = %v, want 16 black entries", got.Palette)
 	}
 }
 
