@@ -1084,3 +1084,25 @@ func TestJavaJavadocUsesCommentContains(t *testing.T) {
 		t.Errorf("phrasal javadoc relevance = %d, want 3", phrasal.Relevance)
 	}
 }
+
+// pi v1.10.0 23b38e60d languages/ruby.js matches `(\$\W)` with no trailing
+// lookahead; `\W` is any non-word code unit, including non-ASCII. The port
+// identified that branch by a two-byte lexeme, so a non-ASCII rune after `$`
+// was mistaken for the `$word` branch and rejected by its lookahead.
+func TestRubyDollarNonWordBranchWithNonASCII(t *testing.T) {
+	cases := []struct{ code, want string }{
+		{"$é", `<span class="hljs-variable">$é</span>`},
+		{"$éA", `<span class="hljs-variable">$é</span>A`},
+		{"$ ", `<span class="hljs-variable">$ </span>`},
+		{"$x", `$x`},
+	}
+	for _, tc := range cases {
+		result, err := Highlight(tc.code, "ruby")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want {
+			t.Errorf("Ruby %q: got %q, want %q", tc.code, got, tc.want)
+		}
+	}
+}

@@ -199,10 +199,14 @@ func Ruby() *Language {
 	// with no lookahead at all, while the first alternative's own match is what
 	// the guard must leave alone.
 	variable.beforeBegin = func(m *match, resp *Response) {
-		// Alternative 1 matched: `$` plus one non-word byte. The reference applies
-		// no lookahead here, so accept unconditionally.
-		if len(m.lexeme) == 2 && m.lexeme[0] == '$' && !isWordByte(m.lexeme[1]) {
-			return
+		// Alternative 1 matched: `$` plus one non-word code unit (possibly a
+		// multi-byte rune). The reference applies no lookahead here, so accept
+		// unconditionally.
+		if len(m.lexeme) > 1 && m.lexeme[0] == '$' {
+			r, size := utf8.DecodeRuneInString(m.lexeme[1:])
+			if size == len(m.lexeme)-1 && (r >= utf8.RuneSelf || !isWordByte(byte(r))) {
+				return
+			}
 		}
 		next := m.index + len(m.lexeme)
 		if next >= len(m.input) {
