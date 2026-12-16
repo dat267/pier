@@ -2,6 +2,7 @@ package interactive
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -267,6 +268,9 @@ func TestLoopScheduleRunsOneWorkAtATime(t *testing.T) {
 	h := newScheduleHarness()
 	h.schedule.setContext(context.Background())
 	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseWork := func() { releaseOnce.Do(func() { close(release) }) }
+	defer releaseWork()
 	done := make(chan string, 4)
 
 	h.schedule.runWork(func(context.Context) error {
@@ -290,7 +294,7 @@ func TestLoopScheduleRunsOneWorkAtATime(t *testing.T) {
 	default:
 	}
 
-	close(release)
+	releaseWork()
 	if err := <-h.schedule.workDone(); err != nil {
 		t.Fatalf("work error = %v", err)
 	}
