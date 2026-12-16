@@ -347,6 +347,14 @@ func (s *AltScreen) IsFollowingOutput() bool {
 	return s.getPrimaryScrollViewLocked().IsFollowingEnd()
 }
 
+// GetScreenLines returns a copy of the lines of the last rendered frame, as
+// written to the terminal.
+func (s *AltScreen) GetScreenLines() []string {
+	lines := make([]string, len(s.previousScreen))
+	copy(lines, s.previousScreen)
+	return lines
+}
+
 // GetCopyOnSelect reports whether selecting copies automatically.
 func (s *AltScreen) GetCopyOnSelect() bool {
 	return s.copyOnSelect

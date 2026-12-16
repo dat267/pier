@@ -598,3 +598,25 @@ func TestAltScreenTreatsEmptyMultiplexerEnvAsSet(t *testing.T) {
 		t.Fatalf("start write = %q, want %q", got, want)
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/tui/src/tui-alt-screen.ts getScreenLines
+// returns a copy of the lines of the last rendered frame. The port omitted the
+// accessor during the port to this pin.
+func TestAltScreenGetScreenLinesReturnsLastFrameCopy(t *testing.T) {
+	terminal := &recordingTerminal{width: 5, height: 2}
+	screen := NewAltScreen(terminal, false, t.TempDir(), AltScreenOptions{})
+	screen.AddChild(&scriptedComponent{lines: []string{"hello", "skies"}})
+	screen.Start()
+	defer screen.Stop(TuiStopOptions{PreserveScreen: true})
+	screen.RenderNow(false)
+
+	want := []string{"hello" + segmentReset, "skies" + segmentReset}
+	got := screen.GetScreenLines()
+	if !slices.Equal(got, want) {
+		t.Fatalf("screen lines = %q, want %q", got, want)
+	}
+	got[0] = "changed"
+	if again := screen.GetScreenLines(); !slices.Equal(again, want) {
+		t.Fatalf("screen lines after mutating the first copy = %q, want %q", again, want)
+	}
+}
