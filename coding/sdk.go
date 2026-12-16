@@ -138,6 +138,8 @@ func CreateAgentSession(ctx context.Context, options *CreateAgentSessionOptions)
 	agentDir := options.AgentDir
 	if agentDir == "" {
 		agentDir = GetAgentDir()
+	} else {
+		agentDir = ResolvePath(agentDir, base, PathInputOptions{})
 	}
 	modelRuntime := options.ModelRuntime
 	if modelRuntime == nil {

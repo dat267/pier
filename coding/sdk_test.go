@@ -450,3 +450,33 @@ func TestCreateAgentSessionKeepsAStoredEmptyThinkingLevel(t *testing.T) {
 		t.Fatalf("thinking level = %q, want the clamped stored level %q (not the global default low)", got, levels[0])
 	}
 }
+
+// pi v1.10.0 23b38e60d core/sdk.ts resolves a provided agentDir with
+// resolvePath before using it for auth/models, settings, session dir and
+// resource loading.
+func TestCreateAgentSessionResolvesRelativeAgentDir(t *testing.T) {
+	tempAgentDir(t)
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := CanonicalizePath(cwd)
+	relative, err := filepath.Rel(base, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime := testSessionRuntime(t)
+	settings := NewSettingsManagerFromFiles(t.TempDir(), t.TempDir(), SettingsManagerCreateOptions{})
+	created, err := CreateAgentSession(ctxpkg.Background(), &CreateAgentSessionOptions{
+		Cwd: t.TempDir(), AgentDir: relative, ModelRuntime: runtime, SettingsManager: settings,
+		Model: &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 1000, MaxTokens: 100},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer created.Session.Dispose()
+	want := ResolvePath(relative, base, PathInputOptions{})
+	if created.Session.agentDir != want {
+		t.Fatalf("agentDir = %q, want resolved %q", created.Session.agentDir, want)
+	}
+}
