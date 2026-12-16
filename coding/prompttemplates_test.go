@@ -448,8 +448,8 @@ func TestLoadTemplateFrontmatterArgumentHint(t *testing.T) {
 	long := filepath.Join(root, "long.md")
 	writeFileMkdir(t, long, strings.Repeat("x", 80))
 	template = LoadTemplateFromFile(long, CreateSyntheticSourceInfo(long, "local", "", "", root))
-	if template == nil || len(template.Description) != 63 || !strings.HasSuffix(template.Description, "...") {
-		t.Fatalf("description = %q", template.Description)
+	if want := strings.Repeat("x", 60) + "..."; template == nil || template.Description != want {
+		t.Fatalf("description = %v, want %q", template, want)
 	}
 }
 
