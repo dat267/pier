@@ -129,8 +129,8 @@ func TestFooterTruncate(t *testing.T) {
 	if got := FooterTruncate("abc", 10); got != "abc" {
 		t.Errorf("short pass-through = %q", got)
 	}
-	if got := FooterTruncate("abcdefghij", 6); len(got) > 6 || got[len(got)-3:] != "..." {
-		t.Errorf("ellipsized = %q", got)
+	if got := FooterTruncate("abcdefghij", 6); got != "abc..." {
+		t.Errorf("ellipsized = %q, want %q", got, "abc...")
 	}
 	if got := FooterTruncate("abcdef", 2); got != ".." {
 		t.Errorf("max 2 = %q", got)
