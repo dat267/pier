@@ -296,7 +296,11 @@ func TestSelectListSanitizesItemText(t *testing.T) {
 	list := NewSelectList([]SelectItem{{
 		Value: payload, Label: payload, Description: payload,
 	}}, 5, plainSelectTheme(), SelectListLayoutOptions{})
-	for _, line := range list.Render(100) {
+	lines := list.Render(100)
+	if len(lines) != 1 || !strings.Contains(lines[0], "@evil.go") {
+		t.Fatalf("sanitized render = %q, want one line containing @evil.go", lines)
+	}
+	for _, line := range lines {
 		if strings.Contains(line, "\x1b[2J") || strings.Contains(line, "\x1b]52") {
 			t.Fatalf("the list rendered item text raw: %q", line)
 		}
