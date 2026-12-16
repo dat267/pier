@@ -139,8 +139,9 @@ func TestCreateAgentSessionModelResolveAndPersist(t *testing.T) {
 		t.Fatalf("thinking level = %q", restored.Session.ThinkingLevel())
 	}
 	// The messages are restored into the agent state.
-	if len(restored.Session.Messages()) == 0 {
-		t.Fatal("messages not restored")
+	messages := restored.Session.Messages()
+	if len(messages) != 2 || ai.RoleOf(messages[0]) != ai.RoleUser || ai.RoleOf(messages[1]) != ai.RoleAssistant {
+		t.Fatalf("restored messages = %+v, want the user and assistant messages", messages)
 	}
 
 	// A model reference the runtime cannot serve falls back with a message and
