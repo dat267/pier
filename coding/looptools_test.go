@@ -3,7 +3,7 @@ package coding
 import (
 	"context"
 	"encoding/json"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -142,9 +142,9 @@ func TestCronListEmpty(t *testing.T) {
 	for name := range schema.Properties {
 		got = append(got, name)
 	}
-	sort.Strings(got)
-	if strings.Join(got, ",") != "interval,prompt" || len(schema.Required) != 2 {
-		t.Fatalf("parameters = %v (required %v), want interval and prompt", got, schema.Required)
+	slices.Sort(got)
+	if want := []string{"interval", "prompt"}; !slices.Equal(got, want) || !slices.Equal(schema.Required, want) {
+		t.Fatalf("parameters = %v (required %v), want %v", got, schema.Required, want)
 	}
 }
 
