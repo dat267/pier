@@ -43,7 +43,13 @@ func TestProcessTerminalSetTitleStripsControlCharacters(t *testing.T) {
 	terminal.writeFn = func(data string) { writes <- data }
 	terminal.SetTitle("safe\x1b]52;c;Zm9v\x07tail\nname")
 	terminal.flushWrites()
-	if got, want := <-writes, "\x1b]0;safe]52;c;Zm9vtailname\x07"; got != want {
+	var got string
+	select {
+	case got = <-writes:
+	case <-time.After(time.Second):
+		t.Fatal("SetTitle wrote nothing")
+	}
+	if want := "\x1b]0;safe]52;c;Zm9vtailname\x07"; got != want {
 		t.Fatalf("title output = %q, want %q", got, want)
 	}
 }
@@ -86,7 +92,11 @@ func TestProcessTerminalFlushWaitsForAPausedWriter(t *testing.T) {
 	}
 
 	terminal.Write("x")
-	<-started
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("writer did not start")
+	}
 
 	flushed := make(chan struct{})
 	go func() {
@@ -129,7 +139,11 @@ func TestProcessTerminalKeepsQueuedFrames(t *testing.T) {
 	}
 
 	terminal.Write("setup") // durable; the writer takes it and blocks
-	<-started
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("writer did not start")
+	}
 
 	terminal.BeginFrame()
 	terminal.Write("frame-A")
@@ -165,7 +179,11 @@ func TestProcessTerminalFrameCoalescingKeepsDurableWrites(t *testing.T) {
 	}
 
 	terminal.Write("setup")
-	<-started
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("writer did not start")
+	}
 
 	terminal.BeginFrame()
 	terminal.Write("frame-A")
