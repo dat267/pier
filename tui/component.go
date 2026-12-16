@@ -206,14 +206,12 @@ func AnimationTreeRevision() uint64 { return animationTreeRevision.Load() }
 func bumpAnimationTreeRevision() { animationTreeRevision.Add(1) }
 
 // contentRevision counts rendered-content mutations anywhere in the tree. Every
-// (D229: a SkipUnchangedChildren container serves its cached frame from this
-// counter instead of reading every child's revision on each paint.)
-// component whose rendered output may have changed bumps it: Container
-// cache drops and revision bumps, and the leaf Text/Spacer/Markdown/Box/Editor
+// component whose rendered output may have changed bumps it: Container cache
+// drops and revision bumps, and the leaf Text/Spacer/Markdown/Box/Editor
 // invalidations. A SkipUnchangedChildren container serves its cached frame
-// while this counter is unchanged, instead of reading every child's revision —
-// a child's own revision only moves when it re-renders, so it cannot signal a
-// descendant change without the O(children) walk.
+// while this counter is unchanged instead of reading every child's revision
+// (D229): a child's own revision only moves when it re-renders, so it cannot
+// signal a descendant change without the O(children) walk.
 var contentRevision atomic.Uint64
 
 // ContentRevision is the current content revision.
@@ -404,8 +402,8 @@ func (c *Container) BumpRevision() {
 // Invalidate invalidates every child.
 func (c *Container) Invalidate() {
 	c.dropRenderCache()
-	// Snapshot under the lock, deliver outside it: a child's Invalidate may
-	// re-enter (AssistantMessageComponent.Invalidate rebuilds its content).
+	// Snapshot the children first: a child's Invalidate may re-enter and change
+	// the container (AssistantMessageComponent.Invalidate rebuilds its content).
 	children := append([]Component{}, c.Children...)
 	for _, child := range children {
 		child.Invalidate()
