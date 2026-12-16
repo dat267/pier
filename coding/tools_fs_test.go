@@ -449,6 +449,10 @@ func TestTextLineSelectionStreamMatchesBuffer(t *testing.T) {
 		}
 		for start := 0; start <= 12; start++ {
 			for _, limit := range []*float64{nil, new(0.0), new(1.0), new(2.0), new(10.0), new(100.0)} {
+				limitText := "nil"
+				if limit != nil {
+					limitText = fmt.Sprint(*limit)
+				}
 				var limitInt *int
 				if limit != nil {
 					value := int(*limit)
@@ -459,17 +463,17 @@ func TestTextLineSelectionStreamMatchesBuffer(t *testing.T) {
 				}
 				streamed, err := selectTextLinesFromStream(context.Background(), path, start, limitInt)
 				if err != nil {
-					t.Fatalf("%s start=%d limit=%s: %v", name, start, fmt.Sprint(limit), err)
+					t.Fatalf("%s start=%d limit=%s: %v", name, start, limitText, err)
 				}
 				buffered := selectTextLinesFromBuffer([]byte(content), float64(start), limit)
 				checked++
 				if streamed.truncation.Content != buffered.truncation.Content {
 					t.Errorf("%s start=%d limit=%s content\n stream=%q\n buffer=%q",
-						name, start, fmt.Sprint(limit), streamed.truncation.Content, buffered.truncation.Content)
+						name, start, limitText, streamed.truncation.Content, buffered.truncation.Content)
 				}
 				if streamed.totalFileLines != buffered.totalFileLines {
 					t.Errorf("%s start=%d limit=%s totalLines stream=%d buffer=%d",
-						name, start, fmt.Sprint(limit), streamed.totalFileLines, buffered.totalFileLines)
+						name, start, limitText, streamed.totalFileLines, buffered.totalFileLines)
 				}
 			}
 		}
