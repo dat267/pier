@@ -687,7 +687,9 @@ func (w *CommandWiring) sessionInfoSnapshot(session CommandSession, sessionInfo 
 func formatSessionInfoSnapshot(snapshot sessionInfoSnapshot) string {
 	theme := ActiveTheme()
 	stats := snapshot.stats
-	sessionName := snapshot.sessionName
+	// The panel prints stored session text and paths; D342 strips terminal
+	// controls from untrusted values even where upstream interpolates them raw.
+	sessionName := tui.SanitizeUntrustedText(snapshot.sessionName)
 	cacheWaste := snapshot.cacheWaste
 	usageBreakdown := snapshot.usageBreakdown
 	cacheWarmingMode := snapshot.cacheWarmingMode
@@ -702,14 +704,14 @@ func formatSessionInfoSnapshot(snapshot sessionInfoSnapshot) string {
 		info.WriteString(sessionName)
 		info.WriteString("\n")
 	}
-	sessionFile := cmp.Or(stats.SessionFile, "In-memory")
+	sessionFile := tui.SanitizeUntrustedText(cmp.Or(stats.SessionFile, "In-memory"))
 	info.WriteString(theme.Fg("dim", "File:"))
 	info.WriteString(" ")
 	info.WriteString(sessionFile)
 	info.WriteString("\n")
 	info.WriteString(theme.Fg("dim", "ID:"))
 	info.WriteString(" ")
-	info.WriteString(stats.SessionID)
+	info.WriteString(tui.SanitizeUntrustedText(stats.SessionID))
 	info.WriteString("\n\n")
 	info.WriteString(theme.Bold("Messages"))
 	info.WriteString("\n")
@@ -775,7 +777,7 @@ func formatSessionInfoSnapshot(snapshot sessionInfoSnapshot) string {
 	info.WriteString("\n")
 	info.WriteString(theme.Fg("dim", "Mode:"))
 	info.WriteString(" ")
-	info.WriteString(cacheWarmingMode)
+	info.WriteString(tui.SanitizeUntrustedText(cacheWarmingMode))
 	info.WriteString("\n")
 	statusText := "Inactive (cache warming unavailable)"
 	if status != nil {
@@ -783,7 +785,7 @@ func formatSessionInfoSnapshot(snapshot sessionInfoSnapshot) string {
 	}
 	info.WriteString(theme.Fg("dim", "Status:"))
 	info.WriteString(" ")
-	info.WriteString(statusText)
+	info.WriteString(tui.SanitizeUntrustedText(statusText))
 	info.WriteString("\n")
 	if status != nil && status.Decision != nil && status.Decision.EconomicsAvailable {
 		info.WriteString(theme.Fg("dim", "Cache miss penalty:"))
@@ -808,7 +810,7 @@ func formatSessionInfoSnapshot(snapshot sessionInfoSnapshot) string {
 		if len(usageBreakdown) != 1 || usageBreakdown[0].Key != snapshot.selectedModelKey {
 			for _, entry := range usageBreakdown {
 				info.WriteString("\n  ")
-				info.WriteString(theme.Fg("dim", entry.Key+":"))
+				info.WriteString(theme.Fg("dim", tui.SanitizeUntrustedText(entry.Key)+":"))
 				info.WriteString(" $")
 				info.WriteString(ai.JSNumberToFixed(entry.Cost, 3))
 				info.WriteString(" ")

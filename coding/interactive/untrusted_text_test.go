@@ -99,6 +99,29 @@ func TestStatusCannotEmitTerminalControls(t *testing.T) {
 	}
 }
 
+// D342: the /session panel prints the stored session name, session file path
+// and session id. They come from the session file or the user's path, so they
+// must not reach the terminal raw even though upstream interpolates them.
+func TestSessionInfoPanelCannotEmitTerminalControls(t *testing.T) {
+	wiring, session, _ := newCommandTestWiring(t)
+	wiring.SessionInfo.AppendSessionInfo("bad" + unsafeClearScreen + "name")
+	session.stats.SessionFile = "/tmp/file" + unsafeCursorHome + ".jsonl"
+	session.stats.SessionID = "id" + unsafeClipboard
+	wiring.HandleSessionCommand(1000)
+	rendered := strings.Join(wiring.Chat.Render(120), "\n")
+	for _, sequence := range []string{unsafeClearScreen, unsafeCursorHome, unsafeClipboard} {
+		if strings.Contains(rendered, sequence) {
+			t.Fatalf("untrusted control %q reached output: %q", sequence, rendered)
+		}
+	}
+	text := coding.StripAnsi(rendered)
+	for _, expected := range []string{"badname", "/tmp/file.jsonl", "id"} {
+		if !strings.Contains(text, expected) {
+			t.Fatalf("sanitized session panel lost %q: %q", expected, text)
+		}
+	}
+}
+
 // D342: a skill block is parsed from line 1 of a user message, which can come
 // from a session file, so its name and content are untrusted data like any
 // other stored message text. The port rendered both verbatim (upstream does
