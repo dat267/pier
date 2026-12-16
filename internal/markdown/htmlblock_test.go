@@ -1,9 +1,6 @@
 package markdown
 
-import (
-	"slices"
-	"testing"
-)
+import "testing"
 
 // Reference: pi v1.5.0 (f9a26365) marked 18.0.11's html block rule, which
 // upstream packages/tui/src/components/markdown.ts lexes with. Types 1-5 end
@@ -22,94 +19,94 @@ func TestHTMLBlockEndsAtItsClosingToken(t *testing.T) {
 		name  string
 		src   string
 		raw   string
-		after []BlockKind
+		after string
 	}{
 		{
 			name:  "pre",
 			src:   "<pre>\ncode\n</pre>\nafter\n",
 			raw:   "<pre>\ncode\n</pre>\n",
-			after: []BlockKind{BlockParagraph},
+			after: `p:"after"`,
 		},
 		{
 			name:  "script",
 			src:   "<script>\nx\n</script>\nafter\n",
 			raw:   "<script>\nx\n</script>\n",
-			after: []BlockKind{BlockParagraph},
+			after: `p:"after"`,
 		},
 		{
 			name:  "style",
 			src:   "<style>\nx\n</style>\nafter\n",
 			raw:   "<style>\nx\n</style>\n",
-			after: []BlockKind{BlockParagraph},
+			after: `p:"after"`,
 		},
 		{
 			name:  "textarea",
 			src:   "<textarea>\nx\n</textarea>\nafter\n",
 			raw:   "<textarea>\nx\n</textarea>\n",
-			after: []BlockKind{BlockParagraph},
+			after: `p:"after"`,
 		},
 		{
 			name:  "comment",
 			src:   "<!-- c -->\nafter\n",
 			raw:   "<!-- c -->\n",
-			after: []BlockKind{BlockParagraph},
+			after: `p:"after"`,
 		},
 		{
 			name:  "comment keeps following list",
 			src:   "<!-- c -->\n- a\n- b\n",
 			raw:   "<!-- c -->\n",
-			after: []BlockKind{BlockList},
+			after: `ul[(p:"a"),(p:"b")]`,
 		},
 		{
 			name:  "multi-line comment",
 			src:   "<!--\na\n-->\nafter\n",
 			raw:   "<!--\na\n-->\n",
-			after: []BlockKind{BlockParagraph},
+			after: `p:"after"`,
 		},
 		{
 			name:  "processing instruction",
 			src:   "<?php x ?>\nafter\n",
 			raw:   "<?php x ?>\n",
-			after: []BlockKind{BlockParagraph},
+			after: `p:"after"`,
 		},
 		{
 			name:  "declaration",
 			src:   "<!DOCTYPE html>\nafter\n",
 			raw:   "<!DOCTYPE html>\n",
-			after: []BlockKind{BlockParagraph},
+			after: `p:"after"`,
 		},
 		{
 			name:  "cdata",
 			src:   "<![CDATA[x]]>\nafter\n",
 			raw:   "<![CDATA[x]]>\n",
-			after: []BlockKind{BlockParagraph},
+			after: `p:"after"`,
 		},
 		{
 			// The closing token takes the rest of its line with it.
 			name:  "closer mid-line",
 			src:   "<pre>x</pre> after\nnext\n",
 			raw:   "<pre>x</pre> after\n",
-			after: []BlockKind{BlockParagraph},
+			after: `p:"next"`,
 		},
 		{
 			// An unclosed block runs to the end of the source.
 			name:  "unclosed comment",
 			src:   "<!-- unclosed\nafter\n",
 			raw:   "<!-- unclosed\nafter\n",
-			after: nil,
+			after: "",
 		},
 		{
 			// Types 6 and 7 still end at a blank line.
 			name:  "div ends at a blank line",
 			src:   "<div>\nx\n</div>\nafter\n",
 			raw:   "<div>\nx\n</div>\nafter\n",
-			after: nil,
+			after: "",
 		},
 		{
 			name:  "complete tag ends at a blank line",
 			src:   "<custom-el>\nafter\n",
 			raw:   "<custom-el>\nafter\n",
-			after: nil,
+			after: "",
 		},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -120,8 +117,8 @@ func TestHTMLBlockEndsAtItsClosingToken(t *testing.T) {
 			if got := blocks[0].Raw; got != testCase.raw {
 				t.Errorf("html raw = %q, want %q", got, testCase.raw)
 			}
-			if got := blockKinds(blocks[1:]); !slices.Equal(got, testCase.after) {
-				t.Fatalf("blocks after html = %v, want %v", got, testCase.after)
+			if got := referenceShape(blocks[1:]); got != testCase.after {
+				t.Fatalf("blocks after html = %s, want %s", got, testCase.after)
 			}
 		})
 	}
@@ -137,6 +134,9 @@ func TestHTMLBlockClosingTokenIsCaseInsensitive(t *testing.T) {
 	if want := "<PRE>\ncode\n</PRE>\n"; blocks[0].Raw != want {
 		t.Fatalf("html raw = %q, want %q", blocks[0].Raw, want)
 	}
+	if got, want := referenceShape(blocks[1:]), `p:"after"`; got != want {
+		t.Fatalf("blocks after html = %s, want %s", got, want)
+	}
 }
 
 // TestHTMLBlockRawTrimsTrailingBlankLines: marked 18.0.11's html tokenizer
@@ -149,19 +149,19 @@ func TestHTMLBlockRawTrimsTrailingBlankLines(t *testing.T) {
 	for _, testCase := range []struct {
 		src  string
 		raw  string
-		next []BlockKind
+		next string
 	}{
 		// Type 6: the blank line that ends the block is dropped, so its
 		// newlines become the space token.
-		{"<div>\na\n\nb\n", "<div>\na", []BlockKind{BlockSpace, BlockParagraph}},
-		{"<div>\na\n\t\nb\n", "<div>\na", []BlockKind{BlockSpace, BlockParagraph}},
-		{"<div>\na\n", "<div>\na\n", nil},
+		{"<div>\na\n\nb\n", "<div>\na", `space | p:"b"`},
+		{"<div>\na\n\t\nb\n", "<div>\na", `space | p:"b"`},
+		{"<div>\na\n", "<div>\na\n", ""},
 		// Type 2: the comment's `(\n+|$)` tail is trimmed the same way.
-		{"<!-- c -->\n\nx\n", "<!-- c -->", []BlockKind{BlockSpace, BlockParagraph}},
-		{"<!-- c -->\nx\n", "<!-- c -->\n", []BlockKind{BlockParagraph}},
-		{"<!-- c -->\n  \nx\n", "<!-- c -->\n", []BlockKind{BlockSpace, BlockParagraph}},
+		{"<!-- c -->\n\nx\n", "<!-- c -->", `space | p:"x"`},
+		{"<!-- c -->\nx\n", "<!-- c -->\n", `p:"x"`},
+		{"<!-- c -->\n  \nx\n", "<!-- c -->\n", `space | p:"x"`},
 		// An unclosed type 1 block runs to the end and trims there too.
-		{"<pre>\nx\n\n", "<pre>\nx", []BlockKind{BlockSpace}},
+		{"<pre>\nx\n\n", "<pre>\nx", `space`},
 	} {
 		blocks := Lex(testCase.src)
 		if len(blocks) == 0 || blocks[0].Kind != BlockHTML {
@@ -170,8 +170,8 @@ func TestHTMLBlockRawTrimsTrailingBlankLines(t *testing.T) {
 		if blocks[0].Raw != testCase.raw {
 			t.Errorf("%q: html raw = %q, want %q", testCase.src, blocks[0].Raw, testCase.raw)
 		}
-		if got := blockKinds(blocks[1:]); !slices.Equal(got, testCase.next) {
-			t.Errorf("%q: blocks after html = %v, want %v", testCase.src, got, testCase.next)
+		if got := referenceShape(blocks[1:]); got != testCase.next {
+			t.Errorf("%q: blocks after html = %s, want %s", testCase.src, got, testCase.next)
 		}
 	}
 }
