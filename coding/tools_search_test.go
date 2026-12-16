@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dat267/pier/agent"
 	"github.com/dat267/pier/ai"
 )
 
@@ -22,6 +23,23 @@ func requireBinary(t *testing.T, name string) {
 	if _, err := exec.LookPath(name); err != nil {
 		t.Skipf("%s not installed", name)
 	}
+}
+
+func requireToolText(t *testing.T, result agent.AgentToolResult) (string, agent.AgentToolResult) {
+	t.Helper()
+	if result.IsError || len(result.Content) != 1 {
+		t.Fatalf("result = %+v, want one non-error content block", result)
+	}
+	text, ok := result.Content[0].(ai.TextContent)
+	if !ok {
+		t.Fatalf("content = %T, want ai.TextContent", result.Content[0])
+	}
+	return text.Text, result
+}
+
+func searchToolText(t *testing.T, tool agent.AgentTool, args string) (string, agent.AgentToolResult) {
+	t.Helper()
+	return requireToolText(t, execTool(t, tool, args))
 }
 
 // pi v1.5.2 (b4afdddf) find.ts floors the limit and asks for one result past it
@@ -68,7 +86,11 @@ func TestGrepToolClampsHugeContextToMaxSafeInteger(t *testing.T) {
 	t.Setenv("PATH", stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	dir := t.TempDir()
 	tool := CreateGrepTool(dir)
-	_, _ = tool.Execute(context.Background(), "c", json.RawMessage(`{"pattern":"x","context":9.3e18}`), nil)
+	result, err := tool.Execute(context.Background(), "c", json.RawMessage(`{"pattern":"x","context":9.3e18}`), nil)
+	if err != nil {
+		t.Fatalf("huge context grep error = %v", err)
+	}
+	requireToolText(t, result)
 	recorded := string(readFileBytes(t, argsFile))
 	if strings.Contains(recorded, "-9223372036854775808") {
 		t.Fatalf("rg args = %q; a huge context overflowed to the minimum int", recorded)
@@ -91,8 +113,7 @@ func TestFindToolPreservesWhitespaceInFileNames(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	result := execTool(t, CreateFindTool(dir), `{"pattern":"*"}`)
-	got := result.Content[0].(ai.TextContent).Text
+	got, _ := searchToolText(t, CreateFindTool(dir), `{"pattern":"*"}`)
 	if got != name {
 		t.Fatalf("find path = %q; want %q", got, name)
 	}
@@ -109,8 +130,7 @@ func TestFindToolReplacesMalformedUTF8Paths(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	result := execTool(t, CreateFindTool(dir), `{"pattern":"*"}`)
-	got := result.Content[0].(ai.TextContent).Text
+	got, _ := searchToolText(t, CreateFindTool(dir), `{"pattern":"*"}`)
 	if !strings.Contains(got, "\uFFFDx") || strings.Contains(got, name) {
 		t.Fatalf("find output path = %q; want replacement-decoded name", got)
 	}
@@ -127,22 +147,19 @@ func TestFindToolGlob(t *testing.T) {
 	writeTestFile(t, dir, "readme.md", "x")
 
 	tool := CreateFindTool(dir)
-	result := execTool(t, tool, `{"pattern":"*.ts"}`)
-	text := result.Content[0].(ai.TextContent).Text
+	text, _ := searchToolText(t, tool, `{"pattern":"*.ts"}`)
 	if !strings.Contains(text, "src/a.ts") || strings.Contains(text, "readme.md") {
 		t.Fatalf("find = %q", text)
 	}
 
 	// Path-containing glob.
-	result = execTool(t, tool, `{"pattern":"src/**/*.spec.ts"}`)
-	text = result.Content[0].(ai.TextContent).Text
+	text, _ = searchToolText(t, tool, `{"pattern":"src/**/*.spec.ts"}`)
 	if !strings.Contains(text, "src/deep/b.spec.ts") {
 		t.Fatalf("find full-path = %q", text)
 	}
 
 	// No match.
-	result = execTool(t, tool, `{"pattern":"*.nope"}`)
-	text = result.Content[0].(ai.TextContent).Text
+	text, _ = searchToolText(t, tool, `{"pattern":"*.nope"}`)
 	if text != "No files found matching pattern" {
 		t.Fatalf("text = %q", text)
 	}
@@ -162,8 +179,7 @@ func TestFindToolRespectsGitignore(t *testing.T) {
 	}
 
 	tool := CreateFindTool(dir)
-	result := execTool(t, tool, `{"pattern":"*.ts"}`)
-	text := result.Content[0].(ai.TextContent).Text
+	text, _ := searchToolText(t, tool, `{"pattern":"*.ts"}`)
 	if strings.Contains(text, "ignored") {
 		t.Fatalf("gitignored file surfaced: %q", text)
 	}
@@ -206,7 +222,7 @@ func TestGrepToolStopsRipgrepAtMatchLimit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("grep did not finish after reaching limit: %v", err)
 	}
-	text := result.Content[0].(ai.TextContent).Text
+	text, _ := requireToolText(t, result)
 	if !strings.Contains(text, "match.txt:1: needle") {
 		t.Fatalf("grep output = %q", text)
 	}
@@ -222,8 +238,7 @@ func TestGrepToolMatches(t *testing.T) {
 	writeTestFile(t, dir, "b.txt", "nothing here\n")
 
 	tool := CreateGrepTool(dir)
-	result := execTool(t, tool, `{"pattern":"alpha"}`)
-	text := result.Content[0].(ai.TextContent).Text
+	text, _ := searchToolText(t, tool, `{"pattern":"alpha"}`)
 	if !strings.Contains(text, "a.txt:1: alpha one") || !strings.Contains(text, "a.txt:3: alpha three") {
 		t.Fatalf("grep = %q", text)
 	}
@@ -232,8 +247,7 @@ func TestGrepToolMatches(t *testing.T) {
 	}
 
 	// pi v1.5.2 floors the limit and never goes below 1.
-	result = execTool(t, tool, `{"pattern":"alpha","limit":1.5}`)
-	text = result.Content[0].(ai.TextContent).Text
+	text, _ = searchToolText(t, tool, `{"pattern":"alpha","limit":1.5}`)
 	if !strings.Contains(text, "a.txt:1: alpha one") || strings.Contains(text, "alpha three") ||
 		!strings.Contains(text, "1 matches limit reached. Use limit=2 for more") {
 		t.Fatalf("fractional grep limit = %q", text)
@@ -241,49 +255,45 @@ func TestGrepToolMatches(t *testing.T) {
 
 	// Literal (non-regex) search: pattern with regex metachars.
 	writeTestFile(t, dir, "c.txt", "a.b\naxb\n")
-	result = execTool(t, tool, `{"pattern":"a.b","literal":true}`)
-	text = result.Content[0].(ai.TextContent).Text
+	text, _ = searchToolText(t, tool, `{"pattern":"a.b","literal":true}`)
 	if strings.Contains(text, "axb") || !strings.Contains(text, "a.b") {
 		t.Fatalf("literal grep = %q", text)
 	}
 
 	// ignoreCase.
-	result = execTool(t, tool, `{"pattern":"ALPHA","ignoreCase":true}`)
-	text = result.Content[0].(ai.TextContent).Text
+	text, _ = searchToolText(t, tool, `{"pattern":"ALPHA","ignoreCase":true}`)
 	if !strings.Contains(text, "a.txt:1:") {
 		t.Fatalf("ignoreCase grep = %q", text)
 	}
 
 	// glob filter.
-	result = execTool(t, tool, `{"pattern":"alpha","glob":"b.txt"}`)
-	text = result.Content[0].(ai.TextContent).Text
+	text, _ = searchToolText(t, tool, `{"pattern":"alpha","glob":"b.txt"}`)
 	if text != "No matches found" {
 		t.Fatalf("glob grep = %q", text)
 	}
 
 	// Context lines.
-	result = execTool(t, tool, `{"pattern":"beta two","context":1}`)
-	text = result.Content[0].(ai.TextContent).Text
+	text, _ = searchToolText(t, tool, `{"pattern":"beta two","context":1}`)
 	if !strings.Contains(text, "a.txt-1- alpha one") || !strings.Contains(text, "a.txt:2: beta two") || !strings.Contains(text, "a.txt-3- alpha three") {
 		t.Fatalf("context grep = %q", text)
 	}
 
 	// pi v1.5.2 floors the context, so a fraction below one means no context.
-	result = execTool(t, tool, `{"pattern":"beta two","context":0.5}`)
-	text = result.Content[0].(ai.TextContent).Text
+	text, _ = searchToolText(t, tool, `{"pattern":"beta two","context":0.5}`)
 	if text != "a.txt:2: beta two" {
 		t.Fatalf("fractional context grep = %q", text)
 	}
 
 	// Long-line truncation.
 	writeTestFile(t, dir, "long.txt", strings.Repeat("x", 600)+"NEEDLE\n")
-	result = execTool(t, tool, `{"pattern":"NEEDLE"}`)
-	text = result.Content[0].(ai.TextContent).Text
+	text, result := searchToolText(t, tool, `{"pattern":"NEEDLE"}`)
 	if !strings.Contains(text, "... [truncated]") {
 		t.Fatalf("long line = %q", text)
 	}
 	var details GrepToolDetails
-	json.Unmarshal(result.Details, &details)
+	if err := json.Unmarshal(result.Details, &details); err != nil {
+		t.Fatalf("decode details: %v (%s)", err, result.Details)
+	}
 	if details.LinesTruncated == nil || !*details.LinesTruncated {
 		t.Fatalf("details = %s", result.Details)
 	}
@@ -296,8 +306,7 @@ func TestGrepToolContextReplacesMalformedUTF8(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "invalid.txt"), []byte{0xff, '\n', 'n', 'e', 'e', 'd', 'l', 'e', '\n'}, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	result := execTool(t, CreateGrepTool(dir), `{"pattern":"needle","context":1}`)
-	got := result.Content[0].(ai.TextContent).Text
+	got, _ := searchToolText(t, CreateGrepTool(dir), `{"pattern":"needle","context":1}`)
 	if !strings.Contains(got, "invalid.txt-1- \uFFFD") {
 		t.Fatalf("grep context = %q; want replacement rune for invalid byte", got)
 	}
@@ -310,8 +319,7 @@ func TestGrepToolReplacesMalformedUTF8MatchLine(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "invalid.txt"), []byte{0xff, 'n', 'e', 'e', 'd', 'l', 'e', '\n'}, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	result := execTool(t, CreateGrepTool(dir), `{"pattern":"needle"}`)
-	got := result.Content[0].(ai.TextContent).Text
+	got, _ := searchToolText(t, CreateGrepTool(dir), `{"pattern":"needle"}`)
 	if !strings.Contains(got, "invalid.txt:1: \uFFFDneedle") {
 		t.Fatalf("grep invalid UTF-8 line = %q; want replacement-decoded match", got)
 	}
@@ -408,8 +416,7 @@ func TestGrepToolIgnoresRipgrepConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	tool := CreateGrepTool(dir)
-	result := execTool(t, tool, `{"pattern":"a.b"}`)
-	text := result.Content[0].(ai.TextContent).Text
+	text, _ := searchToolText(t, tool, `{"pattern":"a.b"}`)
 	// A regex search matches both lines; a literal search (what the config would
 	// force) matches only the second.
 	if !strings.Contains(text, "aXb") {
@@ -430,8 +437,7 @@ func TestGrepToolDoesNotSplitOnLoneCarriageReturn(t *testing.T) {
 		t.Fatal(err)
 	}
 	tool := CreateGrepTool(dir)
-	result := execTool(t, tool, `{"pattern":"gamma"}`)
-	text := result.Content[0].(ai.TextContent).Text
+	text, _ := searchToolText(t, tool, `{"pattern":"gamma"}`)
 	if !strings.Contains(text, "mac.txt:2: gamma") {
 		t.Fatalf("grep = %q", text)
 	}
@@ -468,8 +474,8 @@ func TestFindToolSurvivesALimitWiderThanInt64(t *testing.T) {
 		if err != nil {
 			t.Fatalf("limit %s: %v", limit, err)
 		}
-		if len(result.Content) == 0 {
-			t.Fatalf("limit %s: no content", limit)
+		if text, _ := requireToolText(t, result); text != "a.txt" {
+			t.Fatalf("limit %s: output = %q, want %q", limit, text, "a.txt")
 		}
 	}
 }
@@ -588,7 +594,7 @@ func TestFindKeepsWhitespaceInFileNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := result.Content[0].(ai.TextContent).Text; got != "tail " {
+	if got, _ := requireToolText(t, result); got != "tail " {
 		t.Fatalf("find output = %q, want %q", got, "tail ")
 	}
 }
