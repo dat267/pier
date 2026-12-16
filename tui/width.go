@@ -883,11 +883,11 @@ func VisibleWidth(text string) int {
 		clean = StripTerminalSequences(clean)
 	}
 	// Escapes and tabs are gone. Terminal text is overwhelmingly printable
-	// ASCII, whose width is its byte count, and styled lines never reach the
-	// isPrintableASCII fast path above. Short-circuiting here keeps the grapheme
-	// walk off the per-frame path (D164): wrapping, padding and painting measure
-	// every visible line of every frame, and the walk costs a decode plus two
-	// range searches per character.
+	// ASCII, whose width is its byte count; the fast path above already handled
+	// input that was simple before normalization, such as styled ASCII. This
+	// short-circuit keeps the grapheme walk off the per-frame path (D164):
+	// wrapping, padding and painting measure every visible line of every
+	// frame, and the walk costs a decode plus two range searches per character.
 	if width, ok := simpleVisibleWidth(clean); ok {
 		widthCacheStore(text, width)
 		return width

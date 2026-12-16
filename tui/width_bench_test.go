@@ -31,16 +31,15 @@ func BenchmarkScanGraphemes(b *testing.B) {
 
 // styledWidthProbeLine builds the kind of line the render pipeline measures by
 // the thousand (a styled tool-output row) with a distinct key per iteration,
-// so the width memo — 512 entries, far fewer than a real frame touches —
-// cannot answer and the measured path is the one a large transcript keeps the
-// cache in.
+// so the width memo cannot answer and the measured path is the one a large
+// transcript keeps the cache in.
 func styledWidthProbeLine(index int) string {
 	return fmt.Sprintf("\x1b[38;2;138;190;183mok  github.com/dat267/pier/coding  0.12s (line %d)\x1b[39m", index)
 }
 
-// BenchmarkVisibleWidthStyledLineMiss measures the D164 short-circuit: a styled
-// line is stripped, and printable-ASCII content answers with its byte count
-// instead of a grapheme walk.
+// BenchmarkVisibleWidthStyledLineMiss measures distinct styled lines through
+// the simple path: the sequence is skipped and printable-ASCII content answers
+// with its byte count instead of a grapheme walk.
 func BenchmarkVisibleWidthStyledLineMiss(b *testing.B) {
 	b.ReportAllocs()
 	for i := 0; b.Loop(); i++ {

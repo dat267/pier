@@ -196,11 +196,10 @@ var widthCacheProbeNonce int
 
 // TestVisibleWidthStyledTextMatchesPlainText covers the printable-ASCII
 // short-circuit added for D164: wrapping, padding and painting measure every
-// visible line of every frame through VisibleWidth, and a styled line carries
-// escapes, so it never reached the plain-ASCII fast path and instead allocated
-// a grapheme slice and range-searched twice per character. The short-circuit
-// must not change the answer — including for wide runes and emoji sitting
-// behind escapes, which must still take the grapheme walk.
+// visible line of every frame through VisibleWidth, and styled or tabbed
+// lines must measure what their plain text measures. The simple paths must
+// not change the answer, including for wide runes and emoji sitting behind
+// escapes, which still take the grapheme walk.
 func TestVisibleWidthStyledTextMatchesPlainText(t *testing.T) {
 	cases := []struct{ styled, plain string }{
 		{"\x1b[38;2;138;190;183mhello world\x1b[39m", "hello world"},
