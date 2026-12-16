@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -249,8 +250,15 @@ func TestHTTPDispatcherHelpers(t *testing.T) {
 	if got := FormatHTTPIdleTimeoutMS(1_500); got != "1.5 sec" {
 		t.Fatalf("fractional label = %q", got)
 	}
-	if len(HTTPIdleTimeoutChoices) != 5 || HTTPIdleTimeoutChoices[4].TimeoutMS != 0 {
-		t.Fatalf("choices = %+v", HTTPIdleTimeoutChoices)
+	wantChoices := []HTTPIdleTimeoutChoice{
+		{Label: "30 sec", TimeoutMS: 30_000},
+		{Label: "1 min", TimeoutMS: 60_000},
+		{Label: "2 min", TimeoutMS: 120_000},
+		{Label: "5 min", TimeoutMS: 300_000},
+		{Label: "disabled", TimeoutMS: 0},
+	}
+	if !slices.Equal(HTTPIdleTimeoutChoices, wantChoices) {
+		t.Fatalf("choices = %+v, want %+v", HTTPIdleTimeoutChoices, wantChoices)
 	}
 
 	// Proxy settings only fill unset variables.
