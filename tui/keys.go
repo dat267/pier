@@ -120,6 +120,10 @@ var Key = struct {
 	AltShift       func(key string) string
 	CtrlSuper      func(key string) string
 	SuperCtrl      func(key string) string
+	ShiftSuper     func(key string) string
+	SuperShift     func(key string) string
+	AltSuper       func(key string) string
+	SuperAlt       func(key string) string
 	CtrlShiftAlt   func(key string) string
 	CtrlShiftSuper func(key string) string
 }{
@@ -145,6 +149,10 @@ var Key = struct {
 	AltShift:       func(key string) string { return "alt+shift+" + key },
 	CtrlSuper:      func(key string) string { return "ctrl+super+" + key },
 	SuperCtrl:      func(key string) string { return "super+ctrl+" + key },
+	ShiftSuper:     func(key string) string { return "shift+super+" + key },
+	SuperShift:     func(key string) string { return "super+shift+" + key },
+	AltSuper:       func(key string) string { return "alt+super+" + key },
+	SuperAlt:       func(key string) string { return "super+alt+" + key },
 	CtrlShiftAlt:   func(key string) string { return "ctrl+shift+alt+" + key },
 	CtrlShiftSuper: func(key string) string { return "ctrl+shift+super+" + key },
 }

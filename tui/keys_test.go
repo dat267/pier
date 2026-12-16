@@ -300,6 +300,26 @@ func TestDecodePrintableKeyModifiers(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) packages/tui/src/keys.ts Key helper object exposes
+// shiftSuper, superShift, altSuper and superAlt alongside the other combined
+// modifier helpers; the port omitted those four constructors.
+func TestKeyHelpersMatchUpstream(t *testing.T) {
+	cases := []struct {
+		got  string
+		want string
+	}{
+		{Key.ShiftSuper("k"), "shift+super+k"},
+		{Key.SuperShift("k"), "super+shift+k"},
+		{Key.AltSuper("k"), "alt+super+k"},
+		{Key.SuperAlt("k"), "super+alt+k"},
+	}
+	for _, tc := range cases {
+		if tc.got != tc.want {
+			t.Errorf("Key helper = %q, want %q", tc.got, tc.want)
+		}
+	}
+}
+
 func TestShiftedSymbolsMatchTheirProducedCharacters(t *testing.T) {
 	SetKittyProtocolActive(true)
 	t.Cleanup(func() { SetKittyProtocolActive(false) })
