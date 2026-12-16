@@ -58,6 +58,7 @@ func TestQueuedMessageUpdateCannotOverwriteTheNextMessage(t *testing.T) {
 // dropped) while terminal events are never dropped.
 func TestSessionEventQueueCoalescesPartials(t *testing.T) {
 	queue := newSessionEventQueue()
+	defer queue.Close()
 
 	// Overfill partials with no consumer.
 	partial := func(id string) *coding.SessionEvent {
@@ -96,7 +97,6 @@ func TestSessionEventQueueCoalescesPartials(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("terminal event was dropped")
 	}
-	queue.Close()
 }
 
 // TestSessionEventQueueLosslessUnderPressure drives many terminal events from
@@ -104,6 +104,7 @@ func TestSessionEventQueueCoalescesPartials(t *testing.T) {
 // consumer back-pressures the producer instead of losing events.
 func TestSessionEventQueueLosslessUnderPressure(t *testing.T) {
 	queue := newSessionEventQueue()
+	defer queue.Close()
 	const total = sessionEventLosslessCapacity * 4
 
 	var received int64
@@ -141,13 +142,13 @@ func TestSessionEventQueueLosslessUnderPressure(t *testing.T) {
 	if got := atomic.LoadInt64(&received); got != total {
 		t.Fatalf("received %d events, want %d", got, total)
 	}
-	queue.Close()
 }
 
 // TestSessionEventQueueCloseUnblocksProducer asserts shutdown releases a
 // producer parked on a full lossless channel instead of hanging forever.
 func TestSessionEventQueueCloseUnblocksProducer(t *testing.T) {
 	queue := newSessionEventQueue()
+	defer queue.Close()
 	for range sessionEventLosslessCapacity {
 		queue.enqueue(&coding.SessionEvent{Type: coding.SessionMessageEnd})
 	}
@@ -207,6 +208,7 @@ func TestRunLoopDrainsProducedEventsAndShutsDown(t *testing.T) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -238,6 +240,7 @@ func TestRunLoopConcurrentProducerKeepsDraining(t *testing.T) {
 	app.runner.OnPartialEventApplied = func() { atomic.AddInt64(&partial, 1) }
 
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -290,6 +293,9 @@ func TestRunLoopAppliesEventsWhileTurnRuns(t *testing.T) {
 
 	promptStarted := make(chan struct{})
 	releasePrompt := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releasePrompt) }) }
+	defer release()
 	app.runner.Prompt = func(context.Context, string, []ai.ImageContent) error {
 		close(promptStarted)
 		<-releasePrompt
@@ -297,6 +303,7 @@ func TestRunLoopAppliesEventsWhileTurnRuns(t *testing.T) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -316,12 +323,12 @@ func TestRunLoopAppliesEventsWhileTurnRuns(t *testing.T) {
 	select {
 	case <-applied:
 	case <-time.After(2 * time.Second):
-		close(releasePrompt)
+		release()
 		cancel()
 		t.Fatal("event was not applied while the turn was running (loop blocked by work)")
 	}
 
-	close(releasePrompt)
+	release()
 	cancel()
 	select {
 	case <-done:
@@ -456,6 +463,7 @@ func TestLoopBeatAdvances(t *testing.T) {
 	defer cleanup()
 
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -502,7 +510,9 @@ func TestLoopBeatAdvances(t *testing.T) {
 // without Close.
 func TestProducerSendUnblocksOnContextCancel(t *testing.T) {
 	queue := newSessionEventQueue()
+	defer queue.Close()
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	queue.SetContext(ctx)
 	for range sessionEventLosslessCapacity {
 		queue.enqueue(&coding.SessionEvent{Type: coding.SessionMessageEnd})
@@ -523,13 +533,13 @@ func TestProducerSendUnblocksOnContextCancel(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("context cancellation did not release the parked producer")
 	}
-	queue.Close()
 }
 
 // TestSubmitSendUnblocksOnContextCancel covers the submission channel.
 func TestSubmitSendUnblocksOnContextCancel(t *testing.T) {
 	wiring := &StartupWiring{}
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	wiring.SetContext(ctx)
 	for range inputQueueCapacity {
 		wiring.QueueUserInput("queued")
