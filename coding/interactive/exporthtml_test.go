@@ -1035,3 +1035,13 @@ func TestExportTemplateHeaderCountsAllUsage(t *testing.T) {
 		t.Errorf("%d addUsage(entry.usage) calls, want usage, compaction and branch summary", n)
 	}
 }
+
+// Upstream export-html/tool-renderer.ts isBlankRenderedLine uses
+// stripAnsiEscapes(line).trim().length === 0 (pi v1.10.0 23b38e60d): a
+// U+FEFF-only line is blank, while a U+0085-only line is not.
+func TestTrimBlankRenderedLinesUsesJavaScriptTrim(t *testing.T) {
+	got := trimBlankRenderedLines([]string{"\ufeff", "keep", "\u0085"})
+	if len(got) != 2 || got[0] != "keep" || got[1] != "\u0085" {
+		t.Fatalf("trimBlankRenderedLines = %q, want [keep \u0085]", got)
+	}
+}

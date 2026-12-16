@@ -1,8 +1,6 @@
 package interactive
 
 import (
-	"strings"
-
 	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/coding"
 )
@@ -142,7 +140,7 @@ func renderExportResult(definition *ToolRenderers, result *SortToolResultContent
 // trimBlankRenderedLines drops leading and trailing lines that hold nothing but
 // escapes (export-html/tool-renderer.ts trimRenderedResultLines).
 func trimBlankRenderedLines(lines []string) []string {
-	blank := func(line string) bool { return strings.TrimSpace(stripAnsiEscapes(line)) == "" }
+	blank := func(line string) bool { return ai.JSTrim(stripAnsiEscapes(line)) == "" }
 	start, end := 0, len(lines)
 	for start < end && blank(lines[start]) {
 		start++
