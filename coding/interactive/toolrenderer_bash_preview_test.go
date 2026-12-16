@@ -86,10 +86,17 @@ func TestBashPreviewInvalidateClearsCache(t *testing.T) {
 	if lines := component.Render(40); len(lines) == 0 {
 		t.Fatal("empty preview")
 	}
+	InitTheme("light", false)
+	light := ActiveTheme()
+	component.theme = light
+	want := strings.Join(referenceBashPreview(output, 40, light), "\n")
+	if stale := strings.Join(component.Render(40), "\n"); stale == want {
+		t.Fatal("theme change did not produce a distinct cached frame; the test cannot detect a stale cache")
+	}
 	component.Invalidate()
 	lines := component.Render(40)
-	if strings.Join(lines, "\n") != strings.Join(referenceBashPreview(output, 40, theme), "\n") {
-		t.Fatalf("render after invalidate = %q", lines)
+	if strings.Join(lines, "\n") != want {
+		t.Fatalf("render after invalidate = %q, want %q", lines, want)
 	}
 }
 
