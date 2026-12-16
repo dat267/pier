@@ -3,7 +3,7 @@ package lockcall
 import (
 	"fmt"
 	"path/filepath"
-	"strings"
+	"slices"
 	"testing"
 )
 
@@ -26,8 +26,8 @@ func TestFindReportsCallsThroughFuncValuesUnderALock(t *testing.T) {
 		"45 o.listener o.mu",
 		"66 callback o.mu",
 	}
-	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("findings:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	if !slices.Equal(got, want) {
+		t.Fatalf("findings: %v, want %v", got, want)
 	}
 }
 
@@ -106,7 +106,7 @@ func TestDeferredUnlockInANestedBlockKeepsTheLockHeld(t *testing.T) {
 		"31 p.cb p.mu",
 		"43 p.cb p.mu",
 	}
-	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("findings:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	if !slices.Equal(got, want) {
+		t.Fatalf("findings: %v, want %v", got, want)
 	}
 }
