@@ -264,8 +264,12 @@ func TestHTTPDispatcherHelpers(t *testing.T) {
 	// Proxy settings only fill unset variables.
 	t.Setenv("HTTP_PROXY", "")
 	t.Setenv("HTTPS_PROXY", "")
-	os.Unsetenv("HTTP_PROXY")
-	os.Unsetenv("HTTPS_PROXY")
+	if err := os.Unsetenv("HTTP_PROXY"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Unsetenv("HTTPS_PROXY"); err != nil {
+		t.Fatal(err)
+	}
 	ApplyHTTPProxySettings("http://proxy.example.com:8080")
 	if os.Getenv("HTTP_PROXY") != "http://proxy.example.com:8080" || os.Getenv("HTTPS_PROXY") != "http://proxy.example.com:8080" {
 		t.Fatalf("proxy env = %q %q", os.Getenv("HTTP_PROXY"), os.Getenv("HTTPS_PROXY"))
@@ -274,7 +278,18 @@ func TestHTTPDispatcherHelpers(t *testing.T) {
 	if os.Getenv("HTTP_PROXY") != "http://proxy.example.com:8080" {
 		t.Fatalf("proxy must not be overwritten: %q", os.Getenv("HTTP_PROXY"))
 	}
+	if err := os.Unsetenv("HTTP_PROXY"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Unsetenv("HTTPS_PROXY"); err != nil {
+		t.Fatal(err)
+	}
 	ApplyHTTPProxySettings("   ")
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY"} {
+		if value, present := os.LookupEnv(name); present {
+			t.Fatalf("%s = %q after blank proxy setting, want unset", name, value)
+		}
+	}
 }
 
 // Pi v1.4.0 at 4a080252 utils/pi-user-agent.ts delegates to
