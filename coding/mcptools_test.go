@@ -139,7 +139,10 @@ func TestConvertMcpResult(t *testing.T) {
 	if !flagged.IsError {
 		t.Fatal("result.IsError = false; want true")
 	}
-	empty, _, _ := ConvertMcpResult("docs", "t", &protocol.CallToolResult{IsError: true}, ConvertMcpResultOptions{})
+	empty, emptyError, err := ConvertMcpResult("docs", "t", &protocol.CallToolResult{IsError: true}, ConvertMcpResultOptions{})
+	if err != nil || !emptyError {
+		t.Fatalf("empty error result: err=%v isError=%v", err, emptyError)
+	}
 	if len(empty.Content) != 1 || empty.Content[0].(ai.TextContent).Text != "MCP tool docs/t returned an error" {
 		t.Fatalf("content = %+v", empty.Content)
 	}
