@@ -970,7 +970,9 @@ var promptConfirm = func(message string) bool {
 	fmt.Printf("%s [y/N] ", message)
 	reader := bufio.NewReader(os.Stdin)
 	line, _ := reader.ReadString('\n')
-	answer := strings.ToLower(strings.TrimSpace(line))
+	line = strings.TrimSuffix(line, "\n")
+	line = strings.TrimSuffix(line, "\r")
+	answer := strings.ToLower(line)
 	return answer == "y" || answer == "yes"
 }
 

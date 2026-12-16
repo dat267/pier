@@ -719,3 +719,41 @@ func TestResumeSessionCrossProjectWarningGoesToStderr(t *testing.T) {
 		})
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) packages/coding-agent/src/main.ts
+// promptConfirm compares the raw readline answer, lowercased, to "y" or "yes";
+// readline removes the line terminator but keeps surrounding spaces and tabs.
+// The port trimmed all Go whitespace with strings.TrimSpace, accepting answers
+// upstream rejects.
+func TestPromptConfirmDoesNotTrimWhitespace(t *testing.T) {
+	previousStdin := os.Stdin
+	t.Cleanup(func() { os.Stdin = previousStdin })
+	cases := []struct {
+		input string
+		want  bool
+	}{
+		{"y\n", true},
+		{"YES\n", true},
+		{" y\n", false},
+		{"y \n", false},
+		{"yes\t\n", false},
+		{"y \r\n", false},
+	}
+	for _, tc := range cases {
+		reader, writer, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.Stdin = reader
+		if _, err := writer.WriteString(tc.input); err != nil {
+			t.Fatal(err)
+		}
+		_ = writer.Close()
+		var got bool
+		captureStdio(t, func() { got = promptConfirm("question") })
+		_ = reader.Close()
+		if got != tc.want {
+			t.Errorf("promptConfirm(%q) = %v, want %v", tc.input, got, tc.want)
+		}
+	}
+}
