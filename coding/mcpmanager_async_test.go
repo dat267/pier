@@ -2,6 +2,7 @@ package coding
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -50,6 +51,8 @@ func TestNewMcpManagerAsyncConnectsInTheBackground(t *testing.T) {
 	}}
 	started := make(chan struct{})
 	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	constructed := make(chan *McpManager, 1)
 	go func() {
 		constructed <- NewMcpManagerAsync(context.Background(), McpManagerOptions{
@@ -63,13 +66,25 @@ func TestNewMcpManagerAsyncConnectsInTheBackground(t *testing.T) {
 		})
 	}()
 	var manager *McpManager
+	defer func() {
+		unblock()
+		if manager == nil {
+			select {
+			case m := <-constructed:
+				if m != nil {
+					_ = m.Close(context.Background())
+				}
+			case <-time.After(2 * time.Second):
+			}
+		}
+	}()
 	select {
 	case manager = <-constructed:
 	case <-time.After(2 * time.Second):
 		t.Fatal("the constructor waited for its connect instead of returning")
 	}
 	defer func() { _ = manager.Close(context.Background()) }()
-	close(release)
+	unblock()
 	if !manager.WaitForDirectTools(context.Background(), 10*time.Second) {
 		t.Fatal("WaitForDirectTools timed out on a working server")
 	}
@@ -89,6 +104,9 @@ func TestWaitForDirectToolsIncludesRegistryCallback(t *testing.T) {
 	releaseTransport := make(chan struct{})
 	callbackStarted := make(chan struct{})
 	releaseCallback := make(chan struct{})
+	var releaseTransportOnce, releaseCallbackOnce sync.Once
+	unblockTransport := func() { releaseTransportOnce.Do(func() { close(releaseTransport) }) }
+	unblockCallback := func() { releaseCallbackOnce.Do(func() { close(releaseCallback) }) }
 	var callbackCount atomic.Int32
 	manager := NewMcpManagerAsync(context.Background(), McpManagerOptions{
 		Config: config,
@@ -106,8 +124,14 @@ func TestWaitForDirectToolsIncludesRegistryCallback(t *testing.T) {
 		},
 	})
 	defer func() { _ = manager.Close(context.Background()) }()
-	<-transportStarted
-	close(releaseTransport)
+	defer unblockCallback()
+	defer unblockTransport()
+	select {
+	case <-transportStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("transport did not start")
+	}
+	unblockTransport()
 	select {
 	case <-callbackStarted:
 	case <-time.After(5 * time.Second):
@@ -117,7 +141,7 @@ func TestWaitForDirectToolsIncludesRegistryCallback(t *testing.T) {
 	if manager.WaitForDirectTools(context.Background(), time.Millisecond) {
 		t.Fatal("direct tools reported ready before their registry callback finished")
 	}
-	close(releaseCallback)
+	unblockCallback()
 	if !manager.WaitForDirectTools(context.Background(), 5*time.Second) {
 		t.Fatal("direct tools did not become ready after their registry callback finished")
 	}
