@@ -1623,6 +1623,16 @@ func (a *App) showWarningFromWorker(message string) {
 	a.ui.Post(func() { a.showWarning(message) })
 }
 
+// showStatusFromWorker delivers a status raised on a worker goroutine through
+// the owner loop, like showWarningFromWorker.
+func (a *App) showStatusFromWorker(message string) {
+	if a.ui == nil {
+		a.transcript.ShowStatus(message)
+		return
+	}
+	a.ui.Post(func() { a.transcript.ShowStatus(message) })
+}
+
 // wireMcpManager installs the live wiring of one manager into the session:
 // rebuilds attach the tools (posted to the loop), the first turn waits bounded
 // for the direct-tool servers then attaches and reports, and the early tool
@@ -1642,14 +1652,21 @@ func (a *App) wireMcpManager(manager *coding.McpManager) {
 	// will actually see can own the wait, so install it while no turn ran yet.
 	if !a.session.HasRunFirstTurn() {
 		a.session.SetBeforeFirstTurn(func(ctx context.Context) {
-			if !manager.WaitForDirectTools(ctx, time.Duration(coding.McpStartupWaitMs)*time.Millisecond) {
-				a.transcript.ShowStatus("MCP servers are still connecting; their tools become available once connected.")
-			}
-			_ = manager.AttachTo(a.session.AgentSession)
-			for _, message := range manager.ConnectionErrors() {
-				a.showWarning(message)
-			}
+			a.handleMCPFirstTurn(manager, ctx)
 		})
+	}
+}
+
+// handleMCPFirstTurn waits bounded for the direct-tool servers then attaches
+// and reports. It runs on the first prompt's worker goroutine, so UI reports
+// must go through the owner loop.
+func (a *App) handleMCPFirstTurn(manager *coding.McpManager, ctx context.Context) {
+	if !manager.WaitForDirectTools(ctx, time.Duration(coding.McpStartupWaitMs)*time.Millisecond) {
+		a.showStatusFromWorker("MCP servers are still connecting; their tools become available once connected.")
+	}
+	_ = manager.AttachTo(a.session.AgentSession)
+	for _, message := range manager.ConnectionErrors() {
+		a.showWarningFromWorker(message)
 	}
 }
 

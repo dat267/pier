@@ -3,8 +3,10 @@ package interactive
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +19,63 @@ import (
 // exchanges the manager, the fresh wiring is installed, and the rebuilt tools
 // land in the session registry (upstream session_start reason "reload" +
 // _pendingToolNames).
+
+// The first-turn MCP hook runs on the prompt worker: its status and connection
+// warnings mutate the transcript tree, so they must be posted to the UI owner
+// rather than appended from the worker. Upstream runs the hook on the JS event
+// loop, where appendChatThreadText is synchronous.
+func TestMCPFirstTurnNoticesApplyOnUIOwner(t *testing.T) {
+	app, cleanup := newTestApp(t)
+	defer cleanup()
+	direct := coding.McpExposureDirect
+	config := coding.LoadedMcpConfig{Servers: []coding.McpServerEntry{
+		{Name: "broken", Config: &coding.McpServerConfig{McpServerConfigBase: coding.McpServerConfigBase{Exposure: &direct}, Command: "unused"}},
+		{Name: "slow", Config: &coding.McpServerConfig{McpServerConfigBase: coding.McpServerConfigBase{Exposure: &direct}, Command: "unused"}},
+	}}
+	release := make(chan struct{})
+	manager := coding.NewMcpManagerAsync(context.Background(), coding.McpManagerOptions{
+		Config: config,
+		Cwd:    app.sessionMgr.GetCwd(),
+		CreateTransport: func(entry coding.McpServerEntry, _ string, _ mcp.AuthProvider) (mcp.Transport, error) {
+			if entry.Name == "slow" {
+				<-release
+				return nil, errors.New("released")
+			}
+			return nil, errors.New("boom")
+		},
+	})
+	defer func() {
+		close(release)
+		_ = manager.Close(context.Background())
+	}()
+	app.mcpManager = manager
+	app.wireMcpManager(manager)
+	waitForConditionWithin(t, func() bool {
+		for _, message := range manager.ConnectionErrors() {
+			if strings.Contains(message, "broken") {
+				return true
+			}
+		}
+		return false
+	}, 5*time.Second)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	app.handleMCPFirstTurn(manager, ctx)
+
+	before := coding.StripAnsi(strings.Join(app.chat.Render(120), "\n"))
+	for _, text := range []string{"MCP servers are still connecting", `MCP server "broken" failed to connect`} {
+		if strings.Contains(before, text) {
+			t.Fatalf("worker mutated the transcript before the UI loop drained: %q", before)
+		}
+	}
+	waitForConditionWithin(t, func() bool {
+		app.ui.RenderNow(true)
+		after := coding.StripAnsi(strings.Join(app.chat.Render(120), "\n"))
+		return strings.Contains(after, "MCP servers are still connecting") &&
+			strings.Contains(after, `MCP server "broken" failed to connect`)
+	}, 5*time.Second)
+}
 
 // TestMCPToolChangesApplyOnUIOwner pins the Go port's single-writer UI rule for
 // the upstream asynchronous MCP registry callbacks.
