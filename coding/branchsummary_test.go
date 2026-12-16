@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -95,10 +96,10 @@ func TestPrepareBranchEntries(t *testing.T) {
 	}
 	// File ops are collected from the tool calls.
 	readFiles, modifiedFiles := ComputeFileLists(preparation.FileOps)
-	if strings.Join(readFiles, ",") != "/tmp/a.txt" {
+	if !slices.Equal(readFiles, []string{"/tmp/a.txt"}) {
 		t.Fatalf("readFiles = %v", readFiles)
 	}
-	if strings.Join(modifiedFiles, ",") != "/tmp/b.txt" {
+	if !slices.Equal(modifiedFiles, []string{"/tmp/b.txt"}) {
 		t.Fatalf("modifiedFiles = %v", modifiedFiles)
 	}
 	if preparation.TotalTokens <= 0 {
@@ -139,10 +140,10 @@ func TestPrepareBranchEntriesAppliesContextEdits(t *testing.T) {
 	}
 	// The omitted assistant message carried the read call, so its file op is gone.
 	readFiles, modifiedFiles := ComputeFileLists(preparation.FileOps)
-	if strings.Join(readFiles, ",") != "" {
+	if len(readFiles) != 0 {
 		t.Fatalf("readFiles = %v", readFiles)
 	}
-	if strings.Join(modifiedFiles, ",") != "/tmp/b.txt" {
+	if !slices.Equal(modifiedFiles, []string{"/tmp/b.txt"}) {
 		t.Fatalf("modifiedFiles = %v", modifiedFiles)
 	}
 }
@@ -159,10 +160,10 @@ func TestPrepareBranchEntriesCumulativeFileOps(t *testing.T) {
 	}
 	preparation := PrepareBranchEntries(entries, 0)
 	readFiles, modifiedFiles := ComputeFileLists(preparation.FileOps)
-	if strings.Join(readFiles, ",") != "/tmp/nested.txt" {
+	if !slices.Equal(readFiles, []string{"/tmp/nested.txt"}) {
 		t.Fatalf("readFiles = %v", readFiles)
 	}
-	if strings.Join(modifiedFiles, ",") != "/tmp/written.txt" {
+	if !slices.Equal(modifiedFiles, []string{"/tmp/written.txt"}) {
 		t.Fatalf("modifiedFiles = %v", modifiedFiles)
 	}
 
@@ -215,7 +216,7 @@ func TestGenerateBranchSummary(t *testing.T) {
 	if result.Usage == nil || result.Usage.Input != 100 {
 		t.Fatalf("usage = %+v", result.Usage)
 	}
-	if strings.Join(result.ReadFiles, ",") != "/tmp/a.txt" || strings.Join(result.ModifiedFiles, ",") != "/tmp/b.txt" {
+	if !slices.Equal(result.ReadFiles, []string{"/tmp/a.txt"}) || !slices.Equal(result.ModifiedFiles, []string{"/tmp/b.txt"}) {
 		t.Fatalf("files = %v %v", result.ReadFiles, result.ModifiedFiles)
 	}
 
