@@ -488,7 +488,11 @@ func TestFreshSessionPersistsItsInitialToolDeclaration(t *testing.T) {
 	if err := json.Unmarshal(entries[0].Message, &declaration); err != nil {
 		t.Fatal(err)
 	}
-	if declaration.Role != "system" || len(declaration.ToolsAdded) != 2 {
+	var declared []string
+	for _, tool := range declaration.ToolsAdded {
+		declared = append(declared, tool.Name)
+	}
+	if declaration.Role != "system" || !slices.Equal(declared, []string{"read", "bash"}) {
 		t.Fatalf("first entry = role %q tools %v; want a system message declaring read,bash", declaration.Role, declaration.ToolsAdded)
 	}
 	if err := first.PromptText(ctxpkg.Background(), "hi"); err != nil {
