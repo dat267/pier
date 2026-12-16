@@ -88,10 +88,11 @@ func yamlBlockScalarEnd(s string, pos int) (int, bool) {
 	for i < len(s) && s[i] == ' ' {
 		i++
 	}
-	if i == indentStart || i >= len(s) || s[i] == ' ' || s[i] == '\n' {
+	if i == indentStart || i >= len(s) || s[i] == ' ' {
 		return 0, false
 	}
 	indent := s[indentStart:i]
+	i++ // [^ ], which may itself be the newline ending a blank line
 	for i < len(s) && s[i] != '\n' {
 		i++
 	}

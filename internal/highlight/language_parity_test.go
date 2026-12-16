@@ -1040,3 +1040,23 @@ func TestPerlPairedRegexpEscapedLineTerminators(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d languages/yaml.js block scalar begins with
+// `[\|>]([1-9]?[+-])?[ ]*\n( +)[^ ][^\n]*\n...`. The first content atom
+// `[^ ]` can be a newline, so an indented blank line followed by another
+// newline satisfies the required content newline; the manual scan rejected
+// every newline right after the indent.
+func TestYAMLBlockScalarBlankFirstContentLine(t *testing.T) {
+	for _, tc := range []struct{ code, want string }{
+		{"|  \n    \n\n", "<span class=\"hljs-string\">|  \n    \n\n</span>"},
+		{"key: |\n  \n\n", "<span class=\"hljs-attr\">key:</span> <span class=\"hljs-string\">|\n  \n\n</span>"},
+	} {
+		result, err := Highlight(tc.code, "yaml")
+		if err != nil {
+			t.Fatalf("%q: %v", tc.code, err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want {
+			t.Errorf("%q:\n got %q\nwant %q", tc.code, got, tc.want)
+		}
+	}
+}
