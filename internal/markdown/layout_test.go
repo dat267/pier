@@ -124,6 +124,18 @@ type ansiStyle struct{ NopStyle }
 
 func (ansiStyle) Bold(text string) string { return "\x1b[1m" + text + "\x1b[0m" }
 
+// pi v1.10.0 (23b38e60d) packages/tui/src/utils.ts wrapSingleLine preserves
+// leading whitespace on a line that fits before a wrap; only whitespace that
+// itself causes an overflow is dropped when the next token opens a new line.
+func TestStyledWrapKeepsLeadingSpaces(t *testing.T) {
+	if got, want := wrapStyled(" \x1b[31mab\x1b[0m cd", 4), []string{" \x1b[31mab\x1b[0m", "cd"}; !slices.Equal(got, want) {
+		t.Fatalf("wrapStyled leading space = %q, want %q", got, want)
+	}
+	if got, want := wrapStyled("  \x1b[31mabcdefghij\x1b[0m", 4), []string{"", "\x1b[31mabcd\x1b[0m", "\x1b[31mefgh\x1b[0m", "\x1b[31mij\x1b[0m"}; !slices.Equal(got, want) {
+		t.Fatalf("wrapStyled leading spaces before long word = %q, want %q", got, want)
+	}
+}
+
 func TestLayoutWrappingKeepsEscapesBalanced(t *testing.T) {
 	got := RenderSource("alpha **beta gamma** delta\n", 12, ansiStyle{})
 	want := []string{"alpha \x1b[1mbeta\x1b[0m", "\x1b[1mgamma\x1b[0m delta"}

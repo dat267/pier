@@ -162,9 +162,6 @@ func wrapStyledLine(line string, width int) []string {
 		if !tok.space && col > 0 && col+tok.w > width {
 			flush()
 		}
-		if tok.space && col == 0 {
-			continue
-		}
 		// A token wider than the whole width has to break character by
 		// character, as tui's wrapSingleLine does with breakLongWord; otherwise
 		// it overflows every line it lands on.
