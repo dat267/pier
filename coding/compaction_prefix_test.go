@@ -149,6 +149,9 @@ func TestCompactFallsBackWhenThePrefixSummaryDoesNotFit(t *testing.T) {
 	if len(requests) < 2 {
 		t.Fatalf("requests = %d, want the prefix attempt and the fallback", len(requests))
 	}
+	if isStockSummarizationRequest(requests[0].context) {
+		t.Fatal("the first request must replay the captured prefix before falling back")
+	}
 	if !isStockSummarizationRequest(requests[len(requests)-1].context) {
 		t.Fatal("the fallback must use the serialized conversation prompt")
 	}
