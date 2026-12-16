@@ -276,6 +276,19 @@ func TestNavigatedEditorTextKeepsDrafts(t *testing.T) {
 	if got := app.defaultEditor.GetText(); got != "third point" {
 		t.Errorf("whitespace-only editor = %q", got)
 	}
+
+	// pi v1.10.0 23b38e60d interactive-mode.ts handleTreeSelection tests
+	// !editor.getText().trim(): JS trim strips U+FEFF but keeps U+0085.
+	app.defaultEditor.SetText("\ufeff")
+	app.selectors.SetNavigatedEditorText("bom point")
+	if got := app.defaultEditor.GetText(); got != "bom point" {
+		t.Errorf("BOM-only editor = %q, want the navigated text", got)
+	}
+	app.defaultEditor.SetText("\u0085")
+	app.selectors.SetNavigatedEditorText("nel point")
+	if got := app.defaultEditor.GetText(); got != "\u0085" {
+		t.Errorf("NEL-only editor = %q, want the draft kept", got)
+	}
 }
 
 // Upstream draws the untrusted-project warning from renderInitialMessages

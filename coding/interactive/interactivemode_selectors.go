@@ -679,7 +679,7 @@ func newSelectorWiring(app *App) *SelectorWiring {
 		},
 		SetNavigatedEditorText: func(text string) {
 			// Upstream: result.editorText && !this.editor.getText().trim().
-			if strings.TrimSpace(app.defaultEditor.GetText()) == "" {
+			if ai.JSTrim(app.defaultEditor.GetText()) == "" {
 				app.defaultEditor.SetText(text)
 			}
 		},
