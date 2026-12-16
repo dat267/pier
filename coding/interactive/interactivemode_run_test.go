@@ -2,6 +2,7 @@ package interactive
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -238,17 +239,17 @@ func TestRunInit(t *testing.T) {
 	if !wiring.initialized {
 		t.Fatal("not initialized")
 	}
-	want := "signals,mount,keys,submit,rebind,messages"
-	if strings.Join(order, ",") != want {
-		t.Fatalf("order = %v", order)
+	want := []string{"signals", "mount", "keys", "submit", "rebind", "messages"}
+	if !slices.Equal(order, want) {
+		t.Fatalf("order = %v, want %v", order, want)
 	}
 	if len(wiring.HeaderContainer.Children) != 3 {
 		t.Fatalf("header children = %d", len(wiring.HeaderContainer.Children))
 	}
 	// A second init is a no-op.
 	wiring.Init(context.Background(), nil, nil, nil, coding.QuietStartupSetting{})
-	if strings.Join(order, ",") != want {
-		t.Fatalf("order after second init = %v", order)
+	if !slices.Equal(order, want) {
+		t.Fatalf("order after second init = %v, want %v", order, want)
 	}
 	// The dispatcher must be marked initialized during startup (upstream sets
 	// isInitialized inside init, before events flow): otherwise the
