@@ -196,3 +196,21 @@ func TestLatexCasesConditionFoldsASCIIOnly(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/tui/src/latex.ts normalizeOutput spaces named
+// operators next to [\p{L}\p{N}], which includes the Nl and No number
+// categories (Roman numerals, superscripts, circled numbers), not only Nd.
+func TestLatexNamedOperatorSpacingUsesAllNumberCategories(t *testing.T) {
+	for _, tc := range []struct{ source, want string }{
+		{"²\\sin x", "² sin x"},
+		{"Ⅳ\\sin x", "Ⅳ sin x"},
+		{"\\sin²", "sin ²"},
+		{"\\sin①", "sin ①"},
+		{"٣\\sin x", "٣ sin x"},
+	} {
+		got, ok := RenderLatex(tc.source, RenderLatexOptions{})
+		if !ok || got != tc.want {
+			t.Errorf("RenderLatex(%q) = %q, %v; want %q", tc.source, got, ok, tc.want)
+		}
+	}
+}
