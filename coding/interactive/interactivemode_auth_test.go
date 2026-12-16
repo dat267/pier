@@ -494,3 +494,49 @@ func TestLoginBlockedStatusNamesTheProvider(t *testing.T) {
 		t.Fatalf("login status message = %q, want the provider name", blocked.Message)
 	}
 }
+
+// inlinePostUI runs UI.Post callbacks inline and signals when one ran, so a
+// test can wait for a background refresh callback to finish.
+type inlinePostUI struct {
+	tui.TUI
+	posted chan struct{}
+}
+
+func (u *inlinePostUI) Post(fn func()) {
+	fn()
+	u.posted <- struct{}{}
+}
+
+// Reference: pi v1.10.0 (23b38e60d) modes/interactive/interactive-mode.ts
+// completeProviderAuthentication uses the OAuth provider's signedInLabel for
+// statuses and errors before falling back to "Logged in to <name>".
+func TestCompleteProviderAuthenticationUsesSignedInLabel(t *testing.T) {
+	wiring, session := newAuthTestWiring(t)
+	provider := session.runtime.GetProvider("openai")
+	if provider == nil || provider.Auth.OAuth == nil {
+		t.Fatal("runtime has no openai OAuth provider")
+	}
+	previous := provider.Auth.OAuth.SignedInLabel
+	provider.Auth.OAuth.SignedInLabel = "ChatGPT account connected"
+	t.Cleanup(func() { provider.Auth.OAuth.SignedInLabel = previous })
+
+	inline := &inlinePostUI{TUI: wiring.UI, posted: make(chan struct{}, 1)}
+	wiring.UI = inline
+	statuses := &messageRecorder{}
+	wiring.ShowStatus = statuses.add
+	wiring.ShowError = func(string) {}
+	wiring.ShowWarning = func(string) {}
+	wiring.ScheduleTimer = func(int, func()) func() { return func() {} }
+
+	previousModel := &ai.Model{Provider: "openai", ID: "gpt-5"}
+	session.model = previousModel
+	wiring.CompleteProviderAuthentication(context.Background(), "openai", "OpenAI", "oauth", previousModel)
+	select {
+	case <-inline.posted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("catalog refresh callback did not run")
+	}
+	if got, want := statuses.last(), "ChatGPT account connected. Credentials saved to /tmp/auth.json"; got != want {
+		t.Fatalf("status = %q, want %q", got, want)
+	}
+}

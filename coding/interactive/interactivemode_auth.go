@@ -748,12 +748,16 @@ func (w *AuthWiring) showAmbientAuthDialog(providerOption AuthSelectorProvider, 
 
 // CompleteProviderAuthentication finishes a login with model selection.
 func (w *AuthWiring) CompleteProviderAuthentication(ctx context.Context, providerID string, providerName string, authType string, previousModel *ai.Model) {
+	session := w.Session
+	runtime := session.ModelRuntime()
 	actionLabel := "Saved API key for " + providerName
 	if authType == "oauth" {
 		actionLabel = "Logged in to " + providerName
+		if provider := runtime.GetProvider(providerID); provider != nil && provider.Auth.OAuth != nil &&
+			provider.Auth.OAuth.SignedInLabel != "" {
+			actionLabel = provider.Auth.OAuth.SignedInLabel
+		}
 	}
-	session := w.Session
-	runtime := session.ModelRuntime()
 
 	// The reference's disjunct: a llama.cpp catalog is loaded by the model
 	// manager, not by a provider default, so it always defers. Concatenating it
