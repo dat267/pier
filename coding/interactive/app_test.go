@@ -506,9 +506,20 @@ func TestAppShowsAnArmedGoalInTheLowerDivider(t *testing.T) {
 		rendered := make(chan string, 1)
 		app.ui.Post(func() {
 			lines := app.defaultEditor.Render(80)
+			if len(lines) == 0 {
+				t.Error("editor rendered no lines")
+				rendered <- ""
+				return
+			}
 			rendered <- stripAnsiEscapes(lines[len(lines)-1])
 		})
-		return <-rendered
+		select {
+		case text := <-rendered:
+			return text
+		case <-time.After(2 * time.Second):
+			t.Fatal("the divider render did not run on the loop")
+			return ""
+		}
 	}
 	submit := func(text string) {
 		done := make(chan struct{})
@@ -516,7 +527,11 @@ func TestAppShowsAnArmedGoalInTheLowerDivider(t *testing.T) {
 			defer close(done)
 			app.submit.HandleSubmit(context.Background(), text)
 		})
-		<-done
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("the submitted command did not run on the loop")
+		}
 	}
 
 	if got := divider(); strings.Contains(got, "goal") {
