@@ -462,9 +462,9 @@ type SettingsBranchSummary struct {
 
 // SettingsProviderRetry are the provider-level retry settings.
 type SettingsProviderRetry struct {
-	TimeoutMS       *int64 `json:"timeoutMs,omitempty"`
-	MaxRetries      *int   `json:"maxRetries,omitempty"`
-	MaxRetryDelayMS *int64 `json:"maxRetryDelayMs,omitempty"`
+	TimeoutMS       *int64   `json:"timeoutMs,omitempty"`
+	MaxRetries      *float64 `json:"maxRetries,omitempty"`
+	MaxRetryDelayMS *int64   `json:"maxRetryDelayMs,omitempty"`
 }
 
 // SettingsRetry are the agent retry settings.
@@ -2691,9 +2691,9 @@ func (m *SettingsManager) SetHTTPIdleTimeoutMS(timeoutMS int64) error {
 
 // ProviderRetrySettingsResult is the resolved provider retry configuration.
 type ProviderRetrySettingsResult struct {
-	TimeoutMS       *int64 `json:"timeoutMs,omitempty"`
-	MaxRetries      *int   `json:"maxRetries,omitempty"`
-	MaxRetryDelayMS int64  `json:"maxRetryDelayMs"`
+	TimeoutMS       *int64   `json:"timeoutMs,omitempty"`
+	MaxRetries      *float64 `json:"maxRetries,omitempty"`
+	MaxRetryDelayMS int64    `json:"maxRetryDelayMs"`
 }
 
 // GetProviderRetrySettings resolves the provider retry configuration.

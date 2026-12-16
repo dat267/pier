@@ -396,3 +396,55 @@ func TestCreateAgentSessionDoesNotInjectSandboxPolicy(t *testing.T) {
 		t.Fatal("built-in session injected a sandbox policy absent from pi")
 	}
 }
+
+// pi v1.10.0 (23b38e60d) core/settings-manager.ts keeps retry.provider.maxRetries
+// as a number and utils/provider-retry.ts decrements retriesRemaining by one,
+// so 2.7 grants three retries; the integer request option must carry that ceil
+// instead of the truncated 2.
+func TestCreateAgentSessionRequestOptionsCeilFractionalProviderRetry(t *testing.T) {
+	tempAgentDir(t)
+	runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{
+		AuthPath:        filepath.Join(GetAgentDir(), "auth.json"),
+		ModelsPath:      filepath.Join(GetAgentDir(), "models.json"),
+		Credentials:     newMemoryCredentialStore(),
+		RefreshOnCreate: new(false),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.SetRuntimeAPIKey(ctxpkg.Background(), "anthropic", "sk-1"); err != nil {
+		t.Fatal(err)
+	}
+	agentDir := t.TempDir()
+	writeFileMkdir(t, filepath.Join(agentDir, "settings.json"),
+		`{"retry":{"provider":{"maxRetries":2.7}}}`)
+	settings := NewSettingsManagerFromFiles(t.TempDir(), agentDir, SettingsManagerCreateOptions{})
+
+	var captured *ai.SimpleStreamOptions
+	streamFn := func(model *ai.Model, context ai.TranscriptContext, options *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+		captured = options
+		stream := ai.NewAssistantMessageEventStream()
+		go func() {
+			message := &ai.AssistantMessage{
+				API: ai.APIAnthropicMessages, Provider: model.Provider, Model: model.ID,
+				Content: ai.ContentList{ai.TextContent{Text: "ack"}}, StopReason: ai.StopStop,
+			}
+			stream.Push(ai.AssistantMessageEvent{Type: ai.EventDone, Reason: ai.StopStop, Message: message})
+		}()
+		return stream
+	}
+	session, err := CreateAgentSession(ctxpkg.Background(), &CreateAgentSessionOptions{
+		Cwd: t.TempDir(), ModelRuntime: runtime, SettingsManager: settings, StreamFn: streamFn,
+		Model:         runtime.GetModel("anthropic", "anthropic-model"),
+		ThinkingLevel: ai.ThinkLow,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Session.Prompt(ctxpkg.Background(), "hello", nil); err != nil {
+		t.Fatal(err)
+	}
+	if captured == nil || captured.MaxRetries == nil || *captured.MaxRetries != 3 {
+		t.Fatalf("request maxRetries = %v, want ceil(2.7) = 3", captured)
+	}
+}

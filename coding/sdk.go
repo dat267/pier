@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +15,27 @@ import (
 	"github.com/dat267/pier/agent"
 	"github.com/dat267/pier/ai"
 )
+
+// providerRetryMaxRetries converts the stored provider retry budget to the
+// integer SimpleStreamOptions field. pi's retryProviderRequest starts with
+// retriesRemaining = maxRetries and decrements it by one, so a positive
+// fractional budget grants ceil(maxRetries) retries; non-positive budgets grant
+// none.
+func providerRetryMaxRetries(value *float64) *int {
+	if value == nil {
+		return nil
+	}
+	if *value <= 0 {
+		zero := 0
+		return &zero
+	}
+	if *value >= float64(math.MaxInt) {
+		maxRetries := math.MaxInt
+		return &maxRetries
+	}
+	attempts := int(math.Ceil(*value))
+	return &attempts
+}
 
 // Port of the extension-free core of core/sdk.ts createAgentSession: the
 // programmatic session assembly (model restore and fallback, thinking-level
@@ -465,7 +487,7 @@ func CreateAgentSession(ctx context.Context, options *CreateAgentSessionOptions)
 			merged.TimeoutMs = &timeout
 		}
 		if merged.MaxRetries == nil && providerRetry.MaxRetries != nil {
-			merged.MaxRetries = providerRetry.MaxRetries
+			merged.MaxRetries = providerRetryMaxRetries(providerRetry.MaxRetries)
 		}
 		if merged.MaxRetryDelayMs == nil {
 			maxDelay := int(providerRetry.MaxRetryDelayMS)

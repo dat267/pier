@@ -1161,6 +1161,25 @@ func TestToleratedNumberMembersRefuseAValueOutsideTheIntRange(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) core/settings-manager.ts
+// getProviderRetrySettings returns retry.provider.maxRetries as stored, a
+// JavaScript Number (settings-schema.ts types it Type.Number). The port
+// decoded it into an int and truncated 2.7 to 2, losing the extra attempt the
+// provider retry loop grants for a fractional budget.
+func TestProviderRetrySettingsKeepFractionalMaxRetries(t *testing.T) {
+	agentDir, projectDir := settingsDirs(t)
+	writeFileMkdir(t, filepath.Join(agentDir, "settings.json"), `{"retry":{"provider":{"maxRetries":2.7}}}`)
+	manager := NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{})
+	resolved := manager.GetProviderRetrySettings()
+	value := 0.0
+	if resolved.MaxRetries != nil {
+		value = float64(*resolved.MaxRetries)
+	}
+	if resolved.MaxRetries == nil || value != 2.7 {
+		t.Fatalf("provider maxRetries = %v, want 2.7", value)
+	}
+}
+
 // D496: a /features toggle writes the scope that owns it. A workspace with a
 // settings file keeps its feature switches there, and the toggle adds a key the
 // file does not have yet; a workspace with no settings file falls back to the
