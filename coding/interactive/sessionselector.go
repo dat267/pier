@@ -1459,7 +1459,7 @@ func (c *SessionSelectorComponent) loadScope(scope SessionScope) {
 				c.sessionList.SetSessions(nil, showCwd, false)
 			} else {
 				c.header.SetLoading(false)
-				c.sessionList.SetSessions(sessions, showCwd, true)
+				c.sessionList.SetSessions(sessions, showCwd, false)
 			}
 			c.requestRenderNow()
 		})
@@ -1526,9 +1526,14 @@ func (c *SessionSelectorComponent) toggleScope() {
 
 	c.header.SetScope(c.scope)
 	c.header.SetLoading(loading)
-	c.sessionList.SetSessions(sessions, c.scope == SessionScopeAll, false)
+	partial := loading || sessions == nil
+	startLoad := sessions == nil && !loading
+	if sessions == nil {
+		sessions = []coding.SessionInfo{}
+	}
+	c.sessionList.SetSessions(sessions, c.scope == SessionScopeAll, partial)
 	c.requestRenderNow()
-	if sessions == nil && !loading {
+	if startLoad {
 		c.loadScope(c.scope)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -567,6 +568,91 @@ func TestSessionListFilterPreservesSelection(t *testing.T) {
 	if !list.selectionTouched {
 		t.Fatal("partial refresh cleared selectionTouched")
 	}
+}
+
+// pi v1.10.0 23b38e60d session-selector.ts setSessions calls pass partial=false
+// for a completed load and partial=true while a scope is loading or absent.
+// The port passed the opposite values in loadScope and toggleScope, losing the
+// pending target or keeping a stale one.
+func TestSessionSelectorPartialFlags(t *testing.T) {
+	appKeybindings := NewAppKeybindingsManager(nil, "")
+	previous := tui.GetKeybindings()
+	tui.SetKeybindings(appKeybindings.KeybindingsManager)
+	t.Cleanup(func() { tui.SetKeybindings(previous) })
+	InitTheme("dark", false)
+	session := func(id string, minute int64) coding.SessionInfo {
+		return coding.SessionInfo{Path: "/sessions/" + id + ".jsonl", ID: id, Cwd: "/w", Modified: time.Unix(minute, 0)}
+	}
+	a, b := session("a", 300), session("b", 200)
+
+	t.Run("completed load clears a missing pending target", func(t *testing.T) {
+		var step atomic.Int32
+		loader := func(ctx context.Context, onProgress SessionListProgress) ([]coding.SessionInfo, error) {
+			switch step.Load() {
+			case 0:
+				return []coding.SessionInfo{a, b}, nil
+			case 1:
+				return []coding.SessionInfo{a}, nil
+			default:
+				onProgress(1, 2, []coding.SessionInfo{a, b})
+				return []coding.SessionInfo{a, b}, nil
+			}
+		}
+		queue := &postQueue{}
+		component := NewSessionSelectorComponent(loader, loader, nil, nil, nil, nil,
+			SessionSelectorOptions{Post: queue.Post, Keybindings: appKeybindings.KeybindingsManager, ScheduleTimer: func(int, func()) {}})
+		component.WaitForPendingLoads()
+		queue.drain()
+		list := component.GetSessionList()
+		list.SetFocused(true)
+		list.HandleInput("\x1b[B") // select b
+		if list.GetSelectedSessionPath() != b.Path {
+			t.Fatalf("selected = %q, want b", list.GetSelectedSessionPath())
+		}
+		step.Store(1)
+		component.refreshSessionsAfterMutation()
+		component.WaitForPendingLoads()
+		queue.drain()
+		if list.GetSelectedSessionPath() != a.Path {
+			t.Fatalf("after completed load without b: selected = %q, want a", list.GetSelectedSessionPath())
+		}
+		step.Store(2)
+		component.refreshSessionsAfterMutation()
+		component.WaitForPendingLoads()
+		queue.drain()
+		if list.GetSelectedSessionPath() != a.Path {
+			t.Fatalf("partial reload restored the old pending target: selected = %q, want a", list.GetSelectedSessionPath())
+		}
+	})
+
+	t.Run("scope toggle keeps pending target while loading", func(t *testing.T) {
+		releaseAll := make(chan struct{})
+		currentLoader := func(context.Context, SessionListProgress) ([]coding.SessionInfo, error) {
+			return []coding.SessionInfo{a, b}, nil
+		}
+		allLoader := func(context.Context, SessionListProgress) ([]coding.SessionInfo, error) {
+			<-releaseAll
+			return []coding.SessionInfo{a, b}, nil
+		}
+		queue := &postQueue{}
+		component := NewSessionSelectorComponent(currentLoader, allLoader, nil, nil, nil, nil,
+			SessionSelectorOptions{Post: queue.Post, Keybindings: appKeybindings.KeybindingsManager, ScheduleTimer: func(int, func()) {}})
+		component.WaitForPendingLoads()
+		queue.drain()
+		list := component.GetSessionList()
+		list.SetFocused(true)
+		list.HandleInput("\x1b[B") // select b
+		if list.GetSelectedSessionPath() != b.Path {
+			t.Fatalf("selected = %q, want b", list.GetSelectedSessionPath())
+		}
+		component.toggleScope()
+		close(releaseAll)
+		component.WaitForPendingLoads()
+		queue.drain()
+		if list.GetSelectedSessionPath() != b.Path {
+			t.Fatalf("after switching to the all scope: selected = %q, want b", list.GetSelectedSessionPath())
+		}
+	})
 }
 
 // Reference: pi v1.6.0 components/session-selector.ts handleSearchInput applies a
