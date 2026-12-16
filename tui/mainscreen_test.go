@@ -733,3 +733,28 @@ func TestMainScreenAppendedKittyImageDoesNotForceFullRedraw(t *testing.T) {
 		t.Fatalf("writes = %q\nwant      %q", got, want)
 	}
 }
+
+// pi v1.10.0 (23b38e60d) packages/tui/src/tui-main-screen.ts keeps the frame
+// made again this render even when no line changed, so rows prepared after a
+// hardware-cursor toggle become reusable again. The port returned before
+// commitFrame and left previousPureRows at zero, rescanning the transcript
+// every subsequent frame.
+func TestMainScreenNoChangeFrameCommitsReusableRows(t *testing.T) {
+	terminal := &fakeTerminal{width: 40, height: 5}
+	screen := NewMainScreen(terminal, false, "")
+	lines := make([]string, 10)
+	for i := range lines {
+		lines[i] = "row " + strconv.Itoa(i)
+	}
+	screen.AddChild(&staticLinesComponent{lines: lines})
+	screen.doRender()
+	if screen.previousPureRows != 5 {
+		t.Fatalf("initial pure rows = %d, want 5", screen.previousPureRows)
+	}
+
+	screen.SetShowHardwareCursor(true)
+	screen.doRender()
+	if screen.previousPureRows != 5 {
+		t.Fatalf("pure rows after an unchanged render = %d, want 5", screen.previousPureRows)
+	}
+}

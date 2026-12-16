@@ -600,6 +600,9 @@ func (s *MainScreen) doRender() {
 
 	if firstChanged == -1 {
 		s.positionHardwareCursor(cursorPos.Row, cursorPos.Col, cursorPos.Has, len(newLines))
+		// Same content, but rows made again this frame are new strings: keep them
+		// for the next frame's reuse.
+		s.commitFrame(frame)
 		s.previousViewportTop = prevViewportTop
 		s.previousHeight = height
 		return
