@@ -45,11 +45,12 @@ func TestLexLatexStopsAtTableStart(t *testing.T) {
 		for _, block := range blocks {
 			kinds = append(kinds, block.Kind)
 		}
-		if slices.Contains(kinds, BlockLatex) {
-			t.Fatalf("%s: block math swallowed the table: %v", opener, kinds)
+		want := []BlockKind{BlockParagraph, BlockSpace, BlockTable}
+		if !slices.Equal(kinds, want) {
+			t.Fatalf("%s: blocks = %v, want %v", opener, kinds, want)
 		}
-		if !slices.Contains(kinds, BlockTable) {
-			t.Fatalf("%s: no table block: %v", opener, kinds)
+		if wantText := opener + "\nx = 1"; blocks[0].Text != wantText {
+			t.Fatalf("%s: opener text = %q, want %q", opener, blocks[0].Text, wantText)
 		}
 	}
 	// A closed block still lexes as math, and a table after it still renders.
@@ -78,26 +79,36 @@ func TestRendererUnclosedMathBeforeTable(t *testing.T) {
 	}
 
 	// An orphan opener before a table leaves the table visible.
-	for _, source := range []string{
-		strings.Join([]string{"Intro", "", "$$", ""}, "\n") + "\n" + strings.Join(table, "\n") + "\n\nAfter",
-		strings.Join([]string{"$$", "x = 1", ""}, "\n") + "\n" + strings.Join(table, "\n"),
-		`\[` + "\nx^2\n\n" + strings.Join(table, "\n"),
+	renderedTable := []string{border, "│ A │ B │", "├───┼───┤", "│ 1 │ 2 │", "└───┴───┘"}
+	for _, testCase := range []struct {
+		source string
+		want   []string
+	}{
+		{
+			strings.Join([]string{"Intro", "", "$$", ""}, "\n") + "\n" + strings.Join(table, "\n") + "\n\nAfter",
+			append(append([]string{"Intro", "", "$$", ""}, renderedTable...), "", "After"),
+		},
+		{
+			strings.Join([]string{"$$", "x = 1", ""}, "\n") + "\n" + strings.Join(table, "\n"),
+			append([]string{"$$", "x = 1", ""}, renderedTable...),
+		},
+		{
+			`\[` + "\nx^2\n\n" + strings.Join(table, "\n"),
+			append([]string{`\[`, "x^2", ""}, renderedTable...),
+		},
 	} {
-		got := render(source)
-		joined := strings.Join(got, "\n")
-		if !strings.Contains(joined, border) {
-			t.Fatalf("table missing from:\n%s", joined)
-		}
-		if strings.Contains(joined, "MATH(") {
-			t.Fatalf("orphan math rendered instead of the table:\n%s", joined)
+		got := render(testCase.source)
+		if !slices.Equal(got, testCase.want) {
+			t.Fatalf("orphan math render = %q, want %q", got, testCase.want)
 		}
 	}
 
 	// A later closed block still renders, so the opener did not pair across the
 	// table.
 	got := render(strings.Join([]string{"$$", "x = 1", "", "| A | B |", "|---|---|", "| 1 | 2 |", "", "$$", "y^2", "$$"}, "\n"))
-	joined := strings.Join(got, "\n")
-	if !strings.Contains(joined, border) || !strings.Contains(joined, "MATH(y^2)") {
-		t.Fatalf("math paired across the table:\n%s", joined)
+	want := append([]string{"$$", "x = 1", ""}, renderedTable...)
+	want = append(want, "", "MATH(y^2)")
+	if !slices.Equal(got, want) {
+		t.Fatalf("math paired across the table: render = %q, want %q", got, want)
 	}
 }
