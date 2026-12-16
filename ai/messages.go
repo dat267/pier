@@ -153,6 +153,9 @@ func (s *StringOrBlocks) UnmarshalJSON(data []byte) error {
 		if err != nil {
 			return err
 		}
+		if b == nil {
+			return errors.New("ai: null content is not valid user or system content")
+		}
 		blocks = append(blocks, b)
 	}
 	s.Blocks = blocks

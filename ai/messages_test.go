@@ -6,6 +6,18 @@ import (
 	"testing"
 )
 
+// pi v1.10.0 (23b38e60d) types.ts declares user and system message content as
+// string | Content[], so a null block is invalid. Decoding used to keep it in
+// the list, and provider conversion then type-asserted it to TextContent and
+// panicked. Rejecting it at the decoder keeps malformed transcripts from
+// crashing a request.
+func TestStringOrBlocksRejectsNullBlock(t *testing.T) {
+	var content StringOrBlocks
+	if err := json.Unmarshal([]byte(`[null]`), &content); err == nil {
+		t.Fatal("expected an error for a null block in user/system content")
+	}
+}
+
 // Reference: pi v1.5.2 (b4afdddf) agent-loop.ts createToolResultMessage builds
 // the object as { role, toolCallId, toolName, content, details, usage, isError,
 // durationMs?, timestamp }, and agent-session.ts then assigns
