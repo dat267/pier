@@ -55,16 +55,18 @@ func TestPrepareAndCompactFlow(t *testing.T) {
 	if calls != 1 {
 		t.Fatalf("summarization calls = %d; want 1 (no split turn)", calls)
 	}
-	if !strings.HasPrefix(result.Summary, "## Goal") {
-		t.Fatalf("summary = %q", result.Summary)
+	if want := "## Goal\ntest summary long enough to pass the usability check"; result.Summary != want {
+		t.Fatalf("summary = %q, want %q", result.Summary, want)
 	}
 	if result.FirstKeptEntryID != preparation.FirstKeptEntryID || result.TokensBefore != int64(preparation.TokensBefore) {
 		t.Fatalf("result = %+v", result)
 	}
 	var details CompactionDetails
-	json.Unmarshal(result.Details, &details)
-	if details.ReadFiles == nil || details.ModifiedFiles == nil {
-		t.Fatalf("details = %s", result.Details)
+	if err := json.Unmarshal(result.Details, &details); err != nil {
+		t.Fatalf("decode details: %v (%s)", err, result.Details)
+	}
+	if details.ReadFiles == nil || details.ModifiedFiles == nil || len(details.ReadFiles) != 0 || len(details.ModifiedFiles) != 0 {
+		t.Fatalf("details = %s, want empty non-nil file lists", result.Details)
 	}
 }
 
@@ -531,7 +533,14 @@ func TestSummaryContextCannotCloseItsWrapper(t *testing.T) {
 		if !ok {
 			t.Fatalf("message %d is %T", index, message)
 		}
-		text := user.Content.Blocks[0].(ai.TextContent).Text
+		if len(user.Content.Blocks) == 0 {
+			t.Fatalf("message %d has no content blocks", index)
+		}
+		content, ok := user.Content.Blocks[0].(ai.TextContent)
+		if !ok {
+			t.Fatalf("message %d block = %T, want ai.TextContent", index, user.Content.Blocks[0])
+		}
+		text := content.Text
 		if count := strings.Count(text, "</summary>"); count != 1 {
 			t.Fatalf("message %d has %d summary closers:\n%s", index, count, text)
 		}
