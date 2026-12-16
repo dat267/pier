@@ -51,11 +51,7 @@ func (b *bedrockBlock) content() Content {
 		return TextContent{Text: b.text.String()}
 	case "thinking":
 		signature := b.thinkingSignature
-		var signaturePtr *string
-		if signature != "" {
-			signaturePtr = &signature
-		}
-		return ThinkingContent{Thinking: b.thinking.String(), ThinkingSignature: signaturePtr, Redacted: b.redacted}
+		return ThinkingContent{Thinking: b.thinking.String(), ThinkingSignature: &signature, Redacted: b.redacted}
 	default:
 		return b.toolCall
 	}

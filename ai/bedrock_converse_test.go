@@ -865,3 +865,40 @@ func TestBedrockProviderStreamEventForwardsExceptionItems(t *testing.T) {
 		t.Fatalf("exception event = %s, want the throttlingException member", received[1])
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/ai/src/api/bedrock-converse-stream.ts
+// handleContentBlockDelta creates a thinking block with thinkingSignature: "",
+// so a streamed thinking block without a signature serializes that member as
+// the empty string. The port emitted a nil pointer and dropped the member.
+func TestBedrockStreamedThinkingWithoutSignatureKeepsEmptySignature(t *testing.T) {
+	frames := [][]byte{
+		bedrockEventFrame("messageStart", map[string]any{"role": "assistant"}),
+		bedrockEventFrame("contentBlockDelta", map[string]any{
+			"contentBlockIndex": 0, "delta": map[string]any{"reasoningContent": map[string]any{"text": "think"}},
+		}),
+		bedrockEventFrame("contentBlockStop", map[string]any{"contentBlockIndex": 0}),
+		bedrockEventFrame("messageStop", map[string]any{"stopReason": "end_turn"}),
+	}
+	server := bedrockTestServer(t, frames, nil, nil)
+	stream := StreamBedrockConverse(bedrockTestModel(server.URL), TranscriptContext{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+	}}, &BedrockOptions{BearerToken: "token"})
+	message, err := stream.Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message.StopReason != StopStop || len(message.Content) != 1 {
+		t.Fatalf("message = %+v", message)
+	}
+	thinking, ok := message.Content[0].(ThinkingContent)
+	if !ok || thinking.ThinkingSignature == nil || *thinking.ThinkingSignature != "" {
+		t.Fatalf("thinking = %+v; want a present empty thinkingSignature", message.Content[0])
+	}
+	encoded, err := MarshalJSON(thinking)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), `"thinkingSignature":""`) {
+		t.Fatalf("thinking JSON = %s, want the empty thinkingSignature member", encoded)
+	}
+}
