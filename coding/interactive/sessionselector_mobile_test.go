@@ -150,6 +150,9 @@ func TestSessionSelectorHeaderStacksOnNarrowTerminals(t *testing.T) {
 	}
 	// The title is its own line, and the controls follow on theirs.
 	rows := plainLines(lines)
+	if len(rows) == 0 {
+		t.Fatal("header rendered no lines")
+	}
 	if !strings.Contains(rows[0], "Resume Session (Current Folder)") {
 		t.Errorf("first line = %q, want the title", rows[0])
 	}
@@ -168,13 +171,13 @@ func TestSessionSelectorHeaderStaysOneLineWhenWide(t *testing.T) {
 
 	header := NewSessionSelectorHeader(SessionScopeCurrent, SortThreaded, NameFilterAll, func() {})
 	lines := plainLines(header.Render(80))
+	if len(lines) < 3 {
+		t.Fatalf("wide header = %#v, want the three upstream lines", lines)
+	}
 	// At 80 columns upstream cuts the title short rather than moving a control:
 	// the title still leads the line and every control follows it.
 	if !strings.HasPrefix(lines[0], "Resume Session (Current Fol") || !strings.Contains(lines[0], "Sort: Threaded") {
 		t.Fatalf("wide header line = %q, want title and controls together", lines[0])
-	}
-	if len(lines) < 3 {
-		t.Fatalf("wide header = %#v, want the three upstream lines", lines)
 	}
 }
 
