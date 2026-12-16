@@ -248,9 +248,13 @@ func TestScanListingMessageMatchesTypedDecode(t *testing.T) {
 			if scanned.hasContent != wantContent {
 				t.Fatalf("scanner hasContent = %v, want %v", scanned.hasContent, wantContent)
 			}
-			var number float64
+			// pi v1.10.0 (23b38e60d) core/session-manager.ts
+			// getMessageActivityTime uses typeof msgTimestamp === "number":
+			// JSON null is not a numeric timestamp, so it falls back to the
+			// entry timestamp.
+			var number *float64
 			wantTimestamp := false
-			if raw, ok := fields["timestamp"]; ok && json.Unmarshal(raw, &number) == nil {
+			if raw, ok := fields["timestamp"]; ok && json.Unmarshal(raw, &number) == nil && number != nil {
 				wantTimestamp = true
 			}
 			if scanned.hasTimestamp != wantTimestamp {
@@ -496,6 +500,35 @@ func TestBuildSessionInfoDoesNotCopyTheWholeFile(t *testing.T) {
 	// copied whole again.
 	if allocated > int64(info.Size())*5 {
 		t.Fatalf("buildSessionInfo allocated %d bytes for a %d-byte file; it must stream", allocated, info.Size())
+	}
+}
+
+// pi v1.10.0 (23b38e60d) core/session-manager.ts getMessageActivityTime
+// only uses a message timestamp when typeof is "number"; JSON null falls back
+// to the entry timestamp. The scanner treated null as numeric 0, so a session
+// whose only message had timestamp null used the header time as Modified.
+func TestListSessionsNullMessageTimestampUsesEntryTimestamp(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "s.jsonl")
+	header, _ := ai.MarshalJSON(map[string]any{
+		"type": "session", "version": 3, "id": "s",
+		"timestamp": "2020-01-01T00:00:00.000Z", "cwd": dir,
+	})
+	msg, _ := ai.MarshalJSON(map[string]any{
+		"type": "message", "id": "m", "parentId": nil,
+		"timestamp": "2021-01-01T00:00:00.000Z",
+		"message":   map[string]any{"role": "user", "content": "hi", "timestamp": nil},
+	})
+	if err := os.WriteFile(path, append(append(header, '\n'), msg...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	list := ListSessions(dir, dir)
+	if len(list) != 1 {
+		t.Fatalf("sessions = %d, want 1", len(list))
+	}
+	entryTime := time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+	if got := list[0].Modified.UnixMilli(); got != entryTime {
+		t.Fatalf("Modified = %d, want entry timestamp %d", got, entryTime)
 	}
 }
 

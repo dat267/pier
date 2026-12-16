@@ -1930,7 +1930,7 @@ func scanMessageActivity(rawMessage []byte) (messageActivity, bool) {
 		_ = json.Unmarshal(role, &activity.role)
 	}
 	_, activity.hasContent = fields["content"]
-	if timestamp, ok := fields["timestamp"]; ok {
+	if timestamp, ok := fields["timestamp"]; ok && !bytes.Equal(bytes.TrimSpace(timestamp), []byte("null")) {
 		var number float64
 		if json.Unmarshal(timestamp, &number) == nil {
 			activity.timestamp = int64(number)
@@ -2200,11 +2200,12 @@ func scanListingMessage(data []byte) messageListing {
 				return messageListing{}
 			}
 			sawTimestamp = true
-			number, n, ok := scanListingInteger(data[i:])
+			number, hasNumber, n, ok := scanListingInteger(data[i:])
 			if !ok {
 				return messageListing{}
 			}
 			listing.timestamp = number
+			listing.hasTimestamp = hasNumber
 			i += n
 		case "content":
 			if sawContent {
@@ -2252,26 +2253,25 @@ func scanListingMessage(data []byte) messageListing {
 	}
 	listing.ok = true
 	listing.hasContent = sawContent
-	listing.hasTimestamp = sawTimestamp
 	return listing
 }
 
 // scanListingInteger consumes a message timestamp. null reads as absent, as
 // the typed decoder leaves the zero value; any number it might still accept
 // (exponents, fractions, out-of-range values) reports not-ok and falls back.
-func scanListingInteger(data []byte) (int64, int, bool) {
+func scanListingInteger(data []byte) (number int64, hasNumber bool, consumed int, ok bool) {
 	if bytes.HasPrefix(data, []byte("null")) {
-		return 0, 4, true
+		return 0, false, 4, true
 	}
 	n, ok := skipJSONValue(data)
 	if !ok || n == 0 {
-		return 0, 0, false
+		return 0, false, 0, false
 	}
 	number, err := strconv.ParseInt(string(data[:n]), 10, 64)
 	if err != nil {
-		return 0, 0, false
+		return 0, false, 0, false
 	}
-	return number, n, true
+	return number, true, n, true
 }
 
 // scanListingString consumes one JSON string, unescaping it only when needed.
