@@ -178,7 +178,7 @@ func TestEnabledIDHelpers(t *testing.T) {
 	all := []string{"a", "b", "c"}
 
 	// Toggling off the only enabled id from "all" yields the explicit list.
-	if got := toggleEnabled(EnabledIds{All: true}, all, "b"); got.All || strings.Join(got.IDs, ",") != "a,c" {
+	if got := toggleEnabled(EnabledIds{All: true}, all, "b"); got.All || !slices.Equal(got.IDs, []string{"a", "c"}) {
 		t.Fatalf("toggle = %+v", got)
 	}
 	// Re-enabling the last missing id collapses back to "all".
@@ -194,30 +194,30 @@ func TestEnabledIDHelpers(t *testing.T) {
 	if got := clearAllModels(EnabledIds{All: true}, all, nil, false); len(got.IDs) != 0 {
 		t.Fatalf("clearAll = %+v", got)
 	}
-	if got := clearAllModels(EnabledIds{All: true}, all, []string{"b"}, true); strings.Join(got.IDs, ",") != "a,c" {
+	if got := clearAllModels(EnabledIds{All: true}, all, []string{"b"}, true); !slices.Equal(got.IDs, []string{"a", "c"}) {
 		t.Fatalf("clearAll targets = %+v", got)
 	}
-	if got := moveEnabled(EnabledIds{IDs: []string{"a", "b", "c"}}, "b", -1); strings.Join(got.IDs, ",") != "b,a,c" {
+	if got := moveEnabled(EnabledIds{IDs: []string{"a", "b", "c"}}, "b", -1); !slices.Equal(got.IDs, []string{"b", "a", "c"}) {
 		t.Fatalf("move = %+v", got)
 	}
-	if got := moveEnabled(EnabledIds{IDs: []string{"a", "b", "c"}}, "a", -1); strings.Join(got.IDs, ",") != "a,b,c" {
+	if got := moveEnabled(EnabledIds{IDs: []string{"a", "b", "c"}}, "a", -1); !slices.Equal(got.IDs, []string{"a", "b", "c"}) {
 		t.Fatalf("move out of range = %+v", got)
 	}
 	// The first entry moves down and the last moves up: the bounds are strict,
 	// so only a move past the ends is a no-op.
-	if got := moveEnabled(EnabledIds{IDs: []string{"a", "b", "c"}}, "a", 1); strings.Join(got.IDs, ",") != "b,a,c" {
+	if got := moveEnabled(EnabledIds{IDs: []string{"a", "b", "c"}}, "a", 1); !slices.Equal(got.IDs, []string{"b", "a", "c"}) {
 		t.Fatalf("move first down = %+v", got)
 	}
-	if got := moveEnabled(EnabledIds{IDs: []string{"a", "b", "c"}}, "c", 1); strings.Join(got.IDs, ",") != "a,b,c" {
+	if got := moveEnabled(EnabledIds{IDs: []string{"a", "b", "c"}}, "c", 1); !slices.Equal(got.IDs, []string{"a", "b", "c"}) {
 		t.Fatalf("move last past the end = %+v", got)
 	}
-	if got := moveEnabled(EnabledIds{IDs: []string{"a", "b", "c"}}, "c", -1); strings.Join(got.IDs, ",") != "a,c,b" {
+	if got := moveEnabled(EnabledIds{IDs: []string{"a", "b", "c"}}, "c", -1); !slices.Equal(got.IDs, []string{"a", "c", "b"}) {
 		t.Fatalf("move last up = %+v", got)
 	}
 	if got := moveEnabled(EnabledIds{All: true}, "a", 1); !got.All {
 		t.Fatalf("move from all = %+v", got)
 	}
-	if got := getSortedIDs(EnabledIds{IDs: []string{"c"}}, all); strings.Join(got, ",") != "c,a,b" {
+	if got := getSortedIDs(EnabledIds{IDs: []string{"c"}}, all); !slices.Equal(got, []string{"c", "a", "b"}) {
 		t.Fatalf("sorted = %v", got)
 	}
 }
@@ -412,7 +412,7 @@ func TestUpdateModelsKeepsTheSelectionAndEnabledSet(t *testing.T) {
 	if got := component.filteredItems[component.selectedIndex].fullID; got != selectedBefore {
 		t.Fatalf("selection = %q after UpdateModels, want %q", got, selectedBefore)
 	}
-	if strings.Join(component.enabledIDs.IDs, ",") != "p/b" {
+	if !slices.Equal(component.enabledIDs.IDs, []string{"p/b"}) {
 		t.Fatalf("enabled = %+v, want the supplied set", component.enabledIDs)
 	}
 }
