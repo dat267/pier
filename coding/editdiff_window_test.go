@@ -59,16 +59,22 @@ func TestGenerateEditDiffMergesAndSplitsWindows(t *testing.T) {
 	base := numberedLines(120)
 	split := func(pairs ...[2]int) (string, []textReplacement) {
 		content := base
+		delta := 0
 		var replacements []textReplacement
 		for _, pair := range pairs {
 			target := fmt.Sprintf("line %d: the quick brown fox jumps over the lazy dog %d\n", pair[0], pair[0])
 			replacement := fmt.Sprintf("line %d: CHANGED\n", pair[0])
-			index := strings.Index(content, target)
-			if index < 0 {
+			baseIndex := strings.Index(base, target)
+			if baseIndex < 0 {
 				t.Fatalf("line %d not found", pair[0])
 			}
-			replacements = append(replacements, textReplacement{matchIndex: index, matchLength: len(target), newText: replacement})
+			replacements = append(replacements, textReplacement{matchIndex: baseIndex, matchLength: len(target), newText: replacement})
+			index := baseIndex + delta
+			if index < 0 || index+len(target) > len(content) || content[index:index+len(target)] != target {
+				t.Fatalf("line %d offset %d does not match the edited content", pair[0], index)
+			}
 			content = content[:index] + replacement + content[index+len(target):]
+			delta += len(replacement) - len(target)
 		}
 		return content, replacements
 	}
