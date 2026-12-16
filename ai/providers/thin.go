@@ -243,13 +243,191 @@ func AzureProvider() *ai.Provider {
 	})
 }
 
+const vertexDefaultADCPath = "~/.config/gcloud/application_default_credentials.json"
+
+// vertexAPIKeyAuth ports providers/google-vertex.ts vertexAuth: an explicit
+// API key or Application Default Credentials with project and location.
+func vertexAPIKeyAuth() *ai.ApiKeyAuth {
+	return &ai.ApiKeyAuth{
+		Name: "Google Cloud credentials",
+		Login: func(interaction *ai.AuthInteraction) (*ai.ApiKeyCredential, error) {
+			if err := ctxErrOf(interaction.Ctx); err != nil {
+				return nil, err
+			}
+			method, err := interaction.Prompt(ai.AuthPrompt{
+				Type:    ai.AuthPromptSelect,
+				Message: "Select Google Vertex AI authentication method:",
+				SelectOptions: []ai.AuthSelectOption{
+					{ID: "api-key", Label: "Google Cloud API key"},
+					{ID: "adc", Label: "Application Default Credentials"},
+					{ID: "service-account", Label: "Service account credentials file"},
+				},
+			})
+			if err != nil {
+				return nil, err
+			}
+			if err := ctxErrOf(interaction.Ctx); err != nil {
+				return nil, err
+			}
+			if method == "api-key" {
+				key, err := interaction.Prompt(ai.AuthPrompt{Type: ai.AuthPromptSecret, Message: "Enter Google Cloud API key"})
+				if err != nil {
+					return nil, err
+				}
+				return ai.NewApiKeyCredential(key), nil
+			}
+			if method != "adc" && method != "service-account" {
+				return nil, errors.New("Unknown Google Vertex AI auth method: " + method)
+			}
+			message := "Run `gcloud auth application-default login`, then provide the project and location."
+			if method == "service-account" {
+				message = "Provide a service account credentials file, project, and location."
+			}
+			interaction.Notify(ai.AuthEvent{
+				Type:    ai.AuthEventInfo,
+				Message: message,
+				Links: []ai.AuthInfoLink{{
+					Label: "Application Default Credentials",
+					URL:   "https://cloud.google.com/docs/authentication/provide-credentials-adc",
+				}},
+			})
+			project, err := interaction.Prompt(ai.AuthPrompt{Type: ai.AuthPromptText, Message: "Enter Google Cloud project ID"})
+			if err != nil {
+				return nil, err
+			}
+			location, err := interaction.Prompt(ai.AuthPrompt{Type: ai.AuthPromptText, Message: "Enter Google Cloud location"})
+			if err != nil {
+				return nil, err
+			}
+			credentialsPath := ""
+			if method == "service-account" {
+				credentialsPath, err = interaction.Prompt(ai.AuthPrompt{Type: ai.AuthPromptText, Message: "Enter service account credentials file path"})
+				if err != nil {
+					return nil, err
+				}
+			}
+			env := ai.ProviderEnv{
+				"GOOGLE_CLOUD_PROJECT":  project,
+				"GOOGLE_CLOUD_LOCATION": location,
+			}
+			if credentialsPath != "" {
+				env["GOOGLE_APPLICATION_CREDENTIALS"] = credentialsPath
+			}
+			return &ai.ApiKeyCredential{Env: env, EnvPresent: true}, nil
+		},
+		Resolve: func(input ai.AuthResolveInput) (*ai.AuthResult, error) {
+			env := func(name string) (string, bool, error) {
+				if err := ctxErrOf(input.Ctx2); err != nil {
+					return "", false, err
+				}
+				value, ok := input.Ctx.Env(name)
+				if err := ctxErrOf(input.Ctx2); err != nil {
+					return "", false, err
+				}
+				return value, ok && value != "", nil
+			}
+
+			var key string
+			keyDefined := false
+			if input.Credential != nil && (input.Credential.KeyPresent || input.Credential.Key != "") {
+				key = input.Credential.Key
+				keyDefined = true
+			}
+			if !keyDefined {
+				var err error
+				key, _, err = env("GOOGLE_CLOUD_API_KEY")
+				if err != nil {
+					return nil, err
+				}
+			}
+			if key != "" {
+				source := "GOOGLE_CLOUD_API_KEY"
+				if input.Credential != nil && input.Credential.Key != "" {
+					source = "stored credential"
+				}
+				return &ai.AuthResult{Auth: ai.ModelAuth{APIKey: key}, Source: source}, nil
+			}
+
+			var credEnv ai.ProviderEnv
+			if input.Credential != nil {
+				credEnv = input.Credential.Env
+			}
+			adcPath, adcPathSet := "", false
+			if value, ok := credEnv["GOOGLE_APPLICATION_CREDENTIALS"]; ok {
+				adcPath, adcPathSet = value, true
+			} else {
+				value, ok, err := env("GOOGLE_APPLICATION_CREDENTIALS")
+				if err != nil {
+					return nil, err
+				}
+				if ok {
+					adcPath, adcPathSet = value, true
+				}
+			}
+			if !adcPathSet {
+				adcPath = vertexDefaultADCPath
+			}
+			if err := ctxErrOf(input.Ctx2); err != nil {
+				return nil, err
+			}
+			hasCredentials := input.Ctx.FileExists(adcPath)
+			if err := ctxErrOf(input.Ctx2); err != nil {
+				return nil, err
+			}
+
+			var project string
+			if value, ok := credEnv["GOOGLE_CLOUD_PROJECT"]; ok {
+				project = value
+			} else {
+				value, ok, err := env("GOOGLE_CLOUD_PROJECT")
+				if err != nil {
+					return nil, err
+				}
+				if ok {
+					project = value
+				} else {
+					value, ok, err = env("GCLOUD_PROJECT")
+					if err != nil {
+						return nil, err
+					}
+					if ok {
+						project = value
+					}
+				}
+			}
+			var location string
+			if value, ok := credEnv["GOOGLE_CLOUD_LOCATION"]; ok {
+				location = value
+			} else {
+				value, ok, err := env("GOOGLE_CLOUD_LOCATION")
+				if err != nil {
+					return nil, err
+				}
+				if ok {
+					location = value
+				}
+			}
+			if hasCredentials && project != "" && location != "" {
+				source := "gcloud application default credentials"
+				if input.Credential != nil {
+					source = "stored credential"
+				}
+				return &ai.AuthResult{
+					Auth:   ai.ModelAuth{},
+					Env:    credEnv,
+					Source: source,
+				}, nil
+			}
+			return nil, nil
+		},
+	}
+}
+
 // GoogleVertexProvider builds the built-in Vertex provider.
 func GoogleVertexProvider() *ai.Provider {
 	return EnvAPIKeyProvider(EnvAPIKeyProviderSpec{
 		ID: "google-vertex", Name: "Google Vertex AI", Vertex: true,
-		AuthName: "Google Cloud credentials",
-		// Vertex accepts an explicit API key or ADC.
-		EnvVars: []string{"GOOGLE_CLOUD_API_KEY"},
+		Auth: vertexAPIKeyAuth(),
 	})
 }
 

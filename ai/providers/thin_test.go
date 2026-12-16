@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -542,5 +543,151 @@ func TestProvidersOfferTheSystemOneClassifiersThePinDeclares(t *testing.T) {
 		if !found {
 			t.Errorf("%s offers no %s classifier model", id, wantModel)
 		}
+	}
+}
+
+type vertexProviderAuthCtx struct {
+	env   map[string]string
+	files map[string]bool
+}
+
+func (c vertexProviderAuthCtx) Env(name string) (string, bool) {
+	v, ok := c.env[name]
+	return v, ok
+}
+
+func (c vertexProviderAuthCtx) FileExists(path string) bool { return c.files[path] }
+
+// pi v1.10.0 23b38e60d providers/google-vertex.ts vertexAuth and
+// test/providers.test.ts "resolves vertex via ADC file plus project and
+// location": Vertex resolves either an explicit API key or Application Default
+// Credentials with project and location, not just GOOGLE_CLOUD_API_KEY.
+func TestGoogleVertexAuthMatchesVertexADCResolution(t *testing.T) {
+	auth := GoogleVertexProvider().Auth.APIKey
+	if auth == nil {
+		t.Fatal("google-vertex has no api-key auth")
+	}
+	adcPath := "~/.config/gcloud/application_default_credentials.json"
+
+	resolved, err := auth.Resolve(ai.AuthResolveInput{Ctx: vertexProviderAuthCtx{
+		env:   map[string]string{"GOOGLE_CLOUD_PROJECT": "proj", "GOOGLE_CLOUD_LOCATION": "us-central1"},
+		files: map[string]bool{adcPath: true},
+	}})
+	if err != nil || resolved == nil {
+		t.Fatalf("ADC resolve = %+v, %v; want a result", resolved, err)
+	}
+	if resolved.Auth.APIKey != "" {
+		t.Errorf("ADC APIKey = %q, want empty", resolved.Auth.APIKey)
+	}
+	if resolved.Source != "gcloud application default credentials" {
+		t.Errorf("ADC Source = %q, want gcloud application default credentials", resolved.Source)
+	}
+
+	// ADC without project or location is not configured.
+	for name, env := range map[string]map[string]string{
+		"no location": {"GOOGLE_CLOUD_PROJECT": "proj"},
+		"no project":  {"GOOGLE_CLOUD_LOCATION": "us-central1"},
+	} {
+		resolved, err := auth.Resolve(ai.AuthResolveInput{Ctx: vertexProviderAuthCtx{
+			env: env, files: map[string]bool{adcPath: true},
+		}})
+		if err != nil || resolved != nil {
+			t.Errorf("%s: resolve = %+v, %v; want none", name, resolved, err)
+		}
+	}
+	// GCLOUD_PROJECT is the project fallback, and an explicit credentials file
+	// takes the place of the default ADC path.
+	resolved, err = auth.Resolve(ai.AuthResolveInput{Ctx: vertexProviderAuthCtx{
+		env: map[string]string{
+			"GCLOUD_PROJECT":                 "proj",
+			"GOOGLE_CLOUD_LOCATION":          "us-central1",
+			"GOOGLE_APPLICATION_CREDENTIALS": "/tmp/adc.json",
+		},
+		files: map[string]bool{"/tmp/adc.json": true},
+	}})
+	if err != nil || resolved == nil {
+		t.Fatalf("explicit ADC path resolve = %+v, %v; want a result", resolved, err)
+	}
+
+	// An explicit API key wins over ADC.
+	resolved, err = auth.Resolve(ai.AuthResolveInput{Ctx: vertexProviderAuthCtx{
+		env: map[string]string{
+			"GOOGLE_CLOUD_API_KEY": "vertex-key", "GOOGLE_CLOUD_PROJECT": "proj", "GOOGLE_CLOUD_LOCATION": "us-central1",
+		},
+		files: map[string]bool{adcPath: true},
+	}})
+	if err != nil || resolved == nil || resolved.Auth.APIKey != "vertex-key" || resolved.Source != "GOOGLE_CLOUD_API_KEY" {
+		t.Fatalf("explicit key resolve = %+v, %v; want GOOGLE_CLOUD_API_KEY vertex-key", resolved, err)
+	}
+
+	// A stored ADC credential keeps its env and source.
+	storedEnv := ai.ProviderEnv{"GOOGLE_CLOUD_PROJECT": "proj", "GOOGLE_CLOUD_LOCATION": "us-central1"}
+	resolved, err = auth.Resolve(ai.AuthResolveInput{
+		Ctx:        vertexProviderAuthCtx{files: map[string]bool{adcPath: true}},
+		Credential: &ai.ApiKeyCredential{Env: storedEnv},
+	})
+	if err != nil || resolved == nil {
+		t.Fatalf("stored ADC resolve = %+v, %v; want a result", resolved, err)
+	}
+	if resolved.Source != "stored credential" || !maps.Equal(resolved.Env, storedEnv) {
+		t.Errorf("stored ADC = %+v, want source stored credential and env %v", resolved, storedEnv)
+	}
+
+	// A present empty stored key (`??` in the reference) stops the env key
+	// fallback rather than treating it as absent.
+	resolved, err = auth.Resolve(ai.AuthResolveInput{
+		Ctx:        vertexProviderAuthCtx{env: map[string]string{"GOOGLE_CLOUD_API_KEY": "env-key"}},
+		Credential: &ai.ApiKeyCredential{KeyPresent: true},
+	})
+	if err != nil || resolved != nil {
+		t.Errorf("empty stored key resolve = %+v, %v; want none", resolved, err)
+	}
+}
+
+func TestGoogleVertexLoginPromptsForAuthMethod(t *testing.T) {
+	auth := GoogleVertexProvider().Auth.APIKey
+	if auth == nil || auth.Login == nil {
+		t.Fatal("google-vertex has no login")
+	}
+
+	var prompts []ai.AuthPrompt
+	answers := []string{"api-key", "vertex-key"}
+	credential, err := auth.Login(&ai.AuthInteraction{Prompt: func(prompt ai.AuthPrompt) (string, error) {
+		prompts = append(prompts, prompt)
+		value := answers[0]
+		answers = answers[1:]
+		return value, nil
+	}})
+	if err != nil {
+		t.Fatalf("api-key login: %v", err)
+	}
+	if credential == nil || credential.Key != "vertex-key" || !credential.KeyPresent {
+		t.Fatalf("api-key credential = %+v", credential)
+	}
+	if len(prompts) != 2 || prompts[0].Type != ai.AuthPromptSelect || prompts[0].Message != "Select Google Vertex AI authentication method:" ||
+		len(prompts[0].SelectOptions) != 3 || prompts[1].Type != ai.AuthPromptSecret || prompts[1].Message != "Enter Google Cloud API key" {
+		t.Fatalf("api-key prompts = %+v", prompts)
+	}
+
+	answers = []string{"adc", "project-id", "us-central1"}
+	var events []ai.AuthEvent
+	credential, err = auth.Login(&ai.AuthInteraction{
+		Prompt: func(prompt ai.AuthPrompt) (string, error) {
+			value := answers[0]
+			answers = answers[1:]
+			return value, nil
+		},
+		Notify: func(event ai.AuthEvent) { events = append(events, event) },
+	})
+	if err != nil {
+		t.Fatalf("ADC login: %v", err)
+	}
+	wantEnv := ai.ProviderEnv{"GOOGLE_CLOUD_PROJECT": "project-id", "GOOGLE_CLOUD_LOCATION": "us-central1"}
+	if credential == nil || credential.KeyPresent || !maps.Equal(credential.Env, wantEnv) {
+		t.Fatalf("ADC credential = %+v, want env %v without key", credential, wantEnv)
+	}
+	if len(events) != 1 || events[0].Type != ai.AuthEventInfo || len(events[0].Links) != 1 ||
+		events[0].Links[0].Label != "Application Default Credentials" {
+		t.Fatalf("ADC login events = %+v", events)
 	}
 }
