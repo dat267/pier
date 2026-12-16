@@ -119,10 +119,12 @@ func TestFindToolReplacesMalformedUTF8Paths(t *testing.T) {
 func TestFindToolGlob(t *testing.T) {
 	requireBinary(t, "fd")
 	dir := t.TempDir()
-	os.MkdirAll(filepath.Join(dir, "src", "deep"), 0o755)
-	os.WriteFile(filepath.Join(dir, "src", "a.ts"), []byte("x"), 0o644)
-	os.WriteFile(filepath.Join(dir, "src", "deep", "b.spec.ts"), []byte("x"), 0o644)
-	os.WriteFile(filepath.Join(dir, "readme.md"), []byte("x"), 0o644)
+	if err := os.MkdirAll(filepath.Join(dir, "src", "deep"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, dir, "src/a.ts", "x")
+	writeTestFile(t, dir, "src/deep/b.spec.ts", "x")
+	writeTestFile(t, dir, "readme.md", "x")
 
 	tool := CreateFindTool(dir)
 	result := execTool(t, tool, `{"pattern":"*.ts"}`)
@@ -149,11 +151,15 @@ func TestFindToolGlob(t *testing.T) {
 func TestFindToolRespectsGitignore(t *testing.T) {
 	requireBinary(t, "fd")
 	dir := t.TempDir()
-	os.MkdirAll(filepath.Join(dir, "ignored"), 0o755)
-	os.WriteFile(filepath.Join(dir, "ignored", "x.ts"), []byte("x"), 0o644)
-	os.WriteFile(filepath.Join(dir, "keep.ts"), []byte("x"), 0o644)
-	os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("ignored/\n"), 0o644)
-	os.MkdirAll(filepath.Join(dir, ".git"), 0o755) // make it a git repo
+	if err := os.MkdirAll(filepath.Join(dir, "ignored"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, dir, "ignored/x.ts", "x")
+	writeTestFile(t, dir, "keep.ts", "x")
+	writeTestFile(t, dir, ".gitignore", "ignored/\n")
+	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil { // make it a git repo
+		t.Fatal(err)
+	}
 
 	tool := CreateFindTool(dir)
 	result := execTool(t, tool, `{"pattern":"*.ts"}`)
@@ -212,8 +218,8 @@ func TestGrepToolStopsRipgrepAtMatchLimit(t *testing.T) {
 func TestGrepToolMatches(t *testing.T) {
 	requireBinary(t, "rg")
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("alpha one\nbeta two\nalpha three\n"), 0o644)
-	os.WriteFile(filepath.Join(dir, "b.txt"), []byte("nothing here\n"), 0o644)
+	writeTestFile(t, dir, "a.txt", "alpha one\nbeta two\nalpha three\n")
+	writeTestFile(t, dir, "b.txt", "nothing here\n")
 
 	tool := CreateGrepTool(dir)
 	result := execTool(t, tool, `{"pattern":"alpha"}`)
@@ -234,7 +240,7 @@ func TestGrepToolMatches(t *testing.T) {
 	}
 
 	// Literal (non-regex) search: pattern with regex metachars.
-	os.WriteFile(filepath.Join(dir, "c.txt"), []byte("a.b\naxb\n"), 0o644)
+	writeTestFile(t, dir, "c.txt", "a.b\naxb\n")
 	result = execTool(t, tool, `{"pattern":"a.b","literal":true}`)
 	text = result.Content[0].(ai.TextContent).Text
 	if strings.Contains(text, "axb") || !strings.Contains(text, "a.b") {
@@ -270,7 +276,7 @@ func TestGrepToolMatches(t *testing.T) {
 	}
 
 	// Long-line truncation.
-	os.WriteFile(filepath.Join(dir, "long.txt"), []byte(strings.Repeat("x", 600)+"NEEDLE\n"), 0o644)
+	writeTestFile(t, dir, "long.txt", strings.Repeat("x", 600)+"NEEDLE\n")
 	result = execTool(t, tool, `{"pattern":"NEEDLE"}`)
 	text = result.Content[0].(ai.TextContent).Text
 	if !strings.Contains(text, "... [truncated]") {
@@ -323,7 +329,7 @@ func TestGrepToolErrors(t *testing.T) {
 	}
 
 	// Bad regex is an rg error surfaced in-band.
-	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("x"), 0o644)
+	writeTestFile(t, dir, "a.txt", "x")
 	_, err = tool.Execute(context.Background(), "c", json.RawMessage(`{"pattern":"[unclosed"}`), nil)
 	if err == nil {
 		t.Fatal("bad regex should error")
