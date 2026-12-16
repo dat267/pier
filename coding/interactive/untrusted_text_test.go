@@ -98,3 +98,35 @@ func TestStatusCannotEmitTerminalControls(t *testing.T) {
 		t.Fatalf("status text lost: %q", text)
 	}
 }
+
+// D342: a skill block is parsed from line 1 of a user message, which can come
+// from a session file, so its name and content are untrusted data like any
+// other stored message text. The port rendered both verbatim (upstream does
+// the same), so a crafted block could clear the screen or set the clipboard.
+func TestSkillInvocationCannotEmitTerminalControls(t *testing.T) {
+	newRendererTestTheme(t)
+	component := NewSkillInvocationMessageComponent(
+		"debug"+unsafeClearScreen+"skill",
+		"step"+unsafeClipboard+"end",
+		nil,
+	)
+	collapsed := strings.Join(component.Render(80), "\n")
+	for _, sequence := range []string{unsafeClearScreen, unsafeClipboard} {
+		if strings.Contains(collapsed, sequence) {
+			t.Fatalf("collapsed skill control %q reached output: %q", sequence, collapsed)
+		}
+	}
+	if text := coding.StripAnsi(collapsed); !strings.Contains(text, "debugskill") {
+		t.Fatalf("collapsed skill name lost: %q", text)
+	}
+	component.SetExpanded(true)
+	expanded := strings.Join(component.Render(80), "\n")
+	for _, sequence := range []string{unsafeClearScreen, unsafeClipboard} {
+		if strings.Contains(expanded, sequence) {
+			t.Fatalf("expanded skill control %q reached output: %q", sequence, expanded)
+		}
+	}
+	if text := coding.StripAnsi(expanded); !strings.Contains(text, "debugskill") || !strings.Contains(text, "step") || !strings.Contains(text, "end") {
+		t.Fatalf("expanded skill text lost: %q", text)
+	}
+}

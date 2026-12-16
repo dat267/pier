@@ -1724,8 +1724,8 @@ rendered.**
 
 Upstream renders model and provider text as is, so `ESC[2J` clears the screen.
 `tui.SanitizeUntrustedText` strips escapes and C0 controls from assistant text,
-errors, tool-call fields, session previews, goal text and catalog display
-names. Print-mode stdout stays verbatim.
+errors, tool-call fields, session previews, goal text, catalog display names and
+skill invocation blocks. Print-mode stdout stays verbatim.
 
 Tests: `TestAssistantTextCannotEmitTerminalControls`,
 `TestAssistantThinkingCannotEmitTerminalControls`,
@@ -1741,7 +1741,8 @@ Tests: `TestAssistantTextCannotEmitTerminalControls`,
 `TestModelSelectorCatalogFieldsCannotEmitTerminalControls`,
 `TestScopedModelSelectorCatalogFieldsCannotEmitTerminalControls`,
 `TestFooterCatalogIDCannotEmitTerminalControls`,
-`TestSelectorSessionTextCannotEmitTerminalControls`.
+`TestSelectorSessionTextCannotEmitTerminalControls`,
+`TestSkillInvocationCannotEmitTerminalControls`.
 
 ### D343
 

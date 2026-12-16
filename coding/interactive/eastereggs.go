@@ -34,9 +34,12 @@ type SkillInvocationMessageComponent struct {
 func NewSkillInvocationMessageComponent(name string, content string, markdownTheme *tui.MarkdownTheme) *SkillInvocationMessageComponent {
 	theme := ActiveTheme()
 	component := &SkillInvocationMessageComponent{
-		Box:           tui.NewBox(1, 1, func(text string) string { return theme.Bg("customMessageBg", text) }),
-		name:          name,
-		content:       content,
+		Box: tui.NewBox(1, 1, func(text string) string { return theme.Bg("customMessageBg", text) }),
+		// D342: a skill block is parsed from stored user-message text, so its
+		// name and body can come from a session file and must not reach the
+		// terminal raw.
+		name:          tui.SanitizeUntrustedText(name),
+		content:       tui.SanitizeUntrustedText(content),
 		markdownTheme: markdownThemeValue(markdownTheme),
 	}
 	component.updateDisplay()
