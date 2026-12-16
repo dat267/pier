@@ -91,7 +91,9 @@ func TestReadToolTextAndTruncation(t *testing.T) {
 	for i := 1; i <= 100; i++ {
 		content += "line " + strconv.Itoa(i) + "\n"
 	}
-	os.WriteFile(file, []byte(content), 0o644)
+	if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	tool := CreateReadTool(dir, nil)
 	result := execTool(t, tool, `{"path":"sample.txt"}`)
@@ -108,21 +110,27 @@ func TestReadToolTextAndTruncation(t *testing.T) {
 	}
 
 	// Truncation notice with next offset.
-	os.WriteFile(file, []byte(strings.Repeat("line\n", 3000)), 0o644)
+	if err := os.WriteFile(file, []byte(strings.Repeat("line\n", 3000)), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	result = execTool(t, tool, `{"path":"sample.txt"}`)
 	text = result.Content[0].(ai.TextContent).Text
 	if !strings.Contains(text, "[Showing lines 1-2000 of 3001. Use offset=2001 to continue.]") {
 		t.Fatalf("truncation notice missing: %q", text[len(text)-120:])
 	}
 	var details ReadToolDetails
-	json.Unmarshal(result.Details, &details)
+	if err := json.Unmarshal(result.Details, &details); err != nil {
+		t.Fatal(err)
+	}
 	if details.Truncation == nil || !details.Truncation.Truncated {
 		t.Fatalf("details = %s", result.Details)
 	}
 
 	// Upstream read.ts passes numeric limits to Array.slice, including negative and fractional values,
 	// and any user limit (`limit !== undefined`) gets the remaining-lines notice (pi v1.5.0 read.ts).
-	os.WriteFile(file, []byte("a\nb\nc"), 0o644)
+	if err := os.WriteFile(file, []byte("a\nb\nc"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	result = execTool(t, tool, `{"path":"sample.txt","limit":-1}`)
 	if got, want := result.Content[0].(ai.TextContent).Text,
 		"a\nb\n\n[4 more lines in file. Use offset=0 to continue.]"; got != want {
@@ -195,13 +203,18 @@ func TestReadToolImageDetection(t *testing.T) {
 	dir := t.TempDir()
 	// A real PNG: the pipeline decodes and re-encodes now, so a bare magic header
 	// would take the omission path instead of attaching an image.
-	os.WriteFile(filepath.Join(dir, "img.png"), solidPNG(t, 8, 8), 0o644)
+	if err := os.WriteFile(filepath.Join(dir, "img.png"), solidPNG(t, 8, 8), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	tool := CreateReadTool(dir, nil)
 	result := execTool(t, tool, `{"path":"img.png"}`)
 	text := result.Content[0].(ai.TextContent).Text
 	if !strings.HasPrefix(text, "Read image file [image/png]") {
 		t.Fatalf("text = %q", text)
+	}
+	if len(result.Content) < 2 {
+		t.Fatalf("content = %+v, want image content after text", result.Content)
 	}
 	img, ok := result.Content[1].(ai.ImageContent)
 	if !ok || img.MimeType != "image/png" {
@@ -223,8 +236,14 @@ func TestWriteToolCreatesAndOverwrites(t *testing.T) {
 	}
 
 	// Overwrite.
-	execTool(t, tool, `{"path":"sub/dir/new.txt","content":"second"}`)
-	data, _ = os.ReadFile(filepath.Join(dir, "sub", "dir", "new.txt"))
+	result = execTool(t, tool, `{"path":"sub/dir/new.txt","content":"second"}`)
+	if text := result.Content[0].(ai.TextContent).Text; text != "Successfully wrote to sub/dir/new.txt" {
+		t.Fatalf("overwrite text = %q", text)
+	}
+	data, err = os.ReadFile(filepath.Join(dir, "sub", "dir", "new.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if string(data) != "second" {
 		t.Fatalf("overwrite = %q", data)
 	}
@@ -232,10 +251,14 @@ func TestWriteToolCreatesAndOverwrites(t *testing.T) {
 
 func TestLsToolSortingAndLimits(t *testing.T) {
 	dir := t.TempDir()
-	os.MkdirAll(filepath.Join(dir, "zeta"), 0o755)
-	os.WriteFile(filepath.Join(dir, "Alpha.txt"), []byte("x"), 0o644)
-	os.WriteFile(filepath.Join(dir, ".dot"), []byte("x"), 0o644)
-	os.WriteFile(filepath.Join(dir, "b.txt"), []byte("x"), 0o644)
+	if err := os.MkdirAll(filepath.Join(dir, "zeta"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Alpha.txt", ".dot", "b.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	tool := CreateLsTool(dir)
 	result := execTool(t, tool, `{}`)
@@ -266,7 +289,9 @@ func TestLsToolSortingAndLimits(t *testing.T) {
 	}
 
 	// File (not directory).
-	os.WriteFile(filepath.Join(dir, "afile"), []byte("x"), 0o644)
+	if err := os.WriteFile(filepath.Join(dir, "afile"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := tool.Execute(context.Background(), "c", json.RawMessage(`{"path":"afile"}`), nil); err == nil {
 		t.Fatal("expected not-a-directory error")
 	}
