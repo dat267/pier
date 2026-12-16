@@ -90,7 +90,9 @@ func TestConcurrentHighlightSharesTheMatcherCache(t *testing.T) {
 	// compiledMu, so without a warm pass this test measures compilation, not the
 	// per-mode matcher cache the mutex actually guards.
 	for _, name := range names {
-		_, _ = Highlight(codes[0], name)
+		if _, err := Highlight(codes[0], name); err != nil {
+			t.Fatalf("warm highlight %s: %v", name, err)
+		}
 	}
 	var wg sync.WaitGroup
 	// Alternate inputs so the lazy cache is filled and hit concurrently.
@@ -99,7 +101,14 @@ func TestConcurrentHighlightSharesTheMatcherCache(t *testing.T) {
 			wg.Add(1)
 			go func(name string, code string) {
 				defer wg.Done()
-				_, _ = Highlight(code, name)
+				result, err := Highlight(code, name)
+				if err != nil {
+					t.Errorf("highlight %s: %v", name, err)
+					return
+				}
+				if result == nil || len(result.Nodes) == 0 {
+					t.Errorf("highlight %s returned no nodes", name)
+				}
 			}(name, codes[round%len(codes)])
 		}
 	}
