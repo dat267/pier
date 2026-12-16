@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -23,9 +24,10 @@ func TestWrapTextTrimsJavaScriptWhitespace(t *testing.T) {
 		{"a\u200b", 1, "a\u200b"},
 	}
 	for _, testCase := range cases {
-		got := strings.Join(WrapTextWithAnsi(testCase.text, testCase.width), "|")
-		if got != testCase.want {
-			t.Errorf("WrapTextWithAnsi(%q, %d) = %q, want %q", testCase.text, testCase.width, got, testCase.want)
+		got := WrapTextWithAnsi(testCase.text, testCase.width)
+		want := strings.Split(testCase.want, "|")
+		if !slices.Equal(got, want) {
+			t.Errorf("WrapTextWithAnsi(%q, %d) = %q, want %q", testCase.text, testCase.width, got, want)
 		}
 	}
 }
@@ -38,7 +40,7 @@ func TestWrapLongWordClosesHyperlink(t *testing.T) {
 	close := "\x1b]8;;\x07"
 	lines := WrapTextWithAnsi(open+"world", 2)
 	want := []string{open + "wo" + close, open + "rl" + close, open + "d"}
-	if strings.Join(lines, "|") != strings.Join(want, "|") {
+	if !slices.Equal(lines, want) {
 		t.Fatalf("lines = %q, want %q", lines, want)
 	}
 }
