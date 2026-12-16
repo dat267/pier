@@ -1229,7 +1229,7 @@ func (r *ModelRuntime) Refresh(ctx context.Context, options *ModelsRefreshCallOp
 	r.config = config
 	r.mu.Unlock()
 	r.configureRadiusProviders()
-	if len(options.Providers) > 0 {
+	if options.Providers != nil {
 		for _, providerID := range uniqueStrings(options.Providers) {
 			r.recomposeProvider(providerID)
 		}
@@ -1250,7 +1250,7 @@ func (r *ModelRuntime) Refresh(ctx context.Context, options *ModelsRefreshCallOp
 	errors := map[string]error{}
 	maps.Copy(errors, result.Errors)
 	r.updateModelSnapshot()
-	if len(options.Providers) > 0 {
+	if options.Providers != nil {
 		for _, providerID := range uniqueStrings(options.Providers) {
 			if err := r.refreshProviderAvailability(ctx, providerID); err != nil && ctx.Err() == nil {
 				errors[providerID] = err
@@ -1258,11 +1258,8 @@ func (r *ModelRuntime) Refresh(ctx context.Context, options *ModelsRefreshCallOp
 		}
 	} else {
 		// Availability errors are recorded by the latest pass; refreshed
-		// models remain usable. The reference wraps this in try/catch, but
-		// queueAvailabilityRefresh returns no error and nothing on its path
-		// panics, so there is nothing for a recover to catch
-		// (d2f82913, pass 425).
-		r.queueAvailabilityRefresh(ctx)
+		// models remain usable. The reference wraps this in try/catch.
+		_ = r.queueAvailabilityRefresh(ctx)
 	}
 	return ai.ModelsRefreshResult{Aborted: result.Aborted || ctx.Err() != nil, Errors: errors}, nil
 }

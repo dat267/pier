@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -379,5 +380,34 @@ func TestModelRuntimeRefreshKeepsVirtualOnlyProvider(t *testing.T) {
 	}
 	if runtime.GetProvider("router-only") == nil || runtime.GetModel("router-only", "only") == nil {
 		t.Fatal("full refresh dropped the virtual-only provider")
+	}
+}
+
+// pi v1.10.0 23b38e60d core/model-runtime.ts treats options.providers as
+// truthy: an explicit empty array takes the partial-provider path, refreshes
+// no providers and runs no availability pass. The Go port tested len > 0,
+// conflated an explicit empty slice with omitted providers and ran a full
+// rebuild plus availability refresh.
+func TestModelRuntimeRefreshEmptyProviderListDoesNotRefreshAvailability(t *testing.T) {
+	alpha := stubProvider("alpha")
+	var checks atomic.Int32
+	original := alpha.Auth.APIKey
+	alpha.Auth.APIKey = &ai.ApiKeyAuth{
+		Name:    original.Name,
+		Resolve: original.Resolve,
+		Check: func(ai.AuthResolveInput) (*ai.AuthCheck, error) {
+			checks.Add(1)
+			return nil, nil
+		},
+	}
+	runtime := runtimeWithProviders(t, alpha)
+	allowNetwork := false
+	if _, err := runtime.Refresh(ctxpkg.Background(), &ModelsRefreshCallOptions{
+		Providers: []string{}, AllowNetwork: &allowNetwork,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := checks.Load(); got != 0 {
+		t.Fatalf("availability check ran %d times for an explicit empty provider list, want 0", got)
 	}
 }
