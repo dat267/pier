@@ -224,8 +224,8 @@ func TestResolveProjectTrusted(t *testing.T) {
 	if err := os.MkdirAll(plain, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if trusted, _ := ResolveProjectTrusted(ResolveProjectTrustedOptions{Cwd: plain, TrustStore: store}); !trusted {
-		t.Fatal("plain folder must be trusted")
+	if trusted, err := ResolveProjectTrusted(ResolveProjectTrustedOptions{Cwd: plain, TrustStore: store}); err != nil || !trusted {
+		t.Fatalf("plain folder: trusted = %v err = %v", trusted, err)
 	}
 	// A saved "Do not trust" survives a project that currently has nothing
 	// trust-requiring: project settings and themes stay ignored (pi v1.5.0
@@ -239,37 +239,37 @@ func TestResolveProjectTrusted(t *testing.T) {
 	if err := store.Set(plain, nil); err != nil {
 		t.Fatal(err)
 	}
-	if trusted, _ := ResolveProjectTrusted(ResolveProjectTrustedOptions{Cwd: plain, TrustStore: store}); !trusted {
-		t.Fatal("a cleared decision must be trusted again")
+	if trusted, err := ResolveProjectTrusted(ResolveProjectTrustedOptions{Cwd: plain, TrustStore: store}); err != nil || !trusted {
+		t.Fatalf("cleared decision: trusted = %v err = %v", trusted, err)
 	}
 
 	// The stored decision wins over the default.
 	if err := store.Set(project, new(true)); err != nil {
 		t.Fatal(err)
 	}
-	if trusted, _ := ResolveProjectTrusted(ResolveProjectTrustedOptions{
+	if trusted, err := ResolveProjectTrusted(ResolveProjectTrustedOptions{
 		Cwd: project, TrustStore: store, DefaultProjectTrust: "never",
-	}); !trusted {
-		t.Fatal("stored decision must win")
+	}); err != nil || !trusted {
+		t.Fatalf("stored decision: trusted = %v err = %v", trusted, err)
 	}
 	if err := store.Set(project, nil); err != nil {
 		t.Fatal(err)
 	}
 
 	// Defaults.
-	if trusted, _ := ResolveProjectTrusted(ResolveProjectTrustedOptions{
+	if trusted, err := ResolveProjectTrusted(ResolveProjectTrustedOptions{
 		Cwd: project, TrustStore: store, DefaultProjectTrust: "always",
-	}); !trusted {
-		t.Fatal("always default")
+	}); err != nil || !trusted {
+		t.Fatalf("always default: trusted = %v err = %v", trusted, err)
 	}
-	if trusted, _ := ResolveProjectTrusted(ResolveProjectTrustedOptions{
+	if trusted, err := ResolveProjectTrusted(ResolveProjectTrustedOptions{
 		Cwd: project, TrustStore: store, DefaultProjectTrust: "never",
-	}); trusted {
-		t.Fatal("never default")
+	}); err != nil || trusted {
+		t.Fatalf("never default: trusted = %v err = %v", trusted, err)
 	}
 	// ask without a UI is untrusted.
-	if trusted, _ := ResolveProjectTrusted(ResolveProjectTrustedOptions{Cwd: project, TrustStore: store}); trusted {
-		t.Fatal("ask without UI must be untrusted")
+	if trusted, err := ResolveProjectTrusted(ResolveProjectTrustedOptions{Cwd: project, TrustStore: store}); err != nil || trusted {
+		t.Fatalf("ask without UI: trusted = %v err = %v", trusted, err)
 	}
 
 	// ask with a UI saves the selection.
@@ -332,11 +332,11 @@ func TestResolveProjectTrusted(t *testing.T) {
 	}
 
 	// An unknown label is untrusted, and select errors propagate.
-	if trusted, _ := ResolveProjectTrusted(ResolveProjectTrustedOptions{
+	if trusted, err := ResolveProjectTrusted(ResolveProjectTrustedOptions{
 		Cwd: project, TrustStore: store,
 		ProjectTrustContext: ProjectTrustContext{HasUI: true, Select: func(string, []string) (string, error) { return "nope", nil }},
-	}); trusted {
-		t.Fatal("unknown label must be untrusted")
+	}); err != nil || trusted {
+		t.Fatalf("unknown label: trusted = %v err = %v", trusted, err)
 	}
 	if _, err := ResolveProjectTrusted(ResolveProjectTrustedOptions{
 		Cwd: project, TrustStore: store,
