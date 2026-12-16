@@ -3,6 +3,7 @@ package coding
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -268,8 +269,8 @@ func TestCompactionFileListsUseUTF16Order(t *testing.T) {
 		ai.ToolCall{ID: "b", Name: "read", Arguments: json.RawMessage(`{"path":"😀.txt"}`)},
 	}}, ops)
 	read, _ := ComputeFileLists(ops)
-	if got := strings.Join(read, ","); got != "😀.txt,\ue000.txt" {
-		t.Fatalf("read-file order = %q, want UTF-16 order %q", got, "😀.txt,\ue000.txt")
+	if want := []string{"😀.txt", "\ue000.txt"}; !slices.Equal(read, want) {
+		t.Fatalf("read-file order = %q, want UTF-16 order %q", read, want)
 	}
 }
 
