@@ -505,7 +505,7 @@ func NewLoader(requestRender RenderRequester, spinnerColor func(string) string, 
 		loader.messageColor = func(text string) string { return text }
 	}
 	// Upstream's "Loading..." is a parameter default: an explicit empty message
-	// stays empty. Callers that want the default pass DefaultLoaderMessage.
+	// stays empty. Go callers that want the default pass "Loading...".
 	loader.SetIndicator(indicator)
 	return loader
 }
