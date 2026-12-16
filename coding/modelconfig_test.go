@@ -403,27 +403,32 @@ func TestModelConfigPathOrderAndComments(t *testing.T) {
 // "thinking_budget" and "thinking_budget_tokens". Every compat field the port
 // decodes must also be validated, or a value the reference refuses loads here.
 func TestLoadModelConfigValidatesThinkingTokenBudgetField(t *testing.T) {
-	load := func(t *testing.T, compat string) string {
+	load := func(t *testing.T, compat string) *ModelConfig {
 		t.Helper()
 		path := filepath.Join(t.TempDir(), "models.json")
 		content := `{"providers": {"custom": {"api": "openai-completions", "models": [{"id": "m", "compat": ` + compat + `}]}}}`
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		return LoadModelConfig(path).GetError()
+		return LoadModelConfig(path)
 	}
 	for _, invalid := range []string{`{"thinkingTokenBudgetField": 42}`, `{"thinkingTokenBudgetField": "thinking_budget_tokens_v2"}`} {
-		if message := load(t, invalid); !strings.Contains(message, "providers.custom.models.0.compat.thinkingTokenBudgetField") {
+		if message := load(t, invalid).GetError(); !strings.Contains(message, "providers.custom.models.0.compat.thinkingTokenBudgetField") {
 			t.Fatalf("%s: error = %q, want a thinkingTokenBudgetField path", invalid, message)
 		}
 	}
-	for _, valid := range []string{
-		`{"thinkingTokenBudgetField": "thinking_token_budget"}`,
-		`{"thinkingTokenBudgetField": "thinking_budget"}`,
-		`{"thinkingTokenBudgetField": "thinking_budget_tokens"}`,
+	for _, valid := range []struct{ compat, want string }{
+		{`{"thinkingTokenBudgetField": "thinking_token_budget"}`, "thinking_token_budget"},
+		{`{"thinkingTokenBudgetField": "thinking_budget"}`, "thinking_budget"},
+		{`{"thinkingTokenBudgetField": "thinking_budget_tokens"}`, "thinking_budget_tokens"},
 	} {
-		if message := load(t, valid); message != "" {
-			t.Fatalf("%s: unexpected error %q", valid, message)
+		config := load(t, valid.compat)
+		if message := config.GetError(); message != "" {
+			t.Fatalf("%s: unexpected error %q", valid.compat, message)
+		}
+		field := config.GetProvider("custom").Models[0].Compat.ThinkingTokenBudgetField
+		if field == nil || *field != valid.want {
+			t.Fatalf("%s: thinkingTokenBudgetField = %v, want %q", valid.compat, field, valid.want)
 		}
 	}
 }
