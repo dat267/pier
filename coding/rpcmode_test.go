@@ -96,10 +96,11 @@ func TestRPCQueuedInputControl(t *testing.T) {
 		t.Run(command, func(t *testing.T) {
 			session := blockingRPCSession(t)
 			started := make(chan struct{})
+			var startedOnce sync.Once
 			stream := session.Agent.StreamFunction
 			session.Agent.StreamFunction = func(model *ai.Model, transcript ai.TranscriptContext, options *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
 				result := stream(model, transcript, options)
-				close(started)
+				startedOnce.Do(func() { close(started) })
 				return result
 			}
 			session.control.PromptTemplates = []PromptTemplate{{Name: "greet", Content: "Hello $1"}}
@@ -108,7 +109,11 @@ func TestRPCQueuedInputControl(t *testing.T) {
 			client.until(t, func(record map[string]any) bool { return record["id"] == "start" })
 			// Wait past the initial steering poll so the queued input remains
 			// pending until clear_queue, rather than being delivered immediately.
-			<-started
+			select {
+			case <-started:
+			case <-time.After(3 * time.Second):
+				t.Fatal("the initial prompt did not start streaming")
+			}
 			client.send(t, command)
 			response := client.until(t, func(record map[string]any) bool { return record["id"] == "queue" })
 			if response["success"] != true || response["data"].(map[string]any)["disposition"] != "queued" {
@@ -230,7 +235,11 @@ func TestRPCCancelUnblocksSlowOutput(t *testing.T) {
 	if _, err := io.WriteString(writer, "{\"type\":\"get_state\"}\n"); err != nil {
 		t.Fatal(err)
 	}
-	<-output.started
+	select {
+	case <-output.started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the slow output writer did not start")
+	}
 	cancel()
 	select {
 	case err := <-done:
@@ -388,6 +397,14 @@ func TestRPCAbortWaitsForCanceledPreflightToSettle(t *testing.T) {
 		var startedOnce, canceledOnce, releaseOnce sync.Once
 		unblock := func() { releaseOnce.Do(func() { close(release) }) }
 		defer unblock()
+		waitSignal := func(ch <-chan struct{}, what string) {
+			t.Helper()
+			select {
+			case <-ch:
+			case <-time.After(5 * time.Second):
+				t.Fatal(what)
+			}
+		}
 		provider.Auth.APIKey.Resolve = func(input ai.AuthResolveInput) (*ai.AuthResult, error) {
 			if enabled.Load() {
 				startedOnce.Do(func() { close(started) })
@@ -405,9 +422,9 @@ func TestRPCAbortWaitsForCanceledPreflightToSettle(t *testing.T) {
 		enabled.Store(true)
 		client := startRPCTest(t, session)
 		client.send(t, `{"id":"prompt","type":"prompt","message":"hello"}`)
-		<-started
+		waitSignal(started, "the prompt did not reach auth preflight")
 		client.send(t, `{"id":"abort","type":"abort"}`)
-		<-canceled
+		waitSignal(canceled, "the abort did not cancel auth preflight")
 		synctest.Wait()
 		select {
 		case record := <-client.output:
