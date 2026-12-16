@@ -362,7 +362,7 @@ func TestHandleFollowUpQueuesDuringCompaction(t *testing.T) {
 	if len(session.prompted) != 0 {
 		t.Fatalf("prompted = %v; want the compaction queue", session.prompted)
 	}
-	if len(statuses) != 1 || !strings.Contains(statuses[0], "after compaction") {
+	if len(statuses) != 1 || statuses[0] != "Queued message for after compaction" {
 		t.Fatalf("statuses = %v", statuses)
 	}
 	if controller.Editor.GetText() != "" {
