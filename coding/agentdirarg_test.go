@@ -28,3 +28,17 @@ func TestApplyAgentDirArg(t *testing.T) {
 		t.Fatal("a missing directory must be an error")
 	}
 }
+
+// pi v1.7.0 config.ts usesDefaultAgentDir compares pathsEqual(getAgentDir(),
+// getHomeAgentDir()); pathsEqual resolves relative paths against cwd before
+// comparing, so a relative PI_CODING_AGENT_DIR that resolves to the home agent
+// directory is still the default.
+func TestUsesDefaultAgentDirResolvesRelativePath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Chdir(home)
+	t.Setenv("PI_CODING_AGENT_DIR", ".pi/agent")
+	if !UsesDefaultAgentDir() {
+		t.Fatalf("relative .pi/agent under home %q was not treated as the default agent dir", home)
+	}
+}

@@ -46,5 +46,5 @@ func UsesDefaultAgentDir() bool {
 	if err != nil {
 		return os.Getenv("PI_CODING_AGENT_DIR") == ""
 	}
-	return filepath.Clean(GetAgentDir()) == filepath.Join(home, ConfigDirName, "agent")
+	return PathsEqual(GetAgentDir(), filepath.Join(home, ConfigDirName, "agent"))
 }
