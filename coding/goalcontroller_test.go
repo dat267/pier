@@ -3,6 +3,7 @@ package coding
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -35,8 +36,8 @@ func TestGoalControllerRegistersTwoTools(t *testing.T) {
 	for _, tool := range controller.Tools() {
 		names = append(names, tool.Name)
 	}
-	if strings.Join(names, ",") != "get_goal,set_goal" {
-		t.Fatalf("tools = %v", names)
+	if want := []string{"get_goal", "set_goal"}; !slices.Equal(names, want) {
+		t.Fatalf("tools = %v, want %v", names, want)
 	}
 }
 
@@ -254,8 +255,8 @@ func TestGoalControllerSetOverwritesLiveGoal(t *testing.T) {
 			ops = append(ops, op)
 		}
 	}
-	if strings.Join(ops, ",") != "clear,create" {
-		t.Fatalf("ops = %v", ops)
+	if want := []string{"clear", "create"}; !slices.Equal(ops, want) {
+		t.Fatalf("ops = %v, want %v", ops, want)
 	}
 	snapshot := controller.Snapshot()
 	if snapshot.Goal == nil || snapshot.Goal.Objective != "second" {
