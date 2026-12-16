@@ -629,6 +629,9 @@ func TestQueueWhileRunningQueuesSteeringIntoAnActiveRun(t *testing.T) {
 	manager, dir := newTestSession(t)
 
 	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseTurn := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseTurn)
 	streaming := make(chan struct{}, 1)
 	var first sync.Once
 	StreamFn := func(model *ai.Model, context ai.TranscriptContext, options *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
@@ -662,23 +665,36 @@ func TestQueueWhileRunningQueuesSteeringIntoAnActiveRun(t *testing.T) {
 
 	prompted := make(chan error, 1)
 	go func() { prompted <- session.Prompt(ctxpkg.Background(), "start", nil) }()
-	<-streaming
+	select {
+	case <-streaming:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the first turn never started streaming")
+	}
 
 	if !session.QueueWhileRunning("steer now", false) {
-		close(release)
+		releaseTurn()
 		t.Fatal("QueueWhileRunning reported no active run while one was streaming")
 	}
-	if got := session.GetSteeringMessages(); len(got) != 1 || got[0] != "steer now" {
-		close(release)
-		t.Fatalf("steering queue = %v, want the queued message", got)
+	if got, want := session.GetSteeringMessages(), []string{"steer now"}; !slices.Equal(got, want) {
+		releaseTurn()
+		t.Fatalf("steering queue = %v, want %v", got, want)
 	}
 	if session.QueueWhileRunning("after", true) != true {
-		close(release)
+		releaseTurn()
 		t.Fatal("QueueWhileRunning refused a follow-up while the run was active")
 	}
-	close(release)
-	if err := <-prompted; err != nil {
-		t.Fatalf("prompt: %v", err)
+	if got, want := session.GetFollowUpMessages(), []string{"after"}; !slices.Equal(got, want) {
+		releaseTurn()
+		t.Fatalf("follow-up queue = %v, want %v", got, want)
+	}
+	releaseTurn()
+	select {
+	case err := <-prompted:
+		if err != nil {
+			t.Fatalf("prompt: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the prompt did not return after releasing the first turn")
 	}
 }
 
