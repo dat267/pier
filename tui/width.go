@@ -586,14 +586,39 @@ func couldBeEmoji(segment string) bool {
 }
 
 // simpleVisibleWidth is the column width of printable ASCII, box drawing
-// (U+2500..U+257F) and block elements (U+2580..U+259F), each one column, or ok
-// false for anything else (upstream v1.10.0 1b1a70069 simpleVisibleWidth).
-// Combining marks, joiners and wide characters still take the grapheme walk.
+// (U+2500..U+257F) and block elements (U+2580..U+259F), each one column, tabs
+// (three columns), and ANSI/OSC/APC sequences (zero), or ok false for anything
+// else (upstream v1.10.0 1b1a70069 simpleVisibleWidth). Combining marks, joiners
+// and wide characters still take the grapheme walk.
 func simpleVisibleWidth(text string) (int, bool) {
 	width := 0
-	for _, r := range text {
-		if (r >= 0x20 && r <= 0x7e) || (r >= 0x2500 && r <= 0x259f) {
+	for index := 0; index < len(text); {
+		code := text[index]
+		if code >= 0x20 && code <= 0x7e {
 			width++
+			index++
+			continue
+		}
+		if code == '\t' {
+			width += 3
+			index++
+			continue
+		}
+		if code == 0x1b {
+			_, length := ExtractANSICode(text, index)
+			if length == 0 {
+				return 0, false
+			}
+			index += length
+			continue
+		}
+		if code < utf8.RuneSelf {
+			return 0, false
+		}
+		r, size := utf8.DecodeRuneInString(text[index:])
+		if r >= 0x2500 && r <= 0x259f {
+			width++
+			index += size
 			continue
 		}
 		return 0, false

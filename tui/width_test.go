@@ -457,6 +457,51 @@ func TestWidthCacheCapHoldsUnderConcurrentEviction(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 1b1a70069 (packages/tui/src/utils.ts simpleVisibleWidth): the
+// simple fast path counts tabs as three columns and skips CSI/OSC/APC
+// sequences, so a styled or tabbed ASCII line returns before the whole-line
+// cache and never allocates a stripped copy.
+func TestSimpleVisibleWidthHandlesTabsAndTerminalSequences(t *testing.T) {
+	for _, testCase := range []struct {
+		text string
+		want int
+		ok   bool
+	}{
+		{"abc", 3, true},
+		{"╭─╮\t█░", 8, true},
+		{"\x1b[31mred\x1b[0m", 3, true},
+		{"\x1b]8;;https://x\x07link\x1b]8;;\x07", 4, true},
+		{"\x1b_pi:c\x07x", 1, true},
+		{"\x1b[31m", 0, true},
+		{"\x1b", 0, false},
+		{"\x1b[31", 0, false},
+		{"日本", 0, false},
+	} {
+		got, ok := simpleVisibleWidth(testCase.text)
+		if got != testCase.want || ok != testCase.ok {
+			t.Errorf("simpleVisibleWidth(%q) = %d, %v; want %d, %v", testCase.text, got, ok, testCase.want, testCase.ok)
+		}
+	}
+
+	resetWidthCacheForTest()
+	t.Cleanup(resetWidthCacheForTest)
+	for _, testCase := range []struct {
+		text string
+		want int
+	}{
+		{"╭─╮\t█░", 8},
+		{"\x1b[31mframed\x1b[0m", 6},
+		{"\x1b]8;;u\x07link\x1b]8;;\x07", 4},
+	} {
+		if got := VisibleWidth(testCase.text); got != testCase.want {
+			t.Errorf("VisibleWidth(%q) = %d, want %d", testCase.text, got, testCase.want)
+		}
+	}
+	if entries := widthCacheEntryCount(); entries != 0 {
+		t.Fatalf("simple lines populated the width cache with %d entries", entries)
+	}
+}
+
 // framedWidthProbeLine is a distinct framed transcript row (the #12869 shape).
 func framedWidthProbeLine(index int) string {
 	return "\x1b[31m│ row " + fmt.Sprintf("%04d", index) + " │\x1b[0m"
