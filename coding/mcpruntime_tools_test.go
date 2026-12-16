@@ -350,3 +350,33 @@ func TestMcpServerTimeoutMsClampsConfiguredSeconds(t *testing.T) {
 		})
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) extensions/mcp/tools.ts
+// createMcpToolDefinition. Every progress notification updates the tool result
+// with details { server, tool: tool.name }, which the renderers and persisted
+// frames read alongside the text.
+func TestMcpToolProgressUpdateCarriesServerAndToolDetails(t *testing.T) {
+	toolDefinition := CreateMcpToolDefinition(McpToolDefinitionOptions{
+		Server: "docs", Tool: protocol.Tool{Name: "slow"}, Name: "mcp__docs__slow",
+		GetClient: func(context.Context) (McpToolCaller, error) {
+			return mcpToolCallerFunc(func(_ context.Context, _ string, _ map[string]any, options mcp.RequestOptions) (*protocol.CallToolResult, error) {
+				if options.OnProgress != nil {
+					options.OnProgress(&protocol.ProgressNotification{Progress: 1})
+				}
+				return &protocol.CallToolResult{Content: []protocol.ContentBlock{{Type: protocol.ContentTypeText, Text: "ok"}}}, nil
+			}), nil
+		},
+	})
+	var partials []agent.AgentToolResult
+	if _, err := toolDefinition.Execute(context.Background(), "call-1", nil, func(result agent.AgentToolResult) {
+		partials = append(partials, result)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(partials) != 1 {
+		t.Fatalf("updates = %d, want 1", len(partials))
+	}
+	if got := string(partials[0].Details); got != `{"server":"docs","tool":"slow"}` {
+		t.Errorf("progress details = %s, want {\"server\":\"docs\",\"tool\":\"slow\"}", got)
+	}
+}

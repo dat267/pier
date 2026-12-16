@@ -878,6 +878,9 @@ func CreateMcpToolDefinition(options McpToolDefinitionOptions) agent.AgentTool {
 	if timeoutMs == 0 {
 		timeoutMs = McpDefaultTimeoutSeconds * 1000
 	}
+	// Progress updates carry the same server/tool details as the final result
+	// (upstream passes them inside onUpdate without waiting for completion).
+	progressDetails, _ := ai.MarshalJSON(mcpToolDetails{Server: options.Server, Tool: options.Tool.Name})
 	return agent.AgentTool{
 		Name:        options.Name,
 		Label:       label,
@@ -905,7 +908,7 @@ func CreateMcpToolDefinition(options McpToolDefinitionOptions) agent.AgentTool {
 					if progress.Message != nil {
 						message = *progress.Message
 					}
-					onUpdate(agent.AgentToolResult{Content: []ai.Content{ai.TextContent{Text: message}}})
+					onUpdate(agent.AgentToolResult{Content: []ai.Content{ai.TextContent{Text: message}}, Details: progressDetails})
 				}
 			}
 			result, err := client.CallTool(ctx, options.Tool.Name, args, requestOptions)
