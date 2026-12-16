@@ -3,6 +3,7 @@ package interactive
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -257,11 +258,12 @@ func TestQueueToggles(t *testing.T) {
 	if !expanded {
 		t.Fatal("not expanded")
 	}
-	if lines := expandable.Render(20); strings.TrimSpace(lines[0]) != "expanded" {
+	lines := expandable.Render(20)
+	if len(lines) != 1 || strings.TrimSpace(lines[0]) != "expanded" {
 		t.Fatalf("expandable = %v", lines)
 	}
-	if len(statuses) != 1 || statuses[0] != "Tool output: expanded" {
-		t.Fatalf("statuses = %v", statuses)
+	if want := []string{"Tool output: expanded"}; !slices.Equal(statuses, want) {
+		t.Fatalf("statuses = %v, want %v", statuses, want)
 	}
 
 	// Thinking-block visibility.
@@ -275,8 +277,8 @@ func TestQueueToggles(t *testing.T) {
 	if !assistant.hideThinkingBlock {
 		t.Fatal("assistant not updated")
 	}
-	if statuses[len(statuses)-1] != "Thinking blocks: hidden" {
-		t.Fatalf("statuses = %v", statuses)
+	if want := []string{"Tool output: expanded", "Thinking blocks: hidden"}; !slices.Equal(statuses, want) {
+		t.Fatalf("statuses = %v, want %v", statuses, want)
 	}
 	if !controller.Settings.GetHideThinkingBlock() {
 		t.Fatal("setting not persisted")
@@ -291,8 +293,8 @@ func TestQueueToggles(t *testing.T) {
 
 	// Thinking level cycling.
 	controller.CycleThinkingLevel()
-	if statuses[len(statuses)-1] != "Thinking level: high" {
-		t.Fatalf("statuses = %v", statuses)
+	if want := []string{"Tool output: expanded", "Thinking blocks: hidden", "Thinking level: high"}; !slices.Equal(statuses, want) {
+		t.Fatalf("statuses = %v, want %v", statuses, want)
 	}
 }
 
