@@ -591,8 +591,8 @@ func StartKimiDeviceAuthorization(ctx context.Context, oauthHost string) (*KimiD
 	// kimi-coding.ts:91-94 keeps the raw JavaScript number, so a fractional
 	// interval survives to the poll loop, which floors interval*1000 (D760).
 	intervalSeconds := float64(KimiCodingDefaultPollInterval)
-	if interval, ok := body["interval"].(float64); ok && interval > 0 {
-		intervalSeconds = interval
+	if interval, ok := oauthFinitePositive(body["interval"]); ok {
+		intervalSeconds = *interval
 	}
 	expiresInSeconds := KimiCodingDeviceTimeoutSecs
 	if expires, ok := oauthFinitePositive(body["expires_in"]); ok {

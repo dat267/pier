@@ -632,3 +632,22 @@ func TestParseKimiTokenResponseRejectsNonFiniteExpiry(t *testing.T) {
 		t.Fatal("an infinite expires_in was accepted, want the missing-fields error")
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) auth/oauth/kimi-coding.ts:91-95 gates the
+// interval with Number.isFinite. JSON.parse maps an out-of-range literal to
+// Infinity, so the reference keeps the 5-second default; the port stored
+// Infinity, which the poll loop treats as a ~24.8-day sleep.
+func TestKimiDeviceAuthorizationDefaultsNonFiniteInterval(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"device_code":"d","user_code":"u","verification_uri":"https://kimi.example/","verification_uri_complete":"https://kimi.example/?c=1","interval":1e400}`))
+	}))
+	defer server.Close()
+	device, err := StartKimiDeviceAuthorization(context.Background(), server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if device.IntervalSeconds != KimiCodingDefaultPollInterval {
+		t.Fatalf("interval = %v, want %d", device.IntervalSeconds, KimiCodingDefaultPollInterval)
+	}
+}
