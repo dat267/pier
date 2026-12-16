@@ -812,3 +812,29 @@ func TestMainScreenCrashLogMatchesUpstreamLayout(t *testing.T) {
 		t.Fatalf("crash log body = %q\nwant           %q", rest, wantRest)
 	}
 }
+
+// BoundedTerminalWriter scans back to a UTF-8 start byte so a chunk boundary
+// never splits a rune. An oversized value made only of continuation bytes (for
+// example binary output normalized into a render line) has no start byte in
+// the chunk, and the scan collapsed to an empty chunk followed by a no-op
+// Flush forever. Upstream always makes progress by writing a full chunk.
+func TestBoundedTerminalWriterWritesContinuationBytes(t *testing.T) {
+	value := strings.Repeat("\x80", maxRenderWriteChars+1)
+	var written []string
+	writer := NewBoundedTerminalWriter(func(data string) { written = append(written, data) })
+	writer.Append(value)
+	writer.Flush()
+	want := []string{strings.Repeat("\x80", maxRenderWriteChars), "\x80"}
+	if !slices.Equal(written, want) {
+		t.Fatalf("writes = %d chunks, lengths %v; want lengths [%d 1]", len(written), func() []int {
+			lengths := make([]int, len(written))
+			for i, chunk := range written {
+				lengths[i] = len(chunk)
+			}
+			return lengths
+		}(), maxRenderWriteChars)
+	}
+	if got := strings.Join(written, ""); got != value {
+		t.Fatalf("joined output changed %d bytes; want %d", len(got), len(value))
+	}
+}

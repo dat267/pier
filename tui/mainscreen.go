@@ -47,14 +47,15 @@ func (w *BoundedTerminalWriter) Append(value string) {
 		end := len(value)
 		if offset+capacity < end {
 			end = offset + capacity
-			// Do not split a rune.
-			for end > offset && !utf8StartByte(value[end]) {
-				end--
+			// Do not split a rune. Bytes with no start byte in the chunk (invalid
+			// UTF-8) cannot be rune-aligned, so write the full chunk to make progress.
+			boundary := end
+			for boundary > offset && !utf8StartByte(value[boundary]) {
+				boundary--
 			}
-		}
-		if end == offset {
-			w.Flush()
-			continue
+			if boundary > offset {
+				end = boundary
+			}
 		}
 
 		w.buffer.WriteString(value[offset:end])
