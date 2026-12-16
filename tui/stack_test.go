@@ -275,24 +275,28 @@ func TestStackLayoutNode(t *testing.T) {
 
 // TestStackVisibility verifies the visible callback filtering.
 func TestStackVisibility(t *testing.T) {
+	always := linesComponent("always")
+	conditional := linesComponent("conditional")
 	stack := NewVStack(nil, StackOptions{})
-	stack.AddChild(linesComponent("always"))
-	stack.AddChild(linesComponent("conditional"), StackEntryOptions{
+	stack.AddChild(always)
+	stack.AddChild(conditional, StackEntryOptions{
 		Visible: func(viewport LayoutViewport) bool { return viewport.Width > 10 },
 	})
 
 	// At width 5 the conditional child is hidden.
 	lines := stack.Render(5)
-	if len(lines) != 1 {
-		t.Fatalf("lines = %q", lines)
+	if want := []string{"alway"}; !slices.Equal(lines, want) {
+		t.Fatalf("lines = %q, want %q", lines, want)
 	}
 	viewport := LayoutViewport{Width: 5, Height: 100}
-	if visible := VisibleStackEntries(stack.Entries, viewport); len(visible) != 1 {
-		t.Fatalf("visible = %d", len(visible))
+	visible := VisibleStackEntries(stack.Entries, viewport)
+	if len(visible) != 1 || !sameComponent(visible[0].Component, always) {
+		t.Fatalf("visible = %+v, want only the always child", visible)
 	}
 	viewport = LayoutViewport{Width: 50, Height: 100}
-	if visible := VisibleStackEntries(stack.Entries, viewport); len(visible) != 2 {
-		t.Fatalf("visible = %d", len(visible))
+	visible = VisibleStackEntries(stack.Entries, viewport)
+	if len(visible) != 2 || !sameComponent(visible[0].Component, always) || !sameComponent(visible[1].Component, conditional) {
+		t.Fatalf("visible = %+v, want always then conditional", visible)
 	}
 }
 
@@ -372,4 +376,10 @@ func TestStackRemoveChildToleratesSliceBackedComponent(t *testing.T) {
 	child := sliceBackedLines{"a"}
 	stack.AddChild(child)
 	stack.RemoveChild(child)
+	if len(stack.Entries) != 0 || len(stack.Children) != 0 {
+		t.Fatalf("after removal entries = %d children = %d, want 0", len(stack.Entries), len(stack.Children))
+	}
+	if refs := stack.Entries[:cap(stack.Entries)]; refs[0].Component != nil {
+		t.Fatal("stack entries backing slice retains the removed child")
+	}
 }
