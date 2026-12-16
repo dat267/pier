@@ -66,6 +66,22 @@ func TestCloudflareWorkersAIAuthResolution(t *testing.T) {
 		t.Fatalf("source = %q", result.Source)
 	}
 
+	// pi v1.10.0 23b38e60d providers/cloudflare-auth.ts resolveValue:
+	// `credential.key !== undefined` falls back to the ambient API key when a
+	// stored credential has no key member; only a present key (even empty) wins.
+	result, err = auth.Resolve(ai.AuthResolveInput{
+		Ctx: cloudflareEnv{CloudflareAPIKeyEnv: "env-key", CloudflareAccountIDEnv: "account-env"},
+		Credential: &ai.ApiKeyCredential{
+			Env: ai.ProviderEnv{CloudflareAccountIDEnv: "account-stored"},
+		},
+	})
+	if err != nil || result == nil {
+		t.Fatalf("env-only credential result = %+v err = %v", result, err)
+	}
+	if result.Auth.APIKey != "env-key" || result.Env[CloudflareAccountIDEnv] != "account-stored" || result.Source != "stored credential" {
+		t.Fatalf("env-only credential result = %+v", result)
+	}
+
 	// Ambient-only resolution reports the env source.
 	result, err = auth.Resolve(ai.AuthResolveInput{
 		Ctx: cloudflareEnv{CloudflareAPIKeyEnv: "env-key", CloudflareAccountIDEnv: "account-env"},
@@ -328,7 +344,7 @@ func TestCloudflareAuthFieldPresenceAgainstUpstream(t *testing.T) {
 	var fixtures []struct {
 		Name       string
 		Kind       string
-		Credential *ai.ApiKeyCredential
+		Credential json.RawMessage
 		Env        map[string]string
 		Present    bool
 		Queries    []string
@@ -342,9 +358,28 @@ func TestCloudflareAuthFieldPresenceAgainstUpstream(t *testing.T) {
 			if fixture.Kind == CloudflareAuthAIGateway {
 				auth = CloudflareAIGatewayAuth()
 			}
+			var credential *ai.ApiKeyCredential
+			if len(fixture.Credential) > 0 && string(fixture.Credential) != "null" {
+				var value struct {
+					Key string            `json:"key"`
+					Env map[string]string `json:"env"`
+				}
+				if err := json.Unmarshal(fixture.Credential, &value); err != nil {
+					t.Fatal(err)
+				}
+				var members map[string]json.RawMessage
+				if err := json.Unmarshal(fixture.Credential, &members); err != nil {
+					t.Fatal(err)
+				}
+				_, keyPresent := members["key"]
+				_, envPresent := members["env"]
+				credential = &ai.ApiKeyCredential{
+					Key: value.Key, Env: value.Env, KeyPresent: keyPresent, EnvPresent: envPresent,
+				}
+			}
 			ctx := &cloudflarePresenceContext{env: fixture.Env}
 			result, err := auth.Resolve(ai.AuthResolveInput{
-				Ctx: ctx, Ctx2: context.Background(), Credential: fixture.Credential,
+				Ctx: ctx, Ctx2: context.Background(), Credential: credential,
 			})
 			if err != nil {
 				t.Fatal(err)

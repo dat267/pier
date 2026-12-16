@@ -43,9 +43,10 @@ const (
 // because upstream's throwIfAborted raises it.
 func cloudflareResolveValue(signal context.Context, name string, ctx ai.AuthContext, credential *ai.ApiKeyCredential) (string, bool, error) {
 	if credential != nil {
-		if name == CloudflareAPIKeyEnv {
+		if name == CloudflareAPIKeyEnv && (credential.KeyPresent || credential.Key != "") {
 			return credential.Key, true, nil
-		} else if credential.Env != nil {
+		}
+		if credential.Env != nil {
 			if value, ok := credential.Env[name]; ok {
 				return value, true, nil
 			}
