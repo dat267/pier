@@ -44,7 +44,7 @@ type registeredVirtualModel struct {
 // model of that provider.
 func (r *ModelRuntime) RegisterVirtualModel(definition VirtualModelDefinition) error {
 	providerID, id := definition.Provider, definition.ID
-	if strings.TrimSpace(providerID) == "" || strings.TrimSpace(id) == "" {
+	if ai.JSTrim(providerID) == "" || ai.JSTrim(id) == "" {
 		return errors.New("Virtual model provider and id must not be empty.")
 	}
 	if existing := r.models.GetModel(providerID, id); existing != nil && !IsVirtualModel(existing) {

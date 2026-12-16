@@ -129,6 +129,42 @@ func TestVirtualModelRegistrationAndRouting(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d core/model-runtime.ts registerVirtualModel rejects a
+// blank provider and id with JavaScript trim(): U+FEFF is whitespace there and
+// U+0085 is not. Go strings.TrimSpace has the opposite rules for both.
+func TestVirtualModelRegistrationTrimsLikeJS(t *testing.T) {
+	tempAgentDir(t)
+	runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{
+		AuthPath:        filepath.Join(GetAgentDir(), "auth.json"),
+		ModelsPath:      filepath.Join(GetAgentDir(), "models.json"),
+		Credentials:     newMemoryCredentialStore(),
+		RefreshOnCreate: new(false),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := func(ModelRouteRequest) (ModelRoute, error) { return ModelRoute{}, nil }
+	for _, testCase := range []struct {
+		name, provider string
+		wantErr        bool
+	}{
+		{"BOM is JavaScript whitespace", "\uFEFF", true},
+		{"NEL is not JavaScript whitespace", "\u0085", false},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			err := runtime.RegisterVirtualModel(VirtualModelDefinition{
+				Provider: testCase.provider, ID: "trim-check", Route: route,
+			})
+			if testCase.wantErr && err == nil {
+				t.Fatal("blank provider was accepted")
+			}
+			if !testCase.wantErr && err != nil {
+				t.Fatalf("valid provider was rejected: %v", err)
+			}
+		})
+	}
+}
+
 // A registered virtual model is listed in the provider's catalog after routing
 // is removed again.
 func TestVirtualModelUnregister(t *testing.T) {
