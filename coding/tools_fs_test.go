@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -497,15 +498,15 @@ func TestSortCaseInsensitiveMatchesNodeLocaleCompare(t *testing.T) {
 	}
 	got := append([]string(nil), names...)
 	sortCaseInsensitive(got)
-	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+	if !slices.Equal(got, want) {
 		t.Fatalf("sorted = %q\nwant    = %q", got, want)
 	}
 	// Equal keys keep their input order, so the sort is stable and a directory
 	// listing's own order shows through for case-only differences.
 	tied := []string{"b.txt", "B.txt", "A.js", "a.js"}
 	sortCaseInsensitive(tied)
-	if strings.Join(tied, ",") != "A.js,a.js,b.txt,B.txt" {
-		t.Fatalf("tied order = %q", tied)
+	if wantTied := []string{"A.js", "a.js", "b.txt", "B.txt"}; !slices.Equal(tied, wantTied) {
+		t.Fatalf("tied order = %q, want %q", tied, wantTied)
 	}
 }
 
