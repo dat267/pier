@@ -720,6 +720,7 @@ func (t *ProcessTerminal) disableModifyOtherKeys() {
 // DrainInput drains stdin before exiting to prevent Kitty key release events
 // from leaking to the parent shell over slow SSH connections.
 func (t *ProcessTerminal) DrainInput(maxMs int, idleMs int) error {
+	t.clearKeyboardProtocolNegotiationBuffer()
 	if maxMs == 0 {
 		maxMs = 1000
 	}
@@ -813,6 +814,7 @@ func (t *ProcessTerminal) RestoreOnExit(before, after string) {
 func (t *ProcessTerminal) Stop() {
 	t.writeMu.Lock()
 	defer t.writeMu.Unlock()
+	t.clearKeyboardProtocolNegotiationBuffer()
 
 	if t.clearProgressIntervalLocked() {
 		t.writeLocked(terminalProgressClearSequence)
@@ -857,9 +859,10 @@ func (t *ProcessTerminal) Stop() {
 	t.writesCond.Broadcast()
 	t.writesMu.Unlock()
 
-	// Restore raw mode state. The stdin buffer and the negotiation state are
-	// owned by the input consumer (the loop) and are left alone here: the
-	// closed flag stops all further input processing.
+	// Restore raw mode state. The stdin buffer is owned by the input consumer
+	// (the loop) and is left alone here; the closed flag stops further input
+	// processing, and the negotiation buffer/deadline were cleared above so no
+	// stale fragment flushes after Stop.
 	if t.wasRaw != nil {
 		_ = term.Restore(int(t.stdin.Fd()), t.wasRaw)
 		t.wasRaw = nil

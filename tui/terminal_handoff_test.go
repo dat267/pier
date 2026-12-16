@@ -2,6 +2,7 @@ package tui
 
 import (
 	"os"
+	"sync"
 	"testing"
 	"time"
 )
@@ -121,5 +122,32 @@ func TestLegacyInputForwardsFlushedFragmentBeforeHandledNegotiation(t *testing.T
 
 	if len(delivered) != 1 || delivered[0] != "\x1b[?1" {
 		t.Fatalf("delivered = %q, want the flushed fragment %q", delivered, "\x1b[?1")
+	}
+}
+
+// pi v1.10.0 23b38e60d packages/tui/src/terminal.ts drainInput and stop both
+// clear the keyboard-protocol negotiation buffer and its flush timer at entry
+// (terminal.ts:444, 491). The Go terminal left both behind, so a stale fragment
+// could still be flushed after drain/stop.
+func TestDrainAndStopClearNegotiationBuffer(t *testing.T) {
+	drained := &ProcessTerminal{
+		keyboardProtocolNegotiationBuffer: "\x1b[?",
+		negotiationDeadline:               time.Now().Add(time.Hour),
+	}
+	drained.DrainInput(1, 1)
+	if drained.keyboardProtocolNegotiationBuffer != "" || !drained.negotiationDeadline.IsZero() {
+		t.Fatalf("after DrainInput buffer = %q deadline = %v, want cleared", drained.keyboardProtocolNegotiationBuffer, drained.negotiationDeadline)
+	}
+
+	stopped := &ProcessTerminal{
+		keyboardProtocolNegotiationBuffer: "\x1b[?",
+		negotiationDeadline:               time.Now().Add(time.Hour),
+		reader:                            &stdinReader{},
+		writeFn:                           func(string) {},
+	}
+	stopped.writesCond = sync.NewCond(&stopped.writesMu)
+	stopped.Stop()
+	if stopped.keyboardProtocolNegotiationBuffer != "" || !stopped.negotiationDeadline.IsZero() {
+		t.Fatalf("after Stop buffer = %q deadline = %v, want cleared", stopped.keyboardProtocolNegotiationBuffer, stopped.negotiationDeadline)
 	}
 }
