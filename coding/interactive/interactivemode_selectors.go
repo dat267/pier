@@ -666,7 +666,9 @@ func newSelectorWiring(app *App) *SelectorWiring {
 		SetEditorEscapeHandler: func(handler func()) { app.defaultEditor.OnEscape = handler },
 		RestoreQueuedMessagesToEditor: func() {
 			text := app.defaultEditor.GetExpandedText()
-			app.queue.RestoreQueuedMessagesToEditor(true, text, text != "")
+			// Upstream restores without aborting here; handleTreeSelection then
+			// awaits session.abort(), which does not cancel a user bash command.
+			app.queue.RestoreQueuedMessagesToEditor(false, text, text != "")
 		},
 		OnEditorText: func(text string) { app.defaultEditor.SetText(text) },
 		// After a branch navigation the transcript describes the branch that was

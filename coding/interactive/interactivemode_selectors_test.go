@@ -170,6 +170,24 @@ func TestSelectorSlot(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d interactive-mode.ts handleTreeSelection calls
+// restoreQueuedMessagesToEditor() with no options and then awaits
+// session.abort(), which leaves an independent user bash command running.
+// The restore seam must not abort the session on its own.
+func TestSelectorRestoreQueuedMessagesDoesNotAbort(t *testing.T) {
+	app, cleanup := newTestApp(t)
+	defer cleanup()
+	original := app.queue.Session
+	session := &queueTestSession{}
+	app.queue.Session = session
+	defer func() { app.queue.Session = original }()
+
+	newSelectorWiring(app).RestoreQueuedMessagesToEditor()
+	if session.abortCalls != 0 {
+		t.Fatalf("restore aborted the session %d times, want 0", session.abortCalls)
+	}
+}
+
 // pi v1.10.0 23b38e60d interactive-mode.ts showThinkingSelector passes
 // getDefaultThinkingLevel() ?? DEFAULT_THINKING_LEVEL to the component, so an
 // empty stored value marks no level as the default.
