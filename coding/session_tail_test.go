@@ -111,7 +111,10 @@ func TestTailSessionKeepsTheLiveContext(t *testing.T) {
 	// The model and thinking level travel with the file so a resume starts with
 	// the same provider/model and reasoning effort.
 	entries := tailed.GetEntries()
-	if len(entries) == 0 || entries[0].Type != "model_change" || entries[0].ModelID != "m" {
+	if len(entries) < 2 {
+		t.Fatalf("entries = %d (%+v), want a model_change then a thinking_level_change", len(entries), entriesIfAny(entries))
+	}
+	if entries[0].Type != "model_change" || entries[0].ModelID != "m" {
 		t.Fatalf("first entry = %+v, want a model_change for m", entriesIfAny(entries))
 	}
 	if entries[1].Type != "thinking_level_change" || entries[1].ThinkingLevel != string(ai.ThinkHigh) {
