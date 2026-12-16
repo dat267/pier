@@ -108,6 +108,10 @@ type ToolExecutionComponent struct {
 	cwd  string
 
 	executionStarted bool
+	// imageComponents and imageSpacers are the outer-container result images,
+	// rebuilt by updateDisplay; the self render shell appends their lines itself.
+	imageComponents []*tui.ImageComponent
+	imageSpacers    []*tui.Spacer
 	// outputPad is the transcript's horizontal padding, applied to the content box.
 	outputPad int
 	// durationMs is the recorded execution time of the finished call, when the tool reported
@@ -411,11 +415,20 @@ func (c *ToolExecutionComponent) Render(width int) []string {
 	if c.hasRendererDefinition() && c.renderShell() == "self" {
 		contentLines := c.selfRenderContainer.Render(width)
 		c.selfRenderHeight = len(contentLines)
-		if len(contentLines) == 0 {
+		if len(contentLines) == 0 && len(c.imageComponents) == 0 {
 			return nil
 		}
-		lines := []string{""}
-		lines = append(lines, contentLines...)
+		lines := make([]string, 0, len(contentLines)+1)
+		if len(contentLines) > 0 {
+			lines = append(lines, "")
+			lines = append(lines, contentLines...)
+		}
+		for i, image := range c.imageComponents {
+			if i < len(c.imageSpacers) {
+				lines = append(lines, c.imageSpacers[i].Render(width)...)
+			}
+			lines = append(lines, image.Render(width)...)
+		}
 		return lines
 	}
 	return c.frames.Render(width)
@@ -573,23 +586,6 @@ func (c *ToolExecutionComponent) updateDisplay() {
 				}
 			}
 		}
-		// Inline image blocks come after the text result, one spacer each
-		// (upstream tool-execution.ts). They need a terminal image protocol and
-		// the show-images setting; otherwise GetTextOutput already rendered the
-		// text fallback.
-		if c.result != nil && c.showImages && tui.GetTerminalCapabilities().Images != "" {
-			for _, block := range c.result.Content {
-				if block.Type != "image" || block.Data == "" || block.MimeType == "" {
-					continue
-				}
-				addChild(tui.NewSpacer(1))
-				maxWidth := c.imageWidthCells
-				addChild(tui.NewImageComponent(block.Data, block.MimeType,
-					tui.ImageTheme{FallbackColor: func(text string) string { return theme.Fg("toolOutput", text) }},
-					tui.ImageOptions{MaxWidthCells: &maxWidth}, nil))
-				hasContent = true
-			}
-		}
 	} else {
 		c.contentText.SetCustomBgFn(bgFn)
 		c.contentText.SetPaddingX(c.outputPad)
@@ -597,7 +593,36 @@ func (c *ToolExecutionComponent) updateDisplay() {
 		hasContent = true
 	}
 
-	if c.hasRendererDefinition() && !hasContent {
+	// Inline image blocks are outer-container children after the content box,
+	// one spacer each (upstream tool-execution.ts). They need a terminal image
+	// protocol and the show-images setting; otherwise GetTextOutput already
+	// rendered the text fallback.
+	for _, image := range c.imageComponents {
+		c.RemoveChild(image)
+	}
+	for _, spacer := range c.imageSpacers {
+		c.RemoveChild(spacer)
+	}
+	c.imageComponents = nil
+	c.imageSpacers = nil
+	if c.result != nil && c.showImages && tui.GetTerminalCapabilities().Images != "" {
+		for _, block := range c.result.Content {
+			if block.Type != "image" || block.Data == "" || block.MimeType == "" {
+				continue
+			}
+			spacer := tui.NewSpacer(1)
+			c.AddChild(spacer)
+			c.imageSpacers = append(c.imageSpacers, spacer)
+			maxWidth := c.imageWidthCells
+			image := tui.NewImageComponent(block.Data, block.MimeType,
+				tui.ImageTheme{FallbackColor: func(text string) string { return theme.Fg("toolOutput", text) }},
+				tui.ImageOptions{MaxWidthCells: &maxWidth}, nil)
+			c.AddChild(image)
+			c.imageComponents = append(c.imageComponents, image)
+		}
+	}
+
+	if c.hasRendererDefinition() && !hasContent && len(c.imageComponents) == 0 {
 		c.hideComponent = true
 	}
 	// The content lives in contentBox/the self container; bump the outer

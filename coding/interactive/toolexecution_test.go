@@ -253,3 +253,47 @@ func TestToolExecutionFallbackAppliesOutputPad(t *testing.T) {
 		t.Fatalf("no fallback output line in %q", component.Render(40))
 	}
 }
+
+// Upstream tool-execution.ts adds result images as children of the outer
+// Container after the content box, not inside it (pi v1.10.0 23b38e60d). The
+// content box's padding and background must not wrap a kitty image line.
+func TestToolExecutionInlineImagesSitOutsideTheContentBox(t *testing.T) {
+	newRendererTestTheme(t)
+	previousCaps := tui.GetTerminalCapabilities()
+	previousCells := tui.GetCellDimensions()
+	t.Cleanup(func() {
+		tui.SetTerminalCapabilities(previousCaps)
+		tui.SetCellDimensions(previousCells)
+		tui.SetImageTranscoder(nil)
+	})
+	tui.SetTerminalCapabilities(tui.TerminalCapabilities{Images: tui.ImageProtocolKitty})
+	tui.SetCellDimensions(tui.CellDimensions{WidthPx: 10, HeightPx: 10})
+
+	definition := &ToolRenderers{
+		RenderCall: func(args any, theme *Theme, context *ToolRenderContext) tui.Component {
+			return tui.NewText("call", 0, 0, nil)
+		},
+		RenderResult: func(result *SortToolResultContent, options ToolRenderResultOptions, theme *Theme, context *ToolRenderContext) tui.Component {
+			return tui.NewText(GetTextOutput(result, context.ShowImages), 0, 0, nil)
+		},
+	}
+	result := &SortToolResultContent{Content: []ToolResultContent{
+		{Type: "text", Text: "result"},
+		{Type: "image", Data: "iVBORw0KGgoAAAANSUhEUgAAACgAAAAK", MimeType: "image/png"},
+	}}
+	component := NewToolExecutionComponent("read", "call-1", map[string]any{}, ToolExecutionOptions{}, definition, nil, "/tmp")
+	component.SetOutputPad(3)
+	component.MarkExecutionStarted()
+	component.SetArgsComplete()
+	component.UpdateResult(result, false)
+
+	for _, line := range component.Render(80) {
+		if strings.Contains(line, "\x1b_Ga=T,f=100") {
+			if !strings.HasPrefix(line, "\x1b_Ga=T,f=100") {
+				t.Fatalf("image line was padded or backgrounded by the content box: %q", line)
+			}
+			return
+		}
+	}
+	t.Fatalf("no kitty image line in %q", component.Render(80))
+}
