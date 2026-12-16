@@ -108,7 +108,7 @@ func TestFuzzyFilterPenalty(t *testing.T) {
 	if got, want := texts(FuzzyFilter(items, "qwen", text, penalty)), []string{"qwen3.8-27b", "qwen3.8-27b-draft"}; !slices.Equal(got, want) {
 		t.Fatalf("with a penalty = %v, want %v", got, want)
 	}
-	if got := FuzzyFilter(items, "3b", text, penalty); len(got) == 0 || got[0].text != "llama-3b" {
-		t.Fatalf("first match for 3b = %v, want llama-3b", texts(got))
+	if got, want := texts(FuzzyFilter(items, "3b", text, penalty)), []string{"llama-3b", "qwen3.8-27b", "qwen3.8-27b-draft"}; !slices.Equal(got, want) {
+		t.Fatalf("penalized order for 3b = %v, want %v", got, want)
 	}
 }
