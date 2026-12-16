@@ -75,8 +75,13 @@ func TestProjectionIsCachedUntilTheBranchChanges(t *testing.T) {
 	// A leaf move invalidates it too.
 	m.ResetLeaf()
 	m.AppendMessage(createUserMessage("on a new root"))
-	if context := m.Projection(); len(context.Messages) == 0 {
-		t.Fatal("the projection lost the new branch")
+	context := m.Projection()
+	if len(context.Messages) != 1 {
+		t.Fatalf("projection after leaf reset kept %d messages, want only the new root", len(context.Messages))
+	}
+	root, ok := context.Messages[0].(*ai.UserMessage)
+	if !ok || root.Content.Text != "on a new root" {
+		t.Fatalf("projection after leaf reset = %#v, want the new root message", context.Messages[0])
 	}
 }
 
