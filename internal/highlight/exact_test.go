@@ -173,28 +173,35 @@ func TestExactWalkLiteralASCIIPath(t *testing.T) {
 		"\xc3\xa9", "a\xc3\xa9", "\xff\xfe", "abc\xc3\xa9", "  return  ",
 	}
 	ws := &jsWorkspace{}
+	checked := 0
 	for _, pattern := range patterns {
-		re := regexp.MustCompile(pattern)
 		ex := exactProgram(parsePattern(pattern))
 		if ex == nil {
-			continue // not walked; the regexp is used directly
+			t.Fatalf("%q is not walkable", pattern)
 		}
+		re := regexp.MustCompile(`\A(?:` + pattern + `)`)
 		for _, input := range inputs {
 			for pos := 0; pos <= len(input); pos++ {
+				checked++
 				want := re.FindStringIndex(input[pos:])
 				end, result := matchExactAt(ex, input, pos, false, ws)
-				switch {
-				case want == nil:
-					if result == exactMatched {
-						t.Errorf("%q at %d of %q: walk matched to %d, regexp did not", pattern, pos, input, end)
+				switch result {
+				case exactUnknown:
+					t.Fatalf("%q at %d of %q: walk is undecided", pattern, pos, input)
+				case exactMatched:
+					if want == nil || end-pos != want[1] {
+						t.Errorf("%q at %d of %q: walk matched to %d, anchored regexp %v", pattern, pos, input, end, want)
 					}
-				case result == exactMatched:
-					if end-pos != want[1] {
-						t.Errorf("%q at %d of %q: walk length %d, regexp length %d", pattern, pos, input, end-pos, want[1])
+				case exactNoMatch:
+					if want != nil {
+						t.Errorf("%q at %d of %q: walk did not match, anchored regexp %v", pattern, pos, input, want)
 					}
 				}
 			}
 		}
+	}
+	if checked == 0 {
+		t.Fatal("no positions checked")
 	}
 }
 
