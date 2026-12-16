@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -561,16 +562,13 @@ func TestProjectPromptsRequireTrust(t *testing.T) {
 
 	options.ProjectTrusted = false
 	untrusted := promptTemplateNames(LoadPromptTemplatesWithDiagnostics(options).Templates)
-	if strings.Contains(strings.Join(untrusted, ","), "project-command") {
-		t.Errorf("untrusted project prompts loaded: %v, want only the user's", untrusted)
-	}
-	if !strings.Contains(strings.Join(untrusted, ","), "user-command") {
-		t.Errorf("the user's own prompts stopped loading when untrusted: %v", untrusted)
+	if want := []string{"user-command"}; !slices.Equal(untrusted, want) {
+		t.Errorf("untrusted prompts = %v, want only %v", untrusted, want)
 	}
 
 	options.ProjectTrusted = true
 	trusted := promptTemplateNames(LoadPromptTemplatesWithDiagnostics(options).Templates)
-	if !strings.Contains(strings.Join(trusted, ","), "project-command") {
-		t.Errorf("a trusted project's prompts did not load: %v", trusted)
+	if want := []string{"user-command", "project-command"}; !slices.Equal(trusted, want) {
+		t.Errorf("trusted prompts = %v, want %v", trusted, want)
 	}
 }
