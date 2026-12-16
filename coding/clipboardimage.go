@@ -131,7 +131,7 @@ func readClipboardImageWith(ctx context.Context, goos string, getenv func(string
 		return nil, nil
 	}
 	var image *ClipboardImage
-	failed := false
+	failed := true
 	switch goos {
 	case "linux":
 		wsl := IsWSL(getenv, readFile)

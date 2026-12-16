@@ -146,6 +146,27 @@ func TestReadClipboardImageFallsBackToXclip(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) utils/clipboard-image.ts readClipboardImage starts
+// image undefined, so on Linux without Wayland or WSL it still calls xclip.
+// The port skipped xclip unless wl-paste had failed, leaving X11 users with no
+// clipboard image.
+func TestReadClipboardImageX11UsesXclip(t *testing.T) {
+	stub := &clipboardImageRunnerStub{output: map[string][]byte{
+		"xclip -selection clipboard -t TARGETS -o":   []byte("image/png\n"),
+		"xclip -selection clipboard -t image/png -o": []byte("XCLIPBYTES"),
+	}}
+	env := func(key string) string {
+		if key == "DISPLAY" {
+			return ":0"
+		}
+		return ""
+	}
+	image, err := readClipboardImageWith(context.Background(), "linux", env, stub.run, noWSL)
+	if err != nil || image == nil || string(image.Bytes) != "XCLIPBYTES" {
+		t.Fatalf("image = %+v calls = %v err = %v", image, stub.calls, err)
+	}
+}
+
 func TestReadClipboardImageTermuxIsSkipped(t *testing.T) {
 	stub := &clipboardImageRunnerStub{}
 	image, err := readClipboardImageWith(context.Background(), "android", func(key string) string {
