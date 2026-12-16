@@ -71,8 +71,8 @@ func TestFormatSearchResultExpandedShowsAllLines(t *testing.T) {
 	}
 	result := &SortToolResultContent{Content: []ToolResultContent{{Type: "text", Text: strings.Join(lines, "\n")}}}
 	got := formatSearchResult(result, ToolRenderResultOptions{Expanded: true}, theme, false, 15)
-	if strings.Contains(got, "more lines") {
-		t.Fatalf("expanded result still truncated: %q", got)
+	if want := "\n" + strings.Join(lines, "\n"); coding.StripAnsi(got) != want {
+		t.Fatalf("expanded result = %q, want every line %q", coding.StripAnsi(got), want)
 	}
 }
 
