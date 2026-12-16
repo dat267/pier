@@ -413,8 +413,13 @@ func TestAbortDuringRetryBackoffReportsAborted(t *testing.T) {
 			t.Fatal("retry did not enter backoff")
 		}
 		session.AbortAsync()
-		if err := <-done; err != nil {
-			t.Fatal(err)
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("abort did not release the retry backoff")
 		}
 		if settled == nil || !settled.Aborted {
 			t.Fatalf("settled = %+v", settled)
