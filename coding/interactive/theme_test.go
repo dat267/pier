@@ -242,8 +242,17 @@ func TestThemeFallbacksAndVarResolution(t *testing.T) {
 	if !resolved["index"].IsIndex || resolved["index"].Index != 42 {
 		t.Fatalf("index = %+v", resolved["index"])
 	}
+	if resolved["border"].Value != "#000000" {
+		t.Fatalf("border = %+v, want the literal value unchanged", resolved["border"])
+	}
+	if resolved["empty"].Value != "" || resolved["empty"].IsIndex {
+		t.Fatalf("empty = %+v, want an empty color", resolved["empty"])
+	}
 
 	theme := NewTheme(colors, map[string]ColorValue{"selectedBg": colors["selectedBg"]}, ColorModeTruecolor, "t", "")
+	if got := theme.GetThinkingBorderColor("max")("b"); got != "\x1b[38;2;51;51;51mb\x1b[39m" {
+		t.Fatalf("thinking max border = %q", got)
+	}
 	if got := theme.GetFgAnsi("scrollbarTrack"); got != "\x1b[38;2;17;17;17m" {
 		t.Fatalf("scrollbarTrack fallback = %q", got)
 	}
