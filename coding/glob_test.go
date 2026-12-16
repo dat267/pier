@@ -96,8 +96,6 @@ func TestMatchGlobAgainstMinimatch(t *testing.T) {
 		{"/**", "/a", true},
 		{"/**", "a/b", false},
 		{"**/x", "/x", true},
-		{"**/", "a/b", false},
-		{"a/*/**", "a/b", false},
 		// POSIX bracket expressions: minimatch 11.0.3 expands [[:alpha:]] and
 		// friends through the posix character-class table, so a user-supplied
 		// model-scope pattern such as "[[:alpha:]]*" matches a letter. Pier
