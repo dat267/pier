@@ -470,3 +470,36 @@ func TestPersonalizedCatalogMigratesOpenRouterChatImageAPI(t *testing.T) {
 		})
 	}
 }
+
+type catalogReadAfterCancelBody struct{}
+
+func (catalogReadAfterCancelBody) Read([]byte) (int, error) {
+	return 0, fmt.Errorf("body read after canceled fetch")
+}
+func (catalogReadAfterCancelBody) Close() error { return nil }
+
+// pi v1.10.0 23b38e60d core/remote-catalog-provider.ts withPersonalizedCatalog
+// returns immediately when the signal is aborted after requestCatalog, before
+// reading the body or calling personalize.
+func TestPersonalizedCatalogStopsAfterCanceledFetch(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	fetch := func(context.Context, *http.Request) (*http.Response, error) {
+		cancel()
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: catalogReadAfterCancelBody{}}, nil
+	}
+	called := false
+	base := ai.CreateProvider(ai.CreateProviderOptions{ID: "openrouter"})
+	provider := WithPersonalizedCatalog(base, func(models []*ai.Model, _ *ai.RefreshModelsContext) ([]*ai.Model, error) {
+		called = true
+		return models, nil
+	}, "https://catalog.invalid", 0, false, fetch)
+	if err := provider.RefreshModels(&ai.RefreshModelsContext{
+		Ctx: ctx, AllowNetwork: true,
+		Publish: func(ai.ModelsPublication) bool { return true },
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if called {
+		t.Fatal("personalize ran after the refresh was canceled")
+	}
+}

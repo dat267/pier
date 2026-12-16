@@ -512,6 +512,9 @@ func WithPersonalizedCatalog(
 			return err
 		}
 		defer func() { _ = response.Body.Close() }()
+		if ctx.Err() != nil {
+			return nil
+		}
 		var remote []*ai.Model
 		if response.StatusCode != http.StatusNotFound && response.StatusCode != http.StatusNotImplemented {
 			if response.StatusCode < 200 || response.StatusCode >= 300 {
