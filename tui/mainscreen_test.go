@@ -111,14 +111,14 @@ func TestMainScreenUsesHardwareCursorWithoutReverseVideo(t *testing.T) {
 	screen.AddChild(input)
 	screen.SetFocus(input)
 	screen.RenderNow(true)
-	if first := terminal.takeWrites(); !strings.Contains(first, "\x1b[7m") {
-		t.Fatalf("software cursor not rendered: %q", first)
+	if first := terminal.takeWrites(); !strings.Contains(first, "\x1b[7m") || !strings.Contains(first, "abc") {
+		t.Fatalf("software cursor or text not rendered: %q", first)
 	}
 
 	screen.SetShowHardwareCursor(true)
 	screen.RenderNow(true)
-	if rendered := terminal.takeWrites(); strings.Contains(rendered, "\x1b[7m") || strings.Contains(rendered, CursorMarker) {
-		t.Fatalf("hardware cursor mode still rendered a fake cursor: %q", rendered)
+	if rendered := terminal.takeWrites(); strings.Contains(rendered, "\x1b[7m") || strings.Contains(rendered, CursorMarker) || !strings.Contains(rendered, "abc") {
+		t.Fatalf("hardware cursor mode still rendered a fake cursor or lost text: %q", rendered)
 	}
 }
 
@@ -368,8 +368,12 @@ func TestScreensStripStaleCursorMarkers(t *testing.T) {
 			screen.AddChild(&scriptedComponent{lines: lines()})
 			screen.Start()
 			screen.RenderNow(false)
-			if out := terminal.takeWrites(); strings.Contains(out, CursorMarker) {
+			out := terminal.takeWrites()
+			if strings.Contains(out, CursorMarker) {
 				t.Fatalf("marker reached the terminal: %q", out)
+			}
+			if !strings.Contains(out, "focused") {
+				t.Fatalf("the live row text was lost: %q", out)
 			}
 		})
 	}
@@ -388,8 +392,12 @@ func TestScreensStripStaleCursorMarkers(t *testing.T) {
 		screen.AddChild(&scriptedComponent{lines: lines()})
 		screen.Start()
 		screen.RenderNow(false)
-		if out := terminal.takeWrites(); strings.Contains(out, CursorMarker) {
+		out := terminal.takeWrites()
+		if strings.Contains(out, CursorMarker) {
 			t.Fatalf("marker reached the terminal: %q", out)
+		}
+		if !strings.Contains(out, "focused") {
+			t.Fatalf("the live row text was lost: %q", out)
 		}
 	})
 }
