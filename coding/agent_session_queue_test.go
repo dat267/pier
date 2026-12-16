@@ -2,7 +2,7 @@ package coding
 
 import (
 	"context"
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/dat267/pier/agent"
@@ -54,11 +54,12 @@ func TestSteerBlockContentRemovedOnMessageStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer session.Dispose()
 
-	var queueUpdates []string
+	var queueUpdates [][]string
 	session.Subscribe(func(event *SessionEvent) {
 		if event.Type == SessionQueueUpdate {
-			queueUpdates = append(queueUpdates, strings.Join(event.Steering, "|"))
+			queueUpdates = append(queueUpdates, slices.Clone(event.Steering))
 		}
 	})
 
@@ -74,7 +75,7 @@ func TestSteerBlockContentRemovedOnMessageStart(t *testing.T) {
 	if len(session.steeringMessages) != 0 {
 		t.Fatalf("steering display queue = %v", session.steeringMessages)
 	}
-	if len(queueUpdates) < 2 || queueUpdates[len(queueUpdates)-1] != "" {
-		t.Fatalf("final queue update = %v", queueUpdates)
+	if len(queueUpdates) != 2 || !slices.Equal(queueUpdates[0], []string{"steered blocks"}) || len(queueUpdates[1]) != 0 {
+		t.Fatalf("queue updates = %v, want [steered blocks] then empty", queueUpdates)
 	}
 }
