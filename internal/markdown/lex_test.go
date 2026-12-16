@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -180,9 +181,9 @@ func TestParseInlineElements(t *testing.T) {
 }
 
 func TestParseInlineCodeSpan(t *testing.T) {
-	inlines := ParseInline("a `x  y` b")
-	if len(inlines) != 3 || inlines[1].Kind != InlineCode || inlines[1].Text != "x  y" {
-		t.Fatalf("inlines = %#v", inlines)
+	want := []Inline{{Kind: InlineText, Text: "a "}, {Kind: InlineCode, Text: "x  y"}, {Kind: InlineText, Text: " b"}}
+	if got := ParseInline("a `x  y` b"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("inlines = %#v, want %#v", got, want)
 	}
 }
 
@@ -208,29 +209,23 @@ func TestParseInlineEscape(t *testing.T) {
 }
 
 func TestParseInlineImage(t *testing.T) {
-	inlines := ParseInline("![alt](img.png)")
-	if len(inlines) != 1 || inlines[0].Kind != InlineImage || inlines[0].Dest != "img.png" {
-		t.Fatalf("inlines = %#v", inlines)
+	want := []Inline{{Kind: InlineImage, Text: "alt", Dest: "img.png", Children: []Inline{{Kind: InlineText, Text: "alt"}}}}
+	if got := ParseInline("![alt](img.png)"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("inlines = %#v, want %#v", got, want)
 	}
 }
 
 func TestParseInlineAutolink(t *testing.T) {
-	inlines := ParseInline("<https://example.com>")
-	if len(inlines) != 1 || inlines[0].Kind != InlineLink || inlines[0].Dest != "https://example.com" {
-		t.Fatalf("inlines = %#v", inlines)
+	want := []Inline{{Kind: InlineLink, Text: "https://example.com", Dest: "https://example.com", Children: []Inline{{Kind: InlineText, Text: "https://example.com"}}}}
+	if got := ParseInline("<https://example.com>"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("inlines = %#v, want %#v", got, want)
 	}
 }
 
 func TestParseInlineHardBreak(t *testing.T) {
-	inlines := ParseInline("a  \nb")
-	found := false
-	for _, in := range inlines {
-		if in.Kind == InlineHardBreak {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("no hard break in %#v", inlines)
+	want := []Inline{{Kind: InlineText, Text: "a"}, {Kind: InlineHardBreak}, {Kind: InlineText, Text: "b"}}
+	if got := ParseInline("a  \nb"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("inlines = %#v, want %#v", got, want)
 	}
 }
 
@@ -279,14 +274,11 @@ func TestInlinePendingDollarMath(t *testing.T) {
 		t.Fatalf("pending latex = raw %q text %q, want $x^2 / x^2", last.Raw, last.Text)
 	}
 
-	plain := ParseInline("costs $5 today")
-	for _, in := range plain {
-		if in.Kind == InlineLatex {
-			t.Fatalf("plain currency parsed as latex: %+v", in)
+	for _, src := range []string{"costs $5 today", "a $ x"} {
+		want := []Inline{{Kind: InlineText, Text: src}}
+		if got := ParseInline(src); !reflect.DeepEqual(got, want) {
+			t.Fatalf("ParseInline(%q) = %+v, want %+v", src, got, want)
 		}
-	}
-	if got := ParseInline("a $ x"); len(got) == 1 && got[0].Kind == InlineLatex {
-		t.Fatal("$ followed by whitespace must not open math")
 	}
 }
 
@@ -319,6 +311,11 @@ func TestInlineDollarHeuristics(t *testing.T) {
 		if found != tc.latex {
 			t.Errorf("%q: latex=%v, want %v (%+v)", tc.src, found, tc.latex, ParseInline(tc.src))
 		}
+		for _, in := range ParseInline(tc.src) {
+			if !tc.latex && in.Kind == InlineLatex {
+				t.Errorf("%q: unexpected latex inline %+v", tc.src, in)
+			}
+		}
 	}
 }
 
@@ -327,11 +324,11 @@ func TestInlineDollarHeuristics(t *testing.T) {
 // `| --- |` is a one-column table rather than a paragraph.
 func TestLexTableWithPipeFreeHeader(t *testing.T) {
 	b := firstBlock(t, "Value\n| --- |\n1\n", BlockTable)
-	if len(b.Header) != 1 || b.Header[0] != "Value" {
-		t.Fatalf("header = %v", b.Header)
+	if !slices.Equal(b.Header, []string{"Value"}) {
+		t.Fatalf("header = %v, want [Value]", b.Header)
 	}
-	if len(b.Rows) != 1 || b.Rows[0][0] != "1" {
-		t.Fatalf("rows = %v", b.Rows)
+	if len(b.Rows) != 1 || !slices.Equal(b.Rows[0], []string{"1"}) {
+		t.Fatalf("rows = %v, want [[1]]", b.Rows)
 	}
 
 	// Without a pipe on either row the delimiter row is a setext underline.
@@ -355,27 +352,26 @@ func TestLexTableWithPipeFreeHeaderInterruptsParagraph(t *testing.T) {
 func TestLexTableBodyRules(t *testing.T) {
 	// A plain line is a row and is padded to the column count.
 	b := firstBlock(t, "| a | b |\n|---|---|\ntext\n", BlockTable)
-	if len(b.Rows) != 1 || strings.Join(b.Rows[0], "|") != "text|" {
+	if len(b.Rows) != 1 || !slices.Equal(b.Rows[0], []string{"text", ""}) {
 		t.Fatalf("rows = %v; want [[text \"\"]]", b.Rows)
 	}
 	// Extra cells are dropped.
 	b = firstBlock(t, "| a |\n|---|\n1 | 2\n", BlockTable)
-	if len(b.Rows) != 1 || strings.Join(b.Rows[0], "|") != "1" {
+	if len(b.Rows) != 1 || !slices.Equal(b.Rows[0], []string{"1"}) {
 		t.Fatalf("rows = %v; want [[1]]", b.Rows)
 	}
 	// Another block starts after the table.
-	for _, src := range []string{
-		"| a |\n|---|\n# h\n",
-		"| a |\n|---|\n- item\n",
-		"| a |\n|---|\n> quote\n",
-		"| a |\n|---|\n```\nx\n```\n",
-		"| a |\n|---|\n---\n",
-		"| a |\n|---|\n<div>x</div>\n",
-		"| a |\n|---|\n    indented\n",
+	for _, tc := range []struct{ src, want string }{
+		{"| a |\n|---|\n# h\n", `table:1x0 | h1:"h"`},
+		{"| a |\n|---|\n- item\n", `table:1x0 | ul[(p:"item")]`},
+		{"| a |\n|---|\n> quote\n", `table:1x0 | quote[p:"quote"]`},
+		{"| a |\n|---|\n```\nx\n```\n", `table:1x0 | code:"x"`},
+		{"| a |\n|---|\n---\n", `table:1x0 | hr`},
+		{"| a |\n|---|\n<div>x</div>\n", `table:1x0 | html`},
+		{"| a |\n|---|\n    indented\n", `table:1x0 | code:"indented\n"`},
 	} {
-		blocks := Lex(src)
-		if len(blocks) < 2 || blocks[0].Kind != BlockTable || len(blocks[0].Rows) != 0 {
-			t.Fatalf("%q: blocks = %v, rows = %v", src, kinds(blocks), blocks[0].Rows)
+		if got := referenceShape(Lex(tc.src)); got != tc.want {
+			t.Fatalf("%q: got %s, want %s", tc.src, got, tc.want)
 		}
 	}
 }
