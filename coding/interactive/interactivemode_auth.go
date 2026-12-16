@@ -156,8 +156,17 @@ func (w *AuthWiring) GetLoginProviderOptions(authType string) []AuthSelectorProv
 	return options
 }
 
+// authCredentialTimeout bounds credential listing and removal on the logout
+// path, like the reference's AbortSignal.timeout(15_000).
+const authCredentialTimeout = 15 * time.Second
+
 // GetLogoutProviderOptions lists the stored credentials.
 func (w *AuthWiring) GetLogoutProviderOptions(ctx context.Context) ([]AuthSelectorProvider, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, authCredentialTimeout)
+	defer cancel()
 	credentials, err := w.Session.ModelRuntime().ListCredentials(ctx)
 	if err != nil {
 		return nil, err
@@ -418,7 +427,9 @@ func (w *AuthWiring) ShowOAuthSelector(ctx context.Context, mode string) {
 				if providerOption == nil {
 					return
 				}
-				if err := w.Session.ModelRuntime().Logout(ctx, providerOption.ID); err != nil {
+				logoutCtx, cancel := context.WithTimeout(ctx, authCredentialTimeout)
+				defer cancel()
+				if err := w.Session.ModelRuntime().Logout(logoutCtx, providerOption.ID); err != nil {
 					message := err.Error()
 					if _, ok := errors.AsType[*coding.CredentialSynchronizationError](err); ok {
 						w.showError("Credentials removed for " + providerOption.Name +

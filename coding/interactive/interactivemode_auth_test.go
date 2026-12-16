@@ -656,3 +656,81 @@ func TestLoginDialogCancelCancelsTheLoginFlow(t *testing.T) {
 		t.Fatal("login completion was not posted after cancellation")
 	}
 }
+
+// deadlineCredentialStore records the deadlines of list and delete operations.
+type deadlineCredentialStore struct {
+	*ai.InMemoryCredentialStore
+	mu             sync.Mutex
+	listDeadline   time.Time
+	deleteDeadline time.Time
+}
+
+func (s *deadlineCredentialStore) List(ctx context.Context) ([]ai.CredentialInfo, error) {
+	deadline, _ := ctx.Deadline()
+	s.mu.Lock()
+	s.listDeadline = deadline
+	s.mu.Unlock()
+	return s.InMemoryCredentialStore.List(ctx)
+}
+
+func (s *deadlineCredentialStore) Delete(ctx context.Context, providerID string) error {
+	deadline, _ := ctx.Deadline()
+	s.mu.Lock()
+	s.deleteDeadline = deadline
+	s.mu.Unlock()
+	return s.InMemoryCredentialStore.Delete(ctx, providerID)
+}
+
+func checkCredentialTimeoutDeadline(t *testing.T, name string, deadline time.Time) {
+	t.Helper()
+	if deadline.IsZero() {
+		t.Fatalf("%s context has no deadline, want the 15s credential-operation timeout", name)
+	}
+	remaining := time.Until(deadline)
+	if remaining < 14*time.Second || remaining > 16*time.Second {
+		t.Fatalf("%s deadline is %v away, want about 15s", name, remaining)
+	}
+}
+
+// Reference: pi v1.10.0 (23b38e60d) modes/interactive/interactive-mode.ts
+// getLogoutProviderOptions and showOAuthSelector bound listCredentials and
+// logout with AbortSignal.timeout(15_000).
+func TestAuthLogoutOperationsUseCredentialTimeout(t *testing.T) {
+	wiring, session := newAuthTestWiring(t)
+	store := &deadlineCredentialStore{InMemoryCredentialStore: ai.NewInMemoryCredentialStore()}
+	if _, err := store.Modify(context.Background(), "openai", func(*ai.Credential) (*ai.Credential, error) {
+		return &ai.Credential{Type: ai.CredentialAPIKey, APIKey: &ai.ApiKeyCredential{Key: "sk-test"}}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := coding.CreateModelRuntime(coding.CreateModelRuntimeOptions{
+		Credentials: store, DisableModelsJSON: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session.runtime = runtime
+	wiring.ShowStatus = func(string) {}
+	wiring.ShowError = func(string) {}
+	wiring.ShowWarning = func(string) {}
+
+	options, err := wiring.GetLogoutProviderOptions(context.Background())
+	if err != nil || len(options) != 1 {
+		t.Fatalf("GetLogoutProviderOptions = %+v, %v", options, err)
+	}
+	store.mu.Lock()
+	listDeadline := store.listDeadline
+	store.mu.Unlock()
+	checkCredentialTimeoutDeadline(t, "list", listDeadline)
+
+	wiring.ShowOAuthSelector(context.Background(), "logout")
+	active, ok := wiring.Slot.ActiveSelectorComponent().(*OAuthSelectorComponent)
+	if !ok {
+		t.Fatalf("active selector is %T, want *OAuthSelectorComponent", wiring.Slot.ActiveSelectorComponent())
+	}
+	active.onSelect("openai", "api_key")
+	store.mu.Lock()
+	deleteDeadline := store.deleteDeadline
+	store.mu.Unlock()
+	checkCredentialTimeoutDeadline(t, "delete", deleteDeadline)
+}
