@@ -373,9 +373,16 @@ func requestMistralStream(ctx ctxpkg.Context, model *Model, body []byte, options
 		if hresp.StatusCode >= 400 {
 			raw, _ := io.ReadAll(io.LimitReader(hresp.Body, 1<<20))
 			_ = hresp.Body.Close()
+			statusText := strings.TrimSpace(strings.TrimPrefix(hresp.Status, fmt.Sprintf("%d ", hresp.StatusCode)))
+			if statusText == "" {
+				statusText = http.StatusText(hresp.StatusCode)
+			}
+			if statusText == "" {
+				statusText = fmt.Sprintf("Request failed with status %d", hresp.StatusCode)
+			}
 			return nil, &ProviderError{
 				Status: hresp.StatusCode, Headers: hresp.Header,
-				Message: hresp.Status, Body: string(raw),
+				Message: statusText, Body: string(raw),
 			}
 		}
 		return hresp, nil

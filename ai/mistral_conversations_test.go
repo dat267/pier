@@ -729,3 +729,23 @@ func TestMistralForcedToolChoiceFunctionIsSentWithoutASentinelChoice(t *testing.
 		t.Fatalf("tool_choice = %#v, want forced lookup", wire["tool_choice"])
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/ai/src/api/mistral-conversations.ts
+// requestMistralStream throws MistralHttpError(status, body, response.statusText),
+// whose message is statusText without the numeric status. FormatMistralError
+// uses that message when the response body is empty.
+func TestMistralErrorWithoutBodyUsesStatusText(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+	stream := StreamMistralConversations(mistralModel(server.URL), helloUserContext(), &MistralOptions{APIKey: "key"})
+	message, err := stream.Result(ctxpkg.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message.StopReason != StopError || message.ErrorMessage == nil ||
+		*message.ErrorMessage != "Mistral API error (500): Internal Server Error" {
+		t.Fatalf("message = %+v", message)
+	}
+}
