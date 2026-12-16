@@ -224,6 +224,17 @@ func TestUserContentListRejectsToolCall(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) types.ts declares ToolResultMessage content as
+// (TextContent | ImageContent)[]. A JSON null block is a sparse-list hole for
+// assistant content, but a user content list cannot hold one, and decoding it
+// must report an error rather than panic.
+func TestUserContentListRejectsNullBlock(t *testing.T) {
+	var l UserContentList
+	if err := json.Unmarshal([]byte(`[null]`), &l); err == nil {
+		t.Fatal("expected error for null in user content")
+	}
+}
+
 func TestToolConstrainedSamplingUnion(t *testing.T) {
 	tool := Tool{Name: "t", Description: "d", Parameters: json.RawMessage(`{}`),
 		ConstrainedSampling: FalseValue}

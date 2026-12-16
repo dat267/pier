@@ -56,6 +56,9 @@ func (l *UserContentList) UnmarshalJSON(data []byte) error {
 		if err != nil {
 			return err
 		}
+		if b == nil {
+			return errors.New("ai: null content is not valid user content")
+		}
 		uc, ok := b.(UserContent)
 		if !ok {
 			return fmt.Errorf("ai: %q content is not valid user content", b.contentKind())
