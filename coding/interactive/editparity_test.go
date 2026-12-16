@@ -238,6 +238,9 @@ func TestEditResultEmptyDiffClearsPreviewError(t *testing.T) {
 		Content: []ToolResultContent{{Type: "text", Text: "Edited " + file}},
 		Details: &coding.EditToolDetails{Diff: ""},
 	}, false)
+	if preview := state.snapshotPreview(); preview == nil || preview.Error != "" || preview.Diff != "" {
+		t.Fatalf("preview after an empty diff = %+v, want the preview error cleared", preview)
+	}
 	if rendered := coding.StripAnsi(strings.Join(component.Render(80), "\n")); strings.Contains(rendered, "preview failed") {
 		t.Fatalf("rendered kept the stale preview error:\n%s", rendered)
 	}
