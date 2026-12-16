@@ -757,3 +757,38 @@ func TestPromptConfirmDoesNotTrimWhitespace(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) packages/coding-agent/src/main.ts prints
+// "No session selected" and "Aborted." with chalk.dim, which respects the CLI
+// color decision and closes with \x1b[22m. The port hardcoded \x1b[2m...\x1b[0m,
+// coloring even when CLI colors are disabled.
+func TestSessionPickerMessagesFollowTheCLIColorDecision(t *testing.T) {
+	isolatedAgentDir(t)
+	t.Setenv("PI_CODING_AGENT_SESSION_DIR", t.TempDir())
+	previousSelect := selectResumeSession
+	selectResumeSession = func(string, string, *coding.SettingsManager, bool) (string, bool) { return "", false }
+	t.Cleanup(func() { selectResumeSession = previousSelect })
+
+	previousColors := coding.CLIColorsEnabled()
+	t.Cleanup(func() { coding.SetCLIColorsEnabled(previousColors) })
+
+	coding.SetCLIColorsEnabled(false)
+	stdout, _ := captureStdio(t, func() {
+		if err := run("pier", &coding.Args{Resume: true}); err != nil {
+			t.Fatalf("run: %v", err)
+		}
+	})
+	if stdout != "No session selected\n" {
+		t.Fatalf("plain stdout = %q, want no ANSI color", stdout)
+	}
+
+	coding.SetCLIColorsEnabled(true)
+	stdout, _ = captureStdio(t, func() {
+		if err := run("pier", &coding.Args{Resume: true}); err != nil {
+			t.Fatalf("run: %v", err)
+		}
+	})
+	if stdout != "\x1b[2mNo session selected\x1b[22m\n" {
+		t.Fatalf("colored stdout = %q, want chalk.dim output", stdout)
+	}
+}

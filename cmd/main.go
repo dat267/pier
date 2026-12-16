@@ -339,11 +339,11 @@ func run(appName string, args *coding.Args) error {
 		sessions, err = resumeSession(args, cwd, settings)
 		if err != nil {
 			if errors.Is(err, errNoSessionSelected) {
-				fmt.Println("\x1b[2mNo session selected\x1b[0m")
+				fmt.Println(coding.FormatCLIDiagnostic(coding.CLIDiagnostic{Type: "status", Message: "No session selected"}))
 				return nil
 			}
 			if errors.Is(err, errSessionAborted) {
-				fmt.Println("\x1b[2mAborted.\x1b[0m")
+				fmt.Println(coding.FormatCLIDiagnostic(coding.CLIDiagnostic{Type: "status", Message: "Aborted."}))
 				return nil
 			}
 			return err
