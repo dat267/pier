@@ -137,6 +137,9 @@ func TestScrollViewAgainstUpstreamGolden(t *testing.T) {
 func compareScrollResult(label string, index int, got any, want any) error {
 	switch wantValue := want.(type) {
 	case nil:
+		if got != nil {
+			return fmt.Errorf("%s step %d result = %v, want none", label, index, got)
+		}
 		return nil
 	case float64:
 		gotNumber, ok := got.(int)
