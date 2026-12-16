@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -426,8 +427,12 @@ func TestStreamCodexResponsesSSE(t *testing.T) {
 	if message.StopReason != StopStop {
 		t.Fatalf("message = %+v", message)
 	}
-	if got, want := strings.Join(providerEventTypes, ","), "response.created,response.output_item.added,response.output_text.delta,response.output_text.delta,response.output_item.done,response.done"; got != want {
-		t.Fatalf("provider event types = %s; want %s", got, want)
+	wantProviderEventTypes := []string{
+		"response.created", "response.output_item.added", "response.output_text.delta",
+		"response.output_text.delta", "response.output_item.done", "response.done",
+	}
+	if !slices.Equal(providerEventTypes, wantProviderEventTypes) {
+		t.Fatalf("provider event types = %v; want %v", providerEventTypes, wantProviderEventTypes)
 	}
 	if len(message.Content) != 1 {
 		t.Fatalf("content = %+v", message.Content)

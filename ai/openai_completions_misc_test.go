@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -396,8 +397,8 @@ func TestOpenAIStreamFailsOnStreamedErrorPayload(t *testing.T) {
 		}
 		types = append(types, event.Type)
 	}
-	if got := strings.Join(types, ","); got != "start,text_start,text_delta,error" {
-		t.Fatalf("events = %s", got)
+	if want := []string{"start", "text_start", "text_delta", "error"}; !slices.Equal(types, want) {
+		t.Fatalf("events = %v; want %v", types, want)
 	}
 	message, err := stream.Result(context.Background())
 	if err != nil {
