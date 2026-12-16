@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -420,11 +421,12 @@ func TestListAllSessionsUsesDirectoryNameOrderForDuplicateFilenames(t *testing.T
 		}
 	}
 	list := ListAllSessions("")
-	if len(list) != len(names) {
-		t.Fatalf("sessions = %d, want %d", len(list), len(names))
+	got := make([]string, 0, len(list))
+	for _, info := range list {
+		got = append(got, info.ID)
 	}
-	if list[0].ID != "alpha" {
-		t.Fatalf("first session = %q, want name-ordered directory %q", list[0].ID, "alpha")
+	if want := []string{"alpha", "mu", "zeta"}; !slices.Equal(got, want) {
+		t.Fatalf("session order = %v, want name-ordered directories %v", got, want)
 	}
 }
 
