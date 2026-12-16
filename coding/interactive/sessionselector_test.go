@@ -464,7 +464,11 @@ func TestSessionSelectorStatusTimerAppliesOnOwner(t *testing.T) {
 		fire()
 		close(done)
 	}()
-	<-done
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("status timer callback did not finish")
+	}
 	if !statusShown() {
 		t.Fatal("status timer mutated the selector before its owner drained the post")
 	}
