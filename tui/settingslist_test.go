@@ -178,7 +178,7 @@ func TestSettingsListBehaviour(t *testing.T) {
 	// Wheel scrolling.
 	before := list.SelectedIndex()
 	result := list.HandleMouse(TuiMouseEvent{Type: MouseWheel, HasWheel: true, WheelDelta: 1, Width: 60, Height: 10})
-	if result == nil || !result.Render || list.SelectedIndex() != before+1 {
+	if result == nil || !result.Handled || !result.Render || !result.HasRender || list.SelectedIndex() != before+1 {
 		t.Fatalf("wheel = %+v index=%d", result, list.SelectedIndex())
 	}
 	// Hover ignored.
@@ -187,15 +187,18 @@ func TestSettingsListBehaviour(t *testing.T) {
 	}
 	// Press focuses, click activates.
 	press := list.HandleMouse(TuiMouseEvent{Type: MousePress, Button: MouseButtonLeft, Y: 0, Width: 60, Height: 10})
-	if press == nil || !press.Focus {
+	if press == nil || !press.Handled || !press.Focus {
 		t.Fatalf("press = %+v", press)
+	}
+	if got := list.SelectedIndex(); got != 0 {
+		t.Fatalf("press selected index = %d, want 0", got)
 	}
 	click := list.HandleMouse(TuiMouseEvent{Type: MouseClick, Button: MouseButtonLeft, Y: 0, Width: 60, Height: 10})
 	if click == nil || !click.Handled {
 		t.Fatalf("click = %+v", click)
 	}
-	if changes != 1 {
-		t.Fatalf("changes = %d", changes)
+	if changes != 1 || list.items[0].CurrentValue != "light" || list.items[1].CurrentValue != "gpt" {
+		t.Fatalf("changes = %d items = %+v, want theme cycled to light once", changes, list.items)
 	}
 	// Out-of-range rows ignored.
 	if got := list.HandleMouse(TuiMouseEvent{Type: MousePress, Button: MouseButtonLeft, Y: 99, Width: 60, Height: 10}); got != nil {
@@ -206,7 +209,7 @@ func TestSettingsListBehaviour(t *testing.T) {
 	search := NewSettingsList(settingsTestItems(), 4, settingsTestTheme(),
 		func(id string, value string) {}, func() {}, SettingsListOptions{EnableSearch: true})
 	searchResult := search.HandleMouse(TuiMouseEvent{Type: MousePress, Button: MouseButtonLeft, X: 4, Y: 0, Width: 60, Height: 10})
-	if searchResult == nil || !searchResult.Focus {
+	if searchResult == nil || !searchResult.Handled || !searchResult.Focus {
 		t.Fatalf("search press = %+v", searchResult)
 	}
 	if got := search.HandleMouse(TuiMouseEvent{Type: MousePress, Button: MouseButtonLeft, Y: 1, Width: 60, Height: 10}); got != nil {
@@ -221,8 +224,8 @@ func TestSettingsListBehaviour(t *testing.T) {
 	submenu.HandleInput("\x1b[B")
 	submenu.HandleInput("\r")
 	submenu.HandleInput("ignored")
-	if len(submenu.Render(20)) != 1 {
-		t.Fatalf("submenu render = %q", submenu.Render(20))
+	if rendered := submenu.Render(20); len(rendered) != 1 || rendered[0] != "submenu:open" {
+		t.Fatalf("submenu render = %q, want the open submenu", rendered)
 	}
 
 	// Up on an empty list is a no-op.
