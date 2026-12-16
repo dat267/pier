@@ -327,7 +327,7 @@ func isTextMimeType(mimeType string) bool {
 	if index := strings.IndexByte(typeValue, ';'); index >= 0 {
 		typeValue = typeValue[:index]
 	}
-	typeValue = strings.ToLower(strings.TrimSpace(typeValue))
+	typeValue = strings.ToLower(ai.JSTrim(typeValue))
 	return strings.HasPrefix(typeValue, "text/") || typeValue == "application/json" ||
 		strings.HasSuffix(typeValue, "+json") || strings.HasSuffix(typeValue, "+xml")
 }

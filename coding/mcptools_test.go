@@ -470,3 +470,26 @@ func TestMcpBinaryResourceWithoutASaverIsOmitted(t *testing.T) {
 		t.Fatalf("content = %+v, want the omission note", content[0])
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) packages/mcp/src/model-content.ts
+// isTextMimeType normalizes the MIME type with JavaScript String.trim, which
+// strips U+FEFF and keeps U+0085. Go's strings.TrimSpace does the opposite, so
+// a binary resource could be decoded as text (or saved as binary) against the
+// reference.
+func TestMcpTextMimeTypeUsesJavaScriptTrim(t *testing.T) {
+	cases := []struct {
+		mimeType string
+		want     bool
+	}{
+		{"\uFEFFapplication/json", true},
+		{"application/json\uFEFF", true},
+		{"\u0085application/json", false},
+		{"application/json\u0085", false},
+		{" application/json ", true},
+	}
+	for _, testCase := range cases {
+		if got := isTextMimeType(testCase.mimeType); got != testCase.want {
+			t.Errorf("isTextMimeType(%q) = %v, want %v", testCase.mimeType, got, testCase.want)
+		}
+	}
+}
