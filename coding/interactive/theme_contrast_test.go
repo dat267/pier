@@ -97,7 +97,7 @@ func TestBuiltinThemesMeetContrastTargets(t *testing.T) {
 			for _, token := range panelText {
 				color, ok := builtinColor(t, name, token)
 				if !ok {
-					continue
+					t.Fatalf("%s.%s: missing panel color", name, token)
 				}
 				if ratio := contrastRatio(color, fill); ratio < minTextContrast {
 					t.Errorf("%s.%s on %s: %.2f < %.2f", name, token, fillToken, ratio, minTextContrast)
@@ -107,7 +107,7 @@ func TestBuiltinThemesMeetContrastTargets(t *testing.T) {
 		for _, token := range pageText {
 			color, ok := builtinColor(t, name, token)
 			if !ok {
-				continue
+				t.Fatalf("%s.%s: missing page color", name, token)
 			}
 			if ratio := contrastRatio(color, page); ratio < minTextContrast {
 				t.Errorf("%s.%s on the page: %.2f < %.2f", name, token, ratio, minTextContrast)
@@ -116,7 +116,7 @@ func TestBuiltinThemesMeetContrastTargets(t *testing.T) {
 		for _, token := range dimText {
 			color, ok := builtinColor(t, name, token)
 			if !ok {
-				continue
+				t.Fatalf("%s.%s: missing dim color", name, token)
 			}
 			if ratio := contrastRatio(color, page); ratio < minDimContrast {
 				t.Errorf("%s.%s on the page: %.2f < %.2f", name, token, ratio, minDimContrast)
