@@ -159,6 +159,8 @@ func TestQueuePendingDisplay(t *testing.T) {
 // TestQueueRestore covers restoring the queued messages into the editor.
 func TestQueueRestore(t *testing.T) {
 	controller, session, _ := newQueueTestController(t)
+	statuses := []string{}
+	controller.ShowStatus = func(message string) { statuses = append(statuses, message) }
 
 	// Nothing queued: abort still runs.
 	restored := controller.RestoreQueuedMessagesToEditor(true, "", false)
@@ -193,6 +195,17 @@ func TestQueueRestore(t *testing.T) {
 	controller.HandleDequeue()
 	controller.QueueCompactionMessage("later", "followUp")
 	controller.HandleDequeue()
+	if got := controller.Editor.GetText(); got != "later" {
+		t.Fatalf("editor after dequeueing the compaction queue = %q, want later", got)
+	}
+	wantStatuses := []string{
+		"No queued messages to restore",
+		"Queued message for after compaction",
+		"Restored 1 queued message to editor",
+	}
+	if !slices.Equal(statuses, wantStatuses) {
+		t.Fatalf("statuses = %v, want %v", statuses, wantStatuses)
+	}
 }
 
 // TestQueueFlush covers the compaction-queue flush paths.
