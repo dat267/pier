@@ -476,8 +476,11 @@ func TestTimings(t *testing.T) {
 	ResetTimings(TimingMain)
 	Time("startup", TimingMain)
 	var buffer bytes.Buffer
+	timingsMu.Lock()
+	previousOutput := timingOut
+	timingsMu.Unlock()
+	t.Cleanup(func() { SetTimingsOutput(previousOutput) })
 	SetTimingsOutput(&buffer)
-	defer SetTimingsOutput(os.Stderr)
 	PrintTimings()
 	if buffer.Len() != 0 {
 		t.Fatalf("output = %q", buffer.String())
