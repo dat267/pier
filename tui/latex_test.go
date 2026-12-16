@@ -239,3 +239,24 @@ func TestLatexScriptMarkerSkipsJavaScriptWhitespace(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/tui/src/latex.ts parseEnvironment returns ""
+// when readRawGroup yields the empty string (falsy in JavaScript) without
+// marking the expression unsupported. The port continued into the environment
+// switch and failed.
+func TestLatexEmptyEnvironmentNameReturnsSupportedEmpty(t *testing.T) {
+	for _, tc := range []struct {
+		source string
+		want   string
+		ok     bool
+	}{
+		{"\\begin{}", "", true},
+		{"a\\begin{}b", "ab", true},
+		{"\\begin{}\\end{}", "", false},
+	} {
+		got, ok := RenderLatex(tc.source, RenderLatexOptions{})
+		if ok != tc.ok || got != tc.want {
+			t.Errorf("RenderLatex(%q) = %q, %v; want %q, %v", tc.source, got, ok, tc.want, tc.ok)
+		}
+	}
+}

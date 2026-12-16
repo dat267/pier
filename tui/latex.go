@@ -1072,7 +1072,7 @@ func (p *latexParser) splitEnvironmentRows(body string) []string {
 
 func (p *latexParser) parseEnvironment() string {
 	environment, ok := p.readRawGroup()
-	if !ok {
+	if !ok || environment == "" {
 		return ""
 	}
 	endMarker := "\\end{" + environment + "}"
