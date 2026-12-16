@@ -472,11 +472,12 @@ func TestListAllSessionsReadsNewestFilesFirst(t *testing.T) {
 	if err != nil {
 		t.Fatalf("paths: %v", err)
 	}
-	if len(paths) != 2 {
-		t.Fatalf("paths = %v", paths)
+	want := []string{
+		filepath.Join(sessionsDir, "dir-newer", "shared.jsonl"),
+		filepath.Join(sessionsDir, "dir-older", "shared.jsonl"),
 	}
-	if got := filepath.Base(filepath.Dir(paths[0])); got != "dir-newer" {
-		t.Fatalf("first listed file = %q, want the newer session directory first", paths[0])
+	if !slices.Equal(paths, want) {
+		t.Fatalf("listed paths = %v, want newest first %v", paths, want)
 	}
 }
 
