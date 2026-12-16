@@ -214,3 +214,28 @@ func TestLatexNamedOperatorSpacingUsesAllNumberCategories(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/tui/src/latex.ts parseScripts skips JavaScript
+// whitespace (/\s/) between the two script markers. The port skipped only ASCII
+// whitespace bytes, so a Unicode space between ^ and _ split the scripts.
+func TestLatexScriptMarkerSkipsJavaScriptWhitespace(t *testing.T) {
+	for _, space := range []string{"\u00a0", "\u2003", "\ufeff", "\u3000"} {
+		for _, source := range []string{"x^2" + space + "_3", "x_2" + space + "^3"} {
+			want := "x²₃"
+			if source[1] == '_' {
+				want = "x₂³"
+			}
+			got, ok := RenderLatex(source, RenderLatexOptions{})
+			if !ok || got != want {
+				t.Errorf("RenderLatex(%q) = %q, %v; want %q", source, got, ok, want)
+			}
+		}
+		// In display mode the combined script becomes one stacked layout; when
+		// the whitespace is not skipped, the two markers become separate layouts.
+		source := "x^b" + space + "_c"
+		got, ok := RenderLatex(source, RenderLatexOptions{Display: true})
+		if want := " b\nx\n c"; !ok || got != want {
+			t.Errorf("RenderLatex(%q, display) = %q, %v; want %q", source, got, ok, want)
+		}
+	}
+}

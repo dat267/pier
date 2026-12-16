@@ -609,15 +609,22 @@ func (p *latexParser) parseScripts(initialMarker string) string {
 
 	parse(initialMarker)
 	nextPosition := p.position
-	for nextPosition < len(p.source) && isWhitespaceByte(p.source[nextPosition]) {
-		nextPosition++
+	for nextPosition < len(p.source) {
+		next, size := utf8.DecodeRuneInString(p.source[nextPosition:])
+		if !isWhitespaceRune(next) {
+			break
+		}
+		nextPosition += size
 	}
 	nextMarker := ""
+	markerSize := 0
 	if nextPosition < len(p.source) {
-		nextMarker = string(p.source[nextPosition])
+		next, size := utf8.DecodeRuneInString(p.source[nextPosition:])
+		nextMarker = string(next)
+		markerSize = size
 	}
 	if (nextMarker == "^" || nextMarker == "_") && nextMarker != initialMarker {
-		p.position = nextPosition + 1
+		p.position = nextPosition + markerSize
 		parse(nextMarker)
 	}
 
@@ -697,14 +704,6 @@ func (p *latexParser) parseWhitespace() string {
 		p.position += size
 	}
 	return " "
-}
-
-func isWhitespaceByte(b byte) bool {
-	switch b {
-	case ' ', '\t', '\n', '\v', '\f', '\r':
-		return true
-	}
-	return false
 }
 
 func (p *latexParser) parseCommand() string {
