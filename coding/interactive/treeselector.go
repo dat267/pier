@@ -1054,8 +1054,11 @@ func (t *TreeList) getEntryDisplayText(id *flatNode, isSelected bool) string {
 		result = theme.Fg("customMessageLabel", "["+tui.SanitizeUntrustedText(entry.CustomType)+"]: ") + normalize(t.entryContent(entry.ID, entry.Content))
 	case "compaction":
 		tokens := entry.TokensBefore / 1000
-		if entry.TokensBefore%1000 >= 500 {
+		remainder := entry.TokensBefore % 1000
+		if remainder >= 500 {
 			tokens++
+		} else if remainder < -500 {
+			tokens--
 		}
 		result = theme.Fg("borderAccent", "[compaction: "+strconv.Itoa(int(tokens))+"k tokens]")
 	case "branch_summary":

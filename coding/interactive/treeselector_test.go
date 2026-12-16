@@ -512,6 +512,28 @@ func TestTreeEmptyStoredTitleAndLabelRenderAbsent(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) modes/interactive/components/tree-selector.ts
+// getEntryDisplayText uses Math.round(entry.tokensBefore / 1000), which rounds
+// halves toward +Infinity and negative fractions away from zero. Go's truncating
+// division rounded -1600 to -1 instead of -2.
+func TestTreeCompactionRoundsNegativeTokensLikeMathRound(t *testing.T) {
+	InitTheme("dark", false)
+	for _, tc := range []struct {
+		tokensBefore int64
+		want         string
+	}{
+		{-1500, "[compaction: -1k tokens]"},
+		{-1600, "[compaction: -2k tokens]"},
+		{-2600, "[compaction: -3k tokens]"},
+	} {
+		entry := &coding.SessionTreeNode{Entry: coding.SessionEntry{Type: "compaction", TokensBefore: tc.tokensBefore}}
+		got := coding.StripAnsi((&TreeList{}).getEntryDisplayText(&flatNode{Node: entry}, false))
+		if got != tc.want {
+			t.Fatalf("tokensBefore %d label = %q, want %q", tc.tokensBefore, got, tc.want)
+		}
+	}
+}
+
 // contextEditTree builds the minimal shape GetTree returns for a user message
 // with one context_edit child.
 func contextEditTree(replacement json.RawMessage) []*coding.SessionTreeNode {
