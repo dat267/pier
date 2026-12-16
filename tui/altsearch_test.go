@@ -214,6 +214,7 @@ func TestAltScreenSearchKeyLabelCapitalizesTheFirstRune(t *testing.T) {
 		{"ŉx", true, "ʼNx"},
 		{"v", true, "V"},
 		{"", true, "Unbound"},
+		{"alt+v", false, "Unbound"},
 		{"", false, "Unbound"},
 	} {
 		if got := formatAltScreenSearchKey(test.key, test.hasKey); got != test.want {
