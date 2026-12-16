@@ -301,6 +301,24 @@ type ModelInputLimits struct {
 	Images          *ModelImageLimits `json:"images,omitempty"`
 }
 
+// UnmarshalJSON saturates oversized JavaScript-number limits at the int64
+// bounds, like Model.UnmarshalJSON does for the same catalog fields.
+func (l *ModelInputLimits) UnmarshalJSON(data []byte) error {
+	type inputLimitsAlias ModelInputLimits
+	var decoded inputLimitsAlias
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		saturated, ok := saturateModelNumbers(data)
+		if !ok {
+			return err
+		}
+		if err := json.Unmarshal(saturated, &decoded); err != nil {
+			return err
+		}
+	}
+	*l = ModelInputLimits(decoded)
+	return nil
+}
+
 // ModelImageLimits bound image input for a model.
 type ModelImageLimits struct {
 	Resize        *ModelImageResize `json:"resize,omitempty"`
@@ -482,6 +500,13 @@ func saturateModelNumbers(data []byte) ([]byte, bool) {
 			return nil, false
 		}
 		value := raw
+		if !slices.Contains(modelNumberFields, key) &&
+			(key == "inputLimits" || key == "images" || key == "resize") {
+			if nested, ok := saturateModelNumbers(raw); ok {
+				value = nested
+				changed = true
+			}
+		}
 		if slices.Contains(modelNumberFields, key) {
 			// D837: the reference stores every limit as a JavaScript number, so
 			// any numeric spelling JSON admits is a loadable model there. The

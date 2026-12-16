@@ -581,3 +581,41 @@ func TestLoadModelConfigRejectsNullInputLimits(t *testing.T) {
 		})
 	}
 }
+
+// pi v1.10.0 23b38e60d providers/model-schema.ts validates inputLimits
+// counters with int(), which accepts any integral JSON number, so an oversized
+// value such as 1e308 is a valid models.json value. The Go typed decode into
+// int64 failed and LoadModelConfig silently dropped the provider while keeping
+// its id in GetProviderIDs. Saturate the limit fields at the int64 bounds like
+// the other models.json numbers (D512/D837) instead.
+func TestLoadModelConfigSaturatesLargeInputLimits(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "models.json")
+	content := `{"providers":{"p":{
+		"models":[{"id":"m","inputLimits":{"maxRequestBytes":1e308,"images":{"maxPerMessage":1e308,"maxPerRequest":1e308,"resize":{"maxWidth":1e308,"maxHeight":1e308,"maxBytes":1e308,"jpegQuality":100}}}}],
+		"modelOverrides":{"m":{"inputLimits":{"images":{"resize":{"maxHeight":1e308}}}}}
+	}}}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := LoadModelConfig(path)
+	if message := config.GetError(); message != "" {
+		t.Fatalf("error = %s", message)
+	}
+	provider := config.GetProvider("p")
+	if provider == nil {
+		t.Fatal("provider p was dropped while its id remained in GetProviderIDs")
+	}
+	maxInt := int64(^uint64(0) >> 1)
+	limits := provider.Models[0].InputLimits
+	if limits == nil || limits.MaxRequestBytes != maxInt || limits.Images == nil ||
+		limits.Images.MaxPerMessage != maxInt || limits.Images.MaxPerRequest != maxInt ||
+		limits.Images.Resize == nil || limits.Images.Resize.MaxWidth != maxInt ||
+		limits.Images.Resize.MaxHeight != maxInt || limits.Images.Resize.MaxBytes != maxInt ||
+		limits.Images.Resize.JPEGQuality != 100 {
+		t.Fatalf("inputLimits = %+v", limits)
+	}
+	override := provider.ModelOverrides["m"].InputLimits
+	if override == nil || override.Images == nil || override.Images.Resize == nil || override.Images.Resize.MaxHeight != maxInt {
+		t.Fatalf("override inputLimits = %+v", override)
+	}
+}
