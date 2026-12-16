@@ -179,6 +179,9 @@ func TestCompactCommandDoesNotBlockInput(t *testing.T) {
 	defer cleanup()
 
 	session := &blockingCompactSession{started: make(chan struct{}), release: make(chan struct{})}
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(session.release) }) }
+	defer release()
 	session.CommandSession = app.commands.Session
 	app.commands.Session = session
 
@@ -207,7 +210,7 @@ func TestCompactCommandDoesNotBlockInput(t *testing.T) {
 		return strings.Contains(editorText(app), "still typing")
 	}, 6*time.Second)
 
-	close(session.release)
+	release()
 }
 
 // compactWhileBusySession records when the compaction starts.
@@ -242,6 +245,9 @@ func TestCompactCommandDuringTurnDoesNotQueueBehindIt(t *testing.T) {
 	// Occupy the work slot through the loop's own prompt path with a turn
 	// that never finishes on its own.
 	releaseTurn := make(chan struct{})
+	var releaseTurnOnce sync.Once
+	releaseTurnNow := func() { releaseTurnOnce.Do(func() { close(releaseTurn) }) }
+	defer releaseTurnNow()
 	turnStarted := make(chan struct{})
 	previousPrompt := app.runner.Prompt
 	app.runner.Prompt = func(ctx context.Context, text string, images []ai.ImageContent) error {
@@ -285,5 +291,5 @@ func TestCompactCommandDuringTurnDoesNotQueueBehindIt(t *testing.T) {
 		}
 	}
 
-	close(releaseTurn)
+	releaseTurnNow()
 }
