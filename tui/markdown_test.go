@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -152,7 +153,7 @@ func TestMarkdownLatexAgainstUpstreamGolden(t *testing.T) {
 	}
 	markdown := NewMarkdown("math $x^2$ here", 0, 0, mdTestTheme(), nil, MarkdownOptions{})
 	got := markdown.Render(20)
-	if len(got) != len(want) || got[0] != want[0] {
+	if !slices.Equal(got, want) {
 		t.Fatalf("got %q want %q", got, want)
 	}
 }
@@ -162,8 +163,8 @@ func TestMarkdownCacheAndLatexFallback(t *testing.T) {
 	markdown := NewMarkdown("cache me", 0, 0, mdTestTheme(), nil, MarkdownOptions{})
 	first := markdown.Render(20)
 	second := markdown.Render(20)
-	if len(first) != len(second) || first[0] != second[0] {
-		t.Fatal("cache mismatch")
+	if !slices.Equal(first, second) {
+		t.Fatalf("cache mismatch: %q != %q", first, second)
 	}
 	markdown.SetText("other")
 	if got := markdown.Render(20); len(got) != 1 || !strings.HasPrefix(got[0], "other") {
@@ -242,16 +243,16 @@ func TestMarkdownTableSwallowsTrailingWhitespaceLine(t *testing.T) {
 	base := NewMarkdown(table, 0, 0, theme, nil, MarkdownOptions{}).Render(24)
 	for _, suffix := range []string{"\n", "\n ", "\n  ", "\n   ", "\n    "} {
 		got := NewMarkdown(table+suffix, 0, 0, theme, nil, MarkdownOptions{}).Render(24)
-		if len(got) != len(base) {
-			t.Errorf("suffix %q: got %d lines %q, want %d", suffix, len(got), got, len(base))
+		if !slices.Equal(got, base) {
+			t.Errorf("suffix %q: got %q, want %q", suffix, got, base)
 		}
 	}
 	// A line that does begin an indented code line still ends the table, so it
 	// keeps its own blank line.
 	for _, suffix := range []string{"\n     ", "\n \t ", "\n  \n", "\n\n"} {
 		got := NewMarkdown(table+suffix, 0, 0, theme, nil, MarkdownOptions{}).Render(24)
-		if len(got) != len(base)+1 {
-			t.Errorf("suffix %q: got %d lines %q, want %d", suffix, len(got), got, len(base)+1)
+		if len(got) != len(base)+1 || !slices.Equal(got[:len(base)], base) {
+			t.Errorf("suffix %q: got %q, want %q plus one line", suffix, got, base)
 		}
 	}
 }
