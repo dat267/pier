@@ -156,10 +156,12 @@ func Java() *Language {
 		Contains: []*Mode{
 			Zero(Mode{Begin: `\w+@`}),
 			{ClassName: "doctag", Begin: `@[A-Za-z]+`},
+			PhrasalWordsMode,
+			Zero(Mode{ClassName: "doctag", Begin: `(?:TODO|FIXME|NOTE|BUG|OPTIMIZE|HACK|XXX):`}),
 		},
 	})
-	// The reference builds this with COMMENT(), which adds the phrasal-words and
-	// doctag rules; the explicit javadoc contains above replace them.
+	// The reference builds this with COMMENT(), which appends the phrasal-words
+	// and TODO doctag rules after the explicit email and @doctag modes.
 	_ = HashCommentMode
 
 	number := javaNumeric()

@@ -1060,3 +1060,27 @@ func TestYAMLBlockScalarBlankFirstContentLine(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d languages/java.js builds the javadoc mode with
+// hljs.COMMENT(...), which appends PHRASAL_WORDS_MODE and the TODO doctag to
+// the explicit email/doctag contains. The port kept only the explicit list, so
+// `TODO:` stayed plain and phrasal words scored one less.
+func TestJavaJavadocUsesCommentContains(t *testing.T) {
+	code := "/** TODO: fix */\nclass A {}\n"
+	result, err := Highlight(code, "java")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantHTML := "<span class=\"hljs-comment\">/** <span class=\"hljs-doctag\">TODO:</span> fix */</span>\n" +
+		"<span class=\"hljs-class\"><span class=\"hljs-keyword\">class</span> <span class=\"hljs-title\">A</span> </span>{}\n"
+	if got := RenderHTML(result.Nodes); got != wantHTML {
+		t.Errorf("TODO javadoc:\n got %q\nwant %q", got, wantHTML)
+	}
+	phrasal, err := Highlight("/** the thing */\nclass A {}\n", "java")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if phrasal.Relevance != 3 {
+		t.Errorf("phrasal javadoc relevance = %d, want 3", phrasal.Relevance)
+	}
+}
