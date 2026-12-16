@@ -825,3 +825,43 @@ func TestBedrockScopedProfileDoesNotSuppressStandardEndpoint(t *testing.T) {
 		t.Fatalf("authorization = %q; want scoped profile key signed for the endpoint region", authorization)
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/ai/src/api/bedrock-converse-stream.ts calls
+// options.onProviderStreamEvent for every SDK stream item before the modeled
+// exception branches, so a throttling exception item { throttlingException } is
+// forwarded before the stream fails. The port only forwarded :event-type events
+// and skipped :message-type exception frames.
+func TestBedrockProviderStreamEventForwardsExceptionItems(t *testing.T) {
+	frames := [][]byte{
+		bedrockEventFrame("messageStart", map[string]any{"role": "assistant"}),
+		buildAWSEventStreamMessage(nil, map[string]any{
+			":message-type":   "exception",
+			":exception-type": "throttlingException",
+			":content-type":   "application/json",
+		}, []byte(`{"message":"rate exceeded"}`)),
+	}
+	server := bedrockTestServer(t, frames, nil, nil)
+	var received []json.RawMessage
+	stream := StreamBedrockConverse(bedrockTestModel(server.URL), TranscriptContext{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+	}}, &BedrockOptions{
+		BearerToken: "token",
+		OnProviderStreamEvent: func(data json.RawMessage, _ *Model) {
+			received = append(received, append(json.RawMessage(nil), data...))
+		},
+	})
+	message, _ := stream.Result(context.Background())
+	if message.StopReason != StopError {
+		t.Fatalf("stopReason = %q, want error", message.StopReason)
+	}
+	if len(received) != len(frames) {
+		t.Fatalf("provider events = %d, want %d: %s", len(received), len(frames), received)
+	}
+	var exception map[string]json.RawMessage
+	if err := json.Unmarshal(received[1], &exception); err != nil {
+		t.Fatalf("exception event = %s: %v", received[1], err)
+	}
+	if _, ok := exception["throttlingException"]; !ok {
+		t.Fatalf("exception event = %s, want the throttlingException member", received[1])
+	}
+}

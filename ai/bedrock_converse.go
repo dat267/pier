@@ -1158,12 +1158,18 @@ func readBedrockConverseStream(
 		messageType := awsHeaderValueString(message.Headers[":message-type"])
 		eventType := awsHeaderValueString(message.Headers[":event-type"])
 		exceptionType := awsHeaderValueString(message.Headers[":exception-type"])
-		if onProviderStreamEvent != nil && eventType != "" {
-			data, err := MarshalJSON(map[string]json.RawMessage{eventType: message.Payload})
-			if err != nil {
-				return err
+		if onProviderStreamEvent != nil {
+			eventKey := eventType
+			if messageType == "exception" || messageType == "error" {
+				eventKey = exceptionType
 			}
-			onProviderStreamEvent(data, model)
+			if eventKey != "" {
+				data, err := MarshalJSON(map[string]json.RawMessage{eventKey: message.Payload})
+				if err != nil {
+					return err
+				}
+				onProviderStreamEvent(data, model)
+			}
 		}
 		switch messageType {
 		case "exception", "error":
