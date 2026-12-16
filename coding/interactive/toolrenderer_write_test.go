@@ -25,9 +25,12 @@ func TestWriteCallReusesTheHighlightCacheForCompleteArgs(t *testing.T) {
 	}
 	cache := component.cache
 	context.LastComponent = component
-	writeRenderers.RenderCall(args, theme, context)
-	if component.cache != cache {
-		t.Fatal("unchanged complete call re-highlighted its content")
+	updated, ok := writeRenderers.RenderCall(args, theme, context).(*writeCallComponent)
+	if !ok {
+		t.Fatal("second render call did not return a write component")
+	}
+	if updated != component || updated.cache != cache {
+		t.Fatal("unchanged complete call did not reuse the component and its highlighting")
 	}
 }
 
