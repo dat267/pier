@@ -39,18 +39,18 @@ type ProxyStreamOptions struct {
 // or a session id the agent always sets, and none of them admits "", so an
 // empty Go string is "absent", never an empty member (see the probe in D643).
 type proxyRequestOptions struct {
-	Temperature         *float64                   `json:"temperature,omitempty"`
-	SamplingParams      map[string]json.RawMessage `json:"samplingParams,omitempty"`
-	MaxTokens           *int                       `json:"maxTokens,omitempty"`
-	Reasoning           string                     `json:"reasoning,omitempty"`
-	CacheRetention      string                     `json:"cacheRetention,omitempty"`
-	SessionID           string                     `json:"sessionId,omitempty"`
-	DisableContinuation *bool                      `json:"disableContinuation,omitempty"` // a replay must keep the thread; false is explicit
-	Headers             ai.ProviderHeaders         `json:"headers,omitempty"`
-	Metadata            map[string]json.RawMessage `json:"metadata,omitempty"`
-	Transport           string                     `json:"transport,omitempty"`
-	ThinkingBudgets     *ai.ThinkingBudgets        `json:"thinkingBudgets,omitempty"`
-	MaxRetryDelayMS     *int                       `json:"maxRetryDelayMs,omitempty"`
+	Temperature         *float64                    `json:"temperature,omitempty"`
+	SamplingParams      *map[string]json.RawMessage `json:"samplingParams,omitempty"`
+	MaxTokens           *int                        `json:"maxTokens,omitempty"`
+	Reasoning           string                      `json:"reasoning,omitempty"`
+	CacheRetention      string                      `json:"cacheRetention,omitempty"`
+	SessionID           string                      `json:"sessionId,omitempty"`
+	DisableContinuation *bool                       `json:"disableContinuation,omitempty"` // a replay must keep the thread; false is explicit
+	Headers             *ai.ProviderHeaders         `json:"headers,omitempty"`
+	Metadata            *map[string]json.RawMessage `json:"metadata,omitempty"`
+	Transport           string                      `json:"transport,omitempty"`
+	ThinkingBudgets     *ai.ThinkingBudgets         `json:"thinkingBudgets,omitempty"`
+	MaxRetryDelayMS     *int                        `json:"maxRetryDelayMs,omitempty"`
 }
 
 type proxyRequestContext struct {
@@ -122,17 +122,25 @@ func proxyRequestOptionsOf(options ProxyStreamOptions) proxyRequestOptions {
 	stream := options.StreamOptions
 	out := proxyRequestOptions{
 		Temperature:         stream.Temperature,
-		SamplingParams:      stream.SamplingParams,
 		MaxTokens:           stream.MaxTokens,
 		Reasoning:           options.Reasoning,
 		CacheRetention:      stream.CacheRetention,
 		SessionID:           stream.SessionID,
 		DisableContinuation: stream.DisableContinuation,
-		Headers:             stream.Headers,
-		Metadata:            stream.Metadata,
 		Transport:           stream.Transport,
 		ThinkingBudgets:     options.ThinkingBudgets,
 		MaxRetryDelayMS:     stream.MaxRetryDelayMs,
+	}
+	// Pointers keep a defined empty object distinct from an absent member:
+	// upstream's object literal sends {} and only JSON.stringify drops undefined.
+	if stream.SamplingParams != nil {
+		out.SamplingParams = &stream.SamplingParams
+	}
+	if stream.Headers != nil {
+		out.Headers = &stream.Headers
+	}
+	if stream.Metadata != nil {
+		out.Metadata = &stream.Metadata
 	}
 	return out
 }

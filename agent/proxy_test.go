@@ -596,3 +596,35 @@ func TestStreamProxyTrimsTrailingSlashFromProxyURL(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) packages/agent/src/proxy.ts
+// buildProxyRequestOptions assigns each option unconditionally and JSON.stringify
+// drops only undefined. An empty but defined samplingParams, headers, or metadata
+// object is therefore sent as `{}`; Go's omitempty dropped non-nil empty maps too.
+func TestProxyForwardsEmptyOptionObjects(t *testing.T) {
+	model := &ai.Model{ID: "m", Provider: "p", API: ai.APIOpenAIResponses}
+	body, err := buildProxyRequest(model, proxyContext(), ProxyStreamOptions{
+		StreamOptions: ai.StreamOptions{
+			SamplingParams: ai.SamplingParams{},
+			Headers:        ai.ProviderHeaders{},
+			Metadata:       map[string]json.RawMessage{},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"samplingParams":{}`, `"headers":{}`, `"metadata":{}`} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("body lacks %s: %s", want, body)
+		}
+	}
+	body, err = buildProxyRequest(model, proxyContext(), ProxyStreamOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, unwanted := range []string{`"samplingParams"`, `"headers"`, `"metadata"`} {
+		if strings.Contains(string(body), unwanted) {
+			t.Errorf("body with nil options contains %s: %s", unwanted, body)
+		}
+	}
+}
