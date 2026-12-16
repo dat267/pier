@@ -12,6 +12,7 @@ import (
 	"math"
 	"math/rand"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -763,7 +764,7 @@ func ImageFallback(mimeType string, dimensions *ImageDimensions, filename string
 	var parts []string
 	if filename != "" {
 		display := shortenImagePath(filename)
-		if GetTerminalCapabilities().Hyperlinks && strings.HasPrefix(filename, "/") {
+		if GetTerminalCapabilities().Hyperlinks && filepath.IsAbs(filename) {
 			parts = append(parts, Hyperlink(display, pathToFileURL(filename)))
 		} else {
 			parts = append(parts, display)
