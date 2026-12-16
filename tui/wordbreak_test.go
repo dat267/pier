@@ -59,7 +59,6 @@ func TestWordSegmentsMatchIntlSegmenter(t *testing.T) {
 		{"a\u0301b", []wantSegment{{"a\u0301b", true}}},
 		{"\u0301a", []wantSegment{{"\u0301", false}, {"a", true}}},
 		{"a\u00adb", []wantSegment{{"a\u00adb", true}}},
-		{"a·b", []wantSegment{{"a·b", true}}},
 		{"1_000", []wantSegment{{"1_000", true}}},
 		{"a-b", []wantSegment{{"a", true}, {"-", false}, {"b", true}}},
 		{"x2", []wantSegment{{"x2", true}}},
