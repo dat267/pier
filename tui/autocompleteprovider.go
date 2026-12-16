@@ -294,8 +294,8 @@ func walkDirectoryWithFd(ctx context.Context, baseDir string, fdPath string, que
 		_ = stdoutPipe.Close()
 		<-copied
 	}
-	_ = command.Wait()
-	if ctx.Err() != nil {
+	waitErr := command.Wait()
+	if ctx.Err() != nil || waitErr != nil {
 		return nil
 	}
 

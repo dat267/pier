@@ -682,3 +682,20 @@ func TestAutocompleteFDStopsWhenOnlyADescendantHoldsThePipe(t *testing.T) {
 	// fd itself succeeded, so its own listing is a legitimate result; only the
 	// stall is under test here.
 }
+
+// pi v1.10.0 (23b38e60d) packages/tui/src/autocomplete.ts walkDirectoryWithFd
+// resolves [] on close when `code !== 0 || !stdout`, so a failing fd must not
+// contribute partial stdout as suggestions. The port discarded Wait's error
+// and parsed whatever fd printed before exiting nonzero.
+func TestAutocompleteFDRejectsOutputFromANonzeroExit(t *testing.T) {
+	dir := t.TempDir()
+	stub := filepath.Join(dir, "fd")
+	script := "#!/bin/sh\nprintf 'a.ts\\n'\nexit 1\n"
+	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
+		t.Fatalf("write stub: %v", err)
+	}
+	results := walkDirectoryWithFd(context.Background(), dir, stub, "", 10, 2, false)
+	if len(results) != 0 {
+		t.Fatalf("results = %v; fd exited nonzero so its output must be discarded", results)
+	}
+}
