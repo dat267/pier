@@ -157,3 +157,21 @@ func TestStartupSettingsReadTheProjectScopeLikeTheReference(t *testing.T) {
 		t.Errorf("broken project settings diagnostics = %+v, want one project warning", diagnostics)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) main.ts expands the environment fallback
+// with expandTildePath, which calls normalizePath. It expands a leading tilde
+// but does not strip an @ prefix or fold non-breaking spaces; the port used
+// coding.ExpandPath, which does both.
+func TestResolveSessionDirectoryNormalizesTheEnvLikeNormalizePath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PI_CODING_AGENT_SESSION_DIR", "@/tmp/sessions")
+	if got, want := resolveSessionDirectory(nil, nil), "@/tmp/sessions"; got != want {
+		t.Errorf("at-prefixed env sessionDir = %q, want %q", got, want)
+	}
+	dir := "~/session\u00A0dir"
+	t.Setenv("PI_CODING_AGENT_SESSION_DIR", dir)
+	if got, want := resolveSessionDirectory(nil, nil), filepath.Join(home, "session\u00A0dir"); got != want {
+		t.Errorf("non-breaking-space env sessionDir = %q, want %q", got, want)
+	}
+}

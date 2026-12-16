@@ -1033,7 +1033,7 @@ func resolveSessionDirectory(args *coding.Args, settings *coding.SettingsManager
 		return coding.NormalizePath(*args.SessionDir, coding.PathInputOptions{})
 	}
 	if envDir := os.Getenv("PI_CODING_AGENT_SESSION_DIR"); envDir != "" {
-		return coding.ExpandPath(envDir)
+		return coding.NormalizePath(envDir, coding.PathInputOptions{})
 	}
 	if settings != nil {
 		if configured := settings.GetSessionDir(); configured != nil {
