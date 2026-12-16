@@ -1,6 +1,7 @@
 package coding
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,7 +24,7 @@ func TestSessionResourceCleanups(t *testing.T) {
 	if err := CleanupSessionResources("session-1"); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(cleaned, ",") != "one:session-1,two:session-1" {
+	if !slices.Equal(cleaned, []string{"one:session-1", "two:session-1"}) {
 		t.Fatalf("cleaned = %v", cleaned)
 	}
 
@@ -33,7 +34,7 @@ func TestSessionResourceCleanups(t *testing.T) {
 	if err := CleanupSessionResources("session-2"); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(cleaned, ",") != "one:session-2" {
+	if !slices.Equal(cleaned, []string{"one:session-2"}) {
 		t.Fatalf("cleaned = %v", cleaned)
 	}
 
@@ -48,7 +49,7 @@ func TestSessionResourceCleanups(t *testing.T) {
 	if !strings.Contains(err.Error(), "boom") {
 		t.Fatalf("err = %v", err)
 	}
-	if strings.Join(cleaned, ",") != "one:session-3" {
+	if !slices.Equal(cleaned, []string{"one:session-3"}) {
 		t.Fatalf("cleaned = %v", cleaned)
 	}
 }
