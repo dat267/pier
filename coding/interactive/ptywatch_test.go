@@ -156,6 +156,7 @@ func startPierConfigured(t *testing.T, setup func(agentDir string), args ...stri
 	t.Cleanup(func() {
 		if session.cmd != nil {
 			_ = session.cmd.Process.Kill()
+			_ = session.cmd.Wait()
 		}
 		_ = slaveFile.Close()
 		_ = masterFile.SetReadDeadline(time.Now().Add(-1))
