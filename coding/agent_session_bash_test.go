@@ -97,7 +97,9 @@ func TestSessionExecuteBash(t *testing.T) {
 		// returns; give it a moment before failing.
 		if !waitForBashEvent(&eventsMu, &events, "run-2", 50) {
 			eventsMu.Lock()
-			t.Fatalf("events = %+v", events)
+			snapshot := append([]*SessionEvent(nil), events...)
+			eventsMu.Unlock()
+			t.Fatalf("events = %+v", snapshot)
 		}
 	}
 }
