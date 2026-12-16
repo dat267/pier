@@ -354,15 +354,25 @@ func plainJSONEventValue(value any) (any, error) {
 		}
 		return out, nil
 	case ai.Usage:
+		cost := map[string]any{
+			"input": v.Cost.Input, "output": v.Cost.Output, "cacheRead": v.Cost.CacheRead,
+			"cacheWrite": v.Cost.CacheWrite, "total": v.Cost.Total,
+		}
+		if v.Cost.TotalFromProvider != nil {
+			cost["totalFromProvider"] = *v.Cost.TotalFromProvider
+		}
 		out := map[string]any{
-			"input": v.Input, "output": v.Output, "cacheRead": v.CacheRead, "cacheWrite": v.CacheWrite, "totalTokens": v.TotalTokens,
-			"cost": map[string]any{"input": v.Cost.Input, "output": v.Cost.Output, "cacheRead": v.Cost.CacheRead, "cacheWrite": v.Cost.CacheWrite, "total": v.Cost.Total},
+			"input": v.Input, "output": v.Output, "cacheRead": v.CacheRead, "cacheWrite": v.CacheWrite,
+			"totalTokens": v.TotalTokens, "cost": cost,
 		}
 		if v.CacheWrite1h != nil {
 			out["cacheWrite1h"] = *v.CacheWrite1h
 		}
 		if v.Reasoning != nil {
 			out["reasoning"] = *v.Reasoning
+		}
+		if v.ImageOutput != nil {
+			out["imageOutput"] = *v.ImageOutput
 		}
 		return out, nil
 	case []any:

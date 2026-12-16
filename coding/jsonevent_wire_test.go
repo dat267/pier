@@ -305,3 +305,39 @@ func TestJSONSessionEventSerializesBackgroundCallFinished(t *testing.T) {
 		t.Fatalf("wire = %s\nwant = %s", wire, want)
 	}
 }
+
+// ai.Usage's optional splits and provider-reported cost flag are part of the
+// wire shape; ToJSONEvent must expose them like MarshalJSONSessionEvent does.
+func TestToJSONEventIncludesUsageOptionalFields(t *testing.T) {
+	imageOutput := int64(2)
+	fromProvider := true
+	usage := ai.Usage{
+		Input: 1, ImageOutput: &imageOutput,
+		Cost: ai.UsageCost{Total: 3, TotalFromProvider: &fromProvider},
+	}
+	message := &ai.AssistantMessage{Usage: usage, Content: ai.ContentList{}}
+	event := &SessionEvent{
+		Type: SessionMessageUpdate,
+		Agent: &agent.AgentEvent{
+			Message: message, AssistantMessageEvent: &ai.AssistantMessageEvent{Type: ai.EventStart, Partial: message},
+		},
+	}
+	value, err := ToJSONEvent(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plainUsage, ok := value["usage"].(map[string]any)
+	if !ok {
+		t.Fatalf("usage = %T, want map", value["usage"])
+	}
+	if got := plainUsage["imageOutput"]; got != int64(2) {
+		t.Fatalf("imageOutput = %v, want 2", got)
+	}
+	cost, ok := plainUsage["cost"].(map[string]any)
+	if !ok {
+		t.Fatalf("cost = %T, want map", plainUsage["cost"])
+	}
+	if got := cost["totalFromProvider"]; got != true {
+		t.Fatalf("totalFromProvider = %v, want true", got)
+	}
+}
