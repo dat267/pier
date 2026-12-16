@@ -747,3 +747,27 @@ func TestValidateToolArgumentsURLFormatMatchesWHATWGCanParse(t *testing.T) {
 		t.Error("not a url must be rejected")
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/schema/src/formats/typebox/url.ts: URL.canParse
+// rejects a port outside 0-65535 while accepting an empty port.
+func TestValidateToolArgumentsURLFormatRejectsOutOfRangePort(t *testing.T) {
+	schema := json.RawMessage(`{"type":"object","properties":{"value":{"type":"string","format":"url"}}}`)
+	for _, value := range []string{"http://example.com:65536", "http://example.com:99999"} {
+		args, err := json.Marshal(map[string]string{"value": value})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ValidateToolArguments(Tool{Name: "t", Parameters: schema}, ToolCall{Name: "t", Arguments: args}); err == nil {
+			t.Errorf("value %q accepted, want rejected", value)
+		}
+	}
+	for _, value := range []string{"http://example.com:65535", "http://example.com:"} {
+		args, err := json.Marshal(map[string]string{"value": value})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ValidateToolArguments(Tool{Name: "t", Parameters: schema}, ToolCall{Name: "t", Arguments: args}); err != nil {
+			t.Errorf("value %q rejected: %v", value, err)
+		}
+	}
+}

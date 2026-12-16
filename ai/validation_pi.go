@@ -1160,7 +1160,7 @@ func absoluteURL(value string) bool {
 		return true
 	}
 	if u.Host != "" {
-		return true
+		return absoluteURLHostValid(u)
 	}
 	// WHATWG special schemes accept omitted or extra slashes after the colon
 	// (http:example.com, http:/example.com, http:///example.com).
@@ -1169,7 +1169,20 @@ func absoluteURL(value string) bool {
 		return false
 	}
 	mapped, err := url.Parse(scheme + "://" + rest)
-	return err == nil && mapped.Host != ""
+	return err == nil && absoluteURLHostValid(mapped)
+}
+
+func absoluteURLHostValid(u *url.URL) bool {
+	if u.Host == "" {
+		return false
+	}
+	if port := u.Port(); port != "" {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 0 || n > 65535 {
+			return false
+		}
+	}
+	return true
 }
 
 func validIDNLabel(value string) bool {
