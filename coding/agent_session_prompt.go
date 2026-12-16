@@ -368,18 +368,17 @@ func (s *AgentSession) startAgentPrompt(ctx context.Context, messages []ai.Messa
 	s.recordSelection()
 	// The once-per-session pre-turn hook (upstream before_agent_start): the
 	// MCP first-prompt wait installs here, so the first request carries the
-	// tools that connected in time.
-	s.mu.Lock()
-	hook := s.beforeFirstTurn
-	s.mu.Unlock()
-	if hook != nil {
-		s.firstTurnOnce.Do(func() {
-			s.mu.Lock()
-			s.firstTurnRan = true
-			s.mu.Unlock()
+	// tools that connected in time. The first turn is recorded even when no
+	// hook is installed, so a hook installed later never runs.
+	s.firstTurnOnce.Do(func() {
+		s.mu.Lock()
+		s.firstTurnRan = true
+		hook := s.beforeFirstTurn
+		s.mu.Unlock()
+		if hook != nil {
 			hook(ctx)
-		})
-	}
+		}
+	})
 
 	err := s.Agent.PromptMessages(ctx, messages)
 	var aborted bool

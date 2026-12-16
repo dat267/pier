@@ -470,6 +470,32 @@ func TestPreTurnHookPanicReleasesRun(t *testing.T) {
 	}
 }
 
+// HasRunFirstTurn must report a completed first turn even when no pre-turn
+// hook was installed, and a hook installed after that turn must never run
+// (SetBeforeFirstTurn: "a turn that already ran never sees it").
+func TestFirstTurnHookInstalledAfterATurnIsSkipped(t *testing.T) {
+	var prompts atomic.Int64
+	model := &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 100000, MaxTokens: 8192}
+	session := newPromptSession(t, model, recordingStreamFn(t, &prompts))
+	if session.HasRunFirstTurn() {
+		t.Fatal("a fresh session already claims a turn ran")
+	}
+	if err := session.PromptText(ctxpkg.Background(), "first"); err != nil {
+		t.Fatal(err)
+	}
+	if !session.HasRunFirstTurn() {
+		t.Fatal("HasRunFirstTurn is false after a completed turn")
+	}
+	calls := 0
+	session.SetBeforeFirstTurn(func(ctxpkg.Context) { calls++ })
+	if err := session.PromptText(ctxpkg.Background(), "second"); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 0 {
+		t.Fatalf("pre-turn hook ran %d times after the first turn", calls)
+	}
+}
+
 // contentTextJoin is a test helper for the joined text of content.
 func contentTextJoin(content ai.StringOrBlocks) string {
 	if content.String() {
