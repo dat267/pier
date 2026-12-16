@@ -528,3 +528,44 @@ func TestAltScreenSelectionTextUsesJavaScriptTrimEnd(t *testing.T) {
 		})
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/tui/src/tui-alt-screen.ts
+// beforeTerminalStart saves iTerm2 capabilities and replaces the global images
+// capability with null while the alternate screen is active, invalidating the
+// mounted tree; afterTerminalStop restores the saved capabilities. The port
+// skipped that swap, so iTerm2 images still rendered in fullscreen.
+func TestAltScreenDisablesITerm2ImagesWhileActive(t *testing.T) {
+	previous := GetTerminalCapabilities()
+	t.Cleanup(func() { SetTerminalCapabilities(previous) })
+
+	wantCaps := TerminalCapabilities{Images: ImageProtocolITerm2, TrueColor: true, Hyperlinks: true}
+	SetTerminalCapabilities(wantCaps)
+	terminal := &recordingTerminal{width: 20, height: 4}
+	screen := NewAltScreen(terminal, false, t.TempDir(), AltScreenOptions{})
+	child := &invalidateCountingChild{Container: &Container{}}
+	child.Container.AddChild(NewText("hello", 0, 0, nil))
+	screen.AddChild(child)
+	child.invalidates = 0
+
+	screen.Start()
+	stopped := false
+	defer func() {
+		if !stopped {
+			screen.Stop(TuiStopOptions{PreserveScreen: true})
+		}
+	}()
+	wantActive := wantCaps
+	wantActive.Images = ""
+	if got := GetTerminalCapabilities(); got != wantActive {
+		t.Fatalf("capabilities while active = %+v, want %+v", got, wantActive)
+	}
+	if child.invalidates == 0 {
+		t.Fatal("starting the alt screen did not invalidate the mounted tree after changing capabilities")
+	}
+
+	screen.Stop(TuiStopOptions{PreserveScreen: true})
+	stopped = true
+	if got := GetTerminalCapabilities(); got != wantCaps {
+		t.Fatalf("capabilities after stop = %+v, want %+v", got, wantCaps)
+	}
+}

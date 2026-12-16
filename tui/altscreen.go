@@ -171,6 +171,7 @@ type AltScreen struct {
 	flashes            *AltScreenFlashContainer
 	altScreenActive    bool
 	imageProtocol      string
+	savedCapabilities  *TerminalCapabilities
 	// uploadedKittyImages caches uploaded kitty transmissions so a redraw reuses
 	// their placements instead of re-transmitting the data (upstream
 	// uploadedKittyImages). kittyImageOrder preserves insertion order for
@@ -429,8 +430,14 @@ func (s *AltScreen) beforeTerminalStart() {
 	s.imageProtocol = GetTerminalCapabilities().Images
 	s.uploadedKittyImages = nil
 	s.kittyImageOrder = nil
-	// The iterm2 capability swap upstream performs only affects image
-	// rendering, which is out of scope.
+	if s.imageProtocol == ImageProtocolITerm2 {
+		capabilities := GetTerminalCapabilities()
+		s.savedCapabilities = &capabilities
+		active := capabilities
+		active.Images = ""
+		SetTerminalCapabilities(active)
+		s.Invalidate()
+	}
 	s.lastDocument = nil
 	s.selectionAnchor = nil
 	s.selectionFocus = nil
@@ -520,38 +527,42 @@ func (s *AltScreen) afterTerminalStop(options TuiStopOptions) {
 	s.kittyImageOrder = nil
 	if options.PreserveScreen {
 		s.Terminal.Write(beginSynchronizedOutput + exitAltScreen + "\x1b[?25h" + endSynchronizedOutput)
-		return
-	}
-	width := max(1, s.Terminal.Columns())
-	documentLines := s.resolveFakeCursors(s.Render(width))
-	trimmed := make([]string, 0, len(documentLines))
-	for _, line := range documentLines {
-		trimmed = append(trimmed, stripZonePrefix(line))
-	}
-	lines := replaceAllStrings(trimmed, CursorMarker, "")
-	for index, line := range lines {
-		if !IsImageLine(line) && VisibleWidth(line) > width {
-			lines[index] = SliceByColumn(line, 0, width, true)
+	} else {
+		width := max(1, s.Terminal.Columns())
+		documentLines := s.resolveFakeCursors(s.Render(width))
+		trimmed := make([]string, 0, len(documentLines))
+		for _, line := range documentLines {
+			trimmed = append(trimmed, stripZonePrefix(line))
 		}
-	}
-	// Clamp before the reset: slicing to the width drops trailing zero-width
-	// codes, so a reset appended first would be lost and the line's style would
-	// leak into the next row (whose erase line paints with the current
-	// background).
-	lines = s.ApplyLineResets(lines)
-	s.lastDocument = lines
+		lines := replaceAllStrings(trimmed, CursorMarker, "")
+		for index, line := range lines {
+			if !IsImageLine(line) && VisibleWidth(line) > width {
+				lines[index] = SliceByColumn(line, 0, width, true)
+			}
+		}
+		// Clamp before the reset: slicing to the width drops trailing zero-width
+		// codes, so a reset appended first would be lost and the line's style would
+		// leak into the next row (whose erase line paints with the current
+		// background).
+		lines = s.ApplyLineResets(lines)
+		s.lastDocument = lines
 
-	var builder strings.Builder
-	builder.WriteString(beginSynchronizedOutput + exitAltScreen + disableAutowrap)
-	for row := range len(s.lastDocument) {
-		if row > 0 {
-			builder.WriteString("\r\n")
+		var builder strings.Builder
+		builder.WriteString(beginSynchronizedOutput + exitAltScreen + disableAutowrap)
+		for row := range len(s.lastDocument) {
+			if row > 0 {
+				builder.WriteString("\r\n")
+			}
+			builder.WriteString("\r\x1b[2K")
+			builder.WriteString(s.lastDocument[row])
 		}
-		builder.WriteString("\r\x1b[2K")
-		builder.WriteString(s.lastDocument[row])
+		builder.WriteString("\x1b[0m" + enableAutowrap + "\r\n\x1b[?25h" + endSynchronizedOutput)
+		s.Terminal.Write(builder.String())
 	}
-	builder.WriteString("\x1b[0m" + enableAutowrap + "\r\n\x1b[?25h" + endSynchronizedOutput)
-	s.Terminal.Write(builder.String())
+	if s.savedCapabilities != nil {
+		SetTerminalCapabilities(*s.savedCapabilities)
+		s.savedCapabilities = nil
+	}
 }
 
 func replaceAllStrings(values []string, old string, replacement string) []string {
