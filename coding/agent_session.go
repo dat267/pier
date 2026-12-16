@@ -90,7 +90,7 @@ func ParseSkillBlock(text string) *ParsedSkillBlock {
 				Name:        name,
 				Location:    location,
 				Content:     body[:end],
-				UserMessage: strings.TrimSpace(tail[2:]),
+				UserMessage: ai.JSTrim(tail[2:]),
 			}
 		}
 		offset = end + len(closer)

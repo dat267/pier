@@ -197,6 +197,9 @@ func TestParseSkillBlockExtraction(t *testing.T) {
 		{"plain", header + "Skill instructions.\n</skill>", &ParsedSkillBlock{Name: "debugging", Location: "/x/SKILL.md", Content: "Skill instructions."}},
 		{"user message", header + "Skill instructions.\n</skill>\n\nNow debug it.", &ParsedSkillBlock{Name: "debugging", Location: "/x/SKILL.md", Content: "Skill instructions.", UserMessage: "Now debug it."}},
 		{"user message is trimmed", header + "a\n</skill>\n\n  go \n", &ParsedSkillBlock{Name: "debugging", Location: "/x/SKILL.md", Content: "a", UserMessage: "go"}},
+		// pi v1.10.0 (23b38e60d) core/agent-session.ts parseSkillBlock trims
+		// match[4] with String.prototype.trim: U+FEFF is stripped and U+0085 is kept.
+		{"user message uses JavaScript trim", header + "a\n</skill>\n\n\uFEFFgo\u0085\n", &ParsedSkillBlock{Name: "debugging", Location: "/x/SKILL.md", Content: "a", UserMessage: "go\u0085"}},
 		{"whitespace tail is no user message", header + "a\n</skill>\n\n  \n", &ParsedSkillBlock{Name: "debugging", Location: "/x/SKILL.md", Content: "a"}},
 		{"first closer wins", header + "a\n</skill>\nb\n</skill>", &ParsedSkillBlock{Name: "debugging", Location: "/x/SKILL.md", Content: "a\n</skill>\nb"}},
 		{"second closer takes the tail", header + "x\n</skill>\n\ntail\n</skill>", &ParsedSkillBlock{Name: "debugging", Location: "/x/SKILL.md", Content: "x", UserMessage: "tail\n</skill>"}},
