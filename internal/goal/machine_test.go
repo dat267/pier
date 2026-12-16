@@ -274,3 +274,19 @@ func TestSnapshotIsolationFromCallerWrites(t *testing.T) {
 		t.Fatalf("caller write reached the machine's stop reason: %+v", got)
 	}
 }
+
+// Snapshot copies the pending turn it exposes so a caller cannot rewrite the
+// machine's reservation through the returned pointer.
+func TestSnapshotPendingTurnIsIsolatedFromCallerWrites(t *testing.T) {
+	m, _ := testMachine()
+	m.Dispatch(SessionStartEvent{})
+	m.Dispatch(GoalSetEvent{Objective: "ship it"})
+	snapshot := m.Snapshot()
+	if snapshot.PendingTurn == nil || *snapshot.PendingTurn != 1 {
+		t.Fatalf("pending turn = %v, want 1", snapshot.PendingTurn)
+	}
+	*snapshot.PendingTurn = 99
+	if live := m.Snapshot(); live.PendingTurn == nil || *live.PendingTurn != 1 {
+		t.Fatalf("caller write reached the machine's pending turn: %v", live.PendingTurn)
+	}
+}

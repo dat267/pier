@@ -418,3 +418,17 @@ func TestGoalPromptWrappersCannotBeClosedByTheirContent(t *testing.T) {
 		t.Fatalf("complete wrap-up has %d closers:\n%s", count, complete)
 	}
 }
+
+// CreateGoalState must copy the budget limits it stores: a caller mutating the
+// input budget after creation must not change the persisted goal.
+func TestCreateGoalStateCopiesBudgetLimits(t *testing.T) {
+	tokenLimit := int64(100)
+	g := CreateGoalState("do it", testTime(t0), &GoalBudget{TokenLimit: &tokenLimit})
+	if g.Budget == nil || g.Budget.TokenLimit == nil || *g.Budget.TokenLimit != 100 {
+		t.Fatalf("budget = %+v", g.Budget)
+	}
+	tokenLimit = 999
+	if *g.Budget.TokenLimit != 100 {
+		t.Fatalf("caller write changed the goal budget to %d", *g.Budget.TokenLimit)
+	}
+}

@@ -228,8 +228,7 @@ func CreateGoalState(objective string, now time.Time, budget *GoalBudget) GoalSn
 		UpdatedAt: timestamp,
 	}
 	if budget != nil && (budget.TimeLimitMs != nil || budget.TokenLimit != nil || budget.CostLimitUsd != nil) {
-		copied := *budget
-		snapshot.Budget = &copied
+		snapshot.Budget = cloneBudget(budget)
 	}
 	return snapshot
 }

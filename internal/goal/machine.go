@@ -199,10 +199,15 @@ func (m *GoalMachine) Snapshot() MachineSnapshot {
 		}
 		goal = &copied
 	}
+	var pendingTurn *int
+	if m.pendingTurn != nil {
+		value := *m.pendingTurn
+		pendingTurn = &value
+	}
 	return MachineSnapshot{
 		Goal:        goal,
 		Armed:       m.armed,
-		PendingTurn: m.pendingTurn,
+		PendingTurn: pendingTurn,
 	}
 }
 
