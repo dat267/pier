@@ -622,7 +622,11 @@ func (w *AuthWiring) ShowLoginDialog(ctx context.Context, providerID string, pro
 
 func (w *AuthWiring) showLoginDialog(ctx context.Context, providerID string, providerName string, onBack func()) {
 	previousModel := w.Session.Model()
-	dialog := w.newLoginDialog(providerID, providerName, "", func(bool, string) {})
+	title := ""
+	if provider := w.Session.ModelRuntime().GetProvider(providerID); provider != nil && provider.Auth.OAuth != nil {
+		title = provider.Auth.OAuth.LoginLabel
+	}
+	dialog := w.newLoginDialog(providerID, providerName, title, func(bool, string) {})
 	w.showDialog(dialog)
 	w.startLogin(ctx, dialog, providerID, providerName, "oauth", previousModel, onBack)
 }

@@ -540,3 +540,53 @@ func TestCompleteProviderAuthenticationUsesSignedInLabel(t *testing.T) {
 		t.Fatalf("status = %q, want %q", got, want)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) modes/interactive/interactive-mode.ts
+// showLoginDialog passes provider.auth.oauth.loginLabel as the dialog title
+// override, so provider wording such as "Sign in with ChatGPT" replaces the
+// generic "Login to <provider>".
+func TestLoginDialogTitleUsesProviderLoginLabel(t *testing.T) {
+	wiring, session := newAuthTestWiring(t)
+	provider := session.runtime.GetProvider("openai")
+	if provider == nil || provider.Auth.OAuth == nil {
+		t.Fatal("runtime has no openai OAuth provider")
+	}
+	previousLogin := provider.Auth.OAuth.Login
+	entered := make(chan struct{})
+	provider.Auth.OAuth.Login = func(interaction *ai.AuthInteraction) (*ai.OAuthCredential, error) {
+		close(entered)
+		<-interaction.Ctx.Done()
+		return nil, interaction.Ctx.Err()
+	}
+	t.Cleanup(func() { provider.Auth.OAuth.Login = previousLogin })
+
+	inline := &inlinePostUI{TUI: wiring.UI, posted: make(chan struct{}, 1)}
+	wiring.UI = inline
+	wiring.ShowWarning = func(string) {}
+	wiring.ShowError = func(string) {}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	wiring.ShowLoginDialog(ctx, "openai", "OpenAI")
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("login flow did not start")
+	}
+	if len(wiring.EditorContainer.Children) == 0 {
+		t.Fatal("login dialog was not mounted")
+	}
+	dialog, ok := wiring.EditorContainer.Children[0].(*LoginDialogComponent)
+	if !ok {
+		t.Fatalf("mounted child is %T, want *LoginDialogComponent", wiring.EditorContainer.Children[0])
+	}
+	rendered := strings.Join(dialog.Render(120), "\n")
+	if !strings.Contains(rendered, "Sign in with ChatGPT") {
+		t.Fatalf("dialog title missing provider login label: %q", rendered)
+	}
+	cancel()
+	select {
+	case <-inline.posted:
+	case <-time.After(time.Second):
+		t.Fatal("login completion was not posted after context cancellation")
+	}
+}
