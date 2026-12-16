@@ -44,7 +44,10 @@ func TestRunLoopWithBlockedConsole(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			queue.SetContext(ctx)
-			screen := wiring.UI.(*tui.MainScreen)
+			screen, ok := wiring.UI.(*tui.MainScreen)
+			if !ok {
+				t.Fatalf("UI = %T, want *tui.MainScreen", wiring.UI)
+			}
 			screen.Terminal = terminal
 			typed, frames := "", 0
 			type progress struct {
