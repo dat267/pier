@@ -56,11 +56,12 @@ func TestMergeInputLimitsKeepsUnsetFields(t *testing.T) {
 
 	t.Run("the base is not mutated", func(t *testing.T) {
 		copyOfBase := *base
+		copyOfImages := *base.Images
 		copyOfResize := *base.Images.Resize
 		mergeInputLimits(base, &ai.ModelInputLimits{MaxRequestBytes: 1, Images: &ai.ModelImageLimits{
 			Resize: &ai.ModelImageResize{MaxWidth: 8, MaxHeight: 8, MaxBytes: 8, JPEGQuality: 8},
 		}})
-		if *base != copyOfBase || *base.Images.Resize != copyOfResize {
+		if *base != copyOfBase || *base.Images != copyOfImages || *base.Images.Resize != copyOfResize {
 			t.Fatalf("the base was mutated: %#v", base)
 		}
 	})
