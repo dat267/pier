@@ -92,7 +92,12 @@ func TestThinkingSweepRestartsOnToggle(t *testing.T) {
 	controller.MaterializeThinkingChunk() // partially drained
 	controller.UpdateThinkingBlockVisibility(false)
 
+	beats := 0
 	for controller.MaterializeThinkingChunk() {
+		beats++
+		if beats > len(components) {
+			t.Fatalf("second sweep did not terminate after %d beats", beats)
+		}
 	}
 	for index, component := range components {
 		if !showsThinking(component) {
