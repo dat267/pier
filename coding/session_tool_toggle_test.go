@@ -1,6 +1,7 @@
 package coding
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/dat267/pier/agent"
@@ -23,33 +24,29 @@ func TestSessionToolToggle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer session.Dispose()
-	active := func() string {
-		names := ""
-		for _, name := range session.GetActiveToolNames() {
-			names += name + ","
-		}
-		return names
+	active := func() []string {
+		return session.GetActiveToolNames()
 	}
-	if got := active(); got != "read,bash,edit," {
-		t.Fatalf("active = %q", got)
+	if got := active(); !slices.Equal(got, []string{"read", "bash", "edit"}) {
+		t.Fatalf("active = %v", got)
 	}
 
 	if err := session.SetToolEnabled("bash", false); err != nil {
 		t.Fatal(err)
 	}
-	if got := active(); got != "read,edit," {
-		t.Fatalf("active after disabling bash = %q", got)
+	if got := active(); !slices.Equal(got, []string{"read", "edit"}) {
+		t.Fatalf("active after disabling bash = %v", got)
 	}
 	// The prompt's tool section follows the active set.
-	if names := session.promptToolNamesForTest(); names != "read,edit," {
-		t.Fatalf("prompt tools after disabling bash = %q", names)
+	if names := session.promptToolNamesForTest(); !slices.Equal(names, []string{"read", "edit"}) {
+		t.Fatalf("prompt tools after disabling bash = %v", names)
 	}
 
 	if err := session.SetToolEnabled("bash", true); err != nil {
 		t.Fatal(err)
 	}
-	if got := active(); got != "read,edit,bash," {
-		t.Fatalf("active after enabling bash = %q, want it appended in its registry order", got)
+	if got := active(); !slices.Equal(got, []string{"read", "edit", "bash"}) {
+		t.Fatalf("active after enabling bash = %v, want it appended in its registry order", got)
 	}
 	// Toggling a tool the session does not have is an error, not a new tool.
 	if err := session.SetToolEnabled("nope", true); err == nil {
@@ -58,15 +55,11 @@ func TestSessionToolToggle(t *testing.T) {
 }
 
 // promptToolNamesForTest reads the tool names the system prompt was built with.
-func (s *AgentSession) promptToolNamesForTest() string {
+func (s *AgentSession) promptToolNamesForTest() []string {
 	s.promptOptionsMu.Lock()
 	defer s.promptOptionsMu.Unlock()
 	if s.SystemPromptOptions == nil {
-		return ""
+		return nil
 	}
-	names := ""
-	for _, name := range s.SystemPromptOptions.SelectedTools {
-		names += name + ","
-	}
-	return names
+	return slices.Clone(s.SystemPromptOptions.SelectedTools)
 }

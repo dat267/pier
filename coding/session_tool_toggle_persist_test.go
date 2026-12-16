@@ -1,6 +1,7 @@
 package coding
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/dat267/pier/agent"
@@ -32,13 +33,8 @@ func TestToolToggleWithoutATurnSurvivesResume(t *testing.T) {
 
 	resumed := newSession(true)
 	defer resumed.Dispose()
-	for _, name := range resumed.GetActiveToolNames() {
-		if name == "bash" {
-			t.Fatalf("resumed active tools = %v, want bash to stay disabled", resumed.GetActiveToolNames())
-		}
-	}
-	if len(resumed.GetActiveToolNames()) != 2 {
-		t.Fatalf("resumed active tools = %v, want read and edit", resumed.GetActiveToolNames())
+	if got := resumed.GetActiveToolNames(); !slices.Equal(got, []string{"read", "edit"}) {
+		t.Fatalf("resumed active tools = %v, want read and edit", got)
 	}
 
 	// Re-enabling is recorded too, so the next resume has it back.
@@ -48,13 +44,7 @@ func TestToolToggleWithoutATurnSurvivesResume(t *testing.T) {
 	resumed.Dispose()
 	again := newSession(true)
 	defer again.Dispose()
-	found := false
-	for _, name := range again.GetActiveToolNames() {
-		if name == "bash" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("active tools = %v, want bash back after re-enabling", again.GetActiveToolNames())
+	if got := again.GetActiveToolNames(); !slices.Equal(got, []string{"read", "bash", "edit"}) {
+		t.Fatalf("active tools = %v, want bash back after re-enabling", got)
 	}
 }
