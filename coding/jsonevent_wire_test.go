@@ -290,3 +290,18 @@ func TestJSONMessageUpdateDoesNotRepeatCumulativeContent(t *testing.T) {
 		first = string(wire)
 	}
 }
+
+// D859: background_call_finished is a port-only session event carrying the
+// finished handle id and whether the call failed. MarshalJSONSessionEvent did
+// not handle it, so RPC and JSON stdout dropped both fields.
+func TestJSONSessionEventSerializesBackgroundCallFinished(t *testing.T) {
+	event := &SessionEvent{Type: SessionBackgroundCallFinished, ID: "bg-9", IsError: true}
+	wire, err := MarshalJSONSessionEvent(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"type":"background_call_finished","id":"bg-9","isError":true}`
+	if string(wire) != want {
+		t.Fatalf("wire = %s\nwant = %s", wire, want)
+	}
+}

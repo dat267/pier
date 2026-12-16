@@ -198,6 +198,9 @@ func jsonEventValue(event *SessionEvent) (jsonEventObject, error) {
 			value.add("id", event.ID)
 		}
 		value.add("delta", event.Delta)
+	case SessionBackgroundCallFinished:
+		value.add("id", event.ID)
+		value.add("isError", event.IsError)
 	}
 	return value, nil
 }
