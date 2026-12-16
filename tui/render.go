@@ -661,17 +661,6 @@ func (t *Renderer) QueryTerminalColorScheme(timeoutMS int) (TerminalColorScheme,
 // HandleTerminalInput routes input: listeners first, then the focused
 // component. Keyboard input preempts the throttled render path.
 func (t *Renderer) HandleTerminalInput(data string) {
-	// A cell-size reply (CSI 6 ; height ; width t) updates the pixel size the
-	// image renderer uses. Components re-render because the answer arrives after
-	// start, often before any image has been laid out.
-	if size, ok := ParseCellSizeResponse(data); ok {
-		if size.WidthPx > 0 && size.HeightPx > 0 {
-			SetCellDimensions(size)
-			t.Invalidate()
-			t.RequestRender(false)
-		}
-		return
-	}
 	// Terminal query replies (an OSC 11 reply, a color-scheme report) are
 	// consumed before any listener sees them: a reply is never user input.
 	if t.queries.ConsumeInput(data) {
@@ -702,6 +691,19 @@ func (t *Renderer) HandleTerminalInput(data string) {
 	}
 	data = current
 	if len(data) == 0 {
+		return
+	}
+
+	// A cell-size reply (CSI 6 ; height ; width t) updates the pixel size the
+	// image renderer uses. Components re-render because the answer arrives after
+	// start, often before any image has been laid out. It is consumed after
+	// listeners, which may consume or transform the input first.
+	if size, ok := ParseCellSizeResponse(data); ok {
+		if size.WidthPx > 0 && size.HeightPx > 0 {
+			SetCellDimensions(size)
+			t.Invalidate()
+			t.RequestRender(false)
+		}
 		return
 	}
 

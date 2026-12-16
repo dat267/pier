@@ -958,3 +958,46 @@ func TestRendererKeepsCursorVisibleAfterStop(t *testing.T) {
 		t.Fatalf("hide calls after stop = %d, want 0", terminal.hideCalls)
 	}
 }
+
+// pi v1.10.0 (23b38e60d) packages/tui/src/tui.ts handleTerminalInput runs
+// input listeners before consumeCellSizeResponse, so a listener can consume or
+// transform a CSI 6 cell-size reply before the renderer applies or recognizes
+// it. The port consumed cell-size replies before any listener.
+func TestRendererInputListenersRunBeforeCellSizeConsumption(t *testing.T) {
+	previous := GetCellDimensions()
+	t.Cleanup(func() { SetCellDimensions(previous) })
+	SetCellDimensions(CellDimensions{WidthPx: 1, HeightPx: 1})
+	reply := "\x1b[6;36;18t"
+	renderer := NewRenderer(&fakeTerminal{width: 20, height: 6})
+	target := &inputComponent{}
+	renderer.AddChild(target)
+	renderer.SetFocus(target)
+
+	var seen []string
+	remove := renderer.AddInputListener(func(data string) TuiInputListenerResult {
+		seen = append(seen, data)
+		return TuiInputListenerResult{Consume: true}
+	})
+	renderer.HandleTerminalInput(reply)
+	if want := []string{reply}; !slices.Equal(seen, want) {
+		t.Fatalf("consume listener saw %q, want %q", seen, want)
+	}
+	if got := GetCellDimensions(); got != (CellDimensions{WidthPx: 1, HeightPx: 1}) {
+		t.Fatalf("dimensions after consumed reply = %+v, want unchanged", got)
+	}
+	remove()
+
+	renderer.AddInputListener(func(data string) TuiInputListenerResult {
+		if data == "cell" {
+			return TuiInputListenerResult{Data: reply, HasData: true}
+		}
+		return TuiInputListenerResult{}
+	})
+	renderer.HandleTerminalInput("cell")
+	if got := GetCellDimensions(); got != (CellDimensions{WidthPx: 18, HeightPx: 36}) {
+		t.Fatalf("dimensions after transformed reply = %+v, want 18x36", got)
+	}
+	if len(target.input) != 0 {
+		t.Fatalf("transformed cell-size reply reached the component: %q", target.input)
+	}
+}
