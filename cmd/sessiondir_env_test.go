@@ -63,6 +63,22 @@ func TestResolveSessionDirectoryMatchesTheReferencePrecedence(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) main.ts normalizes a --session-dir value
+// with normalizePath before using it: a leading tilde expands to HOME and a
+// file:// URL becomes a filesystem path. The port returned the raw flag text.
+func TestResolveSessionDirectoryNormalizesTheFlag(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	tilde := "~/sessions"
+	if got, want := resolveSessionDirectory(&coding.Args{SessionDir: &tilde}, nil), filepath.Join(home, "sessions"); got != want {
+		t.Errorf("tilde --session-dir = %q, want %q", got, want)
+	}
+	fileURL := "file://" + filepath.Join(t.TempDir(), "sessions")
+	if got, want := resolveSessionDirectory(&coding.Args{SessionDir: &fileURL}, nil), strings.TrimPrefix(fileURL, "file://"); got != want {
+		t.Errorf("file URL --session-dir = %q, want %q", got, want)
+	}
+}
+
 // resumeSession must use the resolved directory for --session-id creation.
 func TestResumeSessionIDUsesTheConfiguredSessionDir(t *testing.T) {
 	cwd := t.TempDir()

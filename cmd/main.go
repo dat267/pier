@@ -1030,7 +1030,7 @@ func newStartupSettingsManager(cwd, agentDir string) *coding.SettingsManager {
 // default under the agent directory.
 func resolveSessionDirectory(args *coding.Args, settings *coding.SettingsManager) string {
 	if args != nil && args.SessionDir != nil {
-		return *args.SessionDir
+		return coding.NormalizePath(*args.SessionDir, coding.PathInputOptions{})
 	}
 	if envDir := os.Getenv("PI_CODING_AGENT_SESSION_DIR"); envDir != "" {
 		return coding.ExpandPath(envDir)
