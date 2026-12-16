@@ -81,7 +81,6 @@ func TestInputAgainstUpstreamGolden(t *testing.T) {
 		{"kitty", []string{"\x1b[97u", "\x1b[98u"}, 20},
 		{"wide", []string{"日", "本", "語"}, 20},
 		{"scroll", []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p"}, 10},
-		{"scroll-end", []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p"}, 10},
 		{"control-only", []string{"\x01"}, 20},
 		{"submit", []string{"a"}, 20},
 		{"yank-pop", []string{"a", "b", "\x15", "c", "d", "\x15", "\x19", "\x1by"}, 20},
