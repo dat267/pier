@@ -288,7 +288,7 @@ func (t *Renderer) NextAnimation() (bool, time.Duration) {
 	want, delay := evaluateAnimators(t.animationAnimators, now, t.animationTicks)
 	if t.OnAnimationFrame != nil {
 		screenWant, screenDelay := t.OnAnimationFrame(now)
-		if screenWant && (!want || delay <= 0 || (screenDelay > 0 && screenDelay < delay)) {
+		if screenWant && (!want || screenDelay < delay) {
 			want, delay = true, screenDelay
 		}
 	}

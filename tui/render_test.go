@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fakeTerminal is an in-memory Terminal for tests.
@@ -1035,5 +1036,23 @@ func TestRendererStartOrderMatchesUpstream(t *testing.T) {
 	want := []string{"start", "after-start", "hide", "write:\x1b[?2031h", "write:\x1b[16t"}
 	if !slices.Equal(terminal.events, want) {
 		t.Fatalf("start events = %q, want %q", terminal.events, want)
+	}
+}
+
+// Animator.AnimationFrame documents a non-positive delay as "as soon as
+// possible". NextAnimation merged the screen's own deadline with a child's by
+// only accepting a positive screen delay smaller than the child delay, so a
+// zero/negative screen deadline lost to a slower child and delayed the frame.
+func TestNextAnimationKeepsAnImmediateScreenDeadline(t *testing.T) {
+	renderer := &Renderer{
+		clock:        time.Now,
+		MountedRoots: func() []Component { return []Component{&gatedAnimator{delay: time.Second}} },
+		OnAnimationFrame: func(time.Time) (bool, time.Duration) {
+			return true, 0
+		},
+	}
+	need, delay := renderer.NextAnimation()
+	if !need || delay != 0 {
+		t.Fatalf("NextAnimation = (%v, %v), want (true, 0)", need, delay)
 	}
 }
