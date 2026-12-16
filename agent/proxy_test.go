@@ -590,7 +590,13 @@ func TestStreamProxyTrimsTrailingSlashFromProxyURL(t *testing.T) {
 	defer server.Close()
 	model := &ai.Model{ID: "m", Provider: "p", API: ai.APIOpenAIResponses}
 	for _, suffix := range []string{"/", "//"} {
-		StreamProxy(model, proxyContext(), ProxyStreamOptions{ProxyURL: server.URL + suffix}).Result(context.Background())
+		result, err := StreamProxy(model, proxyContext(), ProxyStreamOptions{ProxyURL: server.URL + suffix}).Result(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.StopReason != ai.StopStop {
+			t.Fatalf("ProxyURL %q result = %+v, want a completed stream", suffix, result)
+		}
 		if path != "/api/stream" {
 			t.Fatalf("ProxyURL %q requested %q, want /api/stream", suffix, path)
 		}
