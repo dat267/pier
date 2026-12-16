@@ -394,9 +394,8 @@ func TestHandleDequeueRestoresQueuedMessages(t *testing.T) {
 
 	controller.HandleDequeue()
 
-	text := controller.Editor.GetText()
-	if !strings.Contains(text, "steer me") || !strings.Contains(text, "follow me") {
-		t.Fatalf("editor = %q", text)
+	if text, want := controller.Editor.GetText(), "steer me\n\nfollow me"; text != want {
+		t.Fatalf("editor = %q, want %q", text, want)
 	}
 	if len(statuses) != 1 || statuses[0] != "Restored 2 queued messages to editor" {
 		t.Fatalf("statuses = %v", statuses)
