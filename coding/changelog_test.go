@@ -2,9 +2,11 @@ package coding
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -221,16 +223,7 @@ func writeFile(t *testing.T, path string, content string) {
 }
 
 func sortedCoreKeys[V any](values map[string]V) []string {
-	keys := make([]string, 0, len(values))
-	for key := range values {
-		keys = append(keys, key)
-	}
-	for i := 1; i < len(keys); i++ {
-		for j := i; j > 0 && keys[j-1] > keys[j]; j-- {
-			keys[j-1], keys[j] = keys[j], keys[j-1]
-		}
-	}
-	return keys
+	return slices.Sorted(maps.Keys(values))
 }
 
 // Reference: pi f9a26365 utils/changelog.ts URL_SCHEME_RE is /i, so an
