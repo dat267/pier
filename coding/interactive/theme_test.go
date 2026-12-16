@@ -292,8 +292,8 @@ func TestThemeRegistry(t *testing.T) {
 		t.Fatalf("change callback = %d", changed)
 	}
 	success, message = SetTheme("does-not-exist", false)
-	if success || !strings.Contains(message, "Theme not found") {
-		t.Fatalf("missing theme = %v %q", success, message)
+	if success || message != "Theme not found: does-not-exist" {
+		t.Fatalf("missing theme = %v %q, want Theme not found: does-not-exist", success, message)
 	}
 	// pi v1.4.0 theme.ts setTheme falls back to the system theme.
 	if CurrentThemeName() != SystemThemeName {
