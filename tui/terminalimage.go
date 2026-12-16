@@ -7,7 +7,6 @@ package tui
 // detection itself lives with the caller; this file only consumes it.
 
 import (
-	"cmp"
 	"encoding/base64"
 	"encoding/binary"
 	"math"
@@ -636,7 +635,9 @@ func GetImageDimensions(base64Data string, mimeType string) (ImageDimensions, bo
 
 // ImageRenderOptions are the optional parameters of RenderImage.
 type ImageRenderOptions struct {
-	MaxWidthCells       int
+	MaxWidthCells int
+	// HasMaxWidthCells distinguishes an explicit 0 from the omitted default 80.
+	HasMaxWidthCells    bool
 	MaxHeightCells      *int
 	PreserveAspectRatio *bool
 	ImageID             int
@@ -659,7 +660,10 @@ func RenderImage(base64Data string, imageDimensions ImageDimensions, options Ima
 	if caps.Images == "" {
 		return RenderedImage{}, false
 	}
-	maxWidth := cmp.Or(options.MaxWidthCells, 80)
+	maxWidth := 80
+	if options.HasMaxWidthCells || options.MaxWidthCells != 0 {
+		maxWidth = options.MaxWidthCells
+	}
 	size := CalculateImageCellSize(imageDimensions, maxWidth, options.MaxHeightCells, GetCellDimensions(), caps.Images == ImageProtocolKitty)
 	if caps.Images == ImageProtocolKitty {
 		if options.HasImageID {

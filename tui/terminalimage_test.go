@@ -677,3 +677,21 @@ func TestPathToFileURLMatchesNode(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/tui/src/terminal-image.ts renderImage uses
+// `options.maxWidthCells ?? 80`, so an explicit 0 reaches calculateImageCellSize
+// and clamps to one cell; the Go zero value meant omitted, so a caller asking
+// for 0 silently got the 80-column default.
+func TestRenderImageExplicitZeroMaxWidthMatchesUpstream(t *testing.T) {
+	withImageCapabilities(t, ImageProtocolKitty, true)
+	SetCellDimensions(CellDimensions{WidthPx: 10, HeightPx: 10})
+	result, ok := RenderImage("AAAA", ImageDimensions{WidthPx: 100, HeightPx: 100}, ImageRenderOptions{
+		MaxWidthCells: 0, HasMaxWidthCells: true,
+	})
+	if !ok {
+		t.Fatal("renderImage failed")
+	}
+	if result.Columns != 1 || result.Rows != 1 || result.Sequence != "\x1b_Ga=T,f=100,q=2,c=1,r=1;AAAA\x1b\\" {
+		t.Fatalf("result = %+v, want one cell clamped from explicit zero max width", result)
+	}
+}
