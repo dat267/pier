@@ -3,6 +3,7 @@ package coding
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -90,8 +91,8 @@ func TestModelConfigLoad(t *testing.T) {
 		t.Fatalf("error = %s", err)
 	}
 	ids := config.GetProviderIDs()
-	if strings.Join(ids, ",") != "custom,radius" {
-		t.Fatalf("ids = %v", ids)
+	if !slices.Equal(ids, []string{"custom", "radius"}) {
+		t.Fatalf("ids = %v, want [custom radius]", ids)
 	}
 	provider := config.GetProvider("custom")
 	if provider == nil || provider.Name != "Custom" || provider.BaseURL != "https://custom.example.com/v1" ||
@@ -163,8 +164,8 @@ func TestModelConfigProviderIDSortOrder(t *testing.T) {
 	if err := config.GetError(); err != "" {
 		t.Fatalf("error = %s", err)
 	}
-	if got := strings.Join(config.GetProviderIDs(), ","); got != "0,9,10,b" {
-		t.Fatalf("GetProviderIDs = %q, want %q", got, "0,9,10,b")
+	if got, want := config.GetProviderIDs(), []string{"0", "9", "10", "b"}; !slices.Equal(got, want) {
+		t.Fatalf("GetProviderIDs = %v, want %v", got, want)
 	}
 }
 
@@ -351,8 +352,8 @@ func TestModelConfigPathOrderAndComments(t *testing.T) {
 	if err := config.GetError(); err != "" {
 		t.Fatalf("error = %s", err)
 	}
-	if ids := strings.Join(config.GetProviderIDs(), ","); ids != "z,a,m" {
-		t.Fatalf("ids = %s", ids)
+	if ids, want := config.GetProviderIDs(), []string{"z", "a", "m"}; !slices.Equal(ids, want) {
+		t.Fatalf("ids = %v, want %v", ids, want)
 	}
 	if provider := config.GetProvider("a"); provider == nil {
 		t.Fatal("provider a missing")
@@ -454,13 +455,8 @@ func TestModelConfigKeyOrderMatchesJavaScriptEnumeration(t *testing.T) {
 	raw := `{"temperature":0.5,"top_p":0.9,"z":1,"a":2,"2":1,"1":0}`
 	got := modelConfigObjectKeys([]byte(raw))
 	want := []string{"1", "2", "temperature", "top_p", "z", "a"}
-	if len(got) != len(want) {
+	if !slices.Equal(got, want) {
 		t.Fatalf("keys = %v, want %v", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("keys = %v, want %v", got, want)
-		}
 	}
 }
 
@@ -545,8 +541,8 @@ func TestLoadModelConfigStripsTheFileOnce(t *testing.T) {
 		t.Fatalf("error = %s", err)
 	}
 	// File order is still preserved, which is what the extra scans exist for.
-	if ids := config.GetProviderIDs(); strings.Join(ids, ",") != "b,a" {
-		t.Fatalf("ids = %v, want the file order", ids)
+	if ids, want := config.GetProviderIDs(), []string{"b", "a"}; !slices.Equal(ids, want) {
+		t.Fatalf("ids = %v, want the file order %v", ids, want)
 	}
 	if strips != 1 {
 		t.Fatalf("LoadModelConfig stripped the file %d times, want 1 (D808)", strips)
@@ -690,8 +686,8 @@ func TestModelConfigProviderIDOrderDeduplicatesRepeatedKeys(t *testing.T) {
 	if message := config.GetError(); message != "" {
 		t.Fatalf("error = %s", message)
 	}
-	if got := strings.Join(config.GetProviderIDs(), ","); got != "2,10,b" {
-		t.Fatalf("GetProviderIDs = %q, want %q", got, "2,10,b")
+	if got, want := config.GetProviderIDs(), []string{"2", "10", "b"}; !slices.Equal(got, want) {
+		t.Fatalf("GetProviderIDs = %v, want %v", got, want)
 	}
 	if provider := config.GetProvider("10"); provider == nil || provider.Name != "two" {
 		t.Fatalf("provider 10 = %+v, want name two", provider)
