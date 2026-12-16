@@ -68,7 +68,7 @@ func TestSegmentGraphemes(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		got := segmentGraphemes(testCase.input)
-		if strings.Join(got, "|") != strings.Join(testCase.want, "|") {
+		if !slices.Equal(got, testCase.want) {
 			t.Errorf("segmentGraphemes(%q) = %q, want %q", testCase.input, got, testCase.want)
 		}
 	}
@@ -514,7 +514,7 @@ func TestSegmentGraphemesSplitsGreekAndCyrillicPerLetter(t *testing.T) {
 	}
 	for text, want := range cases {
 		got := segmentGraphemes(text)
-		if strings.Join(got, "|") != strings.Join(want, "|") {
+		if !slices.Equal(got, want) {
 			t.Errorf("segmentGraphemes(%q) = %q, want %q", text, got, want)
 		}
 	}
@@ -543,7 +543,7 @@ func TestSegmentGraphemesMatchesTheGrouper(t *testing.T) {
 			want = append(want, segment)
 			return true
 		})
-		if strings.Join(got, "|") != strings.Join(want, "|") {
+		if !slices.Equal(got, want) {
 			t.Errorf("segmentGraphemes(%q) = %q, want the grouper's %q", text, got, want)
 		}
 	}

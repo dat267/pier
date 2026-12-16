@@ -3,7 +3,7 @@ package tui
 import (
 	"crypto/sha256"
 	"fmt"
-	"strings"
+	"slices"
 	"testing"
 	"unicode"
 )
@@ -45,7 +45,7 @@ func TestSegmentGraphemesMatchesUAX29(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		got := segmentGraphemes(testCase.input)
-		if strings.Join(got, "|") != strings.Join(testCase.want, "|") {
+		if !slices.Equal(got, testCase.want) {
 			t.Errorf("%s: segmentGraphemes(%q) = %q, want %q", testCase.name, testCase.input, got, testCase.want)
 		}
 	}
