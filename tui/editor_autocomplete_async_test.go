@@ -339,8 +339,11 @@ func TestEditorAutocompleteDropsStaleResults(t *testing.T) {
 	// another. The first provider is still blocked.
 	second := &scriptedProvider{
 		started:     make(chan struct{}, 1),
+		release:     make(chan struct{}),
 		suggestions: &AutocompleteSuggestions{Prefix: "@ab", Items: []AutocompleteItem{{Value: "@abc"}}},
 	}
+	var releaseSecond sync.Once
+	defer releaseSecond.Do(func() { close(second.release) })
 	editor.SetAutocompleteProvider(second)
 	editor.HandleInput("b")
 	if ctx := first.firstContext(); ctx == nil || ctx.Err() == nil {
@@ -349,8 +352,16 @@ func TestEditorAutocompleteDropsStaleResults(t *testing.T) {
 
 	// Upstream waits for the previous provider task to settle before invoking
 	// the replacement request, even when the old provider ignores cancellation.
+	// Drain the stale completion's post while the replacement provider is still
+	// blocked, so a stale result applied before the replacement would show up.
 	close(releaseFirst)
+	host.waitPost(t)
+	host.drain()
+	if editor.IsShowingAutocomplete() {
+		t.Fatalf("superseded result was applied: prefix %q", editor.autocompletePrefix)
+	}
 	waitForAutocompleteProvider(t, host, second.started)
+	releaseSecond.Do(func() { close(second.release) })
 	// Wait for the applied result rather than for one more post: the stale
 	// request's post and the replacement's can both be drained by the wait
 	// above, so counting posts races with the owner loop.
