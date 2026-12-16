@@ -227,6 +227,13 @@ func (q *terminalQueries) BeginTerminalColors(writer terminalQueryWriter) (Termi
 			return colors
 		case <-timer.C:
 			q.colorMu.Lock()
+			if query.deliver == nil {
+				// All replies completed the query before this timeout acquired
+				// the lock. Return the completed delivery instead of registering
+				// onLateReply on an already-settled query.
+				q.colorMu.Unlock()
+				return <-result
+			}
 			query.deliver = onLateReply
 			colors := terminalColorQueryResult(query)
 			q.colorMu.Unlock()

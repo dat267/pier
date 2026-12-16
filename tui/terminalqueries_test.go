@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -356,4 +357,53 @@ func TestTimedOutBackgroundQueryLeavesTheQueue(t *testing.T) {
 	if leftover != 0 {
 		t.Fatalf("%d waiter(s) left after both queries completed", leftover)
 	}
+}
+
+// pi v1.10.0 23b38e60d packages/tui/src/tui.ts queryTerminalColors clears its
+// timeout when all replies complete, so a query resolves exactly once: either
+// the completed replies return, or the timeout returns partial and later replies
+// go to onLateReply. A timer firing as the replies complete must not both return
+// the completed result and install onLateReply for a subsequent DA1.
+func TestTerminalColorQueryTimeoutAndCompletionSettleOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for iteration := range 100 {
+			q := &terminalQueries{}
+			wait, ok := q.BeginTerminalColors(nil)
+			if !ok {
+				t.Fatal("BeginTerminalColors returned false")
+			}
+			lateCalls := 0
+			result := make(chan TerminalColors, 1)
+			go func() {
+				result <- wait(1, func(TerminalColors) { lateCalls++ })
+			}()
+			synctest.Wait()
+			repliesDone := make(chan struct{})
+			go func() {
+				defer close(repliesDone)
+				time.Sleep(time.Millisecond)
+				q.ConsumeInput("\x1b]10;#ffffff\x07")
+				q.ConsumeInput("\x1b]11;#000000\x07")
+				for index := range 16 {
+					q.ConsumeInput(fmt.Sprintf("\x1b]4;%d;#000000\x07", index))
+				}
+			}()
+			got := <-result
+			<-repliesDone
+			complete := got.Foreground != nil && got.Background != nil && len(got.Palette) == 16
+			if complete && lateCalls != 0 {
+				t.Fatalf("iteration %d: completed result also invoked onLateReply %d time(s)", iteration, lateCalls)
+			}
+			if !complete && lateCalls != 1 {
+				t.Fatalf("iteration %d: timed-out result had %d late replie(s), want 1", iteration, lateCalls)
+			}
+			q.ConsumeInput("\x1b[?62;22c")
+			if complete && lateCalls != 0 {
+				t.Fatalf("iteration %d: DA1 invoked onLateReply after completed result", iteration)
+			}
+			if !complete && lateCalls != 1 {
+				t.Fatalf("iteration %d: DA1 changed late replies to %d, want 1", iteration, lateCalls)
+			}
+		}
+	})
 }
