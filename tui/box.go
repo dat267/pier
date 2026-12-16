@@ -106,8 +106,8 @@ func (b *Box) Clear() {
 	bumpAnimationTreeRevision()
 }
 
-// SetBgFn updates the background function. The cache is kept because the
-// background change is detected by sampling the function output.
+// SetBgFn updates the background function and drops the cache and cached
+// sample so the next render reapplies the new background.
 func (b *Box) SetBgFn(bgFn func(text string) string) {
 	b.bgFn = bgFn
 	b.bgSample = ""
