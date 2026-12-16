@@ -175,8 +175,8 @@ func TestReloadLoadsSettingsBeforeMCP(t *testing.T) {
 				wiring.RunDetached = func(fn func()) bool { fn(); return true }
 			}
 			wiring.HandleReloadCommand()
-			if got := strings.Join(calls, ","); got != "settings,plan,build,apply" {
-				t.Fatalf("reload order = %q, want settings,plan,build,apply", got)
+			if want := []string{"settings", "plan", "build", "apply"}; !slices.Equal(calls, want) {
+				t.Fatalf("reload order = %v, want %v", calls, want)
 			}
 		})
 	}
