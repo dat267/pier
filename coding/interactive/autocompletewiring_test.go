@@ -345,6 +345,9 @@ func TestPathCompletionOffersHiddenEntries(t *testing.T) {
 	if !labels[".pi/"] {
 		t.Errorf("~/ suggestions = %v, want the hidden directory", labels)
 	}
+	if !labels["notes.txt"] {
+		t.Errorf("~/ suggestions = %v, want the ordinary file beside the hidden directory", labels)
+	}
 }
 
 // End to end through the real app wiring: the app's own autocomplete provider
