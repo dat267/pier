@@ -272,6 +272,14 @@ func TestAbortLeavesAUserBashCommandRunning(t *testing.T) {
 		defer close(done)
 		_, _ = session.ExecuteBash(context.Background(), "sleep 30", nil, nil)
 	}()
+	defer func() {
+		session.Dispose()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Error("bash goroutine did not exit after session disposal")
+		}
+	}()
 	deadline := time.Now().Add(5 * time.Second)
 	for !session.IsBashRunning() {
 		if time.Now().After(deadline) {
