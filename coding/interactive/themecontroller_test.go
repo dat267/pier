@@ -3,6 +3,7 @@ package interactive
 import (
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -123,6 +124,10 @@ func TestProbeSystemColorsDoesNotBlockTheCaller(t *testing.T) {
 		},
 	})
 
+	var gateOnce sync.Once
+	releaseGate := func() { gateOnce.Do(func() { close(gate) }) }
+	defer releaseGate()
+
 	done := make(chan struct{})
 	go func() {
 		controller.ProbeSystemColors()
@@ -131,12 +136,15 @@ func TestProbeSystemColorsDoesNotBlockTheCaller(t *testing.T) {
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
-		close(gate)
 		t.Fatal("ProbeSystemColors blocked the caller")
 	}
 
-	<-started
-	close(gate)
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("terminal color query did not start")
+	}
+	releaseGate()
 	select {
 	case <-applied:
 	case <-time.After(2 * time.Second):
