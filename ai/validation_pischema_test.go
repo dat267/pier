@@ -706,3 +706,17 @@ func TestPiSchemaCyclicRefReferenceDoesNotOverflowTheWalk(t *testing.T) {
 		})
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/schema/src/formats/typebox/uri_reference.ts:
+// the uri-reference format uses the RFC 3986 regex, whose IPv6 literal branch
+// accepts hex digits via [\da-f]. The port's \d translation turned that into a
+// malformed nested class, rejecting valid IPv6 URI references.
+func TestValidateToolArgumentsURIReferenceFormatAcceptsIPv6(t *testing.T) {
+	schema := `{"type":"object","properties":{"value":{"type":"string","format":"uri-reference"}}}`
+	for _, value := range []string{"http://[2001:db8::1]/path", "http://[::1]/"} {
+		args := `{"value":"` + value + `"}`
+		if got := mustValidate(t, schema, args); got != args {
+			t.Errorf("value %q got %s, want it accepted", value, got)
+		}
+	}
+}
