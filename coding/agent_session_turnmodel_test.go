@@ -3,7 +3,7 @@ package coding
 import (
 	"context"
 	"encoding/json"
-	"strings"
+	"slices"
 	"sync"
 	"testing"
 
@@ -71,6 +71,7 @@ func TestModelSwitchMidTurnAppliesToTheNextRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer session.Dispose()
 	session.control = &AgentSessionControl{}
 
 	if err := session.PromptText(context.Background(), "go"); err != nil {
@@ -82,7 +83,7 @@ func TestModelSwitchMidTurnAppliesToTheNextRequest(t *testing.T) {
 	if len(models) != 2 {
 		t.Fatalf("stream calls = %v", models)
 	}
-	if want := []string{"first", "second"}; strings.Join(models, ",") != strings.Join(want, ",") {
+	if want := []string{"first", "second"}; !slices.Equal(models, want) {
 		t.Fatalf("models per request = %v; want %v", models, want)
 	}
 	if len(reasoning) != 2 || reasoning[1] != "high" {
