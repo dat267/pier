@@ -266,28 +266,28 @@ func TestLsToolSortingAndLimits(t *testing.T) {
 	result := execTool(t, tool, `{}`)
 	text := result.Content[0].(ai.TextContent).Text
 	want := ".dot\nAlpha.txt\nb.txt\nzeta/"
-	if !strings.HasPrefix(text, want) {
-		t.Fatalf("ls = %q; want prefix %q", text, want)
+	if text != want {
+		t.Fatalf("ls = %q; want %q", text, want)
 	}
 
 	// Limit notice.
 	result = execTool(t, tool, `{"limit":2}`)
 	text = result.Content[0].(ai.TextContent).Text
-	if !strings.Contains(text, "2 entries limit reached. Use limit=4 for more") {
-		t.Fatalf("limit notice missing: %q", text)
+	if want := ".dot\nAlpha.txt\n\n[2 entries limit reached. Use limit=4 for more]"; text != want {
+		t.Fatalf("limit output = %q; want %q", text, want)
 	}
 
 	// pi v1.5.2 floors a fractional limit and never goes below 1.
 	result = execTool(t, tool, `{"limit":1.5}`)
 	text = result.Content[0].(ai.TextContent).Text
-	if !strings.HasPrefix(text, ".dot\n") || !strings.Contains(text, "1 entries limit reached. Use limit=2 for more") {
-		t.Fatalf("fractional limit output = %q", text)
+	if want := ".dot\n\n[1 entries limit reached. Use limit=2 for more]"; text != want {
+		t.Fatalf("fractional limit output = %q; want %q", text, want)
 	}
 	// A limit of 0 would list nothing, so it means 1.
 	result = execTool(t, tool, `{"limit":0}`)
 	text = result.Content[0].(ai.TextContent).Text
-	if !strings.HasPrefix(text, ".dot\n") || !strings.Contains(text, "1 entries limit reached") {
-		t.Fatalf("zero limit output = %q", text)
+	if want := ".dot\n\n[1 entries limit reached. Use limit=2 for more]"; text != want {
+		t.Fatalf("zero limit output = %q; want %q", text, want)
 	}
 
 	// File (not directory).
