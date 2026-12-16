@@ -40,13 +40,14 @@ type PathInputOptions struct {
 // process.cwd() and always returns an absolute path; filepath.EvalSymlinks
 // keeps it relative, so resolve first.
 func CanonicalizePath(path string) string {
+	original := path
 	if absolute, err := filepath.Abs(path); err == nil {
 		path = absolute
 	}
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		return resolved
 	}
-	return path
+	return original
 }
 
 // GetFileRevision returns an opaque file revision string used to detect

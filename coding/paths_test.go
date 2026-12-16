@@ -391,3 +391,22 @@ func TestNormalizeWindowsShellPathRejectsANonASCIIDriveLetter(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// pi v1.10.0 23b38e60d utils/paths.ts canonicalizePath catches realpathSync
+// failure and returns the input unchanged; resolving a relative input first
+// changed the fallback into an absolute path.
+func TestCanonicalizePathReturnsRawInputWhenRealpathFails(t *testing.T) {
+	previous, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(previous)
+
+	const missing = "missing/child"
+	if got := CanonicalizePath(missing); got != missing {
+		t.Fatalf("CanonicalizePath(%q) = %q, want the raw input", missing, got)
+	}
+}
