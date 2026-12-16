@@ -104,6 +104,9 @@ func TestIncrementalReusesStablePrefix(t *testing.T) {
 	if len(next) <= len(blocks) {
 		t.Fatalf("blocks = %d, want more than %d", len(next), len(blocks))
 	}
+	if want := Lex(prev + "A new paragraph.\n"); !reflect.DeepEqual(next, want) {
+		t.Fatalf("incremental blocks differ from full lex: %s vs %s", referenceShape(next), referenceShape(want))
+	}
 }
 
 // FuzzIncrementalMatchesFull feeds arbitrary input in small chunks.
@@ -210,8 +213,8 @@ func TestFirstUnstableMarksOnlyExtendableBlocks(t *testing.T) {
 		t.Fatalf("FirstUnstable = %d, want %d..%d", first, len(blocks)-2, len(blocks)-1)
 	}
 	for i := range first {
-		if got := LexFrom(src, blocks[i].Start); len(got) == 0 {
-			t.Fatalf("stable block %d re-lexes empty", i)
+		if got := LexFrom(src, blocks[i].Start); !reflect.DeepEqual(got, blocks[i:]) {
+			t.Fatalf("stable block %d tail differs from full lex: got %s want %s", i, referenceShape(got), referenceShape(blocks[i:]))
 		}
 	}
 
@@ -303,16 +306,8 @@ func TestDocumentUpdateMatchesFullLex(t *testing.T) {
 	}
 	rng := rand.New(rand.NewSource(11))
 	compare := func(src string, got, want []*Block) {
-		if len(got) != len(want) {
-			t.Fatalf("src=%q: block count %d != %d\nwant=%q\ngot=%q", src, len(want), len(got), raws(want), raws(got))
-		}
-		for i := range want {
-			if got[i].Kind != want[i].Kind || got[i].Raw != want[i].Raw ||
-				got[i].Start != want[i].Start || got[i].End != want[i].End {
-				t.Fatalf("src=%q block %d: got {%v %q %d-%d} want {%v %q %d-%d}",
-					src, i, got[i].Kind, got[i].Raw, got[i].Start, got[i].End,
-					want[i].Kind, want[i].Raw, want[i].Start, want[i].End)
-			}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("src=%q: incremental blocks differ from full lex\n got=%q\nwant=%q", src, raws(got), raws(want))
 		}
 	}
 	for range 400 {
@@ -350,9 +345,9 @@ func TestDocumentUpdateFromAnEmptyLexDoesNotPanic(t *testing.T) {
 		t.Fatalf("blocks = %d, want 1", len(blocks))
 	}
 	// And the result equals a fresh lex of the same source.
-	fresh := NewDocument().Update("a")
-	if len(fresh) != 1 || fresh[0].Kind != blocks[0].Kind || fresh[0].Raw != blocks[0].Raw {
-		t.Fatalf("incremental %+v != fresh %+v", blocks[0], fresh[0])
+	fresh := Lex("a")
+	if !reflect.DeepEqual(blocks, fresh) {
+		t.Fatalf("incremental %q != fresh %q", raws(blocks), raws(fresh))
 	}
 }
 
