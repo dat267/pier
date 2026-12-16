@@ -16,6 +16,15 @@ import (
 	"github.com/dat267/pier/ai"
 )
 
+func marshalSessionFixture(t *testing.T, value any) []byte {
+	t.Helper()
+	encoded, err := ai.MarshalJSON(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
+}
+
 // seedSession creates a persisted session with a full turn (the file flushes
 // only once an assistant message exists, upstream flush-on-first-assistant).
 func seedSession(t *testing.T, cwd string) *SessionManager {
@@ -511,11 +520,11 @@ func TestBuildSessionInfoDoesNotCopyTheWholeFile(t *testing.T) {
 func TestListSessionsNullMessageTimestampUsesEntryTimestamp(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "s.jsonl")
-	header, _ := ai.MarshalJSON(map[string]any{
+	header := marshalSessionFixture(t, map[string]any{
 		"type": "session", "version": 3, "id": "s",
 		"timestamp": "2020-01-01T00:00:00.000Z", "cwd": dir,
 	})
-	msg, _ := ai.MarshalJSON(map[string]any{
+	msg := marshalSessionFixture(t, map[string]any{
 		"type": "message", "id": "m", "parentId": nil,
 		"timestamp": "2021-01-01T00:00:00.000Z",
 		"message":   map[string]any{"role": "user", "content": "hi", "timestamp": nil},
@@ -540,11 +549,11 @@ func TestListSessionsNullMessageTimestampUsesEntryTimestamp(t *testing.T) {
 func TestListSessionsNameUsesJavaScriptTrim(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "s.jsonl")
-	header, _ := ai.MarshalJSON(map[string]any{
+	header := marshalSessionFixture(t, map[string]any{
 		"type": "session", "version": 3, "id": "s",
 		"timestamp": "2020-01-01T00:00:00.000Z", "cwd": dir,
 	})
-	info, _ := ai.MarshalJSON(map[string]any{
+	info := marshalSessionFixture(t, map[string]any{
 		"type": "session_info", "id": "n", "parentId": nil,
 		"timestamp": "2020-01-01T00:00:01.000Z", "name": "\uFEFFNamed\uFEFF",
 	})
@@ -564,11 +573,13 @@ func TestListSessionsNameUsesJavaScriptTrim(t *testing.T) {
 func TestListSessions(t *testing.T) {
 	dir := t.TempDir()
 	sessions := filepath.Join(dir, "sessions")
-	os.MkdirAll(sessions, 0o755)
+	if err := os.MkdirAll(sessions, 0o755); err != nil {
+		t.Fatal(err)
+	}
 
 	for i, name := range []string{"a", "b"} {
 		path := filepath.Join(sessions, name+".jsonl")
-		header, _ := ai.MarshalJSON(map[string]any{
+		header := marshalSessionFixture(t, map[string]any{
 			"type": "session", "version": 3, "id": name,
 			"timestamp": "2026-09-19T00:00:00.000Z", "cwd": dir,
 		})
@@ -578,8 +589,10 @@ func TestListSessions(t *testing.T) {
 			"timestamp": "2026-09-19T00:00:00.000Z",
 			"message":   map[string]any{"role": "user", "content": "hi", "timestamp": 1000 + int64(i)},
 		}
-		msgLine, _ := ai.MarshalJSON(msg)
-		os.WriteFile(path, append(append(header, "\n"...), msgLine...), 0o644)
+		msgLine := marshalSessionFixture(t, msg)
+		if err := os.WriteFile(path, append(append(header, "\n"...), msgLine...), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	list := ListSessions(dir, sessions)
@@ -602,10 +615,12 @@ func TestListSessions(t *testing.T) {
 func TestListSessionsBreaksModifiedTiesByFilenameDescending(t *testing.T) {
 	dir := t.TempDir()
 	sessions := filepath.Join(dir, "sessions")
-	os.MkdirAll(sessions, 0o755)
+	if err := os.MkdirAll(sessions, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"a", "b", "c"} {
 		path := filepath.Join(sessions, name+".jsonl")
-		header, _ := ai.MarshalJSON(map[string]any{
+		header := marshalSessionFixture(t, map[string]any{
 			"type": "session", "version": 3, "id": name,
 			"timestamp": "2026-09-19T00:00:00.000Z", "cwd": dir,
 		})
@@ -614,8 +629,10 @@ func TestListSessionsBreaksModifiedTiesByFilenameDescending(t *testing.T) {
 			"timestamp": "2026-09-19T00:00:00.000Z",
 			"message":   map[string]any{"role": "user", "content": "hi", "timestamp": int64(1000)},
 		}
-		msgLine, _ := ai.MarshalJSON(msg)
-		os.WriteFile(path, append(append(header, '\n'), msgLine...), 0o644)
+		msgLine := marshalSessionFixture(t, msg)
+		if err := os.WriteFile(path, append(append(header, '\n'), msgLine...), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	list := ListSessions(dir, sessions)
 	if len(list) != 3 {
