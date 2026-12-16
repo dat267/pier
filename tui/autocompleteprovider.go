@@ -395,12 +395,26 @@ func (p *CombinedAutocompleteProvider) GetSuggestions(ctx context.Context, lines
 				commandItems = append(commandItems, commandItem{name: cmd.Name, label: label, description: description})
 			}
 
-			filtered := FuzzyFilter(commandItems, prefix, func(item commandItem) string {
-				if !strings.HasPrefix(prefix, "skill:") && strings.HasPrefix(item.name, "skill:") {
+			bareNameMatches := FuzzyFilter(commandItems, prefix, func(item commandItem) string {
+				if strings.HasPrefix(item.name, "skill:") {
 					return item.name[len("skill:"):]
 				}
 				return item.name
 			})
+			matchesBare := make(map[commandItem]bool, len(bareNameMatches))
+			for _, item := range bareNameMatches {
+				matchesBare[item] = true
+			}
+			remainingSkills := make([]commandItem, 0)
+			for _, item := range commandItems {
+				if strings.HasPrefix(item.name, "skill:") && !matchesBare[item] {
+					remainingSkills = append(remainingSkills, item)
+				}
+			}
+			fullNameOnlyMatches := FuzzyFilter(remainingSkills, prefix, func(item commandItem) string {
+				return item.name
+			})
+			filtered := append(bareNameMatches, fullNameOnlyMatches...)
 			items := make([]AutocompleteItem, 0, len(filtered))
 			for _, item := range filtered {
 				items = append(items, AutocompleteItem{Value: item.name, Label: item.label, Description: item.description})

@@ -425,6 +425,27 @@ func TestAutocompleteCompletesArgumentsAfterLeadingWhitespace(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) packages/tui/src/autocomplete.ts getSuggestions runs
+// two fuzzy passes for command items: skill: commands match against the bare
+// name, then skills not already matched also match against their full
+// skill:name. The port chose one search key per item, so a prefix matching the
+// skill: literal such as "/sk", "/s" or "/skill" found no skill command.
+func TestAutocompleteMatchesSkillCommandsByFullName(t *testing.T) {
+	provider := NewCombinedAutocompleteProvider(autocompleteTestCommands(), ".", "")
+	for _, line := range []string{"/sk", "/s", "/skill"} {
+		result := provider.GetSuggestions(context.Background(), []string{line}, 0, len(line), false)
+		if result == nil {
+			t.Fatalf("%s: no suggestions", line)
+		}
+		if len(result.Items) != 1 || result.Items[0].Value != "skill:foo" {
+			t.Fatalf("%s: items = %+v, want skill:foo", line, result.Items)
+		}
+		if result.Prefix != line {
+			t.Fatalf("%s: prefix = %q", line, result.Prefix)
+		}
+	}
+}
+
 // Upstream trims textBeforeCursor with JS String.trim before the slash-command
 // check, so a U+FEFF prefix still reads as a slash command.
 func TestShouldTriggerFileCompletionUsesJSTrim(t *testing.T) {
