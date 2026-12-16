@@ -961,8 +961,11 @@ type SettingsManager struct {
 	// projectRejected lists project setting paths whose JSON null or unsupported
 	// value cannot be represented directly; they mask inherited global values.
 	projectRejected []string
-	errors          []SettingsError
-	settingsPaths   map[SettingsScope]string
+	// globalRejected records the same paths for the global scope, so getters
+	// such as GetDefaultTools can tell null apart from an absent member.
+	globalRejected []string
+	errors         []SettingsError
+	settingsPaths  map[SettingsScope]string
 
 	// cwd and agentDir are the resolved scope roots: with them the manager can be
 	// re-pointed at another project (RebindProject).
@@ -1035,7 +1038,7 @@ func newSettingsManagerFromStorage(storage SettingsStorage, options SettingsMana
 	if options.ProjectTrusted != nil {
 		projectTrusted = *options.ProjectTrusted
 	}
-	globalLoad, globalErr := tryLoadFromStorage(storage, SettingsScopeGlobal, true)
+	globalLoad, globalRejected, globalErr := tryLoadFromStorageWithRejects(storage, SettingsScopeGlobal, true)
 	projectLoad, projectRejected, projectErr := tryLoadFromStorageWithRejects(storage, SettingsScopeProject, projectTrusted)
 
 	manager := &SettingsManager{
@@ -1051,6 +1054,7 @@ func newSettingsManagerFromStorage(storage SettingsStorage, options SettingsMana
 		globalSettingsLoadError:  globalErr,
 		projectSettingsLoadError: projectErr,
 		projectRejected:          projectRejected,
+		globalRejected:           globalRejected,
 		settingsPaths:            paths,
 	}
 	manager.setMerged(mergeSettingsWithRejects(manager.globalSettings, manager.projectSettings, manager.projectRejected))
@@ -1848,10 +1852,11 @@ func (m *SettingsManager) Reload() {
 	m.FlushPersists()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	globalLoad, globalErr := tryLoadFromStorage(m.storage, SettingsScopeGlobal, true)
+	globalLoad, globalRejected, globalErr := tryLoadFromStorageWithRejects(m.storage, SettingsScopeGlobal, true)
 	if globalErr == nil {
 		m.globalSettings = globalLoad
 		m.globalSettingsLoadError = nil
+		m.globalRejected = globalRejected
 	} else {
 		m.globalSettingsLoadError = globalErr
 		m.recordErrorLocked(SettingsScopeGlobal, globalErr)
@@ -3492,11 +3497,22 @@ func (m *SettingsManager) SetEnabledModels(patterns []string) {
 // GetDefaultTools returns the resolved default tool selection, or nil when no
 // settings layer sets defaultTools.
 func (m *SettingsManager) GetDefaultTools() []string {
-	settings := m.merged.Load()
-	if settings.DefaultTools == nil {
-		return nil
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	settings := m.settings
+	if settings.DefaultTools != nil {
+		return resolveDefaultTools(settings.DefaultTools)
 	}
-	return resolveDefaultTools(settings.DefaultTools)
+	if slices.Contains(m.projectRejected, "/defaultTools") {
+		return []string{}
+	}
+	if slices.Contains(m.globalRejected, "/defaultTools") {
+		if m.projectSettings.DefaultTools == nil {
+			return []string{}
+		}
+		return resolveDefaultTools(m.projectSettings.DefaultTools)
+	}
+	return nil
 }
 
 // GetDoubleEscapeAction returns the double-escape action (default tree).

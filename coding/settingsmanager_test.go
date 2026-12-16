@@ -829,6 +829,37 @@ func TestSettingsDefaultToolsIgnoresNonStringEntries(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) core/settings-manager.ts getDefaultTools
+// returns undefined only when defaultTools === undefined; JSON null is a value,
+// so Array.isArray(null) is false and the getter resolves an empty selection
+// rather than falling back to every built-in tool.
+func TestSettingsDefaultToolsNullIsAnEmptySelection(t *testing.T) {
+	for _, testCase := range []struct {
+		name    string
+		global  string
+		project string
+		want    []string
+	}{
+		{"global null", `{"defaultTools":null}`, "", []string{}},
+		{"project null masks global", `{"defaultTools":["read","bash"]}`, `{"defaultTools":null}`, []string{}},
+		{"project list replaces global null", `{"defaultTools":null}`, `{"defaultTools":["read"]}`, []string{"read"}},
+		{"absent stays unset", `{}`, "", nil},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			agentDir, projectDir := settingsDirs(t)
+			writeFileMkdir(t, filepath.Join(agentDir, "settings.json"), testCase.global)
+			if testCase.project != "" {
+				writeFileMkdir(t, filepath.Join(projectDir, ConfigDirName, "settings.json"), testCase.project)
+			}
+			manager := NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{})
+			got := manager.GetDefaultTools()
+			if (got == nil) != (testCase.want == nil) || !slices.Equal(got, testCase.want) {
+				t.Fatalf("GetDefaultTools = %#v, want %#v", got, testCase.want)
+			}
+		})
+	}
+}
+
 // Reference: pi v1.6.0 core/settings-manager.ts stores these numeric settings as
 // JavaScript Numbers and consumes them as counts: getImageWidthCells floors on
 // read (Math.max(1, Math.floor(width))), and an editor padding or autocomplete
