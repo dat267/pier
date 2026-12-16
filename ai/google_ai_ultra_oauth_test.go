@@ -909,3 +909,27 @@ func TestGoogleAIUltraCallbackServerCloseUnblocksWait(t *testing.T) {
 		t.Fatal("Close left the callback wait blocked")
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) auth/oauth/google-ai-ultra.ts:56,312:
+// expires_in is a JSON number and accessExpiry keeps a fractional lifetime.
+// The port decoded it into int64, so 3599.5 rejected the whole token response.
+func TestGoogleAIUltraRefreshAcceptsAFractionalExpiresIn(t *testing.T) {
+	state, server := newGoogleAIUltraTokenServer(t,
+		googleAIUltraTestResponse{status: 200, body: `{"access_token":"new","expires_in":3599.5}`})
+	defer server.Close()
+	_ = state
+	previous := googleAIUltraTokenURLValue
+	googleAIUltraTokenURLValue = server.URL
+	defer func() { googleAIUltraTokenURLValue = previous }()
+
+	oauth := CreateGoogleAIUltraOAuth(GoogleAIUltraClient{ClientID: "app-client", ClientSecret: "app-secret"})
+	before := time.Now().UnixMilli()
+	next, err := oauth.Refresh(context.Background(), newGoogleAIUltraCredential(t))
+	if err != nil {
+		t.Fatalf("fractional expires_in rejected: %v", err)
+	}
+	want := before + 3_599_500
+	if delta := next.Expires - want; delta < -5_000 || delta > 5_000 {
+		t.Fatalf("expires = %d, want about %d (delta %d)", next.Expires, want, delta)
+	}
+}

@@ -4787,11 +4787,13 @@ Test: `TestVertexRequestURLLayout`.
 
 **A token response's `expires_in` is a JSON number, so a fractional lifetime must decode.**
 
-The Anthropic, Radius and Vertex token decoders used `int64`, which rejected
-`3600.5` and the whole response with it. The fields are now `float64`.
+The Anthropic, Radius, Vertex and Google AI Ultra token decoders used `int64`,
+which rejected `3600.5` and the whole response with it. The fields are now
+`float64`.
 
 Tests: `TestOAuthTokenResponsesAcceptAFractionalExpiresIn`,
-`TestRadiusTokenAcceptsAFractionalExpiresIn`.
+`TestRadiusTokenAcceptsAFractionalExpiresIn`,
+`TestGoogleAIUltraRefreshAcceptsAFractionalExpiresIn`.
 
 ### D650
 

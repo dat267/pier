@@ -77,13 +77,13 @@ type googleAIUltraProofClaims struct {
 
 // googleAIUltraTokenResponse is the token endpoint's answer.
 type googleAIUltraTokenResponse struct {
-	AccessToken      string `json:"access_token"`
-	RefreshToken     string `json:"refresh_token"`
-	ExpiresIn        *int64 `json:"expires_in"`
-	Scope            string `json:"scope"`
-	IDToken          string `json:"id_token"`
-	Error            string `json:"error"`
-	ErrorDescription string `json:"error_description"`
+	AccessToken      string   `json:"access_token"`
+	RefreshToken     string   `json:"refresh_token"`
+	ExpiresIn        *float64 `json:"expires_in"`
+	Scope            string   `json:"scope"`
+	IDToken          string   `json:"id_token"`
+	Error            string   `json:"error"`
+	ErrorDescription string   `json:"error_description"`
 }
 
 // CreateGoogleAIUltraOAuth builds the plan's OAuth auth for the app's own
@@ -315,13 +315,14 @@ func describeGoogleAIUltraTokenError(prefix string, status int, body googleAIUlt
 }
 
 // googleAIUltraAccessExpiry is when the access token really expires; pi
-// refreshes 5 minutes before that.
+// refreshes 5 minutes before that. expires_in is a JSON number, so a fractional
+// lifetime is kept, as accessExpiry does.
 func googleAIUltraAccessExpiry(body googleAIUltraTokenResponse) int64 {
-	expiresIn := int64(3599)
+	expiresIn := 3599.0
 	if body.ExpiresIn != nil {
 		expiresIn = *body.ExpiresIn
 	}
-	return time.Now().UnixMilli() + expiresIn*1000
+	return time.Now().UnixMilli() + int64(expiresIn*1000)
 }
 
 func googleAIUltraRandomToken(byteLength int) string {
