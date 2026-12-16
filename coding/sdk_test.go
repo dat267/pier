@@ -52,8 +52,8 @@ func TestCreateAgentSessionDefaults(t *testing.T) {
 		t.Fatalf("thinking level = %q", session.ThinkingLevel())
 	}
 	// The default tool set is read/bash/edit/write.
-	if names := strings.Join(session.GetActiveToolNames(), ","); names != "read,bash,edit,write" {
-		t.Fatalf("tools = %q", names)
+	if names, want := session.GetActiveToolNames(), []string{"read", "bash", "edit", "write"}; !slices.Equal(names, want) {
+		t.Fatalf("tools = %q, want %q", names, want)
 	}
 	// The initial state is persisted for resume.
 	entries := session.Sessions.GetEntries()
@@ -203,15 +203,15 @@ func TestToolModifiersRemainAppliedAfterSettingsReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(session.Session.GetActiveToolNames(), ","); got != "read,grep,set_goal,get_goal" {
-		t.Fatalf("initial tools = %q, want read, grep and the goal tools", got)
+	if got, want := session.Session.GetActiveToolNames(), []string{"read", "grep", "set_goal", "get_goal"}; !slices.Equal(got, want) {
+		t.Fatalf("initial tools = %q, want %q", got, want)
 	}
 	writeReloadSettings(t, settingsPath, `{"defaultTools":["read","bash","inactive_tool"]}`)
 	session.Session.Reload()
 	got := append([]string{}, session.Session.ActiveToolNames()...)
 	slices.Sort(got)
-	if strings.Join(got, ",") != "get_goal,grep,inactive_tool,read,set_goal" {
-		t.Fatalf("tools after reload = %v, want updated defaults with bash still removed", got)
+	if want := []string{"get_goal", "grep", "inactive_tool", "read", "set_goal"}; !slices.Equal(got, want) {
+		t.Fatalf("tools after reload = %q, want %q with bash still removed", got, want)
 	}
 }
 
@@ -229,28 +229,28 @@ func TestReloadActivatesToolsNewlyAddedToDefaultTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	active := func(s *AgentSession) string {
+	active := func(s *AgentSession) []string {
 		names := append([]string{}, s.ActiveToolNames()...)
 		slices.Sort(names)
-		return strings.Join(names, ",")
+		return names
 	}
-	if got := active(session.Session); got != "bash,edit,get_goal,read,set_goal,write" {
-		t.Fatalf("initial tools = %q", got)
+	if got, want := active(session.Session), []string{"bash", "edit", "get_goal", "read", "set_goal", "write"}; !slices.Equal(got, want) {
+		t.Fatalf("initial tools = %q, want %q", got, want)
 	}
 	// bash disabled during the session stays off unless the setting newly adds it.
 	session.Session.SetActiveToolsByName([]string{"read", "edit", "write"})
 
 	writeReloadSettings(t, settingsPath, `{"defaultTools":["+grep"]}`)
 	session.Session.Reload()
-	if got := active(session.Session); got != "edit,grep,read,write" {
-		t.Fatalf("after +grep = %q", got)
+	if got, want := active(session.Session), []string{"edit", "grep", "read", "write"}; !slices.Equal(got, want) {
+		t.Fatalf("after +grep = %q, want %q", got, want)
 	}
 
 	// Removing tools from the setting does not disable them.
 	writeReloadSettings(t, settingsPath, `{"defaultTools":["-read"]}`)
 	session.Session.Reload()
-	if got := active(session.Session); got != "edit,grep,read,write" {
-		t.Fatalf("after -read = %q", got)
+	if got, want := active(session.Session), []string{"edit", "grep", "read", "write"}; !slices.Equal(got, want) {
+		t.Fatalf("after -read = %q, want %q", got, want)
 	}
 
 	// Explicit --tools keeps overriding the setting.
@@ -262,8 +262,8 @@ func TestReloadActivatesToolsNewlyAddedToDefaultTools(t *testing.T) {
 	}
 	writeReloadSettings(t, settingsPath, `{"defaultTools":["+grep"]}`)
 	allowlisted.Session.Reload()
-	if got := strings.Join(allowlisted.Session.ActiveToolNames(), ","); got != "read" {
-		t.Fatalf("--tools after reload = %q", got)
+	if got, want := allowlisted.Session.ActiveToolNames(), []string{"read"}; !slices.Equal(got, want) {
+		t.Fatalf("--tools after reload = %q, want %q", got, want)
 	}
 
 	// --no-tools keeps overriding too.
@@ -287,8 +287,8 @@ func TestReloadActivatesToolsNewlyAddedToDefaultTools(t *testing.T) {
 	}
 	writeReloadSettings(t, settingsPath, `{"defaultTools":["+grep"]}`)
 	excluded.Session.Reload()
-	if got := active(excluded.Session); got != "bash,edit,get_goal,read,set_goal,write" {
-		t.Fatalf("excluded after reload = %q", got)
+	if got, want := active(excluded.Session), []string{"bash", "edit", "get_goal", "read", "set_goal", "write"}; !slices.Equal(got, want) {
+		t.Fatalf("excluded after reload = %q, want %q", got, want)
 	}
 }
 
