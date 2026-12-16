@@ -573,6 +573,13 @@ func TestIterm2SizeMatchesNodeBase64ByteLength(t *testing.T) {
 		{"!!!!", 3},
 		{"YQ===", 2},
 		{"YWJj====", 4},
+		// Buffer.byteLength counts UTF-16 code units rather than UTF-8 bytes.
+		{"é", 0},
+		{"é=", 0},
+		{"é==", 0},
+		{"😀", 1},
+		{"😀=", 1},
+		{"éA", 1},
 	} {
 		sequence := EncodeITerm2(testCase.data, Iterm2EncodeOptions{})
 		want := "\x1b]1337;File=inline=1;size=" + strconv.Itoa(testCase.size) + ":" + testCase.data + "\x07"

@@ -18,6 +18,7 @@ import (
 	"sync"
 	"unicode/utf16"
 
+	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/internal/whatwgurl"
 )
 
@@ -719,7 +720,8 @@ func ParseCellSizeResponse(data string) (CellDimensions, bool) {
 // only the last one or two `=` as padding. It reads no data, so an unpadded or
 // line-wrapped payload keeps the reference's length where decoding failed.
 func nodeBase64Length(data string) int {
-	if len(data) < 2 {
+	length := ai.JSLength(data)
+	if length < 2 {
 		return 0
 	}
 	padding := 0
@@ -729,7 +731,7 @@ func nodeBase64Length(data string) int {
 			padding = 2
 		}
 	}
-	actual := len(data) - padding
+	actual := length - padding
 	return (actual+3)/4*3 - (4-actual%4)%4
 }
 
