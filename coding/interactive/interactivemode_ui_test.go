@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dat267/pier/coding"
 	"github.com/dat267/pier/tui"
 )
 
@@ -252,9 +253,7 @@ func TestUIStateFooterAndHeader(t *testing.T) {
 // TestUIStateInputListeners covers the terminal input listener registry.
 func TestUIStateInputListeners(t *testing.T) {
 	state, _ := newUIStateTestState(t, false)
-	calls := 0
 	unsubscribe := state.AddExtensionTerminalInputListener(func(data string) tui.TuiInputListenerResult {
-		calls++
 		return tui.TuiInputListenerResult{}
 	})
 	if len(state.inputSubscriptions) != 1 {
@@ -310,11 +309,16 @@ func TestUIStateRebindInputListenersRebindsOnTheNewRenderer(t *testing.T) {
 // TestUIStateReset covers the reset surface.
 func TestUIStateReset(t *testing.T) {
 	state, _ := newUIStateTestState(t, true)
-	state.FooterData = nil
+	footerData := coding.NewFooterDataProvider(t.TempDir(), coding.FooterDataProviderOptions{DisableWatch: true})
+	footerData.SetExtensionStatus("note", new("busy"))
+	state.FooterData = footerData
 	state.SetExtensionWidget("w", []string{"x"}, true, ExtensionWidgetOptions{})
 	state.ShowWorkingStatusIndicator("off")
 	state.SetHiddenThinkingLabel(new("Custom"))
 	state.ResetExtensionUI()
+	if got := state.FooterData.GetExtensionStatuses(); len(got) != 0 {
+		t.Fatalf("extension statuses after reset = %v, want none", got)
+	}
 	if len(state.WidgetKeysAbove()) != 0 {
 		t.Fatal("widgets not cleared")
 	}
