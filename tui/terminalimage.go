@@ -94,13 +94,13 @@ func EncodeKitty(base64Data string, options KittyEncodeOptions) string {
 	if options.MoveCursor != nil && !*options.MoveCursor {
 		params = append(params, "C=1")
 	}
-	if options.HasColumns {
+	if options.HasColumns && options.Columns != 0 {
 		params = append(params, "c="+strconv.Itoa(options.Columns))
 	}
-	if options.HasRows {
+	if options.HasRows && options.Rows != 0 {
 		params = append(params, "r="+strconv.Itoa(options.Rows))
 	}
-	if options.HasImageID {
+	if options.HasImageID && options.ImageID != 0 {
 		params = append(params, "i="+strconv.Itoa(options.ImageID))
 	}
 	joined := strings.Join(params, ",")
@@ -157,7 +157,7 @@ func EncodeITerm2(base64Data string, options Iterm2EncodeOptions) string {
 	if options.Height != "" {
 		params = append(params, "height="+options.Height)
 	}
-	if options.HasName {
+	if options.HasName && options.Name != "" {
 		params = append(params, "name="+base64.StdEncoding.EncodeToString([]byte(options.Name)))
 	}
 	if options.PreserveAspectRatio != nil && !*options.PreserveAspectRatio {

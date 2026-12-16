@@ -695,3 +695,20 @@ func TestRenderImageExplicitZeroMaxWidthMatchesUpstream(t *testing.T) {
 		t.Fatalf("result = %+v, want one cell clamped from explicit zero max width", result)
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/tui/src/terminal-image.ts encodeKitty emits
+// columns/rows/imageId only when truthy and encodeITerm2 emits name only when
+// truthy, so explicit zero or empty optional values are omitted. The Go
+// Has flags emitted them instead.
+func TestImageEncodersOmitFalsyOptionalParameters(t *testing.T) {
+	kitty := EncodeKitty("AAAA", KittyEncodeOptions{
+		Columns: 0, HasColumns: true, Rows: 0, HasRows: true, ImageID: 0, HasImageID: true,
+	})
+	if want := "\x1b_Ga=T,f=100,q=2;AAAA\x1b\\"; kitty != want {
+		t.Fatalf("kitty = %q, want %q", kitty, want)
+	}
+	iterm := EncodeITerm2("AAAA", Iterm2EncodeOptions{Name: "", HasName: true})
+	if want := "\x1b]1337;File=inline=1;size=3:AAAA\x07"; iterm != want {
+		t.Fatalf("iterm = %q, want %q", iterm, want)
+	}
+}
