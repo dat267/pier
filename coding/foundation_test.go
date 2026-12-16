@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,8 +25,8 @@ func TestEventBusDispatchAndErrors(t *testing.T) {
 	bus.Emit("channel", "second")
 	off()
 	bus.Emit("channel", "ignored")
-	if strings.Join(received, ",") != "first,second" {
-		t.Fatalf("received = %v", received)
+	if want := []string{"first", "second"}; !slices.Equal(received, want) {
+		t.Fatalf("received = %v, want %v", received, want)
 	}
 
 	// A panicking handler must not break emit or reach the caller.
