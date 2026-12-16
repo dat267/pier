@@ -168,11 +168,27 @@ func TestTranscriptThemedLinesFollowTheTheme(t *testing.T) {
 	wiring.ShowChatWarning("careful")
 	wiring.ShowNewVersionNotification(LatestRelease{Version: "v1.1.0", URL: "https://example.com/releases/v1.1.0"}, false)
 
+	darkTheme := ActiveTheme()
 	dark := strings.Join(renderChat(t, renderer.Chat), "\n")
+	darkTokens := []string{
+		darkTheme.Fg("dim", "Session compacted 38 times"),
+		darkTheme.Fg("error", "Error: boom"),
+		darkTheme.Fg("warning", "Warning: careful"),
+		darkTheme.Fg("warning", "Update Available"),
+		darkTheme.Fg("muted", "New version v1.1.0 is available. Run "),
+	}
 
 	InitTheme("light", false)
 	renderer.Chat.Invalidate()
+	lightTheme := ActiveTheme()
 	light := strings.Join(renderChat(t, renderer.Chat), "\n")
+	lightTokens := []string{
+		lightTheme.Fg("dim", "Session compacted 38 times"),
+		lightTheme.Fg("error", "Error: boom"),
+		lightTheme.Fg("warning", "Warning: careful"),
+		lightTheme.Fg("warning", "Update Available"),
+		lightTheme.Fg("muted", "New version v1.1.0 is available. Run "),
+	}
 
 	if dark == light {
 		t.Fatalf("themed chat lines did not re-render after a theme change:\n%s", dark)
@@ -180,6 +196,14 @@ func TestTranscriptThemedLinesFollowTheTheme(t *testing.T) {
 	for _, text := range []string{"Session compacted 38 times", "Error: boom", "Warning: careful", "New version v1.1.0 is available"} {
 		if !strings.Contains(light, text) {
 			t.Fatalf("missing %q after the theme change: %q", text, light)
+		}
+	}
+	for index := range darkTokens {
+		if !strings.Contains(dark, darkTokens[index]) {
+			t.Errorf("dark theme line missing %q: %q", darkTokens[index], dark)
+		}
+		if !strings.Contains(light, lightTokens[index]) {
+			t.Errorf("light theme line missing %q: %q", lightTokens[index], light)
 		}
 	}
 	// The message update path rebuilds through the same component.
