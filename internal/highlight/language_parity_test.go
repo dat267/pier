@@ -920,9 +920,9 @@ func TestCountCapturingGroupsMatchesCountMatchGroups(t *testing.T) {
 
 // swift.js leaves relevance unset on ESCAPED_CHARACTER, ESCAPED_NEWLINE and
 // INTERPOLATION (languages/swift.js:502-523), so core.js compileRelevance gives
-// each the default 1. internal/highlight/lang_swift.go wraps all three in Zero(),
-// which compiles to 0, so every Swift string holding an escape scored one less
-// than the reference and Swift lost auto-detection ties it should win. D842.
+// each the default 1. The port previously wrapped all three in Zero(), which
+// compiled to 0, so every Swift string holding an escape scored one less than
+// the reference and Swift lost auto-detection ties it should win. D842.
 func TestSwiftStringComponentRelevance(t *testing.T) {
 	cases := []struct {
 		name, code string
