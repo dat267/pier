@@ -2,6 +2,7 @@ package interactive
 
 import (
 	"github.com/dat267/pier/ai"
+	"github.com/dat267/pier/coding"
 	"github.com/dat267/pier/tui"
 )
 
@@ -27,7 +28,7 @@ var lsRenderers = ToolRenderers{
 		text := toolTextComponent(context)
 		output := ai.JSTrim(GetTextOutput(result, context.ShowImages))
 		rendered := truncatedOutputLines(output, expandedMaxLines(options, output, 20), theme)
-		text.SetText(rendered + truncationSuffix(result.Details, theme))
+		text.SetText(rendered + truncationSuffix(decodedToolDetails[coding.LsToolDetails](result.Details), theme))
 		return text
 	},
 }

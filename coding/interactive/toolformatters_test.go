@@ -145,6 +145,37 @@ func TestFormatReadResultUsesTruncationMaxBytes(t *testing.T) {
 	}
 }
 
+// Live and replayed tool results carry their details as JSON, not as the typed
+// grep/find/ls structs; upstream reads `result.details?.matchLimitReached` and
+// friends through dynamic JS objects, so the renderers must decode the raw
+// details before formatting the truncation notice.
+func TestSearchAndLsRenderersDecodeRawTruncationDetails(t *testing.T) {
+	theme := newRendererTestTheme(t)
+	cases := []struct {
+		name    string
+		details string
+		want    string
+	}{
+		{"grep", `{"matchLimitReached":5,"truncation":{"truncated":true,"maxBytes":1024},"linesTruncated":true}`,
+			"[Truncated: 5 matches limit, 1.0KB limit, some lines truncated]"},
+		{"find", `{"resultLimitReached":3,"truncation":{"truncated":true,"maxBytes":2048}}`,
+			"[Truncated: 3 results limit, 2.0KB limit]"},
+		{"ls", `{"entryLimitReached":7,"truncation":{"truncated":true,"maxBytes":1024}}`,
+			"[Truncated: 7 entries limit, 1.0KB limit]"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			result := &SortToolResultContent{
+				Content: []ToolResultContent{{Type: "text", Text: "line"}},
+				Details: json.RawMessage(tc.details),
+			}
+			if got := renderResult(tc.name, result, false, theme); !strings.Contains(got, tc.want) {
+				t.Fatalf("%s render = %q; want %q", tc.name, got, tc.want)
+			}
+		})
+	}
+}
+
 // Upstream guards the limit warnings with truthiness (`if (resultLimit)`), so a
 // zero limit is not reported.
 func TestTruncationWarningsSkipZeroLimits(t *testing.T) {

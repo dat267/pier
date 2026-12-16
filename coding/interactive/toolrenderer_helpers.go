@@ -363,6 +363,15 @@ func formatDuration(ms float64) string {
 	return fmt.Sprintf("%dh %dm %ds", minutes/60, minutes%60, remainder)
 }
 
+// decodedToolDetails converts raw JSON tool details to the tool's typed details
+// when possible, leaving an already typed or undecodable value untouched.
+func decodedToolDetails[T any](details any) any {
+	if decoded := toolDetailsFrom[T](details); decoded != nil {
+		return decoded
+	}
+	return details
+}
+
 // toolDetailsFrom decodes tool-result details into the typed form. Session
 // results carry raw JSON; live results may already be typed. Upstream reads
 // details.* through JS's dynamic typing, which the port must do explicitly.

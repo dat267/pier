@@ -2,14 +2,20 @@ package interactive
 
 import (
 	"github.com/dat267/pier/ai"
+	"github.com/dat267/pier/coding"
 	"github.com/dat267/pier/tui"
 )
 
 func formatSearchResult(result *SortToolResultContent, options ToolRenderResultOptions, theme *Theme,
 	showImages bool, maxLines int) string {
+	return formatSearchResultDetails(result, options, theme, showImages, maxLines, result.Details)
+}
+
+func formatSearchResultDetails(result *SortToolResultContent, options ToolRenderResultOptions, theme *Theme,
+	showImages bool, maxLines int, details any) string {
 	output := ai.JSTrim(GetTextOutput(result, showImages))
 	text := truncatedOutputLines(output, expandedMaxLines(options, output, maxLines), theme)
-	return text + truncationSuffix(result.Details, theme)
+	return text + truncationSuffix(details, theme)
 }
 
 // --- grep / find ------------------------------------------------------------
@@ -55,7 +61,8 @@ var grepRenderers = ToolRenderers{
 	},
 	RenderResult: func(result *SortToolResultContent, options ToolRenderResultOptions, theme *Theme, context *ToolRenderContext) tui.Component {
 		text := toolTextComponent(context)
-		text.SetText(formatSearchResult(result, options, theme, context.ShowImages, 15))
+		text.SetText(formatSearchResultDetails(result, options, theme, context.ShowImages, 15,
+			decodedToolDetails[coding.GrepToolDetails](result.Details)))
 		return text
 	},
 }
@@ -93,7 +100,8 @@ var findRenderers = ToolRenderers{
 	},
 	RenderResult: func(result *SortToolResultContent, options ToolRenderResultOptions, theme *Theme, context *ToolRenderContext) tui.Component {
 		text := toolTextComponent(context)
-		text.SetText(formatSearchResult(result, options, theme, context.ShowImages, 20))
+		text.SetText(formatSearchResultDetails(result, options, theme, context.ShowImages, 20,
+			decodedToolDetails[coding.FindToolDetails](result.Details)))
 		return text
 	},
 }
