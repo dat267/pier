@@ -110,7 +110,7 @@ func TestModelSelectorWiring(t *testing.T) {
 	if len(session.setModels) != 1 || session.setPersist[0] {
 		t.Fatalf("set models = %v persist = %v", session.setModels, session.setPersist)
 	}
-	if statuses[len(statuses)-1] != "Model: b" {
+	if lastStatusMessage(t, statuses) != "Model: b" {
 		t.Fatalf("statuses = %v", statuses)
 	}
 	if borderUpdates != 1 || providerUpdates != 1 || len(selected) != 1 {
@@ -127,7 +127,7 @@ func TestModelSelectorWiring(t *testing.T) {
 	if len(session.setPersist) != 2 || !session.setPersist[1] {
 		t.Fatalf("persist = %v", session.setPersist)
 	}
-	if statuses[len(statuses)-1] != "Default model: p/a" {
+	if lastStatusMessage(t, statuses) != "Default model: p/a" {
 		t.Fatalf("statuses = %v", statuses)
 	}
 	if len(errors) != 0 {
@@ -186,7 +186,7 @@ func TestScopedModelsWiring(t *testing.T) {
 	if patterns := settings.GetEnabledModels(); len(patterns) != 1 || patterns[0] != "p/a" {
 		t.Fatalf("patterns = %v", patterns)
 	}
-	if statuses[len(statuses)-1] != "Model selection saved to settings" {
+	if lastStatusMessage(t, statuses) != "Model selection saved to settings" {
 		t.Fatalf("statuses = %v", statuses)
 	}
 
@@ -253,7 +253,7 @@ func TestSessionSelectorWiring(t *testing.T) {
 	if len(resumed) != 1 || resumed[0] != "session-a" {
 		t.Fatalf("resumed = %v", resumed)
 	}
-	if statuses[len(statuses)-1] != "Resumed session" {
+	if lastStatusMessage(t, statuses) != "Resumed session" {
 		t.Fatalf("statuses = %v", statuses)
 	}
 
@@ -279,7 +279,7 @@ func TestSessionSelectorWiring(t *testing.T) {
 	wiring.HandleResumeSession(context.Background(), "session-c")
 	// pi v1.5.2 (b4afdddf) interactive-mode.ts handleResumeSession names the cwd:
 	// "Resumed session in ${error.issue.fallbackCwd}".
-	if statuses[len(statuses)-1] != "Resumed session in /here" {
+	if lastStatusMessage(t, statuses) != "Resumed session in /here" {
 		t.Fatalf("statuses = %v", statuses)
 	}
 	// Forking into the current cwd switches to the fork and names it.
@@ -295,7 +295,7 @@ func TestSessionSelectorWiring(t *testing.T) {
 	if len(forked) != 1 || forked[0] != "session-f -> /here" {
 		t.Fatalf("forked = %v", forked)
 	}
-	if statuses[len(statuses)-1] != "Forked into new session fork-1 in /here" {
+	if lastStatusMessage(t, statuses) != "Forked into new session fork-1 in /here" {
 		t.Fatalf("statuses = %v", statuses)
 	}
 	// A vetoed switch reports nothing, like upstream's fork case.
@@ -326,7 +326,7 @@ func TestSessionSelectorWiring(t *testing.T) {
 		onAnswer(coding.MissingSessionCwdCancel)
 	}
 	wiring.HandleResumeSession(context.Background(), "session-d")
-	if statuses[len(statuses)-1] != "Resume cancelled" {
+	if lastStatusMessage(t, statuses) != "Resume cancelled" {
 		t.Fatalf("statuses = %v", statuses)
 	}
 	// Any other switch error is fatal (upstream handleFatalRuntimeError).
@@ -339,6 +339,16 @@ func TestSessionSelectorWiring(t *testing.T) {
 	if len(fatal) != 1 || fatal[0] != "Failed to resume session" {
 		t.Fatalf("fatal = %v", fatal)
 	}
+}
+
+// lastStatusMessage returns the most recent status line, failing when the
+// test action produced none instead of indexing an empty slice.
+func lastStatusMessage(t *testing.T, statuses []string) string {
+	t.Helper()
+	if len(statuses) == 0 {
+		t.Fatal("no status message was reported")
+	}
+	return statuses[len(statuses)-1]
 }
 
 // waitForCondition polls until the condition holds or the timeout elapses.
@@ -376,7 +386,7 @@ func TestHandleModelCommandSelectsExactMatch(t *testing.T) {
 	if wiring.Slot.HasActiveSelector() {
 		t.Fatal("an exact match must not open the selector")
 	}
-	if len(statuses) == 0 || statuses[len(statuses)-1] != "Model: b" {
+	if lastStatusMessage(t, statuses) != "Model: b" {
 		t.Fatalf("statuses = %v", statuses)
 	}
 	if len(selected) != 1 || selected[0] != "b" {
