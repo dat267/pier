@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"runtime"
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/dat267/pier/ai"
@@ -362,8 +362,8 @@ func TestSubmitCommandDispatch(t *testing.T) {
 		"settings", "features", "tools", "loop:", "loop:5m check", "model:", "model:gpt", "thinking:high",
 		"name", "tree", "login:", "login:anthropic", "oauth:logout", "compact:", "compact:now", "quit",
 	}
-	if strings.Join(calls, ",") != strings.Join(want, ",") {
-		t.Fatalf("calls = %v", calls)
+	if !slices.Equal(calls, want) {
+		t.Fatalf("calls = %v, want %v", calls, want)
 	}
 	// The editor is cleared for every command.
 	if editor.GetText() != "" {
