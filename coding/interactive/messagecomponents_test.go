@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -177,6 +178,15 @@ func TestMessagesAgainstUpstreamGolden(t *testing.T) {
 	checkGolden(t, golden, "status idle", IdleStatus{}.Render(8))
 }
 
+func singleDefaultKey(t *testing.T, definitions map[string]tui.KeybindingDefinition, action string) string {
+	t.Helper()
+	keys := definitions[action].DefaultKeys
+	if len(keys) != 1 {
+		t.Fatalf("%s default keys = %v, want exactly one", action, keys)
+	}
+	return keys[0]
+}
+
 // TestAppKeybindings covers the keybinding table, the platform variants, the
 // migration, and the config file.
 func TestAppKeybindings(t *testing.T) {
@@ -184,32 +194,32 @@ func TestAppKeybindings(t *testing.T) {
 	if len(order) != tuiKeybindingCount()+len(AppKeybindingNames) {
 		t.Fatalf("order length = %d", len(order))
 	}
-	if keys := definitions["app.interrupt"].DefaultKeys; len(keys) != 1 || keys[0] != "escape" {
-		t.Fatalf("app.interrupt = %v", keys)
+	if got := singleDefaultKey(t, definitions, "app.interrupt"); got != "escape" {
+		t.Fatalf("app.interrupt = %q", got)
 	}
-	if keys := definitions["app.message.followUp"].DefaultKeys; len(keys) != 1 || keys[0] != "alt+enter" {
-		t.Fatalf("followUp = %v", keys)
+	if got := singleDefaultKey(t, definitions, "app.message.followUp"); got != "alt+enter" {
+		t.Fatalf("followUp = %q", got)
 	}
-	if keys := definitions["tui.altScreen.search"].DefaultKeys; len(keys) != 1 || keys[0] != "ctrl+shift+f" {
-		t.Fatalf("search = %v", keys)
+	if got := singleDefaultKey(t, definitions, "tui.altScreen.search"); got != "ctrl+shift+f" {
+		t.Fatalf("search = %q", got)
 	}
-	if keys := definitions["tui.editor.undo"].DefaultKeys; len(keys) != 1 || keys[0] != "ctrl+-" {
-		t.Fatalf("undo = %v", keys)
+	if got := singleDefaultKey(t, definitions, "tui.editor.undo"); got != "ctrl+-" {
+		t.Fatalf("undo = %q", got)
 	}
 
 	// Windows variants.
 	winDefinitions, _ := KeybindingsFor("windows", func(string) string { return "" })
-	if keys := winDefinitions["tui.editor.undo"].DefaultKeys; keys[0] != "ctrl+z" {
-		t.Fatalf("windows undo = %v", keys)
+	if got := singleDefaultKey(t, winDefinitions, "tui.editor.undo"); got != "ctrl+z" {
+		t.Fatalf("windows undo = %q", got)
 	}
-	if keys := winDefinitions["app.message.followUp"].DefaultKeys; keys[0] != "ctrl+q" {
-		t.Fatalf("windows followUp = %v", keys)
+	if got := singleDefaultKey(t, winDefinitions, "app.message.followUp"); got != "ctrl+q" {
+		t.Fatalf("windows followUp = %q", got)
 	}
 	if keys := winDefinitions["app.suspend"].DefaultKeys; len(keys) != 0 {
 		t.Fatalf("windows suspend = %v", keys)
 	}
-	if keys := winDefinitions["tui.altScreen.search"].DefaultKeys; keys[0] != "ctrl+f" {
-		t.Fatalf("windows search = %v", keys)
+	if got := singleDefaultKey(t, winDefinitions, "tui.altScreen.search"); got != "ctrl+f" {
+		t.Fatalf("windows search = %q", got)
 	}
 
 	// WSL uses the Windows variants.
@@ -227,8 +237,8 @@ func TestAppKeybindings(t *testing.T) {
 
 	// macOS arrow ordering.
 	macDefinitions, _ := KeybindingsFor("darwin", func(string) string { return "" })
-	if keys := macDefinitions["app.tree.foldOrUp"].DefaultKeys; keys[0] != "alt+left" {
-		t.Fatalf("darwin foldOrUp = %v", keys)
+	if got, want := macDefinitions["app.tree.foldOrUp"].DefaultKeys, []string{"alt+left", "ctrl+left"}; !slices.Equal(got, want) {
+		t.Fatalf("darwin foldOrUp = %q, want %q", got, want)
 	}
 
 	// Migration.
