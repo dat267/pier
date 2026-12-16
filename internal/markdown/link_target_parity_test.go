@@ -49,27 +49,27 @@ func TestInlineLinkTargetMatchesMarkedGrammar(t *testing.T) {
 // not quoted or parenthesized. Pier used to accept both, which turned
 // `[docs](https://x/a b)` into a link and dropped ` b` from the rendering.
 func TestInlineLinkTargetRejectsUnquotedTitle(t *testing.T) {
-	for _, input := range []string{
-		"[t](u v)",
-		"[t](u \\ v)",
-		"[t](<u v>undefined)",
-		"[t](<u v>T)",
-		"[a](<b>c)",
-		"[t](u\nv)",
-		"[t](u \"a\"b\")",
+	html := func(text string) Inline { return Inline{Kind: InlineHTML, Text: text} }
+	for _, tc := range []struct {
+		input string
+		want  []Inline
+	}{
+		{"[t](u v)", []Inline{{Kind: InlineText, Text: "[t](u v)"}}},
+		{"[t](u \\ v)", []Inline{{Kind: InlineText, Text: "[t](u \\ v)"}}},
+		{"[t](<u v>undefined)", []Inline{{Kind: InlineText, Text: "[t]("}, html("<u v>"), {Kind: InlineText, Text: "undefined)"}}},
+		{"[t](<u v>T)", []Inline{{Kind: InlineText, Text: "[t]("}, html("<u v>"), {Kind: InlineText, Text: "T)"}}},
+		{"[a](<b>c)", []Inline{{Kind: InlineText, Text: "[a]("}, html("<b>"), {Kind: InlineText, Text: "c)"}}},
+		{"[t](u\nv)", []Inline{{Kind: InlineText, Text: "[t](u\nv)"}}},
+		{"[t](u \"a\"b\")", []Inline{{Kind: InlineText, Text: "[t](u \"a\"b\")"}}},
 		// The title group needs its separator: with an angle destination and
 		// none, the href backtracks to the bare class, which then fails
 		// Tokenizer.link's start/end-angle-bracket check, so marked emits text
 		// (pi v1.10.0 23b38e60d marked 18.0.11 `link` rule).
-		"[t](<u>\"v\")",
-		"[t](<u>'v')",
+		{"[t](<u>\"v\")", []Inline{{Kind: InlineText, Text: "[t]("}, html("<u>"), {Kind: InlineText, Text: "\"v\")"}}},
+		{"[t](<u>'v')", []Inline{{Kind: InlineText, Text: "[t]("}, html("<u>"), {Kind: InlineText, Text: "'v')"}}},
 	} {
-		got := ParseInline(input)
-		for _, in := range got {
-			if in.Kind == InlineLink || in.Kind == InlineImage {
-				t.Errorf("ParseInline(%q) = %+v, want no link", input, got)
-				break
-			}
+		if got := ParseInline(tc.input); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("ParseInline(%q) = %+v, want %+v", tc.input, got, tc.want)
 		}
 	}
 }
