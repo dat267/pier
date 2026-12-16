@@ -22,6 +22,13 @@ import (
 // Tool tests keyed to upstream tool semantics (truncate.ts, read.ts,
 // write.ts, ls.ts, path-utils.ts).
 
+func errorTail(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	return s[len(s)-max:]
+}
+
 func execTool(t *testing.T, tool agent.AgentTool, args string) agent.AgentToolResult {
 	t.Helper()
 	result, err := tool.Execute(context.Background(), "call-1", json.RawMessage(args), nil)
@@ -101,14 +108,14 @@ func TestReadToolTextAndTruncation(t *testing.T) {
 	result := execTool(t, tool, `{"path":"sample.txt"}`)
 	text := result.Content[0].(ai.TextContent).Text
 	if strings.Contains(text, "[Showing lines") {
-		t.Fatalf("unexpected truncation: %q", text[len(text)-100:])
+		t.Fatalf("unexpected truncation: %q", errorTail(text, 100))
 	}
 
 	// Offset/limit with continuation notice.
 	result = execTool(t, tool, `{"path":"sample.txt","offset":10,"limit":5}`)
 	text = result.Content[0].(ai.TextContent).Text
 	if !strings.HasPrefix(text, "line 10\n") || !strings.Contains(text, "[87 more lines in file. Use offset=15 to continue.]") {
-		t.Fatalf("text tail = %q", text[len(text)-80:])
+		t.Fatalf("text tail = %q", errorTail(text, 80))
 	}
 
 	// Truncation notice with next offset.
@@ -118,7 +125,7 @@ func TestReadToolTextAndTruncation(t *testing.T) {
 	result = execTool(t, tool, `{"path":"sample.txt"}`)
 	text = result.Content[0].(ai.TextContent).Text
 	if !strings.Contains(text, "[Showing lines 1-2000 of 3001. Use offset=2001 to continue.]") {
-		t.Fatalf("truncation notice missing: %q", text[len(text)-120:])
+		t.Fatalf("truncation notice missing: %q", errorTail(text, 120))
 	}
 	var details ReadToolDetails
 	if err := json.Unmarshal(result.Details, &details); err != nil {
