@@ -423,8 +423,8 @@ func TestRunUpdateCommandReportsFailures(t *testing.T) {
 	if !handled || code != 1 {
 		t.Fatalf("handled = %v code = %d", handled, code)
 	}
-	if !strings.HasPrefix(stderr.String(), "Error: ") {
-		t.Fatalf("stderr = %q", stderr.String())
+	if want := "Error: release v9.9.9 has no pier-linux-amd64 asset\n"; stderr.String() != want {
+		t.Fatalf("stderr = %q, want %q", stderr.String(), want)
 	}
 	if got := readFile(t, target); got != "old binary" {
 		t.Fatalf("target = %q", got)
