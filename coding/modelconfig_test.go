@@ -552,3 +552,32 @@ func TestLoadModelConfigStripsTheFileOnce(t *testing.T) {
 		t.Fatalf("LoadModelConfig stripped the file %d times, want 1 (D808)", strips)
 	}
 }
+
+// pi v1.10.0 23b38e60d providers/model-schema.ts declares inputLimits, images
+// and resize as optional objects. TypeBox rejects an explicit null member, so
+// `"inputLimits": null`, `"images": null` and `"resize": null` are schema
+// errors; the Go validator treated null as absent and loaded the file.
+func TestLoadModelConfigRejectsNullInputLimits(t *testing.T) {
+	cases := []struct {
+		name  string
+		model string
+		path  string
+	}{
+		{"inputLimits null", `"inputLimits": null`, "inputLimits"},
+		{"images null", `"inputLimits": {"images": null}`, "inputLimits.images"},
+		{"resize null", `"inputLimits": {"images": {"resize": null}}`, "inputLimits.images.resize"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "models.json")
+			content := `{"providers": {"p": {"models": [{"id": "m", ` + testCase.model + `}]}}}`
+			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			message := LoadModelConfig(path).GetError()
+			if !strings.Contains(message, "providers.p.models.0."+testCase.path+": Expected object") {
+				t.Fatalf("error = %q, want object error at %s", message, testCase.path)
+			}
+		})
+	}
+}

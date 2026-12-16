@@ -565,7 +565,7 @@ func validateModelFields(model map[string]any, path string, ratesRequired bool, 
 // integers with jpegQuality also bounded above by 100.
 func validateInputLimits(record map[string]any, path string, errors *[]validationError) {
 	value, ok := record["inputLimits"]
-	if !ok || value == nil {
+	if !ok {
 		return
 	}
 	limits, ok := value.(map[string]any)
@@ -575,7 +575,7 @@ func validateInputLimits(record map[string]any, path string, errors *[]validatio
 	}
 	validateIntegerRange(limits, "maxRequestBytes", path+".inputLimits", 0, errors)
 	imagesValue, ok := limits["images"]
-	if !ok || imagesValue == nil {
+	if !ok {
 		return
 	}
 	images, ok := imagesValue.(map[string]any)
@@ -586,7 +586,7 @@ func validateInputLimits(record map[string]any, path string, errors *[]validatio
 	validateIntegerRange(images, "maxPerMessage", path+".inputLimits.images", 0, errors)
 	validateIntegerRange(images, "maxPerRequest", path+".inputLimits.images", 0, errors)
 	resizeValue, ok := images["resize"]
-	if !ok || resizeValue == nil {
+	if !ok {
 		return
 	}
 	resize, ok := resizeValue.(map[string]any)
