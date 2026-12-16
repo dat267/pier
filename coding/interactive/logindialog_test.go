@@ -196,8 +196,9 @@ func TestLoginDialogDeviceCodeAfterCancelIgnored(t *testing.T) {
 	dialog.SetFocused(true)
 	copies, opens := 0, 0
 	dialog.copyClipboard = func(string, func(error)) { copies++ }
+	previousOpener := BrowserOpener()
 	SetBrowserOpener(func(string) { opens++ })
-	defer SetBrowserOpener(func(string) {})
+	defer SetBrowserOpener(previousOpener)
 
 	dialog.ShowDeviceCode("https://example.com/device", "CODE")
 	dialog.HandleInput("\x1b") // cancel
