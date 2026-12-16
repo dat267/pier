@@ -935,3 +935,42 @@ func TestBackgroundFastCallReleasesItsOutputClaim(t *testing.T) {
 		t.Fatalf("releases = %d, want 1: the discarded file's claim was never released", released.Load())
 	}
 }
+
+// A background output file that cannot be opened is not fatal: the call still
+// runs and, as the backgroundOutput comment states, the handle reports no path.
+// executeWithBackground passed the requested path through regardless, so the
+// model was told to read a file that never existed.
+func TestBackgroundUnopenableOutputPathIsNotAdvertised(t *testing.T) {
+	run := &backgroundTestOps{release: make(chan struct{}), output: "done"}
+	unopenable := filepath.Join(t.TempDir(), "missing", "out.log")
+	var handles []ToolCallHandle
+	policy := &backgroundPolicy{
+		threshold:  5 * time.Millisecond,
+		registry:   newBackgroundRegistry(),
+		outputPath: func(string) string { return unopenable },
+		onRegister: func(handle ToolCallHandle) { handles = append(handles, handle) },
+		nextID:     func() string { return "bg-open-fail" },
+	}
+	tool := newBackgroundTestTool("bash", run)
+	prepared := &preparedToolCallValue{
+		toolCall: ai.ToolCall{ID: "c-open", Name: "bash"},
+		tool:     &tool,
+	}
+	outcome, backgrounded := executeWithBackground(context.Background(), prepared, func(AgentEvent) error { return nil }, policy)
+	if !backgrounded || outcome.isError {
+		t.Fatalf("outcome = %+v (backgrounded %v), want a background handle", outcome, backgrounded)
+	}
+	if body := text(outcome.result); strings.Contains(body, unopenable) {
+		t.Fatalf("handle body advertises an unopened path:\n%s", body)
+	} else if !strings.Contains(body, "a temporary file") {
+		t.Fatalf("handle body does not fall back to the temporary-file text:\n%s", body)
+	}
+	if len(handles) != 1 || handles[0].OutputPath != "" {
+		t.Fatalf("registered handles = %+v, want one with no output path", handles)
+	}
+	if strings.Contains(string(outcome.result.Details), unopenable) {
+		t.Fatalf("handle details advertise an unopened path: %s", outcome.result.Details)
+	}
+	close(run.release)
+	_ = handles[0].Wait()
+}

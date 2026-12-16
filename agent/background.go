@@ -428,7 +428,7 @@ func executeWithBackground(
 		cancel()
 		finished = <-done
 	case <-timer.C:
-		return backgroundOutcome(prepared, policy, startedAt, cancel, done, output, outputPath, updates)
+		return backgroundOutcome(prepared, policy, startedAt, cancel, done, output, updates)
 	}
 	// Finished in time, or cancelled: hand back exactly what the foreground path
 	// produces, and drop the scratch file the call never needed.
@@ -458,7 +458,6 @@ func backgroundOutcome(
 	cancel context.CancelFunc,
 	done chan completion,
 	output *backgroundOutput,
-	outputPath string,
 	updates *toolUpdateDispatcher,
 ) (executedToolCallOutcome, bool) {
 	// Outlived the threshold: keep the call running and return a handle.
@@ -467,7 +466,7 @@ func backgroundOutcome(
 		ID:         policy.nextID(),
 		ToolCallID: prepared.toolCall.ID,
 		ToolName:   prepared.toolCall.Name,
-		OutputPath: outputPath,
+		OutputPath: output.path,
 		StartedAt:  startedAt,
 	}
 	handle.Wait = func() AgentToolResult {
@@ -542,7 +541,7 @@ func newBackgroundOutput(path string, claim func(string) func()) *backgroundOutp
 	}
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
-		return &backgroundOutput{path: path}
+		return &backgroundOutput{}
 	}
 	output := &backgroundOutput{file: file, path: path}
 	if claim != nil {
