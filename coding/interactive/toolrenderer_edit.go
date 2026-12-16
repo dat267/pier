@@ -12,10 +12,11 @@ import (
 )
 
 type editRenderArgs struct {
-	Path        string
-	FilePath    string
-	HasFilePath bool
-	Edits       []coding.Edit
+	Path            string
+	FilePath        string
+	HasFilePath     bool
+	FilePathInvalid bool
+	Edits           []coding.Edit
 }
 
 // getRenderablePreviewInput extracts the path/edits pair that can be previewed.
@@ -32,12 +33,15 @@ func getRenderablePreviewInput(args any) *editRenderArgs {
 	if len(edits) == 0 {
 		return nil
 	}
-	filePath, hasFilePath := "", false
+	filePath, hasFilePath, filePathInvalid := "", false, false
 	if rawFilePath, present := decoded["file_path"]; present && rawFilePath != nil {
-		filePath, _ = argString(decoded, "file_path")
+		var ok bool
+		filePath, ok = argString(decoded, "file_path")
 		hasFilePath = true
+		filePathInvalid = !ok
 	}
-	return &editRenderArgs{Path: path, FilePath: filePath, HasFilePath: hasFilePath, Edits: edits}
+	return &editRenderArgs{Path: path, FilePath: filePath, HasFilePath: hasFilePath,
+		FilePathInvalid: filePathInvalid, Edits: edits}
 }
 
 func parseEditArgs(decoded map[string]any) []coding.Edit {
@@ -80,7 +84,12 @@ func formatEditCall(args *editRenderArgs, theme *Theme, cwd string) string {
 			path = args.FilePath
 		}
 	}
-	pathDisplay := RenderToolPath(&path, theme, cwd, "")
+	var pathDisplay string
+	if args != nil && args.HasFilePath && args.FilePathInvalid {
+		pathDisplay = RenderToolPath(nil, theme, cwd, "")
+	} else {
+		pathDisplay = RenderToolPath(&path, theme, cwd, "")
+	}
 	return theme.Fg("toolTitle", theme.Bold("edit")) + " " + pathDisplay
 }
 

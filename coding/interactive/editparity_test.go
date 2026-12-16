@@ -242,3 +242,20 @@ func TestEditResultEmptyDiffClearsPreviewError(t *testing.T) {
 		t.Fatalf("rendered kept the stale preview error:\n%s", rendered)
 	}
 }
+
+// Upstream formatEditCall uses str(args?.file_path ?? args?.path): a present
+// non-string file_path is null from str() and renders invalidArgText, not the
+// empty-path ellipsis (pi v1.10.0 23b38e60d renderers/edit.ts).
+func TestEditCallInvalidFilePathRendersInvalidArg(t *testing.T) {
+	theme := newRendererTestTheme(t)
+	preview := getRenderablePreviewInput(map[string]any{
+		"path": "a.txt", "file_path": 42, "oldText": "x", "newText": "y",
+	})
+	if preview == nil {
+		t.Fatal("the path fallback should still preview")
+	}
+	got := stripAnsiEscapes(formatEditCall(preview, theme, "/tmp"))
+	if !strings.Contains(got, "[invalid arg]") {
+		t.Fatalf("header = %q, want invalid arg for non-string file_path", got)
+	}
+}
