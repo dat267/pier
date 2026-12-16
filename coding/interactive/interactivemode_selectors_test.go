@@ -170,6 +170,24 @@ func TestSelectorSlot(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d interactive-mode.ts showThinkingSelector passes
+// getDefaultThinkingLevel() ?? DEFAULT_THINKING_LEVEL to the component, so an
+// empty stored value marks no level as the default.
+func TestThinkingSelectorKeepsEmptyStoredDefault(t *testing.T) {
+	wiring, _, _, _ := newSelectorTestWiring(t)
+	wiring.Settings.SetDefaultThinkingLevel("")
+	wiring.ShowThinkingSelector()
+	selector, ok := wiring.Slot.ActiveSelectorComponent().(*ThinkingSelectorComponent)
+	if !ok {
+		t.Fatalf("selector = %T", wiring.Slot.ActiveSelectorComponent())
+	}
+	for _, item := range selector.allItems {
+		if strings.Contains(item.Description, "· default") {
+			t.Fatalf("item %q marked default with an empty stored value: %q", item.Value, item.Description)
+		}
+	}
+}
+
 // TestSelectorThinking covers the thinking selector and command.
 func TestSelectorThinking(t *testing.T) {
 	wiring, session, _, _ := newSelectorTestWiring(t)

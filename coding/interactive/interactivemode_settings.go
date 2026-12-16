@@ -182,7 +182,7 @@ func (w *SettingsWiring) BuildSettingsConfig() SettingsConfig {
 		Warnings:                   warningSettingsFromCoding(settings.GetWarnings()),
 		Notices:                    settings.GetNotices(),
 	}
-	if value := settings.GetDefaultThinkingLevel(); value != nil && *value != "" {
+	if value := settings.GetDefaultThinkingLevel(); value != nil {
 		config.ThinkingLevel = *value
 	}
 	if w.ThemeController != nil {
@@ -283,7 +283,7 @@ func (w *SettingsWiring) BuildSettingsCallbacks(done func(), refresh func()) Set
 			settings.RemoveModelThinkingLevel(provider, modelID)
 			if current := session.Model(); current != nil && current.Provider == provider && current.ID == modelID {
 				level := coding.DefaultThinkingLevel
-				if value := settings.GetDefaultThinkingLevel(); value != nil && *value != "" {
+				if value := settings.GetDefaultThinkingLevel(); value != nil {
 					level = *value
 				}
 				session.SetThinkingLevel(level)

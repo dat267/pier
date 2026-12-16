@@ -270,6 +270,23 @@ func TestSettingsConfigCurrentThemeFallsBackToSystem(t *testing.T) {
 	})
 }
 
+// pi v1.10.0 23b38e60d interactive-mode.ts showSettingsSelector and
+// onModelThinkingLevelRemove use getDefaultThinkingLevel() ?? DEFAULT, which
+// keeps an empty stored string as the value.
+func TestSettingsEmptyThinkingLevelIsNotReplacedByDefault(t *testing.T) {
+	wiring, session, _, settings := newSettingsTestWiring(t)
+	settings.SetDefaultThinkingLevel("")
+	if got := wiring.BuildSettingsConfig().ThinkingLevel; got != "" {
+		t.Fatalf("BuildSettingsConfig ThinkingLevel = %q, want empty", got)
+	}
+	session.model = &ai.Model{ID: "m", Provider: "p"}
+	settings.SetModelThinkingLevel("p", "m", "low")
+	wiring.BuildSettingsCallbacks(nil, nil).OnModelThinkingLevelRemove("p", "m")
+	if session.thinking != "" {
+		t.Fatalf("session thinking = %q, want empty", session.thinking)
+	}
+}
+
 // TestSettingsCallbacks covers the change callbacks.
 func TestSettingsCallbacks(t *testing.T) {
 	wiring, session, theme, settings := newSettingsTestWiring(t)

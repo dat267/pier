@@ -206,7 +206,7 @@ func (w *SelectorWiring) ShowThinkingSelector() {
 		current := cmp.Or(w.Session.ThinkingLevel(), coding.DefaultThinkingLevel)
 		defaultLevel := coding.DefaultThinkingLevel
 		if w.Settings != nil {
-			if value := w.Settings.GetDefaultThinkingLevel(); value != nil && *value != "" {
+			if value := w.Settings.GetDefaultThinkingLevel(); value != nil {
 				defaultLevel = *value
 			}
 		}
