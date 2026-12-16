@@ -159,10 +159,11 @@ type Editor struct {
 func NewEditor(host EditorHost, theme EditorTheme, options EditorOptions) *Editor {
 	paddingX := max(options.PaddingX, 0)
 	maxVisible := options.AutocompleteMaxVisible
-	if maxVisible < 3 {
+	if maxVisible == 0 {
 		maxVisible = 5
+	} else {
+		maxVisible = min(max(maxVisible, 3), 20)
 	}
-	maxVisible = min(maxVisible, 20)
 	if theme.BorderColor == nil {
 		theme.BorderColor = identityStyle
 	}

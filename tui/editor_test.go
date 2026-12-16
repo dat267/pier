@@ -373,6 +373,31 @@ func TestEditorUsesJSTrim(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) packages/tui/src/components/editor.ts constructor:
+// `options.autocompleteMaxVisible ?? 5` then clamps every finite value to
+// 3..20, so an explicit 1, 2 or negative value clamps to 3. The port treated
+// every value below 3 as "unset" and answered the default 5.
+func TestEditorClampsAutocompleteMaxVisibleOnConstruction(t *testing.T) {
+	cases := []struct {
+		max  int
+		want int
+	}{
+		{0, 5}, // Go zero value is the omitted option (upstream undefined)
+		{-1, 3},
+		{1, 3},
+		{2, 3},
+		{3, 3},
+		{20, 20},
+		{21, 20},
+	}
+	for _, tc := range cases {
+		editor := NewEditor(&editorHost{rows: 10}, editorTestTheme(), EditorOptions{AutocompleteMaxVisible: tc.max})
+		if got := editor.AutocompleteMaxVisible(); got != tc.want {
+			t.Errorf("AutocompleteMaxVisible for option %d = %d, want %d", tc.max, got, tc.want)
+		}
+	}
+}
+
 // TestEditorSanitizesTextOnEntry pins the editor against terminal control
 // injection through its buffer (D452). The editor draws its buffer,
 // and text can arrive from a paste or a completion rather than a keystroke, which

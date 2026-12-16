@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -135,6 +136,25 @@ func newTestAppPersisted(t *testing.T) (*App, func()) {
 //
 // A setting the SESSION reads at creation (the goal feature, D496) must be in
 // place before CreateAgentSession, so newTestAppSessionSettings exists for that.
+// pi v1.10.0 (23b38e60d) packages/tui/src/components/editor.ts constructor
+// clamps a stored autocompleteMaxVisible of 0 to the 3-item minimum. The app
+// passes the settings getter straight into Go's zero-valued option, where 0
+// means "omitted, use 5", so the SettingsManager path must clamp it first.
+func TestAppClampsZeroAutocompleteMaxVisibleFromSettings(t *testing.T) {
+	app, cleanup := newTestAppConfigured(t, false, func(_ *coding.SettingsManager, options *AppOptions) {
+		agentDir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(agentDir, "settings.json"),
+			[]byte(`{"autocompleteMaxVisible":0}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		options.Settings = coding.NewSettingsManagerFromFiles(options.Cwd, agentDir, coding.SettingsManagerCreateOptions{})
+	})
+	defer cleanup()
+	if got := app.defaultEditor.AutocompleteMaxVisible(); got != 3 {
+		t.Fatalf("AutocompleteMaxVisible = %d, want 3 for stored zero", got)
+	}
+}
+
 func newTestAppConfigured(t testing.TB, persist bool, configure func(*coding.SettingsManager, *AppOptions)) (*App, func()) {
 	return newTestAppWithSessionSettings(t, persist, nil, configure)
 }

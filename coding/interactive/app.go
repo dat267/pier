@@ -433,9 +433,16 @@ func NewApp(options AppOptions) *App {
 	app.footerContainer = &tui.Container{}
 
 	// Editor.
+	autocompleteMaxVisible := options.Settings.GetAutocompleteMaxVisible()
+	if autocompleteMaxVisible == 0 {
+		// A stored zero is explicit, and the reference editor clamps it to 3.
+		// Go's zero option means omitted (default 5), so clamp it before
+		// constructing the editor.
+		autocompleteMaxVisible = 3
+	}
 	app.defaultEditor = NewCustomEditor(editorHostAdapter{ui: app.ui}, GetEditorTheme(), keybindings, CustomEditorOptions{
 		PaddingX:               options.Settings.GetEditorPaddingX(),
-		AutocompleteMaxVisible: options.Settings.GetAutocompleteMaxVisible(),
+		AutocompleteMaxVisible: autocompleteMaxVisible,
 		EmbedWorkingStatus:     true,
 	})
 	app.editorContainer.AddChild(app.defaultEditor)
