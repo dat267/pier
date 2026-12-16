@@ -211,7 +211,11 @@ func TestSessionReplacementStillQueuesEventsForTheUIOwner(t *testing.T) {
 				defer close(produced)
 				app.session.SetSessionName("named by a worker")
 			}()
-			<-produced
+			select {
+			case <-produced:
+			case <-time.After(5 * time.Second):
+				t.Fatal("worker did not finish setting the session name")
+			}
 			if got := titleUpdates.Load(); got != 0 {
 				t.Fatalf("worker applied %d title updates before the UI owner drained events", got)
 			}
