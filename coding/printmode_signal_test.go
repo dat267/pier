@@ -213,12 +213,20 @@ func TestPrintModeSignalKillsTrackedShellChildren(t *testing.T) {
 	printSignalStop = func(chan os.Signal) {}
 	t.Cleanup(func() { printSignalNotify, printSignalStop = previousNotify, previousStop })
 
+	done := make(chan struct{})
+	defer close(done)
 	go func() {
-		watched := <-watchedCh
+		var watched chan os.Signal
+		select {
+		case watched = <-watchedCh:
+		case <-done:
+			return
+		}
 		select {
 		case watched <- syscall.SIGTERM:
 		case <-time.After(time.Second):
 			t.Error("signal not received")
+		case <-done:
 		}
 	}()
 	codes := make(chan int, 1)
@@ -284,19 +292,33 @@ func TestPrintModeRepeatedSignalSkipsTheDrain(t *testing.T) {
 	t.Cleanup(func() { printSignalNotify, printSignalStop = previousNotify, previousStop })
 
 	// Send the two signals once the handler is subscribed.
+	done := make(chan struct{})
+	defer close(done)
 	go func() {
-		watched := <-watchedCh
+		var watched chan os.Signal
+		select {
+		case watched = <-watchedCh:
+		case <-done:
+			return
+		}
 		select {
 		case watched <- syscall.SIGTERM:
 		case <-time.After(time.Second):
 			t.Error("first signal not received")
 			return
+		case <-done:
+			return
 		}
-		time.Sleep(200 * time.Millisecond)
+		select {
+		case <-time.After(200 * time.Millisecond):
+		case <-done:
+			return
+		}
 		select {
 		case watched <- syscall.SIGTERM:
 		case <-time.After(time.Second):
 			t.Error("second signal not received")
+		case <-done:
 		}
 	}()
 	codes := make(chan int, 1)
