@@ -205,8 +205,8 @@ func TestMainScreenHelpers(t *testing.T) {
 			t.Fatalf("id bound parsed: %+v", header)
 		}
 	}
-	if ids := extractKittyImageIDs("\x1b_Gi=9,i=10;\x1b\\"); len(ids) != 2 || ids[0] != 9 || ids[1] != 10 {
-		t.Fatalf("ids = %v", ids)
+	if ids, want := extractKittyImageIDs("\x1b_Gi=9,i=10;\x1b\\"), []int{9, 10}; !slices.Equal(ids, want) {
+		t.Fatalf("ids = %v, want %v", ids, want)
 	}
 	if got := DeleteKittyImage(7); got != "\x1b_Ga=d,d=I,i=7,q=2\x1b\\" {
 		t.Fatalf("delete = %q", got)
@@ -220,8 +220,8 @@ func TestMainScreenHelpers(t *testing.T) {
 		t.Fatalf("len = %d", writer.Len())
 	}
 	writer.Flush()
-	if strings.Join(written, "") != "hello world" {
-		t.Fatalf("written = %q", written)
+	if want := []string{"hello world"}; !slices.Equal(written, want) {
+		t.Fatalf("written = %q, want %q", written, want)
 	}
 	if writer.Len() != len("hello world") {
 		t.Fatalf("len after flush = %d", writer.Len())
