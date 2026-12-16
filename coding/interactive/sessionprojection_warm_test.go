@@ -3,6 +3,7 @@ package interactive
 import (
 	"context"
 	"runtime"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"weak"
@@ -63,21 +64,27 @@ func TestLoopWorkReleasesCompletedCaptures(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		harness := newScheduleHarness()
 		defer harness.schedule.close()
-		firstStarted, releaseFirst := make(chan struct{}), make(chan struct{})
+		firstStarted, releaseFirstCh := make(chan struct{}), make(chan struct{})
+		var releaseFirstOnce sync.Once
+		releaseFirst := func() { releaseFirstOnce.Do(func() { close(releaseFirstCh) }) }
+		defer releaseFirst()
 		harness.schedule.runWork(func(context.Context) error {
 			close(firstStarted)
-			<-releaseFirst
+			<-releaseFirstCh
 			return nil
 		})
 		<-firstStarted
 		payload := queueCapturedLoopWork(harness.schedule)
-		nextStarted, releaseNext := make(chan struct{}), make(chan struct{})
+		nextStarted, releaseNextCh := make(chan struct{}), make(chan struct{})
+		var releaseNextOnce sync.Once
+		releaseNext := func() { releaseNextOnce.Do(func() { close(releaseNextCh) }) }
+		defer releaseNext()
 		harness.schedule.runWork(func(context.Context) error {
 			close(nextStarted)
-			<-releaseNext
+			<-releaseNextCh
 			return nil
 		})
-		close(releaseFirst)
+		releaseFirst()
 		if err := <-harness.schedule.workDone(); err != nil {
 			t.Fatal(err)
 		}
@@ -91,7 +98,7 @@ func TestLoopWorkReleasesCompletedCaptures(t *testing.T) {
 		// only the pending queue could still own the completed capture.
 		synctest.Wait()
 		defer func() {
-			close(releaseNext)
+			releaseNext()
 			<-harness.schedule.workDone()
 			harness.schedule.finishWork()
 		}()
