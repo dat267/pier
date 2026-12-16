@@ -179,6 +179,11 @@ func TestParseHTTPURLMatchesWHATWGDiagnostics(t *testing.T) {
 		{in: "https://ex%00mple.test/", wantErr: true},
 		{in: "https://ex%zz.test/", wantErr: true},
 		{in: "https://ex%2541mple.test/", wantErr: true},
+		// WHATWG decodes escapes only in the host, not in userinfo or the port:
+		// these userinfo escapes are legal and the percent-encoded port is not.
+		{in: "https://us%41er:pa%53s@a.example/", host: "a.example"},
+		{in: "https://user%3Apass@a.example/", host: "a.example"},
+		{in: "https://a.example:%31/", wantErr: true},
 		// A host escape decodes as UTF-8: a valid sequence is kept (`%c3%a9` is
 		// `é`), an invalid one is refused as WHATWG does (D704).
 		{in: "https://ex%c3%a9.test/", host: "ex\u00e9.test"},

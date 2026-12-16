@@ -181,10 +181,12 @@ func parseHTTPURL(value string) (*url.URL, error) {
 	return parsed, nil
 }
 
-// decodeURLHostEscapes percent-decodes the authority of an absolute http(s) URL,
-// as WHATWG parsing does before it applies the forbidden host code points
-// (D704). Go's url.Parse refuses any escape in the authority, so `ex%41mple` —
-// which WHATWG decodes to `example` — could not be parsed at all.
+// decodeURLHostEscapes percent-decodes the host of an absolute http(s) URL, as
+// WHATWG parsing does before it applies the forbidden host code points (D704).
+// Go's url.Parse refuses any escape in the authority, so `ex%41mple` — which
+// WHATWG decodes to `example` — could not be parsed at all. Userinfo and the
+// port are left alone: WHATWG does not decode them, and a colon or an `@` in a
+// password is legal there even though it is forbidden in a host.
 //
 // A decoded byte that WHATWG forbids in a host, or a second escape, reports an
 // error: `%2F` would be a path separator, `%00` a control byte, and `%2541` is a
@@ -203,20 +205,34 @@ func decodeURLHostEscapes(value string) (string, error) {
 		}
 	}
 	authority := value[start:end]
-	if !strings.Contains(authority, "%") {
+	// Keep userinfo and port verbatim; only the hostname is percent-decoded.
+	hostStart := 0
+	if at := strings.LastIndexByte(authority, '@'); at >= 0 {
+		hostStart = at + 1
+	}
+	host := authority[hostStart:]
+	hostEnd := len(host)
+	if strings.HasPrefix(host, "[") {
+		if close := strings.IndexByte(host, ']'); close >= 0 {
+			hostEnd = close + 1
+		}
+	} else if colon := strings.LastIndexByte(host, ':'); colon >= 0 {
+		hostEnd = colon
+	}
+	if !strings.Contains(host[:hostEnd], "%") {
 		return value, nil
 	}
 	var builder strings.Builder
-	builder.Grow(len(authority))
-	for index := 0; index < len(authority); index++ {
-		if authority[index] != '%' {
-			builder.WriteByte(authority[index])
+	builder.Grow(hostEnd)
+	for index := 0; index < hostEnd; index++ {
+		if host[index] != '%' {
+			builder.WriteByte(host[index])
 			continue
 		}
-		if index+2 >= len(authority) {
+		if index+2 >= hostEnd {
 			return "", errors.New("HTTP URL has a malformed host escape")
 		}
-		decoded, decodeErr := hex.DecodeString(authority[index+1 : index+3])
+		decoded, decodeErr := hex.DecodeString(host[index+1 : index+3])
 		if decodeErr != nil {
 			return "", errors.New("HTTP URL has a malformed host escape")
 		}
@@ -238,7 +254,7 @@ func decodeURLHostEscapes(value string) (string, error) {
 	if !utf8.ValidString(decodedHost) {
 		return "", errors.New("HTTP URL has an invalid host encoding")
 	}
-	return value[:start] + decodedHost + value[end:], nil
+	return value[:start+hostStart] + decodedHost + host[hostEnd:] + value[end:], nil
 }
 
 // asciiLowerByte lowercases an ASCII letter, leaving every other byte alone.
