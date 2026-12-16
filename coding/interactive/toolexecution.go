@@ -592,6 +592,7 @@ func (c *ToolExecutionComponent) updateDisplay() {
 		}
 	} else {
 		c.contentText.SetCustomBgFn(bgFn)
+		c.contentText.SetPaddingX(c.outputPad)
 		c.contentText.SetText(c.formatToolExecution())
 		hasContent = true
 	}

@@ -226,3 +226,30 @@ func TestBackgroundedFrameTimeIsTheWholeCall(t *testing.T) {
 		t.Fatalf("a normal call lost its recorded duration: %v", plain.durationMs)
 	}
 }
+
+// Upstream updateDisplay applies outputPad to the fallback contentText as well
+// as the box (pi v1.10.0 23b38e60d tool-execution.ts:
+// this.contentText.setPaddingX(this.outputPad)). A tool with no renderer
+// definition takes that fallback path, so its padding must follow the setting.
+func TestToolExecutionFallbackAppliesOutputPad(t *testing.T) {
+	newRendererTestTheme(t)
+	component := NewToolExecutionComponent("custom", "call-1", map[string]any{"command": "ls"},
+		ToolExecutionOptions{}, nil, nil, "/tmp")
+	component.SetOutputPad(3)
+	component.UpdateResult(&SortToolResultContent{Content: []ToolResultContent{{Type: "text", Text: "line"}}}, false)
+
+	found := false
+	for _, line := range component.Render(40) {
+		visible := coding.StripAnsi(line)
+		if !strings.Contains(visible, "line") {
+			continue
+		}
+		found = true
+		if !strings.HasPrefix(visible, "   line") {
+			t.Fatalf("padded fallback line = %q, want three leading spaces", visible)
+		}
+	}
+	if !found {
+		t.Fatalf("no fallback output line in %q", component.Render(40))
+	}
+}
