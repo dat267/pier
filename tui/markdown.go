@@ -461,6 +461,7 @@ func (m *Markdown) Render(width int) []string {
 		windowBase = 0
 		blocks, defs = markdown.LexDefinitions(normalizedText, 0, nil)
 		markdown.TrimPartialClosingFences(blocks)
+		blocks = markdown.RemoveHTMLCommentBlocks(blocks)
 		total = len(blocks)
 		matched = matchBlockKeys(blocks, 0, total, m.cacheTokenKeys)
 	}

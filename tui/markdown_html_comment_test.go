@@ -53,6 +53,27 @@ func TestMarkdownHidesHTMLComments(t *testing.T) {
 	})
 }
 
+// pi v1.10.0 23b38e60d packages/tui/src/components/markdown.ts removes
+// comment-only blocks after lexing. The incremental fallback re-lexes the whole
+// source when a new reference definition changes the definitions an earlier
+// block resolved; that path must apply the same removal as the first lex, or
+// comment-only blocks reappear as blank lines in the streamed frame.
+func TestMarkdownStreamingHTMLCommentRemovedAfterDefinitionFallback(t *testing.T) {
+	source := "<!-- secret -->\n\npara one\n\npara two\n\npara three"
+	appended := source + "\n\n[ref]: https://example.com"
+	markdown := NewMarkdown(source, 0, 0, mdTestTheme(), nil, MarkdownOptions{})
+	markdown.Render(60)
+	markdown.SetText(appended)
+	got := markdown.Render(60)
+	for _, line := range got {
+		if strings.Contains(line, "secret") || strings.Contains(line, "<!--") {
+			t.Fatalf("streamed fallback exposed the comment: %q", line)
+		}
+	}
+	want := NewMarkdown(appended, 0, 0, mdTestTheme(), nil, MarkdownOptions{}).Render(60)
+	assertMarkdownLines(t, got, want)
+}
+
 // A comment arrives in pieces while a message streams, so no intermediate
 // render may show it (markdown.ts HTML_COMMENT_REGEX: an unclosed comment runs
 // to the end of its block).
