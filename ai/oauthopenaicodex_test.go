@@ -561,6 +561,11 @@ func TestOpenAICodexDeviceIntervalUsesNumber(t *testing.T) {
 		{`1.9`, 1.9, false},
 		{`"1_0"`, 0, true}, // Number("1_0") is NaN
 		{`"abc"`, 0, true},
+		// Number.isFinite rejects the Infinity and NaN that Number() produces
+		// for these strings; jsnum.Number already applies that gate, so pin it.
+		{`"Infinity"`, 0, true},
+		{`"1e400"`, 0, true},
+		{`"NaN"`, 0, true},
 		{`-1`, 0, true},
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
