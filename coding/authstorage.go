@@ -910,18 +910,18 @@ func (s *AuthStorage) updateReadState(data authStorageData, order []string, revi
 // in-memory snapshot.
 func (s *AuthStorage) Reload() {
 	var content *string
+	var revision *string
 	_, err := s.storage.WithLock(func(current *string) (LockResult, error) {
 		content = current
+		if s.authPath != "" {
+			if value, ok := GetFileRevision(s.authPath); ok {
+				revision = &value
+			}
+		}
 		return LockResult{}, nil
 	})
 	if err != nil {
 		return
-	}
-	var revision *string
-	if s.authPath != "" {
-		if value, ok := GetFileRevision(s.authPath); ok {
-			revision = &value
-		}
 	}
 	data, order, err := parseAuthStorageData(content)
 	if err != nil {

@@ -860,3 +860,66 @@ func TestAuthLockRefreshUsesAThirdOfTheStaleWindow(t *testing.T) {
 		t.Fatalf("margin %v is not larger than proper-lockfile's half-window refresh", margin)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) core/auth-storage.ts reload() reads the
+// file revision inside the locked callback, so the revision always belongs to
+// the content read under that lock. A writer that lands after the lock is
+// released must remain visible to the next read.
+func TestAuthStorageReloadPairsRevisionWithContent(t *testing.T) {
+	dir := t.TempDir()
+	authPath := filepath.Join(dir, "auth.json")
+	oldContent := `{"p":{"type":"api_key","key":"old"}}`
+	newContent := `{"p":{"type":"api_key","key":"new-key"}}`
+	writeAuthFile(t, authPath, oldContent)
+
+	backend := &authReloadRaceBackend{content: oldContent}
+	storage := newAuthStorageFromBackend(backend, &authPath)
+
+	// Simulate another writer acquiring the lock immediately after this
+	// reload's callback returns and before reload stores its snapshot.
+	backend.afterLock = func() {
+		writeAuthFile(t, authPath, newContent)
+		backend.mu.Lock()
+		backend.content = newContent
+		backend.mu.Unlock()
+	}
+	storage.Reload()
+
+	read, err := storage.Read(ctxpkg.Background(), "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read == nil || read.APIKey == nil || read.APIKey.Key != "new-key" {
+		t.Fatalf("read = %+v, want the credential written after the reload lock", read)
+	}
+}
+
+type authReloadRaceBackend struct {
+	mu        sync.Mutex
+	content   string
+	afterLock func()
+}
+
+func (b *authReloadRaceBackend) WithLock(fn func(*string) (LockResult, error)) (any, error) {
+	b.mu.Lock()
+	current := b.content
+	b.mu.Unlock()
+	result, err := fn(&current)
+	b.mu.Lock()
+	after := b.afterLock
+	if after != nil {
+		b.afterLock = nil
+	}
+	b.mu.Unlock()
+	if after != nil {
+		after()
+	}
+	return result.Result, err
+}
+
+func (b *authReloadRaceBackend) WithLockAsync(ctx ctxpkg.Context, fn func(*string) (LockResult, error)) (any, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return b.WithLock(fn)
+}
