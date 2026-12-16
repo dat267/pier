@@ -63,10 +63,9 @@ func TestInlineBackslashLatexMatchesUpstream(t *testing.T) {
 // currency, not a pending formula, so the paragraph stays Markdown.
 func TestUnclosedDollarBeforeDigitIsNotPendingMath(t *testing.T) {
 	for _, source := range []string{"costs +$50 \\frac{a}{b} and more", "price $5 + x^2"} {
-		for _, inline := range ParseInline(source) {
-			if inline.Kind == InlineLatex && inline.Pending {
-				t.Errorf("%q produced a pending LaTeX span", source)
-			}
+		want := []Inline{{Kind: InlineText, Text: source}}
+		if got := ParseInline(source); !reflect.DeepEqual(got, want) {
+			t.Errorf("ParseInline(%q) = %+v, want %+v", source, got, want)
 		}
 	}
 }
