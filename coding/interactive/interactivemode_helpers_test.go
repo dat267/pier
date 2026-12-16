@@ -63,15 +63,15 @@ func TestCrashHelpers(t *testing.T) {
 	// the recorded crash log instead of a command that does not exist.
 	logPath := coding.GetCrashLogPath(wiring.AgentDir)
 	wantInstructions := "To report this crash: open an issue at " + coding.PortRepositoryURL + "/issues and attach " + logPath + "."
-	if instructions := wiring.CrashReportInstructions(); instructions != wantInstructions {
-		t.Fatalf("instructions = %q, want %q", instructions, wantInstructions)
-	}
-	if strings.Contains(wantInstructions, "/bug") {
-		t.Fatal("crash instructions must not name the removed /bug command")
-	}
-	wiring.SessionFile = func() string { return "/tmp/sess.jsonl" }
-	if instructions := wiring.CrashReportInstructions(); instructions != wantInstructions {
-		t.Fatalf("instructions with a session = %q", instructions)
+	for _, sessionFile := range []string{"", "/tmp/sess.jsonl"} {
+		wiring.SessionFile = func() string { return sessionFile }
+		instructions := wiring.CrashReportInstructions()
+		if instructions != wantInstructions {
+			t.Fatalf("instructions with session %q = %q, want %q", sessionFile, instructions, wantInstructions)
+		}
+		if strings.Contains(instructions, "/bug") {
+			t.Fatalf("crash instructions name the removed /bug command: %q", instructions)
+		}
 	}
 
 	// A recorded crash writes a record.
