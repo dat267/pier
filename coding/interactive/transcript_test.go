@@ -76,6 +76,37 @@ func TestTranscriptSkillBlock(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d interactive-mode.ts addMessageToChat passes this.outputPad
+// to SkillInvocationMessageComponent, and D538's background completion notice
+// renders as the same skill-styled block, so both follow the output-pad setting.
+func TestTranscriptSkillBlocksFollowOutputPad(t *testing.T) {
+	renderer, _ := newTranscriptTestRenderer(t, false)
+	renderer.Display.OutputPad = 0
+
+	skillText := "<skill name=\"debug\" location=\"/skills/debug/SKILL.md\">\ninstructions\n</skill>\n\nuser question"
+	renderer.AddMessageToChat(&ai.UserMessage{Content: ai.StringOrBlocks{Text: skillText}}, false)
+	noticeText := "Background call bg-1 (bash) finished.\n\nresult"
+	renderer.AddMessageToChat(&ai.UserMessage{Content: ai.StringOrBlocks{Text: noticeText}}, false)
+
+	lines := renderChat(t, renderer.Chat)
+	for _, tag := range []string{"[skill]", "[background]"} {
+		found := false
+		for _, line := range lines {
+			plain := coding.StripAnsi(line)
+			if !strings.Contains(plain, tag) {
+				continue
+			}
+			found = true
+			if strings.HasPrefix(plain, " ") {
+				t.Fatalf("%s line keeps one cell of padding at outputPad 0: %q", tag, plain)
+			}
+		}
+		if !found {
+			t.Fatalf("no rendered line contains %s", tag)
+		}
+	}
+}
+
 // TestTranscriptSpecialMessages covers the custom-role messages.
 func TestTranscriptSpecialMessages(t *testing.T) {
 	renderer, _ := newTranscriptTestRenderer(t, false)

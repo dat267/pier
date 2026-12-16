@@ -537,6 +537,40 @@ func TestApplyOutputPadUpdatesCustomEntryComponents(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d interactive-mode.ts onOutputPadChange updates every
+// child with a setOutputPad method; SkillInvocationMessageComponent has one and
+// must follow a live padding change too.
+func TestApplyOutputPadUpdatesSkillInvocationComponents(t *testing.T) {
+	useBuiltinPierThemeForTest(t)
+	InitTheme("dark", false)
+	settings := coding.NewInMemorySettingsManager(nil, coding.SettingsManagerCreateOptions{})
+	chat := &tui.Container{}
+	skill := NewSkillInvocationMessageComponent("debug", "step", nil)
+	chat.AddChild(skill)
+	streaming := NewAssistantMessageComponent(nil, false, nil, "", 0, nil)
+	wiring := &SettingsWiring{
+		Settings:           settings,
+		Chat:               chat,
+		StreamingComponent: streaming,
+		RequestRender:      func() {},
+	}
+	wiring.applyOutputPad(3)
+	found := false
+	for _, line := range skill.Render(60) {
+		plain := coding.StripAnsi(line)
+		if !strings.Contains(plain, "[skill]") {
+			continue
+		}
+		found = true
+		if !strings.HasPrefix(plain, "   [skill]") {
+			t.Fatalf("skill line = %q, want three cells of padding", plain)
+		}
+	}
+	if !found {
+		t.Fatal("no rendered line contains [skill]")
+	}
+}
+
 // TestFeatureToggleAppliesAndPersists pins D496's /features row: the change is
 // stored, reaches the live session and rewires the controller, so the goal tools
 // and /goal follow the toggle without a restart.

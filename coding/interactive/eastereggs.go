@@ -67,6 +67,12 @@ func NewBackgroundNoticeComponent(title string, body string, markdownTheme *tui.
 	return component
 }
 
+// SetOutputPad follows outputPad like every other transcript block
+// (upstream SkillInvocationMessageComponent.setOutputPad).
+func (c *SkillInvocationMessageComponent) SetOutputPad(outputPad int) {
+	c.Box.SetPaddingX(outputPad)
+}
+
 // SetExpanded toggles the expanded state.
 func (c *SkillInvocationMessageComponent) SetExpanded(expanded bool) {
 	c.expanded = expanded

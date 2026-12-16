@@ -555,6 +555,8 @@ func (w *SettingsWiring) applyOutputPad(padding int) bool {
 					component.SetOutputPad(padding)
 				case *CustomEntryComponent:
 					component.SetOutputPad(padding)
+				case *SkillInvocationMessageComponent:
+					component.SetOutputPad(padding)
 				case *UserMessageComponent:
 					component.SetOutputPad(padding)
 				case *ToolExecutionComponent:

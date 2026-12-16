@@ -427,6 +427,7 @@ func (r *TranscriptRenderer) AddMessageToChat(message ai.Message, populateHistor
 		if title, body, ok := agent.ParseCompletionNotice(textContent); ok {
 			component := NewBackgroundNoticeComponent(title, body, r.MarkdownTheme)
 			component.SetExpanded(r.Display.ToolOutputExpanded)
+			component.SetOutputPad(r.Display.OutputPad)
 			r.Chat.AddChild(component)
 			return
 		}
@@ -434,6 +435,7 @@ func (r *TranscriptRenderer) AddMessageToChat(message ai.Message, populateHistor
 		if skillBlock != nil {
 			component := NewSkillInvocationMessageComponent(skillBlock.Name, skillBlock.Content, r.MarkdownTheme)
 			component.SetExpanded(r.Display.ToolOutputExpanded)
+			component.SetOutputPad(r.Display.OutputPad)
 			r.Chat.AddChild(component)
 			if skillBlock.UserMessage != "" {
 				r.Chat.AddChild(tui.NewSpacer(1))
