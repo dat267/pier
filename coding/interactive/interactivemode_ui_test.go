@@ -424,3 +424,42 @@ func TestExtensionWidgetsRenderInRegistrationOrder(t *testing.T) {
 		t.Fatalf("below order = %q", got)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) modes/interactive/interactive-mode.ts
+// addExtensionTerminalInputListener returns a closure over the mutable
+// subscription, so after rebindExtensionTerminalInputListeners updates its
+// unsubscribe field, calling the returned unsubscribe removes the listener from
+// the current renderer.
+func TestUIStateReboundListenerUnsubscribeRemovesCurrentListener(t *testing.T) {
+	SetCustomThemesDir(t.TempDir())
+	SetRegisteredThemes(nil)
+	SetTrueColorSupport(true)
+	SetStyleColorsEnabled(true)
+	InitTheme("dark", false)
+
+	first := tui.NewMainScreen(&fakeRendererTerminal{width: 80, height: 24}, false, "")
+	state := NewInteractiveUIState(first)
+	calls := 0
+	unsubscribe := state.AddExtensionTerminalInputListener(func(string) tui.TuiInputListenerResult {
+		calls++
+		return tui.TuiInputListenerResult{}
+	})
+
+	second := tui.NewMainScreen(&fakeRendererTerminal{width: 80, height: 24}, false, "")
+	state.UI = second
+	state.RebindExtensionTerminalInputListeners()
+	second.HandleTerminalInput("x")
+	if calls != 1 {
+		t.Fatalf("rebound listener calls = %d, want 1", calls)
+	}
+
+	unsubscribe()
+	calls = 0
+	second.HandleTerminalInput("y")
+	if calls != 0 {
+		t.Fatalf("unsubscribed rebound listener still ran %d times", calls)
+	}
+	if len(state.inputSubscriptions) != 0 {
+		t.Fatalf("subscriptions after unsubscribe = %d", len(state.inputSubscriptions))
+	}
+}

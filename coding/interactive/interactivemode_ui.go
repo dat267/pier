@@ -620,8 +620,10 @@ func (s *InteractiveUIState) AddExtensionTerminalInputListener(handler tui.TuiIn
 	unsubscribe := s.UI.AddInputListener(handler)
 	s.inputSubscriptions[subscriptionID] = inputSubscription{handler: handler, unsubscribe: unsubscribe}
 	return func() {
-		unsubscribe()
-		delete(s.inputSubscriptions, subscriptionID)
+		if subscription, ok := s.inputSubscriptions[subscriptionID]; ok {
+			subscription.unsubscribe()
+			delete(s.inputSubscriptions, subscriptionID)
+		}
 	}
 }
 
