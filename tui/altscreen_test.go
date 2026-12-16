@@ -499,3 +499,32 @@ func (c altMouseSliceComponent) HandleMouse(TuiMouseEvent) *TuiMouseDispatchResu
 	*c[0]++
 	return nil
 }
+
+// pi v1.10.0 23b38e60d packages/tui/src/tui-alt-screen.ts
+// getActiveSelectionText trims each copied line with JavaScript trimEnd
+// (the JS whitespace set, which includes U+00A0, U+3000 and U+FEFF but not
+// U+0085). The port trimmed only spaces and tabs.
+func TestAltScreenSelectionTextUsesJavaScriptTrimEnd(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		line string
+		want string
+	}{
+		{"nonbreaking space", "hello\u00a0", "hello"},
+		{"ideographic space", "hello\u3000", "hello"},
+		{"ogham space", "hello\u1680", "hello"},
+		{"leading kept", "  hello\u00a0", "  hello"},
+		{"next line kept", "hello\u0085x\u00a0", "hello\u0085x"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			screen := NewAltScreen(&recordingTerminal{width: 20, height: 2}, false, t.TempDir(), AltScreenOptions{})
+			screen.previousScreen = []string{tc.line}
+			screen.selectionAnchor = &altSelectionPoint{Row: 0, Col: 0}
+			screen.selectionFocus = &altSelectionPoint{Row: 0, Col: VisibleWidth(tc.line), Boundary: true}
+			got, ok := screen.getActiveSelectionTextLocked()
+			if !ok || got != tc.want {
+				t.Fatalf("selection text = %q, ok=%v; want %q", got, ok, tc.want)
+			}
+		})
+	}
+}

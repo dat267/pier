@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
+
+	"github.com/dat267/pier/ai"
 )
 
 // Port of src/tui-alt-screen.ts: the fullscreen renderer with an
@@ -2039,7 +2041,7 @@ func (s *AltScreen) getActiveSelectionTextLocked() (string, bool) {
 		}
 		start, end := s.getSelectionColumnsLocked(line, row, selection, 0, VisibleWidth(line))
 		selected := SliceByColumn(line, start, max(0, end-start), true)
-		lines = append(lines, strings.TrimRight(StripTerminalSequences(selected), " \t"))
+		lines = append(lines, strings.TrimRightFunc(StripTerminalSequences(selected), ai.IsJSSpace))
 	}
 	text := strings.Join(lines, "\n")
 	if text == "" {
