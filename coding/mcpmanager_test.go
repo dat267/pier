@@ -140,7 +140,9 @@ func newMCPFakeServerTools(t *testing.T, name string, tools []protocol.Tool) (*m
 			replyJSONRPC(server, request.ID, result, failure)
 		}()
 	})
-	_ = server.Start(context.Background())
+	if err := server.Start(context.Background()); err != nil {
+		t.Fatalf("start fake MCP server: %v", err)
+	}
 	return fake, client
 }
 
