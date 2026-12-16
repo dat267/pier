@@ -274,14 +274,20 @@ func TestAuthShowAuthPrompt(t *testing.T) {
 func TestAuthNotifyDialog(t *testing.T) {
 	wiring, _ := newAuthTestWiring(t)
 	dialog := NewLoginDialogComponent(nil, nil, "p", nil, "", "")
-	wiring.NotifyAuthDialog(dialog, ai.AuthEvent{Type: ai.AuthEventAuthURL, URL: "https://example.com", Instructions: "open"})
-	wiring.NotifyAuthDialog(dialog, ai.AuthEvent{Type: ai.AuthEventDeviceCode, VerificationURI: "https://x", UserCode: "ABC"})
-	wiring.NotifyAuthDialog(dialog, ai.AuthEvent{Type: ai.AuthEventInfo, Message: "info"})
-	wiring.NotifyAuthDialog(dialog, ai.AuthEvent{Type: ai.AuthEventProgress, Message: "working"})
-	lines := strings.Join(dialog.Render(60), "\n")
-	if !strings.Contains(lines, "ABC") || !strings.Contains(lines, "working") {
-		t.Fatalf("dialog render = %q", lines)
+	check := func(event ai.AuthEvent, parts ...string) {
+		t.Helper()
+		wiring.NotifyAuthDialog(dialog, event)
+		lines := strings.Join(dialog.Render(60), "\n")
+		for _, part := range parts {
+			if !strings.Contains(lines, part) {
+				t.Fatalf("%s dialog render = %q, want %q", event.Type, lines, part)
+			}
+		}
 	}
+	check(ai.AuthEvent{Type: ai.AuthEventAuthURL, URL: "https://example.com", Instructions: "open"}, "https://example.com", "open")
+	check(ai.AuthEvent{Type: ai.AuthEventDeviceCode, VerificationURI: "https://x", UserCode: "ABC"}, "https://x", "ABC")
+	check(ai.AuthEvent{Type: ai.AuthEventInfo, Message: "info"}, "info")
+	check(ai.AuthEvent{Type: ai.AuthEventProgress, Message: "working"}, "working")
 }
 
 // messageRecorder records messages from background goroutines.
