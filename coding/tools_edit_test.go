@@ -15,7 +15,9 @@ import (
 func writeTestFile(t *testing.T, dir, name, content string) string {
 	t.Helper()
 	path := filepath.Join(dir, name)
-	os.WriteFile(path, []byte(content), 0o644)
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	return path
 }
 
@@ -45,12 +47,14 @@ func TestEditSingleReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, _ := os.ReadFile(filepath.Join(dir, "f.txt"))
+	data := readFileBytes(t, filepath.Join(dir, "f.txt"))
 	if string(data) != "alpha\nBETA\ngamma\n" {
 		t.Fatalf("file = %q", data)
 	}
 	var details EditToolDetails
-	json.Unmarshal(result.Details, &details)
+	if err := json.Unmarshal(result.Details, &details); err != nil {
+		t.Fatal(err)
+	}
 	// The diff format is +/- <lineNum> <line>.
 	if !strings.Contains(details.Diff, "-2 beta") || !strings.Contains(details.Diff, "+2 BETA") {
 		t.Fatalf("diff = %q", details.Diff)
@@ -77,7 +81,7 @@ func TestEditMatchedAgainstOriginalNotIncremental(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, _ := os.ReadFile(filepath.Join(dir, "f.txt"))
+	data := readFileBytes(t, filepath.Join(dir, "f.txt"))
 	if string(data) != "A\nb\nC\n" {
 		t.Fatalf("file = %q", data)
 	}
@@ -159,7 +163,7 @@ func TestEditFuzzyMatching(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, _ := os.ReadFile(filepath.Join(dir, "f.txt"))
+	data := readFileBytes(t, filepath.Join(dir, "f.txt"))
 	// The fuzzy path preserves unchanged lines byte-for-byte; the touched
 	// line is rewritten from the normalized base.
 	if !strings.Contains(string(data), "said hi") || !strings.Contains(string(data), "next\n") {
@@ -176,7 +180,7 @@ func TestEditCRLFPreserved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, _ := os.ReadFile(filepath.Join(dir, "f.txt"))
+	data := readFileBytes(t, filepath.Join(dir, "f.txt"))
 	if string(data) != "alpha\r\nB\r\n" {
 		t.Fatalf("file = %q", data)
 	}
@@ -191,7 +195,7 @@ func TestEditBOMPreserved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, _ := os.ReadFile(filepath.Join(dir, "f.txt"))
+	data := readFileBytes(t, filepath.Join(dir, "f.txt"))
 	if string(data) != "\uFEFFA\n" {
 		t.Fatalf("file = %q", data)
 	}
@@ -203,21 +207,27 @@ func TestPrepareEditArgumentsShims(t *testing.T) {
 	var decoded struct {
 		Edits []Edit `json:"edits"`
 	}
-	json.Unmarshal(got, &decoded)
+	if err := json.Unmarshal(got, &decoded); err != nil {
+		t.Fatal(err)
+	}
 	if len(decoded.Edits) != 1 || decoded.Edits[0].OldText != "a" {
 		t.Fatalf("string edits = %s", got)
 	}
 
 	// Single edit object.
 	got = PrepareEditArguments(json.RawMessage(`{"path":"p","edits":{"oldText":"a","newText":"b"}}`))
-	json.Unmarshal(got, &decoded)
+	if err := json.Unmarshal(got, &decoded); err != nil {
+		t.Fatal(err)
+	}
 	if len(decoded.Edits) != 1 || decoded.Edits[0].NewText != "b" {
 		t.Fatalf("single object = %s", got)
 	}
 
 	// Legacy flat shape.
 	got = PrepareEditArguments(json.RawMessage(`{"path":"p","oldText":"a","newText":"b"}`))
-	json.Unmarshal(got, &decoded)
+	if err := json.Unmarshal(got, &decoded); err != nil {
+		t.Fatal(err)
+	}
 	if len(decoded.Edits) != 1 || decoded.Edits[0].OldText != "a" {
 		t.Fatalf("legacy = %s", got)
 	}
