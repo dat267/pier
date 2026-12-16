@@ -393,15 +393,24 @@ func TestAutoCompactionFailureNamesTheCompaction(t *testing.T) {
 	events := []*SessionEvent{}
 	session.Subscribe(func(event *SessionEvent) { events = append(events, event) })
 	ctx, cancel := ctxpkg.WithCancel(ctxpkg.Background())
+	cancelled := false
 	session.Subscribe(func(event *SessionEvent) {
 		if event.Type == SessionCompactionStart {
+			cancelled = true
 			cancel()
 		}
 	})
 	_, _ = session.RunAutoCompaction(ctx, CompactionThreshold, false)
+	if !cancelled {
+		t.Fatal("compaction never started, so cancellation was not exercised")
+	}
+	var abortedEnd *SessionEvent
 	for _, event := range events {
-		if event.Type == SessionCompactionEnd && (!event.Aborted || event.ErrorMessage != "") {
-			t.Fatalf("aborted end = %+v", event)
+		if event.Type == SessionCompactionEnd {
+			abortedEnd = event
 		}
+	}
+	if abortedEnd == nil || !abortedEnd.Aborted || abortedEnd.ErrorMessage != "" {
+		t.Fatalf("aborted end = %+v, want an aborted compaction_end without an error message", abortedEnd)
 	}
 }
