@@ -1276,6 +1276,29 @@ func TestMachineAndIdentitySettingsStayGlobal(t *testing.T) {
 	}
 }
 
+// Cache warming is global-only because it costs money: pi v1.10.0 (23b38e60d)
+// core/settings-manager.ts setCacheWarmingMode writes globalSettings and
+// getCacheWarmingMode reads globalSettings. Routing the setter to an existing
+// workspace file left the value shadowed from the getter that consumes it.
+func TestCacheWarmingModeSetterStaysGlobalWithWorkspaceFile(t *testing.T) {
+	agentDir, projectDir := settingsDirs(t)
+	globalPath := filepath.Join(agentDir, "settings.json")
+	projectPath := filepath.Join(projectDir, ConfigDirName, "settings.json")
+	writeFileMkdir(t, projectPath, `{}`)
+
+	manager := NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{})
+	manager.SetCacheWarmingMode(CacheWarmingStreaming)
+	if got := manager.GetCacheWarmingMode(); got != CacheWarmingStreaming {
+		t.Fatalf("cache warming = %q, want %q", got, CacheWarmingStreaming)
+	}
+	if project := readSettingsFile(t, projectPath); project["cacheWarming"] != nil {
+		t.Fatalf("the workspace file gained a global-only setting: %#v", project)
+	}
+	if global := readSettingsFile(t, globalPath); global["cacheWarming"] != CacheWarmingStreaming {
+		t.Fatalf("global cacheWarming = %#v", global["cacheWarming"])
+	}
+}
+
 // pi v1.6.1 settings-manager.ts migrates showCacheMissNotices into notices.*
 // (keys already set in notices win), drops the legacy key, and setNotice writes
 // only the key it changes.

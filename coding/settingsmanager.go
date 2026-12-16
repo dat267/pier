@@ -2216,9 +2216,9 @@ func (m *SettingsManager) GetCacheWarmingMode() CacheWarmingMode {
 func (m *SettingsManager) SetCacheWarmingMode(mode CacheWarmingMode) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.setSetting("cacheWarming", "", func(settings *Settings) {
-		settings.CacheWarming = &mode
-	})
+	m.globalSettings.CacheWarming = &mode
+	m.markModified("cacheWarming", "")
+	m.save()
 }
 
 func (m *SettingsManager) SetLastChangelogVersion(version string) {
