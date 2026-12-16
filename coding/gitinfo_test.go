@@ -5,7 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
+	"slices"
 	"testing"
 )
 
@@ -119,8 +119,7 @@ func TestWarnDeprecation(t *testing.T) {
 	WarnDeprecation("old thing")
 	WarnDeprecation("old thing") // deduplicated
 	WarnDeprecation("other thing")
-	warnings := TakeDeprecationWarnings()
-	if strings.Join(warnings, ",") != "old thing,other thing" {
+	if warnings := TakeDeprecationWarnings(); !slices.Equal(warnings, []string{"old thing", "other thing"}) {
 		t.Fatalf("warnings = %v", warnings)
 	}
 	// After the take, the state is cleared and warnings emit again.
