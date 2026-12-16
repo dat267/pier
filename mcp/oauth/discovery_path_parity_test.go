@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -90,7 +91,7 @@ func TestBuildAuthorizationServerDiscoveryUrlsNormalizesDotSegments(t *testing.T
 		for _, candidate := range BuildAuthorizationServerDiscoveryUrls(testCase.issuer) {
 			got = append(got, candidate.URL)
 		}
-		if strings.Join(got, "\n") != strings.Join(testCase.want, "\n") {
+		if !slices.Equal(got, testCase.want) {
 			t.Errorf("BuildAuthorizationServerDiscoveryUrls(%q):\n%v\nwant:\n%v", testCase.issuer, got, testCase.want)
 		}
 	}
