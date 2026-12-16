@@ -7,7 +7,6 @@ import (
 	"math"
 	"math/big"
 	"net"
-	"net/mail"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -1041,8 +1040,7 @@ var (
 func piFormatValid(name, value string) bool {
 	switch name {
 	case "email":
-		addr, err := mail.ParseAddress(value)
-		return err == nil && addr.Address == value && strings.Contains(value, "@")
+		return piEmailRE.MatchString(value)
 	case "idn-email":
 		// The reference tests the whole address with one regex
 		// (typebox/idn_email.ts), whose domain part is a per-label length and
@@ -1543,6 +1541,10 @@ func escapeJSONPointer(key string) string {
 
 // piIPv6RE is typebox/ipv6.ts IsIPv6's regex, verbatim.
 var piIPv6RE = regexp.MustCompile(`(?i)^(?:(?:(?:[0-9a-f]{1,4}:){6}|::(?:[0-9a-f]{1,4}:){5}|(?:[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){4}|(?:(?:[0-9a-f]{1,4}:)?[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){3}|(?:(?:[0-9a-f]{1,4}:){0,2}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){2}|(?:(?:[0-9a-f]{1,4}:){0,3}[0-9a-f]{1,4})?::[0-9a-f]{1,4}:|(?:(?:[0-9a-f]{1,4}:){0,4}[0-9a-f]{1,4})?::)(?:[0-9a-f]{1,4}:[0-9a-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d))|(?:(?:[0-9a-f]{1,4}:){0,5}[0-9a-f]{1,4})?::[0-9a-f]{1,4}|(?:(?:[0-9a-f]{1,4}:){0,6}[0-9a-f]{1,4})?::)$`)
+
+// piEmailRE is typebox/email.ts IsEmail's regex, case-insensitive as its /i
+// flag specifies.
+var piEmailRE = regexp.MustCompile("(?i)^(?:[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*|\"(?:[^\"\\\\]|\\\\[\\x20-\\x7e])*\")@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*|\\[(?:IPv6:[a-f0-9:]+|(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3})\\])$")
 
 // piIDNEmailRE is typebox/idn_email.ts IsIdnEmail's regex, with \u{...} written
 // as \x{...} and the `(?<!-)` label guard spelled as a final character class.

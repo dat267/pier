@@ -502,3 +502,40 @@ func TestPiUnionTieBreakCountsUTF16Units(t *testing.T) {
 		})
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/schema/src/formats/typebox/email.ts IsEmail
+// validates the whole address with its ASCII case-insensitive regex. Go's
+// net/mail.ParseAddress accepted non-ASCII and invalid domain hyphens, and
+// rewrote quoted local parts so they did not compare equal to the input.
+func TestPiFormatValidEmailUsesTheUpstreamRegex(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		want  bool
+	}{
+		{"a@b.co", true},
+		{"a@b", true},
+		{`"a b"@c.co`, true},
+		{`"a@b"@c.co`, true},
+		{`"a\"b"@c.co`, true},
+		{`"a\\b"@c.co`, true},
+		{"a@[IPv6:1:2]", true},
+		{"a@[ipv6:1:2]", true},
+		{"a@[1.2.3.4]", true},
+		{"a@[192.168.0.1]", true},
+		{"a@[256.1.1.1]", false},
+		{"a@-b.co", false},
+		{"a@b-.co", false},
+		{"a@b_c.co", false},
+		{"a@b.c-", false},
+		{"ü@b.co", false},
+		{"a@bü.co", false},
+		{"a..b@c.co", false},
+		{"a@b..c", false},
+		{"a@b.co.", false},
+		{"a@b.co ", false},
+	} {
+		if got := piFormatValid("email", tc.value); got != tc.want {
+			t.Errorf(`piFormatValid("email", %q) = %v, want %v`, tc.value, got, tc.want)
+		}
+	}
+}
