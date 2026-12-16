@@ -160,6 +160,15 @@ func TestRunChecksRenderOnTheUILoop(t *testing.T) {
 	}
 }
 
+func requireExpandableHeader(t *testing.T, component tui.Component) *ExpandableText {
+	t.Helper()
+	header, ok := component.(*ExpandableText)
+	if !ok {
+		t.Fatalf("startup header = %T, want *ExpandableText", component)
+	}
+	return header
+}
+
 // TestRunStartupHeader covers the header construction.
 func TestRunStartupHeader(t *testing.T) {
 	wiring, _ := newRunTestWiring(t)
@@ -181,7 +190,7 @@ func TestRunStartupHeader(t *testing.T) {
 	// quietStartup: "header" hides the startup details (upstream
 	// shouldShowStartupDetails).
 	wiring.QuietStartup = coding.QuietStartupSetting{Header: true}
-	header := wiring.BuildStartupHeader(nil).(*ExpandableText)
+	header := requireExpandableHeader(t, wiring.BuildStartupHeader(nil))
 	lines = coding.StripAnsi(strings.Join(header.Render(200), "\n"))
 	if strings.Contains(lines, "and loaded resources") {
 		t.Fatalf("header claimed loaded resources with quietStartup header: %q", lines)
@@ -189,7 +198,7 @@ func TestRunStartupHeader(t *testing.T) {
 
 	// Verbose expands the header.
 	wiring.Verbose = true
-	expanded := wiring.BuildStartupHeader(nil).(*ExpandableText)
+	expanded := requireExpandableHeader(t, wiring.BuildStartupHeader(nil))
 	lines = coding.StripAnsi(strings.Join(expanded.Render(200), "\n"))
 	if !strings.Contains(lines, "to interrupt") || !strings.Contains(lines, "drop files") {
 		t.Fatalf("expanded header = %q", lines)
@@ -211,7 +220,7 @@ func TestRunStartupHeader(t *testing.T) {
 func TestRunStartupHeaderVersionLabel(t *testing.T) {
 	wiring, _ := newRunTestWiring(t)
 	wiring.Version = "v0.0.21"
-	header := wiring.BuildStartupHeader(nil).(*ExpandableText)
+	header := requireExpandableHeader(t, wiring.BuildStartupHeader(nil))
 	lines := coding.StripAnsi(strings.Join(header.Render(200), "\n"))
 	if !strings.Contains(lines, "pi v0.0.21") {
 		t.Fatalf("tagged version header = %q", lines)
@@ -484,7 +493,10 @@ func TestRunLoopInputPaintsDuringContinuousEvents(t *testing.T) {
 			queue.enqueue(&coding.SessionEvent{Type: coding.SessionMessageUpdate})
 		}
 	}
-	screen := wiring.UI.(*tui.MainScreen)
+	screen, ok := wiring.UI.(*tui.MainScreen)
+	if !ok {
+		t.Fatalf("UI = %T, want *tui.MainScreen", wiring.UI)
+	}
 	typed := ""
 	screen.AddInputListener(func(data string) tui.TuiInputListenerResult {
 		typed += data
