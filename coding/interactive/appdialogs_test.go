@@ -3,6 +3,8 @@ package interactive
 import (
 	"strings"
 	"testing"
+
+	"github.com/dat267/pier/coding"
 )
 
 // pi v1.5.2 (b4afdddf) modes/interactive/interactive-mode.ts showExtensionConfirm
@@ -34,7 +36,10 @@ func TestAskConfirmRendersTheMessageAsPartOfTheTitle(t *testing.T) {
 		t.Fatalf("dialog did not render both lines:\n%s", rendered)
 	}
 	// The message must carry the title's accent colour, as one bold title string
-	// does. Compare the colour prefix of each line.
+	// does. Compare the colour prefix of each line and require it to be painted.
+	if colourOf(titleLine) == "" {
+		t.Fatalf("title line has no colour: %q", titleLine)
+	}
 	if colourOf(titleLine) != colourOf(messageLine) {
 		t.Fatalf("message line colour %q differs from title %q in:\n%s", colourOf(messageLine), colourOf(titleLine), rendered)
 	}
@@ -56,18 +61,14 @@ func colourOf(line string) string {
 func TestAskConfirmWithEmptyMessageKeepsTheJoinedTitle(t *testing.T) {
 	app, cleanup := newTestApp(t)
 	defer cleanup()
-	var component *ExtensionSelectorComponent
-	app.slot.Show(func(done func()) CreatedSelector {
-		component = NewExtensionSelectorComponent("Allow?\n", []string{"Yes", "No"},
-			func(string) {}, func() {}, ExtensionSelectorOptions{})
-		return CreatedSelector{Component: component}
-	})
-	if component == nil {
-		t.Fatal("no component")
+	app.askConfirm("Allow?", "", nil)
+	component, ok := app.slot.ActiveSelectorComponent().(*ExtensionSelectorComponent)
+	if !ok {
+		t.Fatalf("active selector = %T, want *ExtensionSelectorComponent", app.slot.ActiveSelectorComponent())
 	}
-	lines := component.Render(50)
-	if len(lines) < 3 {
-		t.Fatalf("dialog rendered %d lines, want the empty title line:\n%v", len(lines), lines)
+	lines := component.titleText.Render(50)
+	if len(lines) != 2 || !strings.Contains(coding.StripAnsi(lines[0]), "Allow?") || strings.TrimSpace(coding.StripAnsi(lines[1])) != "" {
+		t.Fatalf("title lines = %q, want Allow? followed by an empty title line", lines)
 	}
 	app.slot.DisposeActiveSelector()
 }
