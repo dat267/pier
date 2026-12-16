@@ -107,6 +107,17 @@ func TestMaterializeToolChunkIsBounded(t *testing.T) {
 	}
 }
 
+// drainToolSweep drains the deferred tool sweep with a beat bound so a stuck
+// sweep fails instead of hanging the test.
+func drainToolSweep(t *testing.T, controller *QueueController) {
+	t.Helper()
+	for beats := 0; controller.MaterializeToolChunk(); beats++ {
+		if beats > 1000 {
+			t.Fatal("tool sweep did not drain after 1000 beats")
+		}
+	}
+}
+
 // A second ctrl+o before the sweep drains applies the new state from the top;
 // stale deferred work must not fight it.
 func TestSetToolsExpandedRestartsPendingSweep(t *testing.T) {
@@ -114,8 +125,7 @@ func TestSetToolsExpandedRestartsPendingSweep(t *testing.T) {
 	expanded := false
 	controller.SetToolsExpanded(true, &expanded, nil, nil)
 	controller.SetToolsExpanded(false, &expanded, nil, nil)
-	for controller.MaterializeToolChunk() {
-	}
+	drainToolSweep(t, controller)
 	for index, component := range components {
 		if component.expanded {
 			t.Fatalf("card %d stayed expanded after collapsing", index)
@@ -179,8 +189,7 @@ func TestToolCardExpansionReachesDeferredCards(t *testing.T) {
 	}
 	expanded := false
 	controller.SetToolsExpanded(true, &expanded, nil, nil)
-	for controller.MaterializeToolChunk() {
-	}
+	drainToolSweep(t, controller)
 	for index, card := range cards {
 		if rendered := strings.Join(card.Render(120), "\n"); strings.Contains(rendered, "to expand") {
 			t.Fatalf("card %d still shows the collapsed hint", index)
@@ -261,10 +270,7 @@ func TestWiringChatResetDropsPendingSweeps(t *testing.T) {
 func TestToolSweepConvergesAcrossRapidToggles(t *testing.T) {
 	controller, components := newSweepProbeController(100)
 	expanded := false
-	drain := func() {
-		for controller.MaterializeToolChunk() {
-		}
-	}
+	drain := func() { drainToolSweep(t, controller) }
 	controller.SetToolsExpanded(true, &expanded, nil, nil)
 	controller.MaterializeToolChunk()
 	controller.SetToolsExpanded(false, &expanded, nil, nil)
