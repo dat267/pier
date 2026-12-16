@@ -476,6 +476,7 @@ type Loader struct {
 	renderVerbatim bool
 	startedAt      time.Time
 	running        bool
+	stoppedFrame   int
 	messageValue   string
 
 	// elapsedSince and elapsedLabel add a clock-derived label after the
@@ -522,8 +523,11 @@ func (l *Loader) Start() {
 	l.updateDisplay()
 }
 
-// Stop halts the animation.
+// Stop halts the animation and keeps the frame it was showing.
 func (l *Loader) Stop() {
+	if l.running {
+		l.stoppedFrame = l.frameIndexAt(time.Now())
+	}
 	l.running = false
 }
 
@@ -606,19 +610,27 @@ func (l *Loader) RenderedIndicator() string {
 
 // RenderedIndicatorAt renders the indicator for a given clock reading (the
 // frame follows the clock; tests can pin it).
+func (l *Loader) frameIndexAt(now time.Time) int {
+	if len(l.frames) == 0 {
+		return 0
+	}
+	if !l.running {
+		return l.stoppedFrame
+	}
+	index := 0
+	interval := time.Duration(l.intervalMS) * time.Millisecond
+	if interval > 0 {
+		if elapsed := now.Sub(l.startedAt); elapsed > 0 {
+			index = int(elapsed/interval) % len(l.frames)
+		}
+	}
+	return index
+}
+
 func (l *Loader) RenderedIndicatorAt(now time.Time) string {
 	frame := ""
 	if len(l.frames) > 0 {
-		index := 0
-		if l.running {
-			interval := time.Duration(l.intervalMS) * time.Millisecond
-			if interval > 0 {
-				if elapsed := now.Sub(l.startedAt); elapsed > 0 {
-					index = int(elapsed/interval) % len(l.frames)
-				}
-			}
-		}
-		frame = l.frames[index%len(l.frames)]
+		frame = l.frames[l.frameIndexAt(now)%len(l.frames)]
 	}
 	if l.renderVerbatim {
 		return frame

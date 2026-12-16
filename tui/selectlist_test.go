@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -351,5 +352,24 @@ func TestFuzzyMatchingMatchesTheReference(t *testing.T) {
 				break
 			}
 		}
+	}
+}
+
+// pi v1.10.0 23b38e60d packages/tui/src/components/loader.ts stop clears the
+// interval but keeps currentFrame; the text rendered before Stop stays on the
+// current frame. The Go clock-derived loader reset to frame 0 on Render after
+// Stop.
+func TestLoaderStopFreezesCurrentFrame(t *testing.T) {
+	loader := NewLoader(nil, identityFunc, identityFunc, "Working",
+		&LoaderIndicatorOptions{Frames: []string{"A", "B"}, HasFrames: true, IntervalMS: 5})
+	loader.startedAt = loader.startedAt.Add(-5 * time.Millisecond)
+	before := slices.Clone(loader.Render(20))
+	if !strings.Contains(strings.Join(before, "\n"), "B") {
+		t.Fatalf("pre-stop render = %q, want frame B", before)
+	}
+	loader.Stop()
+	after := loader.Render(20)
+	if !slices.Equal(after, before) {
+		t.Fatalf("render after Stop = %q, want the frozen frame %q", after, before)
 	}
 }
