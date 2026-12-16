@@ -122,6 +122,27 @@ func TestSessionInfoPanelCannotEmitTerminalControls(t *testing.T) {
 	}
 }
 
+// D342: the session selector header prints status messages such as loader and
+// delete errors, which can include a session path. They must not carry terminal
+// control sequences even though upstream renders the message raw.
+func TestSessionSelectorStatusCannotEmitTerminalControls(t *testing.T) {
+	newRendererTestTheme(t)
+	header := NewSessionSelectorHeader(SessionScopeCurrent, SortThreaded, NameFilterAll, nil)
+	header.SetStatusMessage(&sessionStatusMessage{
+		Type:    "error",
+		Message: "Failed to load sessions: /tmp/bad" + unsafeClearScreen + "file" + unsafeClipboard,
+	}, 0)
+	rendered := strings.Join(header.Render(120), "\n")
+	for _, sequence := range []string{unsafeClearScreen, unsafeClipboard} {
+		if strings.Contains(rendered, sequence) {
+			t.Fatalf("untrusted control %q reached header output: %q", sequence, rendered)
+		}
+	}
+	if text := coding.StripAnsi(rendered); !strings.Contains(text, "Failed to load sessions: /tmp/badfile") {
+		t.Fatalf("sanitized status lost text: %q", text)
+	}
+}
+
 // D342: a skill block is parsed from line 1 of a user message, which can come
 // from a session file, so its name and content are untrusted data like any
 // other stored message text. The port rendered both verbatim (upstream does

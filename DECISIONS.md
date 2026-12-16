@@ -1743,7 +1743,8 @@ Tests: `TestAssistantTextCannotEmitTerminalControls`,
 `TestFooterCatalogIDCannotEmitTerminalControls`,
 `TestSelectorSessionTextCannotEmitTerminalControls`,
 `TestSkillInvocationCannotEmitTerminalControls`,
-`TestSessionInfoPanelCannotEmitTerminalControls`.
+`TestSessionInfoPanelCannotEmitTerminalControls`,
+`TestSessionSelectorStatusCannotEmitTerminalControls`.
 
 ### D343
 

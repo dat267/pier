@@ -343,7 +343,7 @@ func (h *SessionSelectorHeader) Render(width int) []string {
 		if h.statusMessage.Type == "error" {
 			color = "error"
 		}
-		hintLine1 = theme.Fg(color, tui.TruncateToWidth(h.statusMessage.Message, width, "…", false))
+		hintLine1 = theme.Fg(color, tui.TruncateToWidth(tui.SanitizeUntrustedText(h.statusMessage.Message), width, "…", false))
 		narrowHints = [][]string{{hintLine1}}
 	default:
 		pathState := "(off)"
