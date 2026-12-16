@@ -182,6 +182,7 @@ func newTestAppWithSessionSettings(t testing.TB, persist bool, sessionSettings f
 	appKeybindings := NewAppKeybindingsManager(nil, "")
 	previous := tui.GetKeybindings()
 	tui.SetKeybindings(appKeybindings.KeybindingsManager)
+	t.Cleanup(func() { tui.SetKeybindings(previous) })
 
 	dir := t.TempDir()
 	refresh := false
@@ -239,7 +240,6 @@ func newTestAppWithSessionSettings(t testing.TB, persist bool, sessionSettings f
 
 	cleanup := func() {
 		app.lifecycle.UnregisterSignalHandlers()
-		tui.SetKeybindings(previous)
 	}
 	// Close stops the app's workers (the footer's git watcher, the off-loop
 	// queues) so a test cannot leave them running (internal/leakcheck).
