@@ -516,3 +516,20 @@ func TestProviderErrorPatternsUseJavaScriptWhitespace(t *testing.T) {
 		t.Fatal("the plain form should still match")
 	}
 }
+
+// pi v1.10.0 23b38e60d utils/retry.ts #12124: the Codex 60-minute WebSocket
+// lifetime limit is recoverable on a fresh connection, as the error code or
+// human text, while a generic connection limit is not retryable.
+func TestRetryableWebSocketConnectionLimit(t *testing.T) {
+	for _, message := range []string{
+		"Codex error: Responses websocket connection limit reached (60 minutes). Create a new websocket connection to continue.",
+		"Codex error: websocket_connection_limit_reached",
+	} {
+		if !IsRetryableAssistantError(errorAssistant(message)) {
+			t.Errorf("%q must be retryable", message)
+		}
+	}
+	if IsRetryableAssistantError(errorAssistant("connection limit reached")) {
+		t.Error("a generic connection limit must not be retryable")
+	}
+}

@@ -603,6 +603,9 @@ var retryableProviderErrorPattern = buildProviderErrorPattern([]string{
 	`(?:^|[^a-z0-9_])(?:ECONNRESET|ECONNABORTED|ECONNREFUSED|ETIMEDOUT|EPIPE)(?:[^a-z0-9_]|$)`,
 	`timed? out`, `timeout`, `terminated`,
 	`websocket.?closed`, `websocket.?error`,
+	// Codex 60-minute WebSocket lifetime limit, as code or text (pi v1.10.0
+	// 23b38e60d utils/retry.ts, #12124).
+	`websocket.?connection.?limit.?reached`,
 	`ended without`, `stream ended before message_stop`,
 	`stream ended before a terminal response event`, `http2 request did not get a response`,
 	// OpenRouter/Mistral `finish_reason: "error"` and OpenRouter wrappers (retry.ts, v1.6.1).
