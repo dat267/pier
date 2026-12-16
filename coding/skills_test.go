@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -350,7 +350,7 @@ func TestLoadSkillsLoadsProjectAgentsSkillsWhenTrusted(t *testing.T) {
 	writeSkill(t, filepath.Join(cwd, ".agents", "skills"), "project-agents", "project agents")
 
 	untrusted := LoadSkills(LoadSkillsOptions{Cwd: cwd, AgentDir: agentDir, IncludeDefaults: true}, false)
-	if strings.Contains(strings.Join(skillNames(untrusted), ","), "project-agents") {
+	if slices.Contains(skillNames(untrusted), "project-agents") {
 		t.Fatalf("an untrusted project's .agents skill was loaded: %v", untrusted.Skills)
 	}
 
@@ -417,14 +417,14 @@ func TestLoadSkillsAgentsAncestorsStopAtGitRoot(t *testing.T) {
 	writeSkill(t, filepath.Join(sub, ".agents", "skills"), "sub-skill", "sub")
 
 	result := LoadSkills(LoadSkillsOptions{Cwd: sub, AgentDir: agentDir, IncludeDefaults: true}, true)
-	names := strings.Join(skillNames(result), ",")
+	names := skillNames(result)
 	for _, want := range []string{"sub-skill", "repo-skill"} {
-		if !strings.Contains(names, want) {
-			t.Fatalf("skills = %q, missing %q", names, want)
+		if !slices.Contains(names, want) {
+			t.Fatalf("skills = %v, missing %q", names, want)
 		}
 	}
-	if strings.Contains(names, "outer-skill") {
-		t.Fatalf("skills = %q, loaded a .agents dir above the git root", names)
+	if slices.Contains(names, "outer-skill") {
+		t.Fatalf("skills = %v, loaded a .agents dir above the git root", names)
 	}
 }
 
@@ -563,7 +563,7 @@ func TestMissingSkillDescriptionStillReportsInvalidName(t *testing.T) {
 		messages = append(messages, diagnostic.Message)
 	}
 	want := []string{"description is required", "name contains invalid characters (must be lowercase a-z, 0-9, hyphens only)", "name must not contain consecutive hyphens"}
-	if len(result.Skills) != 0 || !reflect.DeepEqual(messages, want) {
+	if len(result.Skills) != 0 || !slices.Equal(messages, want) {
 		t.Fatalf("skills=%+v diagnostics=%q, want no skill and diagnostics=%q", result.Skills, messages, want)
 	}
 }
