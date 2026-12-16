@@ -290,7 +290,7 @@ func TestExactRunFastPathMatchesTheRegexp(t *testing.T) {
 func TestExactRunFastPathRespectsJSLines(t *testing.T) {
 	// A class rather than the dot: the dot's bitmap is not ASCII-only (it
 	// matches every non-ASCII rune), so it never takes the byte-scan path. A
-	// class that admits \r is ASCII-only and does, and jsLines is what stops it.
+	// class that admits \r is ASCII-only and does, and jsLines does not stop it.
 	ex := exactProgram(parsePattern(`[\x00-\x7f]*`))
 	if ex == nil {
 		t.Fatal("the class run must be walkable")
