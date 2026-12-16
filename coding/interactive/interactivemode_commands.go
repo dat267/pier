@@ -79,6 +79,8 @@ type CommandWiring struct {
 	RequestRender func()
 	// ClearStatusIndicator clears the active indicator.
 	ClearStatusIndicator func()
+	// DisableThemeAutoSync turns off terminal theme syncing at stop.
+	DisableThemeAutoSync func()
 
 	// Exporters resolves the current session's exporters. The command calls it
 	// on the owner loop, so the queued worker exports the session the command
@@ -1298,6 +1300,9 @@ func (w *CommandWiring) Stop(fullscreenExitOutput string, disposeSelector func()
 	if w.ClearStatusIndicator != nil {
 		w.ClearStatusIndicator()
 	}
+	if w.DisableThemeAutoSync != nil {
+		w.DisableThemeAutoSync()
+	}
 	if clearExtensionListeners != nil {
 		clearExtensionListeners()
 	}
@@ -1347,6 +1352,7 @@ func newCommandWiring(app *App) *CommandWiring {
 		},
 		RequestRender:        func() { app.ui.RequestRender(false) },
 		ClearStatusIndicator: func() { app.uiState.ClearStatusIndicator("", false) },
+		DisableThemeAutoSync: func() { app.theme.DisableAutoSync() },
 		LoopScheduler:        app.loopScheduler,
 		LoopMaxAge:           app.loopMaxAge,
 		LoopFeatureEnabled:   app.settings.GetLoopFeatureEnabled,

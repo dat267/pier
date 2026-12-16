@@ -48,6 +48,28 @@ func TestStopModeKeepsAltScreenOnResumeHintExit(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d interactive-mode.ts stop() calls
+// themeController.disableAutoSync(), and shutdown calls it before stopping the
+// UI; the port must disable the controller (not only stop the custom-theme
+// file watcher) on both paths.
+func TestStopModeDisablesThemeAutoSync(t *testing.T) {
+	app, cleanup := newTestApp(t)
+	defer cleanup()
+	app.Init(context.Background())
+
+	app.theme.setAutoSync(true)
+	app.lifecycle.options.DisableThemeAutoSync()
+	if app.theme.autoSyncEnabled {
+		t.Fatal("lifecycle shutdown hook did not disable theme auto-sync")
+	}
+
+	app.theme.setAutoSync(true)
+	app.StopMode("resume-hint")
+	if app.theme.autoSyncEnabled {
+		t.Fatal("StopMode did not disable theme auto-sync")
+	}
+}
+
 // D199: an optional worker that ignores cancellation must not prevent the
 // real StopMode teardown. The worker is released only after observing exit.
 func TestStopModeDoesNotWaitForBlockedPrerender(t *testing.T) {

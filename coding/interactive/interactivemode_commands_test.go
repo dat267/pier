@@ -543,10 +543,13 @@ func TestCommandClearDebugEggs(t *testing.T) {
 }
 
 // TestCommandStop covers the stop teardown.
+// pi v1.10.0 23b38e60d interactive-mode.ts stop() disables theme
+// auto-sync after clearStatusIndicator and before clearing extension listeners.
 func TestCommandStop(t *testing.T) {
 	wiring, _, _ := newCommandTestWiring(t)
 	calls := []string{}
 	wiring.ClearStatusIndicator = func() { calls = append(calls, "status") }
+	wiring.DisableThemeAutoSync = func() { calls = append(calls, "sync") }
 	wiring.Stop("transcript",
 		func() { calls = append(calls, "selector") },
 		func() { calls = append(calls, "listeners") },
@@ -555,7 +558,7 @@ func TestCommandStop(t *testing.T) {
 		func() { calls = append(calls, "unsubscribe") },
 		func(output string) { calls = append(calls, "stopTui:"+output) },
 		func() { calls = append(calls, "signals") })
-	want := "selector,status,listeners,footer,footerData,unsubscribe,stopTui:transcript,signals"
+	want := "selector,status,sync,listeners,footer,footerData,unsubscribe,stopTui:transcript,signals"
 	if strings.Join(calls, ",") != want {
 		t.Fatalf("calls = %v", calls)
 	}

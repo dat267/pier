@@ -675,7 +675,10 @@ func NewApp(options AppOptions) *App {
 		OnTerminalError:     options.OnTerminalError,
 		OnUncaughtException: options.OnUncaughtException,
 
-		DisableThemeAutoSync: func() { StopThemeWatcher() },
+		DisableThemeAutoSync: func() {
+			app.theme.DisableAutoSync()
+			StopThemeWatcher()
+		},
 		// Every exit path sweeps a tool's surviving shell tree (upstream
 		// killTrackedDetachedChildren): a `!` command's background descendant must
 		// not outlive pier and keep a port or a file open.
@@ -1545,7 +1548,10 @@ func (a *App) StopMode(fullscreenExitOutput string) {
 		}
 	}
 	if a.commands == nil {
-		// Teardown before Init finished: stop the renderer only.
+		// Teardown before Init finished: disable theme sync and stop the renderer.
+		if a.theme != nil {
+			a.theme.DisableAutoSync()
+		}
 		a.lifecycle.StopInteractiveTui(fullscreenExitOutput)
 		return
 	}
