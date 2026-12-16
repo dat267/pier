@@ -76,11 +76,13 @@ func TestThemeColorsAgainstUpstreamGolden(t *testing.T) {
 				}
 			}
 			applyLabel := "theme " + name + " " + string(mode) + " fg-apply"
-			if want, ok := golden[applyLabel]; ok {
-				got := theme.Fg("text", "x") + theme.Bg("selectedBg", "y")
-				if mustJSON(got) != want {
-					t.Fatalf("%s: got %s want %s", applyLabel, mustJSON(got), want)
-				}
+			want, ok := golden[applyLabel]
+			if !ok {
+				t.Fatalf("missing golden %q", applyLabel)
+			}
+			got := theme.Fg("text", "x") + theme.Bg("selectedBg", "y")
+			if mustJSON(got) != want {
+				t.Fatalf("%s: got %s want %s", applyLabel, mustJSON(got), want)
 			}
 		}
 	}
