@@ -710,7 +710,7 @@ func TestGenerateSessionHTMLBoundsLargePayloadAllocations(t *testing.T) {
 	SetRegisteredThemes(nil)
 	const size = 2 << 20
 	prompt := strings.Repeat("x", size)
-	data := &exportSessionData{SystemPrompt: &prompt}
+	data := &exportSessionData{SystemPrompt: &prompt, Entries: []coding.SessionEntry{}}
 	// Warm type/theme metadata, then measure both operations with cold pools
 	// and no automatic GC. JSON allocation costs vary under race instrumentation
 	// and are not the template-copy overhead this regression bounds.

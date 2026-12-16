@@ -482,6 +482,14 @@ type exportSessionData struct {
 // GenerateSessionHTML renders the export document (upstream generateHtml).
 func GenerateSessionHTML(data *exportSessionData, themeName string) string {
 	prefix, suffix := sessionHTMLParts(themeName)
+	if data != nil && data.Entries == nil {
+		// Upstream SessionData.entries is always an array from getEntries(), and
+		// WriteSessionHTML always emits `"entries":[...]`; keep both writers on
+		// the array shape for an empty export.
+		normalized := *data
+		normalized.Entries = []coding.SessionEntry{}
+		data = &normalized
+	}
 	payload, err := ai.MarshalJSON(data)
 	if err != nil {
 		payload = []byte("{}")

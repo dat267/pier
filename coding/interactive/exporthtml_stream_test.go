@@ -102,6 +102,25 @@ func TestStreamedExportCanonicalizesHeaderJSON(t *testing.T) {
 	}
 }
 
+// upstream SessionData.entries is always an array from getEntries(), and the
+// streamed writer always emits `"entries":[...]`; GenerateSessionHTML let a
+// nil Go slice marshal as `"entries":null`, so an empty export differed between
+// the in-memory and streaming writers.
+func TestEmptyExportPayloadHasAnEntriesArray(t *testing.T) {
+	SetCustomThemesDir(t.TempDir())
+	SetRegisteredThemes(nil)
+	InitTheme("dark", false)
+	data := &exportSessionData{Header: json.RawMessage(`{"type":"session"}`)}
+	want := GenerateSessionHTML(data, "dark")
+	var builder bytes.Buffer
+	if err := WriteSessionHTML(&builder, data, nil, "dark"); err != nil {
+		t.Fatal(err)
+	}
+	if got := builder.String(); got != want {
+		t.Fatal("empty export differs between in-memory and streaming writers")
+	}
+}
+
 // ExportFromFile streams a reopened session, where every entry carries its
 // retained line. A custom entry serializes differently from its struct form
 // (CR-073), so this pins the streamed document against the in-memory one: the
