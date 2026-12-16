@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -94,6 +95,9 @@ func TestExportCommandUsesTheDispatchedSession(t *testing.T) {
 	queue := offloop.New()
 	t.Cleanup(queue.Stop)
 	gate := make(chan struct{})
+	var releaseGate sync.Once
+	release := func() { releaseGate.Do(func() { close(gate) }) }
+	t.Cleanup(release)
 	queue.Go(func() { <-gate })
 	posted := make(chan func(), 1)
 	app.commands.ExportQueue = queue
@@ -105,7 +109,7 @@ func TestExportCommandUsesTheDispatchedSession(t *testing.T) {
 	if _, err := app.sessionNew(); err != nil {
 		t.Fatalf("new session: %v", err)
 	}
-	close(gate)
+	release()
 	queue.Flush()
 	select {
 	case fn := <-posted:
