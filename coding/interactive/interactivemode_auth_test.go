@@ -125,7 +125,11 @@ func TestAuthLogoutProviderOptions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create runtime: %v", err)
 	}
-	wiring.Session.(*authTestSession).runtime = runtime
+	session, ok := wiring.Session.(*authTestSession)
+	if !ok {
+		t.Fatalf("Session = %T, want *authTestSession", wiring.Session)
+	}
+	session.runtime = runtime
 
 	// No credentials: empty list.
 	options, err := wiring.GetLogoutProviderOptions(context.Background())
@@ -316,6 +320,10 @@ func TestAuthCompleteAuthentication(t *testing.T) {
 	wiring.ShowError = errorsShown.add
 	wiring.ShowWarning = func(string) {}
 	wiring.ScheduleTimer = func(ms int, fn func()) func() { return func() {} }
+	screen, ok := wiring.UI.(*tui.MainScreen)
+	if !ok {
+		t.Fatalf("UI = %T, want *tui.MainScreen", wiring.UI)
+	}
 	authenticated := []string{}
 	wiring.OnAuthenticated = func(model *ai.Model, hasModel bool) {
 		if hasModel {
@@ -328,8 +336,8 @@ func TestAuthCompleteAuthentication(t *testing.T) {
 	// A known previous model skips the selection logic.
 	session.model = &ai.Model{ID: "m", Provider: "anthropic"}
 	wiring.CompleteProviderAuthentication(context.Background(), "anthropic", "Anthropic", "oauth", session.model)
-	if statuses.len() != 1 || !strings.Contains(statuses.messages[0], "Logged in to Anthropic. Credentials saved to /tmp/auth.json") {
-		t.Fatalf("statuses = %v", statuses.messages)
+	if want := "Logged in to Anthropic. Credentials saved to /tmp/auth.json"; statuses.len() != 1 || statuses.last() != want {
+		t.Fatalf("statuses = %v, want %q", statuses.messages, want)
 	}
 	if len(authenticated) != 1 || authenticated[0] != "<none>" {
 		t.Fatalf("authenticated = %v", authenticated)
@@ -342,14 +350,14 @@ func TestAuthCompleteAuthentication(t *testing.T) {
 	before := errorsShown.len()
 	wiring.CompleteProviderAuthentication(context.Background(), "anthropic", "Anthropic", "api_key", session.model)
 	waitForCondition(t, func() bool {
-		wiring.UI.(*tui.MainScreen).RenderNow(true)
+		screen.RenderNow(true)
 		return errorsShown.len() > before
 	})
-	if !strings.Contains(errorsShown.last(), "no models are available for that provider") {
-		t.Fatalf("errors = %v", errorsShown.messages)
+	if want := "Saved API key for Anthropic, but no models are available for that provider. Use /model to select a model."; errorsShown.last() != want {
+		t.Fatalf("errors = %v, want %q", errorsShown.messages, want)
 	}
-	if !strings.Contains(statuses.last(), "Saved API key for Anthropic. Credentials saved to /tmp/auth.json") {
-		t.Fatalf("statuses = %v", statuses.messages)
+	if want := "Saved API key for Anthropic. Credentials saved to /tmp/auth.json"; statuses.last() != want {
+		t.Fatalf("statuses = %v, want %q", statuses.messages, want)
 	}
 
 	// llama.cpp defers unconditionally (no provider default), so its guidance
@@ -358,9 +366,12 @@ func TestAuthCompleteAuthentication(t *testing.T) {
 	before = errorsShown.len()
 	wiring.CompleteProviderAuthentication(context.Background(), "llama.cpp", "llama.cpp", "api_key", session.model)
 	waitForCondition(t, func() bool {
-		wiring.UI.(*tui.MainScreen).RenderNow(true)
+		screen.RenderNow(true)
 		return errorsShown.len() > before
 	})
+	if want := "Saved API key for llama.cpp. Credentials saved to /tmp/auth.json"; statuses.last() != want {
+		t.Fatalf("statuses = %v, want %q", statuses.messages, want)
+	}
 	if !strings.Contains(errorsShown.last(), "No llama.cpp models are loaded") {
 		t.Fatalf("errors = %v", errorsShown.messages)
 	}
