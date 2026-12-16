@@ -276,3 +276,29 @@ func TestRadiusTokenAcceptsAFractionalExpiresIn(t *testing.T) {
 		t.Fatalf("expires = %d, want about %d (delta %d)", credential.Expires, want, delta)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) auth/oauth/callback-server.ts close() calls
+// finish({ error }), so a wait still pending is rejected. The port only shut
+// the HTTP server down, leaving WaitForCode blocked until its context ended.
+func TestAnthropicCallbackServerCloseUnblocksWait(t *testing.T) {
+	server, err := StartOAuthCallbackServer("state", 0)
+	if err != nil {
+		t.Skipf("the callback port could not be bound: %v", err)
+	}
+	defer server.Close()
+
+	waited := make(chan bool, 1)
+	go func() {
+		_, ok := server.WaitForCode(context.Background())
+		waited <- ok
+	}()
+	server.Close()
+	select {
+	case ok := <-waited:
+		if ok {
+			t.Fatal("Close returned a code for a wait that never received a callback")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Close left WaitForCode blocked")
+	}
+}

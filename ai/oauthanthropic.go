@@ -296,8 +296,12 @@ func (s *OAuthCallbackServer) WaitForCode(ctx context.Context) (OAuthAuthorizati
 	}
 }
 
-// Close shuts the callback server down.
-func (s *OAuthCallbackServer) Close() { shutdownCallbackServer(s.server) }
+// Close shuts the callback server down and releases a pending wait, as the
+// reference's close() finishes the wait promise with an error.
+func (s *OAuthCallbackServer) Close() {
+	s.CancelWait()
+	shutdownCallbackServer(s.server)
+}
 
 // postOAuthJSON posts a JSON body and returns the response text (upstream
 // postJson).
