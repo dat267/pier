@@ -2,6 +2,7 @@ package offloop
 
 import (
 	"reflect"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -30,10 +31,12 @@ func TestQueueRunsTasksInSubmissionOrder(t *testing.T) {
 	q.Flush()
 	mu.Lock()
 	defer mu.Unlock()
-	for i, got := range order {
-		if got != i {
-			t.Fatalf("order[%d] = %d", i, got)
-		}
+	want := make([]int, 50)
+	for i := range want {
+		want[i] = i
+	}
+	if !slices.Equal(order, want) {
+		t.Fatalf("order = %v, want %v", order, want)
 	}
 }
 
