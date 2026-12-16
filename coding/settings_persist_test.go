@@ -147,7 +147,11 @@ func TestSettingsRetryRetainsChangesAfterOverlappingQueuedSaveFails(t *testing.T
 	manager := newSettingsManagerFromStorage(storage, SettingsManagerCreateOptions{PersistQueue: queue}, nil)
 
 	manager.SetTheme("dark")
-	<-storage.firstWrite
+	select {
+	case <-storage.firstWrite:
+	case <-time.After(5 * time.Second):
+		t.Fatal("queued settings write did not reach storage")
+	}
 	manager.SetDefaultThinkingLevel("high")
 	close(storage.releaseFirst)
 	manager.FlushPersists()
@@ -316,7 +320,11 @@ func TestSettingsRetryRetainsNewerValueAfterQueuedSaveFails(t *testing.T) {
 	manager := newSettingsManagerFromStorage(storage, SettingsManagerCreateOptions{PersistQueue: queue}, nil)
 
 	manager.SetTheme("dark")
-	<-storage.firstWrite
+	select {
+	case <-storage.firstWrite:
+	case <-time.After(5 * time.Second):
+		t.Fatal("queued settings write did not reach storage")
+	}
 	manager.SetTheme("blue")
 	close(storage.releaseFirst)
 	manager.FlushPersists()
