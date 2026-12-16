@@ -688,3 +688,26 @@ func TestMainScreenKittyHeaderParsesNumbersLikeJavaScript(t *testing.T) {
 		t.Fatalf("header with separator and exponent = %+v, ok=%v; want rows 2 and no id", header, ok)
 	}
 }
+
+// pi v1.10.0 (23b38e60d) packages/tui/src/tui-main-screen.ts keeps image ids
+// in the insertion order of the row scan and header params; deleteKittyImages
+// iterates that Set order. The port sorted ids numerically, emitting the
+// delete escapes in a different order.
+func TestMainScreenDeletesKittyImagesInInsertionOrder(t *testing.T) {
+	terminal := &recordingTerminal{width: 40, height: 5}
+	screen := NewMainScreen(terminal, false, t.TempDir())
+	first := "\x1b_Gi=10,r=1;AAAA\x1b\\"
+	second := "\x1b_Gi=2,r=1;BBBB\x1b\\"
+	component := &staticLinesComponent{lines: []string{first, second, "tail"}}
+	screen.AddChild(component)
+	screen.RenderNow(true)
+	terminal.resetWrites()
+
+	component.setLines([]string{"plain", "second", "tail"})
+	screen.RenderNow(false)
+	written := terminal.takeWrites()
+	wantPrefix := beginSynchronizedOutput + DeleteKittyImage(10) + DeleteKittyImage(2)
+	if !strings.HasPrefix(written, wantPrefix) {
+		t.Fatalf("writes = %q; want prefix %q", written, wantPrefix)
+	}
+}

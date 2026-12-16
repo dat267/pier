@@ -3,10 +3,8 @@ package tui
 import (
 	"errors"
 	"io"
-	"maps"
 	"math"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -186,7 +184,7 @@ type MainScreen struct {
 	rawScratch            []string
 	previousPureRows      int
 	previousKittyRows     map[int]bool
-	previousKittyImageIDs map[int]bool
+	previousKittyImageIDs []int
 	previousWidth         int
 	previousHeight        int
 	cursorRow             int
@@ -202,9 +200,8 @@ type MainScreen struct {
 // NewMainScreen creates the main-screen renderer.
 func NewMainScreen(terminal Terminal, showHardwareCursor bool, logDirectory string) *MainScreen {
 	screen := &MainScreen{
-		Renderer:              NewRenderer(terminal),
-		previousKittyImageIDs: map[int]bool{},
-		previousKittyRows:     map[int]bool{},
+		Renderer:          NewRenderer(terminal),
+		previousKittyRows: map[int]bool{},
 	}
 	screen.OnShowHardwareCursorChange = func() { screen.previousPureRows = 0 }
 	screen.ShowHardwareCursor = showHardwareCursor
@@ -245,7 +242,7 @@ func (s *MainScreen) RestoreRenderState(state MainScreenRenderState) {
 	s.rawScratch = nil
 	s.previousPureRows = 0
 	s.previousKittyRows = map[int]bool{}
-	s.previousKittyImageIDs = map[int]bool{}
+	s.previousKittyImageIDs = nil
 	s.previousWidth = state.PreviousWidth
 	s.previousHeight = state.PreviousHeight
 	s.cursorRow = state.CursorRow
@@ -285,20 +282,26 @@ func (s *MainScreen) beforeTerminalStop(options TuiStopOptions) {
 	s.Terminal.Write("\r\n")
 }
 
-func (s *MainScreen) collectKittyImageIDs(lines []string, kittyRows map[int]bool) map[int]bool {
-	ids := map[int]bool{}
-	for row := range kittyRows {
+func (s *MainScreen) collectKittyImageIDs(lines []string, kittyRows map[int]bool) []int {
+	var ids []int
+	seen := map[int]bool{}
+	for row := range lines {
+		if !kittyRows[row] {
+			continue
+		}
 		for _, id := range extractKittyImageIDs(lines[row]) {
-			ids[id] = true
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
 		}
 	}
 	return ids
 }
 
-func (s *MainScreen) deleteKittyImages(ids map[int]bool) string {
+func (s *MainScreen) deleteKittyImages(ids []int) string {
 	var builder strings.Builder
-	ordered := slices.Sorted(maps.Keys(ids))
-	for _, id := range ordered {
+	for _, id := range ids {
 		builder.WriteString(DeleteKittyImage(id))
 	}
 	return builder.String()
@@ -351,11 +354,15 @@ func (s *MainScreen) deleteChangedKittyImages(firstChanged int, lastChanged int)
 	if firstChanged < 0 || lastChanged < firstChanged {
 		return ""
 	}
-	ids := map[int]bool{}
+	var ids []int
+	seen := map[int]bool{}
 	maxLine := min(lastChanged, len(s.previousLines)-1)
 	for i := firstChanged; i <= maxLine; i++ {
 		for _, id := range extractKittyImageIDs(s.previousLines[i]) {
-			ids[id] = true
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
 		}
 	}
 	return s.deleteKittyImages(ids)
