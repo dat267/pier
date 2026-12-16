@@ -51,6 +51,9 @@ func lowercaseHost(url *url.URL) *url.URL {
 	}
 	copied := *url
 	host := strings.ToLower(copied.Hostname())
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
 	if port := copied.Port(); port != "" {
 		host = host + ":" + port
 	}
@@ -75,13 +78,14 @@ func whatwgSerialize(value *url.URL) string {
 	// header or an origin fallback kept a form the reference never produces, and a
 	// non-ASCII host kept a percent-encoded host that no URL reader expects.
 	if hostname := serialized.Hostname(); hostname != "" {
+		port := serialized.Port()
 		normalized := normalizeURLHost(hostname)
 		if normalized != hostname {
 			if strings.Contains(normalized, ":") {
 				normalized = "[" + normalized + "]"
 			}
 			serialized.Host = normalized
-			if port := serialized.Port(); port != "" {
+			if port != "" {
 				serialized.Host += ":" + port
 			}
 		}
@@ -92,15 +96,15 @@ func whatwgSerialize(value *url.URL) string {
 	switch scheme := strings.ToLower(serialized.Scheme); scheme {
 	case "http", "ws":
 		if isDefaultPort(&serialized, "80") {
-			serialized.Host = serialized.Hostname()
+			serialized.Host = hostWithoutPort(&serialized)
 		}
 	case "https", "wss":
 		if isDefaultPort(&serialized, "443") {
-			serialized.Host = serialized.Hostname()
+			serialized.Host = hostWithoutPort(&serialized)
 		}
 	case "ftp":
 		if isDefaultPort(&serialized, "21") {
-			serialized.Host = serialized.Hostname()
+			serialized.Host = hostWithoutPort(&serialized)
 		}
 	}
 	if serialized.Path == "" && serialized.RawPath == "" {
@@ -119,6 +123,16 @@ func whatwgSerializeString(value string) string {
 		return value
 	}
 	return whatwgSerialize(parsed)
+}
+
+// hostWithoutPort returns the host in URL authority form, keeping the brackets
+// an IPv6 literal needs when its default port is dropped.
+func hostWithoutPort(value *url.URL) string {
+	host := value.Hostname()
+	if strings.Contains(host, ":") {
+		return "[" + host + "]"
+	}
+	return host
 }
 
 // isDefaultPort reports whether url's port is the given one, comparing the

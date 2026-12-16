@@ -195,6 +195,14 @@ func TestWhatwgSerializeNormalizesTheHost(t *testing.T) {
 		{"http://2130706433/meta", "http://127.0.0.1/meta"},
 		{"http://é.example/meta", "http://xn--9ca.example/meta"},
 		{"http://[::ffff:127.0.0.1]/meta", "http://[::ffff:7f00:1]/meta"},
+		// A bracketed IPv6 literal keeps its brackets whenever the URL is
+		// serialized; dropping them turned `[::1]` into the invalid
+		// `http://::1/` and lost an explicit port on a mapped address.
+		{"http://[::1]/meta", "http://[::1]/meta"},
+		{"http://[::1]:8080/meta", "http://[::1]:8080/meta"},
+		{"http://[1:2:3:4:5:6:7:8]:8080/meta", "http://[1:2:3:4:5:6:7:8]:8080/meta"},
+		{"http://[::ffff:127.0.0.1]:8443/meta", "http://[::ffff:7f00:1]:8443/meta"},
+		{"https://[::ffff:127.0.0.1]:443/meta", "https://[::ffff:7f00:1]/meta"},
 		{"https://MCP.example:443/meta", "https://mcp.example/meta"},
 	} {
 		parsed, err := parseWHATWGURL(testCase.input)
