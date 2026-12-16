@@ -809,30 +809,38 @@ func TestHTTPGuards(t *testing.T) {
 // U+3000 and U+2028 as whitespace.
 func TestAnchoredSpaceGuards(t *testing.T) {
 	for _, tc := range []struct {
-		language string
-		code     string
-		want     string
+		language, code, html string
+		relevance            int
 	}{
 		// `\s*$` matches: a comment of the marker and whitespace only.
-		{"mipsasm", "#\n", "#\n"},
-		{"mipsasm", "# x\n", `<span class="hljs-comment"># x</span>`},
-		{"mipsasm", "#\u00a0\n", "#\u00a0\n"},
-		{"mipsasm", "#\u3000\n", "#\u3000\n"},
-		{"mipsasm", "#\u2028\n", "#\u2028\n"},
-		// `\s*=[^\n]+;$` decides where the enum group ends, so a non-ASCII
-		// space before `=` must still be seen as whitespace.
-		{"protobuf", "enum E { A = 1; }", `<span class="hljs-class">`},
-		{"protobuf", "enum E { A\u00a0= 1; }", `<span class="hljs-class">`},
-		{"protobuf", "enum E { A　= 1; }", `<span class="hljs-class">`},
-		{"protobuf", "enum E { A = 1\n}", `<span class="hljs-class">`},
+		{"mipsasm", "#\n", "#\n", 0},
+		{"mipsasm", "# x\n", `<span class="hljs-comment"># x</span>` + "\n", 1},
+		{"mipsasm", "#\u00a0\n", "#\u00a0\n", 0},
+		{"mipsasm", "#\u3000\n", "#\u3000\n", 0},
+		{"mipsasm", "#\u2028\n", "#\u2028\n", 0},
+		// `\s*=[^\n]+;$` decides where the enum item consumes a line-start
+		// name and scores its rule, so a non-ASCII space before `=` must still
+		// be seen as whitespace.
+		{"protobuf", "enum E {\n  A = 1;\n}",
+			`<span class="hljs-class"><span class="hljs-keyword">enum</span> <span class="hljs-title">E</span> </span>{` + "\n" +
+				`  A = <span class="hljs-number">1</span>;` + "\n}", 3},
+		{"protobuf", "enum E {\n  A\u00a0= 1;\n}",
+			`<span class="hljs-class"><span class="hljs-keyword">enum</span> <span class="hljs-title">E</span> </span>{` + "\n" +
+				"  A\u00a0= " + `<span class="hljs-number">1</span>;` + "\n}", 3},
+		{"protobuf", "enum E {\n  A\u3000= 1;\n}",
+			`<span class="hljs-class"><span class="hljs-keyword">enum</span> <span class="hljs-title">E</span> </span>{` + "\n" +
+				"  A\u3000= " + `<span class="hljs-number">1</span>;` + "\n}", 3},
+		{"protobuf", "enum E {\n  A = 1\n}",
+			`<span class="hljs-class"><span class="hljs-keyword">enum</span> <span class="hljs-title">E</span> </span>{` + "\n" +
+				`  A = <span class="hljs-number">1</span>` + "\n}", 2},
 	} {
 		result, err := Highlight(tc.code, tc.language)
 		if err != nil {
 			t.Fatalf("%s %q: %v", tc.language, tc.code, err)
 		}
 		got := RenderHTML(result.Nodes)
-		if !strings.Contains(got, tc.want) {
-			t.Errorf("%s %q: HTML %q; want it to contain %q", tc.language, tc.code, got, tc.want)
+		if got != tc.html || result.Relevance != tc.relevance {
+			t.Errorf("%s %q: HTML %q relevance %d; want %q relevance %d", tc.language, tc.code, got, result.Relevance, tc.html, tc.relevance)
 		}
 	}
 }
