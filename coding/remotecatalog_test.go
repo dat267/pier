@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -481,26 +482,28 @@ func TestRemoteCatalogStaleOverlayIgnored(t *testing.T) {
 }
 
 func TestBuiltinSlashCommands(t *testing.T) {
-	found := map[string]bool{}
+	names := make([]string, 0, len(BuiltinSlashCommands))
 	for _, command := range BuiltinSlashCommands {
-		found[command.Name] = true
+		names = append(names, command.Name)
 		if command.Description == "" {
 			t.Errorf("%s must have a description", command.Name)
 		}
 	}
-	for _, expected := range []string{"model", "compact", "login", "changelog", "quit", "tail", "features", "tools", "loop"} {
-		if !found[expected] {
-			t.Errorf("missing command %q", expected)
+	want := []string{
+		"settings", "model", "tree", "thinking", "scoped-models", "export", "import", "copy", "name", "session",
+		"changelog", "goal", "features", "tools", "loop", "hotkeys", "fork", "clone", "tail", "trust",
+		"login", "logout", "new", "compact", "resume", "reload", "quit",
+	}
+	if !slices.Equal(names, want) {
+		t.Fatalf("commands = %v, want %v", names, want)
+	}
+	for _, command := range BuiltinSlashCommands {
+		if command.Name == "permissions" {
+			t.Fatal("permissions is extension-owned in pi, not a built-in command")
 		}
 	}
-	if found["permissions"] {
-		t.Fatal("permissions is extension-owned in pi, not a built-in command")
-	}
-	if len(BuiltinSlashCommands) != 27 {
-		t.Fatalf("commands = %d", len(BuiltinSlashCommands))
-	}
-	if !strings.Contains(BuiltinSlashCommands[len(BuiltinSlashCommands)-1].Description, AppName) {
-		t.Fatal("quit must mention the app name")
+	if got := BuiltinSlashCommands[len(BuiltinSlashCommands)-1].Description; got != "Quit "+AppName {
+		t.Fatalf("quit description = %q, want %q", got, "Quit "+AppName)
 	}
 }
 
