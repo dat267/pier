@@ -196,10 +196,20 @@ func TestAuthShowAuthPrompt(t *testing.T) {
 		defer close(done)
 		gotValue, gotErr = wiring.ShowAuthPrompt(dialog, ai.AuthPrompt{Type: ai.AuthPromptManualCode, Message: "code"})
 	}()
-	<-promptReady
+	select {
+	case <-promptReady:
+	case <-time.After(2 * time.Second):
+		dialog.cancel()
+		t.Fatal("manual-code prompt was not shown")
+	}
 	dialog.input.SetValue("typed")
 	dialog.HandleInput("\r")
-	<-done
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		dialog.cancel()
+		t.Fatal("manual-code prompt did not return")
+	}
 	if gotErr != nil || gotValue != "typed" {
 		t.Fatalf("value = %q, err = %v", gotValue, gotErr)
 	}
@@ -210,9 +220,18 @@ func TestAuthShowAuthPrompt(t *testing.T) {
 		defer close(done)
 		gotValue, gotErr = wiring.ShowAuthPrompt(dialog, ai.AuthPrompt{Type: ai.AuthPromptText, Message: "value"})
 	}()
-	<-promptReady
+	select {
+	case <-promptReady:
+	case <-time.After(2 * time.Second):
+		dialog.cancel()
+		t.Fatal("text prompt was not shown")
+	}
 	dialog.cancel()
-	<-done
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("text prompt did not return after cancel")
+	}
 	if gotErr == nil {
 		t.Fatalf("expected cancellation, got %q", gotValue)
 	}
@@ -229,9 +248,19 @@ func TestAuthShowAuthPrompt(t *testing.T) {
 			Type: ai.AuthPromptManualCode, Message: "code", Ctx: promptCtx,
 		})
 	}()
-	<-promptReady
+	select {
+	case <-promptReady:
+	case <-time.After(2 * time.Second):
+		cancelPrompt()
+		t.Fatal("context-bound prompt was not shown")
+	}
 	cancelPrompt()
-	<-done
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		dialog.cancel()
+		t.Fatal("context-bound prompt did not return after context cancel")
+	}
 	if gotErr == nil {
 		t.Fatalf("expected prompt-context cancellation, got %q", gotValue)
 	}
