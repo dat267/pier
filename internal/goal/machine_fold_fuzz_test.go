@@ -102,4 +102,9 @@ func compareMachineAndFold(t *testing.T, step int, live, folded *GoalView) {
 	if string(liveJSON) != string(foldedJSON) {
 		t.Fatalf("step %d: live %s, folded %s", step, liveJSON, foldedJSON)
 	}
+	if live.TurnsStarted != folded.TurnsStarted || live.UsedTokens != folded.UsedTokens || live.UsedCostUsd != folded.UsedCostUsd {
+		t.Fatalf("step %d: live view turns=%d tokens=%d cost=%v, folded turns=%d tokens=%d cost=%v",
+			step, live.TurnsStarted, live.UsedTokens, live.UsedCostUsd,
+			folded.TurnsStarted, folded.UsedTokens, folded.UsedCostUsd)
+	}
 }
