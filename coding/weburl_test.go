@@ -56,6 +56,8 @@ func TestWebURLEncodesTheQueryLikeWHATWG(t *testing.T) {
 		{"https://x/?q=a+b", "https://x/?q=a+b"},
 		{"https://x/?q=a|b", "https://x/?q=a|b"},
 		{"https://x/?q=a^b", "https://x/?q=a^b"},
+		// WHATWG's special-query percent-encode set adds U+0027 for http(s).
+		{"https://x/?q=a'b", "https://x/?q=a%27b"},
 	} {
 		if got, ok := WebURL(tc.in); !ok || got != tc.want {
 			t.Errorf("WebURL(%q) = %q, %v; want %q", tc.in, got, ok, tc.want)

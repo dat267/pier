@@ -46,7 +46,7 @@ func WebURL(value string) (string, bool) {
 func whatwgEncodeQuery(query string) string {
 	needsEscape := false
 	for index := 0; index < len(query); index++ {
-		if c := query[index]; c <= 0x20 || c >= 0x7f || c == '"' || c == '<' || c == '>' {
+		if c := query[index]; c <= 0x20 || c >= 0x7f || c == '"' || c == '\'' || c == '<' || c == '>' {
 			needsEscape = true
 			break
 		}
@@ -57,7 +57,7 @@ func whatwgEncodeQuery(query string) string {
 	var builder strings.Builder
 	for index := 0; index < len(query); index++ {
 		c := query[index]
-		if c <= 0x20 || c >= 0x7f || c == '"' || c == '<' || c == '>' {
+		if c <= 0x20 || c >= 0x7f || c == '"' || c == '\'' || c == '<' || c == '>' {
 			fmt.Fprintf(&builder, "%%%02X", c)
 			continue
 		}
