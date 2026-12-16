@@ -106,6 +106,8 @@ func TestMcpConnectionCloseWaitsForInFlightConnect(t *testing.T) {
 		},
 		Credentials: NewMemoryMcpOAuthCredentialStore(),
 	})
+	t.Cleanup(func() { _ = connection.Close(context.Background()) })
+	t.Cleanup(func() { _ = transport.Close(context.Background()) })
 	getDone := make(chan error, 1)
 	go func() { _, err := connection.GetClient(context.Background()); getDone <- err }()
 	select {
@@ -113,7 +115,6 @@ func TestMcpConnectionCloseWaitsForInFlightConnect(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("connect never reached initialize")
 	}
-	t.Cleanup(func() { _ = transport.Close(context.Background()) })
 
 	if err := connection.Close(context.Background()); err != nil {
 		t.Fatal(err)
