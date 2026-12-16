@@ -44,15 +44,24 @@ func TestFindMostRecentSessionEqualMtimesUseNameOrder(t *testing.T) {
 func TestFindMostRecentSession(t *testing.T) {
 	dir := t.TempDir()
 	sessions := filepath.Join(dir, "sessions")
-	os.MkdirAll(sessions, 0o755)
+	if err := os.MkdirAll(sessions, 0o755); err != nil {
+		t.Fatal(err)
+	}
 
 	writeSession := func(name, cwd string, modTime time.Time) {
 		path := filepath.Join(sessions, name)
-		header, _ := ai.MarshalJSON(map[string]any{
+		header, err := ai.MarshalJSON(map[string]any{
 			"type": "session", "version": 3, "id": name, "timestamp": "2026-09-19T00:00:00.000Z", "cwd": cwd,
 		})
-		os.WriteFile(path, header, 0o644)
-		os.Chtimes(path, modTime, modTime)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, header, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, modTime, modTime); err != nil {
+			t.Fatal(err)
+		}
 	}
 	now := time.Now()
 	writeSession("old.jsonl", "/other", now.Add(-time.Hour))
@@ -76,30 +85,42 @@ func TestFindMostRecentSession(t *testing.T) {
 func TestFindMostRecentSessionSkipsHeaderBeyondScanLimit(t *testing.T) {
 	dir := t.TempDir()
 	sessions := filepath.Join(dir, "sessions")
-	os.MkdirAll(sessions, 0o755)
+	if err := os.MkdirAll(sessions, 0o755); err != nil {
+		t.Fatal(err)
+	}
 
-	beyondHeader, _ := ai.MarshalJSON(map[string]any{
+	beyondHeader, err := ai.MarshalJSON(map[string]any{
 		"type": "session", "version": 3, "id": "beyond",
 		"timestamp": "2026-09-19T00:00:00.000Z", "cwd": "/project",
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	beyond := filepath.Join(sessions, "beyond.jsonl")
 	prefix := strings.Repeat("x", 1024*1024+1) + "\n"
 	if err := os.WriteFile(beyond, append([]byte(prefix), beyondHeader...), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	validHeader, _ := ai.MarshalJSON(map[string]any{
+	validHeader, err := ai.MarshalJSON(map[string]any{
 		"type": "session", "version": 3, "id": "valid",
 		"timestamp": "2026-09-19T00:00:00.000Z", "cwd": "/project",
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	valid := filepath.Join(sessions, "valid.jsonl")
 	if err := os.WriteFile(valid, append(validHeader, '\n'), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	now := time.Now()
-	os.Chtimes(valid, now.Add(-time.Hour), now.Add(-time.Hour))
-	os.Chtimes(beyond, now, now)
+	if err := os.Chtimes(valid, now.Add(-time.Hour), now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(beyond, now, now); err != nil {
+		t.Fatal(err)
+	}
 
 	if got := FindMostRecentSession(sessions, ""); got == nil || !strings.HasSuffix(*got, "valid.jsonl") {
 		t.Fatalf("most recent = %v", got)
@@ -111,12 +132,17 @@ func TestFindMostRecentSessionSkipsHeaderBeyondScanLimit(t *testing.T) {
 func TestFindMostRecentSessionScansPastMalformedLines(t *testing.T) {
 	dir := t.TempDir()
 	sessions := filepath.Join(dir, "sessions")
-	os.MkdirAll(sessions, 0o755)
+	if err := os.MkdirAll(sessions, 0o755); err != nil {
+		t.Fatal(err)
+	}
 
-	header, _ := ai.MarshalJSON(map[string]any{
+	header, err := ai.MarshalJSON(map[string]any{
 		"type": "session", "version": 3, "id": "padded",
 		"timestamp": "2026-09-19T00:00:00.000Z", "cwd": "/project",
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(sessions, "padded.jsonl")
 	content := "\n  \nnot json\n{broken json\n" + string(header) + "\n"
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
@@ -134,12 +160,17 @@ func TestFindMostRecentSessionScansPastMalformedLines(t *testing.T) {
 func TestFindMostRecentSessionStopsAtTheNewestCandidate(t *testing.T) {
 	dir := t.TempDir()
 	sessions := filepath.Join(dir, "sessions")
-	os.MkdirAll(sessions, 0o755)
+	if err := os.MkdirAll(sessions, 0o755); err != nil {
+		t.Fatal(err)
+	}
 
-	header, _ := ai.MarshalJSON(map[string]any{
+	header, err := ai.MarshalJSON(map[string]any{
 		"type": "session", "version": 3, "id": "new",
 		"timestamp": "2026-09-19T00:00:00.000Z", "cwd": "/project",
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	newest := filepath.Join(sessions, "new.jsonl")
 	if err := os.WriteFile(newest, append(header, '\n'), 0o644); err != nil {
 		t.Fatal(err)
@@ -153,11 +184,17 @@ func TestFindMostRecentSessionStopsAtTheNewestCandidate(t *testing.T) {
 	if err := file.Truncate(4 << 20); err != nil {
 		t.Fatal(err)
 	}
-	file.Close()
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	now := time.Now()
-	os.Chtimes(older, now.Add(-time.Hour), now.Add(-time.Hour))
-	os.Chtimes(newest, now, now)
+	if err := os.Chtimes(older, now.Add(-time.Hour), now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(newest, now, now); err != nil {
+		t.Fatal(err)
+	}
 
 	allocated := allocatedBytesPerRun(t, 1, func() {
 		if got := FindMostRecentSession(sessions, "/project"); got == nil || *got != newest {
