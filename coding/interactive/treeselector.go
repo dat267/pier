@@ -1165,15 +1165,8 @@ func (t *TreeList) extractFullContent(content json.RawMessage) string {
 	if err := json.Unmarshal(content, &text); err == nil {
 		return text
 	}
-	var blocks []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}
-	if err := json.Unmarshal(content, &blocks); err != nil {
-		return ""
-	}
 	var builder strings.Builder
-	for _, block := range blocks {
+	for _, block := range parseContentBlocks(content) {
 		if block.Type == "text" {
 			builder.WriteString(block.Text)
 		}
@@ -1235,14 +1228,28 @@ func decodeTreeMessage(raw json.RawMessage) treeMessage {
 	return message
 }
 
-// parseContentBlocks decodes a message's content blocks once.
+// parseContentBlocks decodes a message's content blocks once. The reference
+// walks the array value by value and ignores anything that is not an object, so
+// one stray element does not discard the sibling text and toolCall blocks.
 func parseContentBlocks(content json.RawMessage) []treeContentBlock {
 	if len(content) == 0 {
 		return nil
 	}
-	var blocks []treeContentBlock
-	if err := json.Unmarshal(content, &blocks); err != nil {
+	var rawBlocks []json.RawMessage
+	if err := json.Unmarshal(content, &rawBlocks); err != nil {
 		return nil
+	}
+	blocks := make([]treeContentBlock, 0, len(rawBlocks))
+	for _, rawBlock := range rawBlocks {
+		trimmed := bytes.TrimSpace(rawBlock)
+		if len(trimmed) == 0 || trimmed[0] != '{' {
+			continue
+		}
+		var block treeContentBlock
+		if err := json.Unmarshal(trimmed, &block); err != nil {
+			continue
+		}
+		blocks = append(blocks, block)
 	}
 	return blocks
 }

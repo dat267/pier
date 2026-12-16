@@ -434,6 +434,48 @@ func TestTreeToolLabelKeepsCustomToolArgumentOrder(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) modes/interactive/components/tree-selector.ts
+// flattenTree, hasTextContent and extractFullContent walk a content array
+// element by element, skipping non-object entries while keeping the valid text
+// and toolCall blocks beside them. The port's json.Unmarshal into []struct
+// rejected the whole array on the first non-object element, hiding the
+// assistant row, dropping its text and tool call lookup, and returning no copy
+// text. A session file can carry such a mixed array.
+func TestTreeContentBlocksSkipNonObjectElements(t *testing.T) {
+	InitTheme("dark", false)
+	parentID := "m1"
+	tree := []*coding.SessionTreeNode{{
+		Entry: coding.SessionEntry{
+			Type:             "message",
+			SessionEntryBase: coding.SessionEntryBase{ID: "m1", Timestamp: "2026-05-01T12:00:00Z"},
+			Message:          json.RawMessage(`{"role":"assistant","content":["note",{"type":"text","text":"hello"},{"type":"toolCall","id":"call1","name":"read","arguments":{"path":"/tmp/file"}}]}`),
+		},
+		Children: []*coding.SessionTreeNode{{
+			Entry: coding.SessionEntry{
+				Type:             "message",
+				SessionEntryBase: coding.SessionEntryBase{ID: "m2", ParentID: &parentID, Timestamp: "2026-05-01T12:00:01Z"},
+				Message:          json.RawMessage(`{"role":"toolResult","toolCallId":"call1","toolName":"read","content":[{"type":"text","text":"ok"}]}`),
+			},
+		}},
+	}}
+	list := NewTreeList(tree, nil, 40, nil, FilterAll)
+	rendered := coding.StripAnsi(strings.Join(list.Render(120), "\n"))
+	if !strings.Contains(rendered, "assistant: hello") {
+		t.Fatalf("assistant row lost its text beside a non-object block:\n%s", rendered)
+	}
+	if !strings.Contains(rendered, "[read: /tmp/file]") {
+		t.Fatalf("tool result lost the call from a mixed content array:\n%s", rendered)
+	}
+	if text, ok := list.getEntryCopyText(list.flatNodes[0].Node); !ok || text != "hello" {
+		t.Fatalf("copy text = %q, %v; want %q, true", text, ok, "hello")
+	}
+	list.searchQuery = "hello"
+	list.ApplyFilter()
+	if len(list.filteredNodes) != 1 || list.filteredNodes[0].Node.Entry.ID != "m1" {
+		t.Fatalf("search after mixed array matched %d nodes; want m1 only", len(list.filteredNodes))
+	}
+}
+
 // contextEditTree builds the minimal shape GetTree returns for a user message
 // with one context_edit child.
 func contextEditTree(replacement json.RawMessage) []*coding.SessionTreeNode {
