@@ -1175,8 +1175,10 @@ func (s *AltScreen) dispatchMouseToLayoutLocked(event TuiMouseEvent) *TuiMouseDi
 		if componentComparable(component) {
 			return visited[component]
 		}
-		if slices.Contains(visitedUncomparable, component) {
-			return true
+		for _, prior := range visitedUncomparable {
+			if sameComponent(prior, component) {
+				return true
+			}
 		}
 		visitedUncomparable = append(visitedUncomparable, component)
 		return false

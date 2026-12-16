@@ -455,3 +455,47 @@ func TestAltScreenStatefulFuzz(t *testing.T) {
 		}()
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/tui/src/tui-alt-screen.ts dispatchMouseToLayout
+// skips a component already visited in the hit path. Pier models that visited
+// set without keying a Go map by a non-comparable component, but comparing the
+// fallback list with slices.Contains still panics when two boxes belong to a
+// slice-backed component. The same component must dispatch once and distinct
+// slice-backed components must not panic.
+func TestAltScreenDispatchMouseToLayoutHandlesNonComparableComponents(t *testing.T) {
+	terminal := &recordingTerminal{width: 4, height: 2}
+	screen := NewAltScreen(terminal, false, t.TempDir(), AltScreenOptions{})
+	callsA, callsB := 0, 0
+	a := altMouseSliceComponent{&callsA}
+	b := altMouseSliceComponent{&callsB}
+	clip := LayoutRect{Width: 4, Height: 2}
+	frame := LayoutFrame{
+		Root: &LayoutBox{
+			Component: a,
+			Rect:      clip,
+			Clip:      clip,
+			Children: []*LayoutBox{
+				{Component: a, Rect: clip, Clip: clip},
+				{Component: b, Rect: clip, Clip: clip},
+			},
+		},
+		Width: 4, Height: 2,
+	}
+	screen.currentLayout = &frame
+	screen.dispatchMouseToLayoutLocked(TuiMouseEvent{ScreenX: 0, ScreenY: 0})
+	if callsA != 1 {
+		t.Fatalf("repeat component dispatched %d times, want 1", callsA)
+	}
+	if callsB != 1 {
+		t.Fatalf("distinct slice-backed component dispatched %d times, want 1", callsB)
+	}
+}
+
+type altMouseSliceComponent []*int
+
+func (c altMouseSliceComponent) Render(int) []string { return []string{"x"} }
+func (altMouseSliceComponent) Invalidate()           {}
+func (c altMouseSliceComponent) HandleMouse(TuiMouseEvent) *TuiMouseDispatchResult {
+	*c[0]++
+	return nil
+}
