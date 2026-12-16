@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -639,8 +640,11 @@ func TestCatalogWrapperRefreshSynchronizesReads(t *testing.T) {
 	for _, personalized := range []bool{false, true} {
 		t.Run(fmt.Sprintf("personalized=%t", personalized), func(t *testing.T) {
 			started, release := make(chan struct{}), make(chan struct{})
+			var startedOnce, releaseOnce sync.Once
+			releaseFetch := func() { releaseOnce.Do(func() { close(release) }) }
+			t.Cleanup(releaseFetch)
 			fetch := func(context.Context, *http.Request) (*http.Response, error) {
-				close(started)
+				startedOnce.Do(func() { close(started) })
 				<-release
 				return &http.Response{
 					StatusCode: http.StatusOK, Header: make(http.Header),
@@ -668,15 +672,28 @@ func TestCatalogWrapperRefreshSynchronizesReads(t *testing.T) {
 					},
 				})
 			}()
-			<-started
+			select {
+			case <-started:
+			case <-time.After(2 * time.Second):
+				t.Fatal("refresh fetch did not start")
+			}
 			readDone := make(chan struct{})
 			go func() {
+				defer close(readDone)
 				provider.GetAllModels()
-				close(readDone)
 			}()
-			close(release)
-			err := <-refreshDone
-			<-readDone
+			releaseFetch()
+			var err error
+			select {
+			case err = <-refreshDone:
+			case <-time.After(2 * time.Second):
+				t.Fatal("refresh did not finish")
+			}
+			select {
+			case <-readDone:
+			case <-time.After(2 * time.Second):
+				t.Fatal("concurrent model read did not finish")
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
