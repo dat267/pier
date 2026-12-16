@@ -1,6 +1,9 @@
 package highlight
 
-import "strings"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 func init() { RegisterLanguage("perl", Perl()) }
 
@@ -36,7 +39,11 @@ func perlPairedManual(prefixes []string, double bool) func(string, int) (int, bo
 			for i < len(s) {
 				c := s[i]
 				if c == '\\' && i+1 < len(s) {
-					i += 2
+					r, width := utf8.DecodeRuneInString(s[i+1:])
+					if jsLineEnd(r) {
+						return 0, false
+					}
+					i += 1 + width
 					continue
 				}
 				if c == d {

@@ -1020,3 +1020,23 @@ func TestMarkdownFenceClosingRunLength(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d languages/perl.js PAIRED_RE/PAIRED_DOUBLE_RE scan the
+// body with `(?:\\.|[^\\\/])*?`. The escaped branch dot excludes every
+// JavaScript line terminator while the character class allows raw ones, so an
+// escaped CR or U+2028 is not a valid body and the whole regexp fails.
+func TestPerlPairedRegexpEscapedLineTerminators(t *testing.T) {
+	for _, tc := range []struct{ code, want string }{
+		{"x = s/a\\\r/b/;\n", "<span class=\"hljs-keyword\">x</span> = s/a\\\r/b/;\n"},
+		{"x = s/a\\\u2028/b/;\n", "<span class=\"hljs-keyword\">x</span> = s/a\\\u2028/b/;\n"},
+		{"x = s/a\r/b/;\n", "<span class=\"hljs-keyword\">x</span> = <span class=\"hljs-regexp\">s/a\r/b/</span>;\n"},
+	} {
+		result, err := Highlight(tc.code, "perl")
+		if err != nil {
+			t.Fatalf("%q: %v", tc.code, err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want {
+			t.Errorf("%q:\n got %q\nwant %q", tc.code, got, tc.want)
+		}
+	}
+}
