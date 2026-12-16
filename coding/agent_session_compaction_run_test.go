@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/dat267/pier/agent"
 	"github.com/dat267/pier/ai"
@@ -227,6 +228,9 @@ func TestIsCompactingDuringManualCompaction(t *testing.T) {
 
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseStream := func() { releaseOnce.Do(func() { close(release) }) }
+	defer releaseStream()
 	session.CompactionStreamFn = func(model *ai.Model, context ai.TranscriptContext, options *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
 		stream := ai.NewAssistantMessageEventStream()
 		select {
@@ -251,7 +255,11 @@ func TestIsCompactingDuringManualCompaction(t *testing.T) {
 		done <- err
 	}()
 
-	<-started
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("manual compaction did not start")
+	}
 	if !session.IsCompacting() {
 		t.Fatal("session must report compacting while a compaction is in flight")
 	}
@@ -259,9 +267,14 @@ func TestIsCompactingDuringManualCompaction(t *testing.T) {
 		t.Fatal("session must not report idle while compacting")
 	}
 
-	close(release)
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	releaseStream()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("manual compaction did not finish after release")
 	}
 	if session.IsCompacting() {
 		t.Fatal("session still compacting after the compaction finished")
