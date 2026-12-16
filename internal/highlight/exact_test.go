@@ -497,11 +497,17 @@ func TestExactFirstByteRejectionMatchesTheRegexp(t *testing.T) {
 				checked++
 				loc := re.findSubmatchWS(input[pos:], false, ws)
 				end, result := matchExactAt(program, input, pos, false, ws)
-				if loc == nil && result == exactMatched {
-					t.Errorf("%q at %d of %q: walk matched to %d, regexp did not", pattern, pos, input, end)
-				}
-				if loc != nil && result == exactMatched && end-pos != loc[1] {
-					t.Errorf("%q at %d of %q: walk length %d, regexp length %d", pattern, pos, input, end-pos, loc[1])
+				switch result {
+				case exactUnknown:
+					t.Fatalf("%q at %d of %q: walk is undecided", pattern, pos, input)
+				case exactMatched:
+					if loc == nil || end-pos != loc[1] {
+						t.Errorf("%q at %d of %q: walk matched to %d, regexp %v", pattern, pos, input, end, loc)
+					}
+				case exactNoMatch:
+					if loc != nil {
+						t.Errorf("%q at %d of %q: walk did not match, regexp %v", pattern, pos, input, loc)
+					}
 				}
 				if program.firstByteRejects(input, pos) {
 					explained++
