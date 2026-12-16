@@ -248,5 +248,17 @@ func openRouterPerMillion(raw json.RawMessage, fallback float64) float64 {
 	if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
 		return fallback
 	}
-	return math.Round(value*1_000_000*1_000_000) / 1_000_000
+	perMillion := value * 1_000_000
+	if math.IsInf(perMillion, 0) {
+		// The reference's multiplication also overflows here, but D485 keeps
+		// the fallback rather than storing +Inf.
+		return fallback
+	}
+	// The reference rounds with toFixed(6), which has no fractional digits to
+	// keep for a rate this large. Rounding via perMillion*1e6 would overflow
+	// the intermediate even though the per-million rate itself is finite.
+	if perMillion > math.MaxFloat64/1_000_000 {
+		return perMillion
+	}
+	return math.Round(perMillion*1_000_000) / 1_000_000
 }

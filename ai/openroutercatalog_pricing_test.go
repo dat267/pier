@@ -63,6 +63,25 @@ func TestOpenRouterPriceOverflowKeepsTheFallback(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) providers/openrouter-api.ts perMillion multiplies the
+// per-token price by 1e6 before rounding to six decimals with toFixed(6). The
+// port multiplied by 1e6 twice before dividing, so a finite price large enough
+// to overflow only the intermediate value reported +Inf instead of the
+// reference's finite per-million rate.
+func TestOpenRouterPerMillionKeepsHugeFinitePrices(t *testing.T) {
+	for _, test := range []struct {
+		price string
+		want  float64
+	}{
+		{"1e297", 1e303},
+		{"1e300", 1e306},
+	} {
+		if got := openRouterPerMillion(rawPrice(test.price), 4); got != test.want {
+			t.Errorf("perMillion(%s) = %v, want %v", test.price, got, test.want)
+		}
+	}
+}
+
 func TestOpenRouterModelCostBuildsPromptTiers(t *testing.T) {
 	pricing := openRouterPricing{
 		Prompt:     rawPrice("0.000001"),
