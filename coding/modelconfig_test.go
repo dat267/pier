@@ -103,7 +103,8 @@ func TestModelConfigLoad(t *testing.T) {
 		t.Fatalf("provider = %+v", provider)
 	}
 	if provider.Compat == nil || provider.Compat.SupportsStore == nil || *provider.Compat.SupportsStore ||
-		provider.Compat.ThinkingFormat == nil || *provider.Compat.ThinkingFormat != "qwen" {
+		provider.Compat.ThinkingFormat == nil || *provider.Compat.ThinkingFormat != "qwen" ||
+		provider.Compat.MaxTokensField == nil || *provider.Compat.MaxTokensField != "max_tokens" {
 		t.Fatalf("compat = %+v", provider.Compat)
 	}
 	if len(provider.Models) != 1 {
@@ -113,11 +114,21 @@ func TestModelConfigLoad(t *testing.T) {
 	if model.ID != "custom-model" || model.Name != "Custom Model" || model.Reasoning == nil || !*model.Reasoning {
 		t.Fatalf("model = %+v", model)
 	}
-	if len(model.Input) != 2 || model.ContextWindow == nil || *model.ContextWindow != 1000 {
+	if !slices.Equal(model.Input, []string{"text", "image"}) || model.ContextWindow == nil || *model.ContextWindow != 1000 ||
+		model.MaxTokens == nil || *model.MaxTokens != 100 {
 		t.Fatalf("model = %+v", model)
 	}
-	if model.Cost == nil || model.Cost.Input != 1 || len(model.Cost.Tiers) != 1 || model.Cost.Tiers[0].InputTokensAbove != 1000 {
+	if model.Cost == nil || model.Cost.Input != 1 || model.Cost.Output != 2 ||
+		model.Cost.CacheRead != 0.1 || model.Cost.CacheWrite != 0.2 || len(model.Cost.Tiers) != 1 {
 		t.Fatalf("cost = %+v", model.Cost)
+	}
+	tier := model.Cost.Tiers[0]
+	if tier.InputTokensAbove != 1000 || tier.Input != 3 || tier.Output != 4 ||
+		tier.CacheRead != 0.3 || tier.CacheWrite != 0.4 {
+		t.Fatalf("cost tier = %+v", tier)
+	}
+	if model.Headers["X-Model"] != "2" {
+		t.Fatalf("model headers = %v", model.Headers)
 	}
 	if model.ThinkingLevelMap[ai.ThinkOff] != nil {
 		t.Fatal("off must be null")
@@ -127,6 +138,10 @@ func TestModelConfigLoad(t *testing.T) {
 	}
 	if model.SamplingParams["temperature"] != 0.5 {
 		t.Fatalf("samplingParams = %+v", model.SamplingParams)
+	}
+	nested, ok := model.SamplingParams["nested"].(map[string]any)
+	if !ok || len(nested) != 1 || nested["a"] != float64(1) {
+		t.Fatalf("nested samplingParams = %+v", model.SamplingParams["nested"])
 	}
 	override := provider.ModelOverrides["builtin"]
 	if override.Name != "Override" || override.Cost == nil || override.Cost.Input == nil || *override.Cost.Input != 9 ||
