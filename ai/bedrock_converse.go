@@ -798,22 +798,18 @@ func StreamBedrockConverse(model *Model, context TranscriptContext, options *Bed
 			}
 		}()
 
-		// Region/endpoint resolution.
+		// Region/endpoint resolution. optionsProfile is only the explicitly
+		// configured profile (option or scoped credential env), which outranks
+		// ambient env access keys. The ambient AWS_PROFILE used by the SDK
+		// default chain is read separately.
 		optionsProfile := options.Profile
 		if optionsProfile == "" && options.Env != nil {
 			optionsProfile = options.Env["AWS_PROFILE"]
 		}
-		if optionsProfile == "" {
-			optionsProfile = GetProviderEnvValueOr("AWS_PROFILE", options.Env)
-		}
 		configuredRegion := GetConfiguredBedrockRegion(options)
-		hasAmbientConfiguredProfile := GetProviderEnvValueOr("AWS_PROFILE", options.Env) != ""
+		hasAmbientConfiguredProfile := GetProviderEnvValueOr("AWS_PROFILE", nil) != ""
 		endpointRegion := GetStandardBedrockEndpointRegion(model.BaseURL)
 		useExplicitEndpoint := ShouldUseExplicitBedrockEndpoint(model.BaseURL, configuredRegion, hasAmbientConfiguredProfile)
-		if !useExplicitEndpoint && GetProviderEnvValueOr("AWS_PROFILE", options.Env) == "" && optionsProfile == "" &&
-			configuredRegion == "" {
-			useExplicitEndpoint = ShouldUseExplicitBedrockEndpoint(model.BaseURL, configuredRegion, false)
-		}
 		region := ResolveBedrockRegion(model, options, configuredRegion, endpointRegion, useExplicitEndpoint, hasAmbientConfiguredProfile)
 
 		bearerToken, useBearerToken, skipAuth := ResolveBedrockBearerToken(options)
@@ -822,9 +818,15 @@ func StreamBedrockConverse(model *Model, context TranscriptContext, options *Bed
 			credentials = AWSCredentials{AccessKeyID: "dummy-access-key", SecretAccessKey: "dummy-secret-key"}
 		} else if configured, ok := GetConfiguredBedrockCredentials(options.Env); ok && optionsProfile == "" {
 			credentials = configured
-		} else if optionsProfile != "" {
-			if profileCredentials, ok := ResolveAWSProfileCredentials(optionsProfile, options.Env); ok {
-				credentials = profileCredentials
+		} else {
+			profile := optionsProfile
+			if profile == "" {
+				profile = GetProviderEnvValueOr("AWS_PROFILE", options.Env)
+			}
+			if profile != "" {
+				if profileCredentials, ok := ResolveAWSProfileCredentials(profile, options.Env); ok {
+					credentials = profileCredentials
+				}
 			}
 		}
 

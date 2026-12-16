@@ -1,10 +1,16 @@
 package ai
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -730,5 +736,92 @@ func TestBedrockToolResultImageErrorsFailConversion(t *testing.T) {
 		if err == nil || err.Error() != testCase.want {
 			t.Errorf("mime %s data %q: err = %v, want %q", testCase.mime, testCase.data, err, testCase.want)
 		}
+	}
+}
+
+// pi v1.10.0 23b38e60d packages/ai/src/api/bedrock-converse-stream.ts:
+// optionsProfile is only options.profile or options.env.AWS_PROFILE (scoped),
+// so ambient AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY still win over an ambient
+// AWS_PROFILE. The port promoted the ambient profile into optionsProfile and
+// dropped the env credentials.
+func TestBedrockAmbientProfileDoesNotDisplaceEnvCredentials(t *testing.T) {
+	t.Setenv("AWS_PROFILE", "ambient")
+	t.Setenv("AWS_ACCESS_KEY_ID", "ENVKEY")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "ENVSECRET")
+	t.Setenv("AWS_SESSION_TOKEN", "")
+	t.Setenv("AWS_REGION", "")
+	t.Setenv("AWS_DEFAULT_REGION", "")
+	t.Setenv("AWS_CONFIG_FILE", filepath.Join(t.TempDir(), "missing-config"))
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(t.TempDir(), "missing-credentials"))
+
+	frames := [][]byte{bedrockEventFrame("messageStart", map[string]any{"role": "assistant"})}
+	var captured http.Request
+	server := bedrockTestServer(t, frames, &captured, nil)
+	stream := StreamBedrockConverse(bedrockTestModel(server.URL), TranscriptContext{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+	}}, &BedrockOptions{Env: ProviderEnv{}})
+	_, _ = stream.Result(context.Background())
+	authorization := captured.Header.Get("Authorization")
+	if !strings.Contains(authorization, "Credential=ENVKEY/") {
+		t.Fatalf("authorization = %q; want the ambient env access key ENVKEY", authorization)
+	}
+}
+
+// pi v1.10.0 23b38e60d packages/ai/src/api/bedrock-converse-stream.ts:
+// hasAmbientConfiguredProfile is getProviderEnvValue("AWS_PROFILE") with no
+// scoped env, so a scoped credential profile does not suppress an explicit
+// standard endpoint. Its endpoint region therefore wins over the profile's
+// configured region.
+func TestBedrockScopedProfileDoesNotSuppressStandardEndpoint(t *testing.T) {
+	for _, name := range []string{"AWS_PROFILE", "AWS_REGION", "AWS_DEFAULT_REGION"} {
+		t.Setenv(name, "")
+	}
+	t.Setenv("AWS_ACCESS_KEY_ID", "")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "")
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config")
+	credentialsPath := filepath.Join(dir, "credentials")
+	if err := os.WriteFile(configPath, []byte("[profile work]\nregion = eu-west-1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(credentialsPath, []byte("[work]\naws_access_key_id = PROFILEKEY\naws_secret_access_key = SECRET\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	originalTransport := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = originalTransport })
+	var requestHost, authorization string
+	body := bytes.Join([][]byte{
+		bedrockEventFrame("messageStart", map[string]any{"role": "assistant"}),
+		bedrockEventFrame("messageStop", map[string]any{"stopReason": "end_turn"}),
+	}, nil)
+	http.DefaultTransport = providerTimeoutTransport(func(request *http.Request) (*http.Response, error) {
+		requestHost = request.URL.Host
+		authorization = request.Header.Get("Authorization")
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Status:     "200 OK",
+			Header: http.Header{
+				"Content-Type":     {"application/vnd.amazon.eventstream"},
+				"X-Amzn-Requestid": {"req-1"},
+			},
+			Body:    io.NopCloser(bytes.NewReader(body)),
+			Request: request,
+		}, nil
+	})
+	model := bedrockTestModel("https://bedrock-runtime.us-west-2.amazonaws.com")
+	stream := StreamBedrockConverse(model, TranscriptContext{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+	}}, &BedrockOptions{Env: ProviderEnv{
+		"AWS_PROFILE": "work", "AWS_CONFIG_FILE": configPath, "AWS_SHARED_CREDENTIALS_FILE": credentialsPath,
+	}})
+	if _, err := stream.Result(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if requestHost != "bedrock-runtime.us-west-2.amazonaws.com" {
+		t.Fatalf("host = %q; want the standard endpoint region", requestHost)
+	}
+	if !strings.Contains(authorization, "Credential=PROFILEKEY/") ||
+		!strings.Contains(authorization, "/us-west-2/bedrock/aws4_request") {
+		t.Fatalf("authorization = %q; want scoped profile key signed for the endpoint region", authorization)
 	}
 }
