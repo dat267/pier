@@ -191,11 +191,13 @@ func TestThemeValidation(t *testing.T) {
 		t.Fatal("expected validation error")
 	}
 	message := err.Error()
-	if !strings.Contains(message, "Missing required color tokens:") || !strings.Contains(message, "  - bashMode") {
+	if !strings.Contains(message, "Missing required color tokens:") {
 		t.Fatalf("unexpected message: %s", message)
 	}
-	if strings.Index(message, "  - bashMode") >= strings.Index(message, "  - border") {
-		t.Fatalf("missing colors not sorted: %s", message)
+	bashIndex := strings.Index(message, "  - bashMode")
+	borderIndex := strings.Index(message, "  - border")
+	if bashIndex < 0 || borderIndex < 0 || bashIndex >= borderIndex {
+		t.Fatalf("missing colors not sorted, bashMode at %d and border at %d: %s", bashIndex, borderIndex, message)
 	}
 
 	// Names with a slash are rejected once the colors are complete.
