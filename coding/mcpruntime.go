@@ -898,18 +898,21 @@ func CreateMcpToolDefinition(options McpToolDefinitionOptions) agent.AgentTool {
 				}
 			}
 			requestOptions := mcp.RequestOptions{TimeoutMs: timeoutMs}
-			if onUpdate != nil {
-				requestOptions.OnProgress = func(progress *protocol.ProgressNotification) {
-					total := ""
-					if progress.Total != nil {
-						total = "/" + formatMcpNumber(*progress.Total)
-					}
-					message := "Progress " + formatMcpNumber(progress.Progress) + total
-					if progress.Message != nil {
-						message = *progress.Message
-					}
-					onUpdate(agent.AgentToolResult{Content: []ai.Content{ai.TextContent{Text: message}}, Details: progressDetails})
+			// The callback stays registered even without an update sink: its presence
+			// asks the client to attach a progress token (upstream always passes one).
+			requestOptions.OnProgress = func(progress *protocol.ProgressNotification) {
+				if onUpdate == nil {
+					return
 				}
+				total := ""
+				if progress.Total != nil {
+					total = "/" + formatMcpNumber(*progress.Total)
+				}
+				message := "Progress " + formatMcpNumber(progress.Progress) + total
+				if progress.Message != nil {
+					message = *progress.Message
+				}
+				onUpdate(agent.AgentToolResult{Content: []ai.Content{ai.TextContent{Text: message}}, Details: progressDetails})
 			}
 			result, err := client.CallTool(ctx, options.Tool.Name, args, requestOptions)
 			if err != nil {

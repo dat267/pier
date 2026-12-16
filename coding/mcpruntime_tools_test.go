@@ -380,3 +380,30 @@ func TestMcpToolProgressUpdateCarriesServerAndToolDetails(t *testing.T) {
 		t.Errorf("progress details = %s, want {\"server\":\"docs\",\"tool\":\"slow\"}", got)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) extensions/mcp/tools.ts
+// createMcpToolDefinition always passes an onProgress callback to callTool and
+// guards the optional onUpdate inside it. The client attaches a progress token
+// whenever the callback exists, so a call without a UI update sink must still
+// advertise progress and absorb notifications instead of dropping them.
+func TestMcpToolCallRegistersProgressCallbackWithoutUpdateSink(t *testing.T) {
+	registered := false
+	toolDefinition := CreateMcpToolDefinition(McpToolDefinitionOptions{
+		Server: "docs", Tool: protocol.Tool{Name: "slow"}, Name: "mcp__docs__slow",
+		GetClient: func(context.Context) (McpToolCaller, error) {
+			return mcpToolCallerFunc(func(_ context.Context, _ string, _ map[string]any, options mcp.RequestOptions) (*protocol.CallToolResult, error) {
+				registered = options.OnProgress != nil
+				if options.OnProgress != nil {
+					options.OnProgress(&protocol.ProgressNotification{Progress: 1})
+				}
+				return &protocol.CallToolResult{Content: []protocol.ContentBlock{{Type: protocol.ContentTypeText, Text: "ok"}}}, nil
+			}), nil
+		},
+	})
+	if _, err := toolDefinition.Execute(context.Background(), "call-1", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !registered {
+		t.Error("CallTool received no OnProgress callback; upstream always passes one so the server sees a progress token")
+	}
+}
