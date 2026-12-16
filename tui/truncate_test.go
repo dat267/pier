@@ -3,6 +3,7 @@ package tui
 import (
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -196,8 +197,8 @@ func TestANSITrackerHyperlink(t *testing.T) {
 func TestWrapTextWithAnsi(t *testing.T) {
 	// Plain text wraps on spaces.
 	lines := WrapTextWithAnsi("hello world foo", 5)
-	if strings.Join(lines, "|") != "hello|world|foo" {
-		t.Fatalf("lines = %q", lines)
+	if want := []string{"hello", "world", "foo"}; !slices.Equal(lines, want) {
+		t.Fatalf("lines = %q, want %q", lines, want)
 	}
 
 	// Text within the width returns one line.
@@ -222,8 +223,8 @@ func TestWrapTextWithAnsi(t *testing.T) {
 
 	// Long words break character by character.
 	lines = WrapTextWithAnsi("abcdefgh", 3)
-	if strings.Join(lines, "|") != "abc|def|gh" {
-		t.Fatalf("lines = %q", lines)
+	if want := []string{"abc", "def", "gh"}; !slices.Equal(lines, want) {
+		t.Fatalf("lines = %q, want %q", lines, want)
 	}
 
 	// Empty text.
@@ -239,16 +240,16 @@ func TestWrapTextWithAnsi(t *testing.T) {
 
 	// CJK characters break anywhere (two runes per line at width 4).
 	lines = WrapTextWithAnsi("日本語日本語", 4)
-	if strings.Join(lines, "|") != "日本|語日|本語" {
-		t.Fatalf("lines = %q", lines)
+	if want := []string{"日本", "語日", "本語"}; !slices.Equal(lines, want) {
+		t.Fatalf("lines = %q, want %q", lines, want)
 	}
 
 	// Codes closing a styled word attach to the following space, so the visible
 	// text decides whether a token is whitespace, and the dropped space's codes
 	// stay on the wrapped line (pi v1.5.0 utils.ts).
 	lines = WrapTextWithAnsi("ab\x1b[31m cd", 2)
-	if strings.Join(lines, "|") != "ab\x1b[31m|\x1b[31mcd" {
-		t.Fatalf("ansi-space wrap = %q", lines)
+	if want := []string{"ab\x1b[31m", "\x1b[31mcd"}; !slices.Equal(lines, want) {
+		t.Fatalf("ansi-space wrap = %q, want %q", lines, want)
 	}
 }
 
