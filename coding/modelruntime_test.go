@@ -116,7 +116,10 @@ func TestModelsLoginLogout(t *testing.T) {
 	if len(prompted) != 1 || prompted[0] != "sk-entered" {
 		t.Fatalf("prompted = %v", prompted)
 	}
-	stored, _ := store.Read(ctx, "p")
+	stored, err := store.Read(ctx, "p")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if stored == nil || stored.APIKey.Key != "sk-entered" {
 		t.Fatalf("stored = %+v", stored)
 	}
@@ -126,7 +129,10 @@ func TestModelsLoginLogout(t *testing.T) {
 	if err != nil || credential.Type != ai.CredentialOAuth || credential.OAuth.Access != "access-1" {
 		t.Fatalf("credential = %+v err = %v", credential, err)
 	}
-	stored, _ = store.Read(ctx, "p")
+	stored, err = store.Read(ctx, "p")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if stored == nil || stored.Type != ai.CredentialOAuth {
 		t.Fatalf("stored = %+v", stored)
 	}
@@ -170,7 +176,11 @@ func TestModelsLoginLogout(t *testing.T) {
 	if err := models.Logout(ctx, "p"); err != nil {
 		t.Fatal(err)
 	}
-	if stored, _ := store.Read(ctx, "p"); stored != nil {
+	stored, err = store.Read(ctx, "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored != nil {
 		t.Fatalf("stored = %+v", stored)
 	}
 	store.deleteErr = errors.New("locked")
@@ -309,9 +319,11 @@ func (s *providerReadErrorStore) Read(ctx ctxpkg.Context, providerID string) (*a
 
 func TestModelRuntimeProviderAvailabilityErrorKeepsSnapshot(t *testing.T) {
 	store := &providerReadErrorStore{memoryCredentialStore: newMemoryCredentialStore()}
-	_, _ = store.Modify(ctxpkg.Background(), "alpha", func(*ai.Credential) (*ai.Credential, error) {
+	if _, err := store.Modify(ctxpkg.Background(), "alpha", func(*ai.Credential) (*ai.Credential, error) {
 		return &ai.Credential{Type: ai.CredentialAPIKey, APIKey: &ai.ApiKeyCredential{Key: "sk-1"}}, nil
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{
 		DisableModelsJSON: true,
 		RefreshOnCreate:   new(false),
