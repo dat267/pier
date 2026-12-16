@@ -278,6 +278,8 @@ func TestThemeRegistry(t *testing.T) {
 		t.Fatalf("theme = %+v", CurrentTheme())
 	}
 
+	previousOnChange := themeState.onChange.Load()
+	t.Cleanup(func() { themeState.onChange.Store(previousOnChange) })
 	changed := 0
 	OnThemeChange(func() { changed++ })
 	success, message := SetTheme("dark", false)
