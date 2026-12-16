@@ -641,7 +641,8 @@ func BuildBedrockAdditionalModelRequestFields(model *Model, options *BedrockOpti
 			isOpenAIGPT = true
 		}
 	}
-	if !IsAnthropicClaudeModel(model) && !isOpenAIGPT {
+	isClaude := IsAnthropicClaudeModel(model)
+	if !isClaude && !isOpenAIGPT {
 		// Other families (Kimi K3, GLM 5.3) take a flat reasoning_effort. Converse
 		// forwards it without validating it, so send only values the model's
 		// thinkingLevelMap lists. Off is sent too: without a value, models such as
@@ -658,10 +659,10 @@ func BuildBedrockAdditionalModelRequestFields(model *Model, options *BedrockOpti
 	if reasoning == "" {
 		return nil
 	}
-	if fields := buildBedrockOpenAIReasoningFields(model, options.Reasoning); fields != nil {
-		return fields
-	}
-	if !IsAnthropicClaudeModel(model) {
+	if !isClaude {
+		if fields := buildBedrockOpenAIReasoningFields(model, options.Reasoning); fields != nil {
+			return fields
+		}
 		return nil
 	}
 	// GovCloud rejects Claude's thinking.display field.

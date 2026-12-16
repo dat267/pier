@@ -960,3 +960,18 @@ func TestBedrockOnResponseReportsFailedHTTPResponses(t *testing.T) {
 		t.Fatalf("onResponse statuses = %v, want a 500 report", statuses)
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/ai/src/api/bedrock-converse-stream.ts
+// buildAdditionalModelRequestFields handles the Anthropic Claude branch before
+// the OpenAI GPT branches, so a Claude model whose name also contains "gpt-"
+// still gets Claude thinking fields rather than OpenAI reasoning fields.
+func TestBedrockClaudeBranchWinsOverGPTSubstring(t *testing.T) {
+	model := &Model{ID: "anthropic.claude-gpt-5", Name: "Claude GPT", Reasoning: true}
+	fields := BuildBedrockAdditionalModelRequestFields(model, &BedrockOptions{Reasoning: ThinkHigh})
+	if _, ok := fields["thinking"]; !ok {
+		t.Fatalf("fields = %#v; want Claude thinking fields", fields)
+	}
+	if _, ok := fields["reasoning"]; ok {
+		t.Fatalf("fields = %#v; got OpenAI reasoning fields for a Claude model", fields)
+	}
+}
