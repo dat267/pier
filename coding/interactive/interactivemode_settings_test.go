@@ -450,6 +450,32 @@ func TestApplyOutputPadUpdatesPendingMessages(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d interactive-mode.ts onOutputPadChange updates every
+// child with a setOutputPad method, including custom entry components.
+func TestApplyOutputPadUpdatesCustomEntryComponents(t *testing.T) {
+	useBuiltinPierThemeForTest(t)
+	InitTheme("dark", false)
+	settings := coding.NewInMemorySettingsManager(nil, coding.SettingsManagerCreateOptions{})
+	chat := &tui.Container{}
+	custom := NewCustomEntryComponent(
+		CustomEntry{CustomType: "goal-card"},
+		func(CustomEntry, EntryRenderOptions, *Theme) tui.Component { return tui.NewText("goal", 1, 0, nil) },
+		0,
+	)
+	chat.AddChild(custom)
+	streaming := NewAssistantMessageComponent(nil, false, nil, "", 0, nil)
+	wiring := &SettingsWiring{
+		Settings:           settings,
+		Chat:               chat,
+		StreamingComponent: streaming,
+		RequestRender:      func() {},
+	}
+	wiring.applyOutputPad(3)
+	if custom.outputPad != 3 {
+		t.Fatalf("custom entry outputPad = %d; want 3", custom.outputPad)
+	}
+}
+
 // TestFeatureToggleAppliesAndPersists pins D496's /features row: the change is
 // stored, reaches the live session and rewires the controller, so the goal tools
 // and /goal follow the toggle without a restart.
