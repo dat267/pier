@@ -41,7 +41,7 @@ func TestParseLoopInput(t *testing.T) {
 			if interval != test.interval {
 				t.Fatalf("interval = %v, want %v", interval, test.interval)
 			}
-			if strings.TrimSpace(prompt) != test.prompt {
+			if prompt != test.prompt {
 				t.Fatalf("prompt = %q, want %q", prompt, test.prompt)
 			}
 		})
