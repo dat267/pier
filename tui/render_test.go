@@ -1001,3 +1001,39 @@ func TestRendererInputListenersRunBeforeCellSizeConsumption(t *testing.T) {
 		t.Fatalf("transformed cell-size reply reached the component: %q", target.input)
 	}
 }
+
+type startOrderTerminal struct {
+	*fakeTerminal
+	events []string
+}
+
+func (t *startOrderTerminal) Start(func(string), func()) {
+	t.events = append(t.events, "start")
+}
+func (t *startOrderTerminal) HideCursor() {
+	t.events = append(t.events, "hide")
+}
+func (t *startOrderTerminal) Write(data string) {
+	t.events = append(t.events, "write:"+data)
+	t.fakeTerminal.Write(data)
+}
+
+// pi v1.10.0 (23b38e60d) packages/tui/src/tui.ts TuiBase.start calls
+// afterTerminalStart, then hideCursor, then replays color-scheme notifications,
+// then queries the cell size, then requests a render. The port wrote the
+// notification and cell-size query before the hook and hid the cursor last.
+func TestRendererStartOrderMatchesUpstream(t *testing.T) {
+	withImageCapabilities(t, ImageProtocolKitty, true)
+	terminal := &startOrderTerminal{fakeTerminal: &fakeTerminal{width: 80, height: 24}}
+	renderer := NewRenderer(terminal)
+	renderer.SetTerminalColorSchemeNotifications(true)
+	renderer.OnAfterTerminalStart = func() {
+		terminal.events = append(terminal.events, "after-start")
+	}
+	renderer.Start()
+	defer renderer.Stop(TuiStopOptions{PreserveScreen: true})
+	want := []string{"start", "after-start", "hide", "write:\x1b[?2031h", "write:\x1b[16t"}
+	if !slices.Equal(terminal.events, want) {
+		t.Fatalf("start events = %q, want %q", terminal.events, want)
+	}
+}

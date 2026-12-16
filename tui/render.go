@@ -409,15 +409,15 @@ func (t *Renderer) Start() {
 	} else {
 		t.Terminal.Start(func(data string) { t.HandleTerminalInput(data) }, func() { t.RequestRender(false) })
 	}
+	if t.OnAfterTerminalStart != nil {
+		t.OnAfterTerminalStart()
+	}
+	t.Terminal.HideCursor()
 	// A color-scheme notification toggle requested before Start only flips the
 	// flag; replay it now, after the terminal is in raw mode, so the mode sequence
 	// is not echoed into the input stream.
 	t.queries.NotifyOnStart(t.Terminal)
 	t.queries.QueryCellSize(t.Terminal)
-	if t.OnAfterTerminalStart != nil {
-		t.OnAfterTerminalStart()
-	}
-	t.Terminal.HideCursor()
 	t.RequestRender(false)
 }
 
