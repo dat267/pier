@@ -67,11 +67,10 @@ func TestParseArgsValueFlags(t *testing.T) {
 		*result.SystemPrompt != "You are a helpful assistant" {
 		t.Fatal("--system-prompt")
 	}
-	if result := ParseArgs([]string{"--append-system-prompt", "Additional context"}); len(result.AppendSystemPrompt) != 1 ||
-		result.AppendSystemPrompt[0] != "Additional context" {
-		t.Fatal("--append-system-prompt")
+	if result := ParseArgs([]string{"--append-system-prompt", "Additional context"}); !slices.Equal(result.AppendSystemPrompt, []string{"Additional context"}) {
+		t.Fatalf("--append-system-prompt = %#v", result.AppendSystemPrompt)
 	}
-	if result := ParseArgs([]string{"--append-system-prompt", "Context A", "--append-system-prompt", "Context B"}); len(result.AppendSystemPrompt) != 2 {
+	if result := ParseArgs([]string{"--append-system-prompt", "Context A", "--append-system-prompt", "Context B"}); !slices.Equal(result.AppendSystemPrompt, []string{"Context A", "Context B"}) {
 		t.Fatalf("append = %#v", result.AppendSystemPrompt)
 	}
 	if result := ParseArgs([]string{"--mode", "json"}); result.Mode != CLIModeJSON {
@@ -98,14 +97,12 @@ func TestParseArgsValueFlags(t *testing.T) {
 	if result := ParseArgs([]string{"--thinking", "high"}); result.Thinking == nil || string(*result.Thinking) != "high" {
 		t.Fatal("--thinking")
 	}
-	if result := ParseArgs([]string{"--models", "gpt-4o,claude-sonnet,gemini-pro"}); len(result.Models) != 3 ||
-		result.Models[0] != "gpt-4o" || result.Models[2] != "gemini-pro" {
+	if result := ParseArgs([]string{"--models", "gpt-4o,claude-sonnet,gemini-pro"}); !slices.Equal(result.Models, []string{"gpt-4o", "claude-sonnet", "gemini-pro"}) {
 		t.Fatalf("--models = %#v", result.Models)
 	}
 	// A trailing or doubled comma must not add an empty pattern, which would
 	// substring-match every model (9b3c19da5).
-	if result := ParseArgs([]string{"--models", "gpt-4o,,claude-sonnet,"}); len(result.Models) != 2 ||
-		result.Models[0] != "gpt-4o" || result.Models[1] != "claude-sonnet" {
+	if result := ParseArgs([]string{"--models", "gpt-4o,,claude-sonnet,"}); !slices.Equal(result.Models, []string{"gpt-4o", "claude-sonnet"}) {
 		t.Fatalf("--models empty entries = %#v", result.Models)
 	}
 }
@@ -163,41 +160,39 @@ func TestParseArgsNameAndSessions(t *testing.T) {
 }
 
 func TestParseArgsResources(t *testing.T) {
-	if result := ParseArgs([]string{"--extension", "./my-extension.ts"}); len(result.Extensions) != 1 ||
-		result.Extensions[0] != "./my-extension.ts" {
-		t.Fatal("--extension")
+	if result := ParseArgs([]string{"--extension", "./my-extension.ts"}); !slices.Equal(result.Extensions, []string{"./my-extension.ts"}) {
+		t.Fatalf("--extension = %#v", result.Extensions)
 	}
-	if result := ParseArgs([]string{"-e", "./my-extension.ts"}); len(result.Extensions) != 1 {
-		t.Fatal("-e")
+	if result := ParseArgs([]string{"-e", "./my-extension.ts"}); !slices.Equal(result.Extensions, []string{"./my-extension.ts"}) {
+		t.Fatalf("-e = %#v", result.Extensions)
 	}
-	if result := ParseArgs([]string{"--extension", "./ext1.ts", "-e", "./ext2.ts"}); len(result.Extensions) != 2 ||
-		result.Extensions[1] != "./ext2.ts" {
-		t.Fatal("multiple -e")
+	if result := ParseArgs([]string{"--extension", "./ext1.ts", "-e", "./ext2.ts"}); !slices.Equal(result.Extensions, []string{"./ext1.ts", "./ext2.ts"}) {
+		t.Fatalf("multiple -e = %#v", result.Extensions)
 	}
 	if result := ParseArgs([]string{"--no-extensions"}); !result.NoExtensions {
 		t.Fatal("--no-extensions")
 	}
 	if result := ParseArgs([]string{"--no-extensions", "-e", "foo.ts", "-e", "bar.ts"}); !result.NoExtensions ||
-		len(result.Extensions) != 2 {
-		t.Fatal("--no-extensions with -e")
+		!slices.Equal(result.Extensions, []string{"foo.ts", "bar.ts"}) {
+		t.Fatalf("--no-extensions with -e = %#v", result)
 	}
-	if result := ParseArgs([]string{"--skill", "./skill-dir"}); len(result.Skills) != 1 {
-		t.Fatal("--skill")
+	if result := ParseArgs([]string{"--skill", "./skill-dir"}); !slices.Equal(result.Skills, []string{"./skill-dir"}) {
+		t.Fatalf("--skill = %#v", result.Skills)
 	}
-	if result := ParseArgs([]string{"--skill", "./skill-a", "--skill", "./skill-b"}); len(result.Skills) != 2 {
-		t.Fatal("multiple --skill")
+	if result := ParseArgs([]string{"--skill", "./skill-a", "--skill", "./skill-b"}); !slices.Equal(result.Skills, []string{"./skill-a", "./skill-b"}) {
+		t.Fatalf("multiple --skill = %#v", result.Skills)
 	}
-	if result := ParseArgs([]string{"--prompt-template", "./prompts"}); len(result.PromptTemplates) != 1 {
-		t.Fatal("--prompt-template")
+	if result := ParseArgs([]string{"--prompt-template", "./prompts"}); !slices.Equal(result.PromptTemplates, []string{"./prompts"}) {
+		t.Fatalf("--prompt-template = %#v", result.PromptTemplates)
 	}
-	if result := ParseArgs([]string{"--prompt-template", "./one", "--prompt-template", "./two"}); len(result.PromptTemplates) != 2 {
-		t.Fatal("multiple --prompt-template")
+	if result := ParseArgs([]string{"--prompt-template", "./one", "--prompt-template", "./two"}); !slices.Equal(result.PromptTemplates, []string{"./one", "./two"}) {
+		t.Fatalf("multiple --prompt-template = %#v", result.PromptTemplates)
 	}
-	if result := ParseArgs([]string{"--theme", "./theme.json"}); len(result.Themes) != 1 {
-		t.Fatal("--theme")
+	if result := ParseArgs([]string{"--theme", "./theme.json"}); !slices.Equal(result.Themes, []string{"./theme.json"}) {
+		t.Fatalf("--theme = %#v", result.Themes)
 	}
-	if result := ParseArgs([]string{"--theme", "./dark.json", "--theme", "./light.json"}); len(result.Themes) != 2 {
-		t.Fatal("multiple --theme")
+	if result := ParseArgs([]string{"--theme", "./dark.json", "--theme", "./light.json"}); !slices.Equal(result.Themes, []string{"./dark.json", "./light.json"}) {
+		t.Fatalf("multiple --theme = %#v", result.Themes)
 	}
 	if result := ParseArgs([]string{"--use-theme", "light"}); result.UseTheme == nil || *result.UseTheme != "light" {
 		t.Fatal("--use-theme")
