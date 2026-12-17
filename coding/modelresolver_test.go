@@ -2,7 +2,6 @@ package coding
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/dat267/pier/ai"
@@ -129,8 +128,8 @@ func TestResolveModelReference(t *testing.T) {
 	if result.Status != "resolved" || result.Model.ID != "claude-sonnet-4-5" || result.HasThinking {
 		t.Fatalf("sonnet:random = %+v", result)
 	}
-	if !strings.Contains(result.Warning, "Invalid thinking level") || !strings.Contains(result.Warning, "random") {
-		t.Fatalf("warning = %q", result.Warning)
+	if want := `Invalid thinking level "random" in pattern "sonnet:random". Using default instead.`; result.Warning != want {
+		t.Fatalf("warning = %q, want %q", result.Warning, want)
 	}
 
 	// Colons inside model ids.
@@ -157,15 +156,15 @@ func TestResolveModelReference(t *testing.T) {
 
 	// Invalid suffixes after colons in model ids.
 	result = resolve("qwen/qwen3-coder:exacto:random")
-	if result.Status != "resolved" || result.Model.ID != "qwen/qwen3-coder:exacto" || result.HasThinking ||
-		!strings.Contains(result.Warning, "Invalid thinking level") || !strings.Contains(result.Warning, "random") {
-		t.Fatalf("exacto:random = %+v", result)
+	if want := `Invalid thinking level "random" in pattern "qwen/qwen3-coder:exacto:random". Using default instead.`; result.Status != "resolved" || result.Model.ID != "qwen/qwen3-coder:exacto" || result.HasThinking ||
+		result.Warning != want {
+		t.Fatalf("exacto:random = %+v, want warning %q", result, want)
 	}
 
 	// An empty suffix is an invalid thinking level.
 	result = resolve("sonnet:")
-	if result.Status != "resolved" || result.Model.ID != "claude-sonnet-4-5" || !strings.Contains(result.Warning, "Invalid thinking level") {
-		t.Fatalf("sonnet: = %+v", result)
+	if want := `Invalid thinking level "" in pattern "sonnet:". Using default instead.`; result.Status != "resolved" || result.Model.ID != "claude-sonnet-4-5" || result.Warning != want {
+		t.Fatalf("sonnet: = %+v, want warning %q", result, want)
 	}
 
 	// strict mode (CLI --model) rejects an invalid suffix instead of stripping it.
@@ -209,7 +208,8 @@ func TestResolveModelScopeDiagnostics(t *testing.T) {
 	// A glob pattern with no match reports no-match.
 	globResult := ResolveModelScopeFromModels([]string{"nothing*"}, allMockModels())
 	if len(globResult.ScopedModels) != 0 || len(globResult.Diagnostics) != 1 ||
-		globResult.Diagnostics[0].Code != "no-match" {
+		globResult.Diagnostics[0].Code != "no-match" || globResult.Diagnostics[0].Type != "warning" ||
+		globResult.Diagnostics[0].Pattern != "nothing*" || globResult.Diagnostics[0].Message != `No models match pattern "nothing*"` {
 		t.Fatalf("glob result = %+v", globResult)
 	}
 
@@ -281,18 +281,18 @@ func TestResolveCliModelCases(t *testing.T) {
 	}
 	// No models available.
 	result = ResolveCliModel(ResolveCliModelOptions{CLIProvider: "openai", CLIModel: "gpt-4o", ModelRuntime: &fakeRuntime{}})
-	if result.Model != nil || !strings.Contains(result.Error, "No models available") {
-		t.Fatalf("no models = %+v", result)
+	if want := "No models available. Check your installation or add models to models.json."; result.Model != nil || result.Error != want {
+		t.Fatalf("no models = %+v, want error %q", result, want)
 	}
 	// Unknown provider.
 	result = ResolveCliModel(ResolveCliModelOptions{CLIProvider: "nope", CLIModel: "x", ModelRuntime: runtime})
-	if result.Model != nil || !strings.Contains(result.Error, `Unknown provider "nope"`) {
-		t.Fatalf("unknown provider = %+v", result)
+	if want := `Unknown provider "nope". Use --list-models to see available providers/models.`; result.Model != nil || result.Error != want {
+		t.Fatalf("unknown provider = %+v, want error %q", result, want)
 	}
 	// An unparsable pattern reports the display form.
 	result = ResolveCliModel(ResolveCliModelOptions{CLIModel: "ghost", ModelRuntime: runtime})
-	if result.Model != nil || !strings.Contains(result.Error, `Model "ghost" not found`) {
-		t.Fatalf("not found = %+v", result)
+	if want := `Model "ghost" not found. Use --list-models to see available models.`; result.Model != nil || result.Error != want {
+		t.Fatalf("not found = %+v, want error %q", result, want)
 	}
 
 	// Provider-prefixed fuzzy pattern.
@@ -312,11 +312,8 @@ func TestResolveCliModelCases(t *testing.T) {
 	}
 	ambiguousBoth := &fakeRuntime{models: []*ai.Model{azure, codex}}
 	result = ResolveCliModel(ResolveCliModelOptions{CLIModel: "gpt-5.6-sol", ModelRuntime: ambiguousBoth})
-	if result.Model != nil || !strings.Contains(result.Error, `Model "gpt-5.6-sol" is ambiguous across providers`) ||
-		!strings.Contains(result.Error, "azure/gpt-5.6-sol") ||
-		!strings.Contains(result.Error, "openai-codex/gpt-5.6-sol") ||
-		!strings.Contains(result.Error, "Use --provider or provider/model") {
-		t.Fatalf("ambiguous = %+v", result)
+	if want := `Model "gpt-5.6-sol" is ambiguous across providers: azure/gpt-5.6-sol, openai-codex/gpt-5.6-sol. No matching provider is authenticated. Use --provider or provider/model.`; result.Model != nil || result.Error != want {
+		t.Fatalf("ambiguous = %+v, want error %q", result, want)
 	}
 
 	// provider/model split wins over a gateway model whose id matches.
@@ -381,8 +378,8 @@ func TestResolveCliModelCustomFallback(t *testing.T) {
 		result.ThinkingLevel != ai.ThinkHigh || !result.HasThinking {
 		t.Fatalf("fallback thinking = %+v", result)
 	}
-	if !strings.Contains(result.Warning, "Using custom model id") {
-		t.Fatalf("warning = %q", result.Warning)
+	if want := `Model "zai-org/GLM-5.1-FP8" not found for provider "neuralwatt". Using custom model id.`; result.Warning != want {
+		t.Fatalf("warning = %q, want %q", result.Warning, want)
 	}
 
 	result = ResolveCliModel(ResolveCliModelOptions{CLIModel: "neuralwatt/zai-org/GLM-5.1-FP8", ModelRuntime: runtime})
@@ -583,8 +580,8 @@ func TestFindInitialModelSelection(t *testing.T) {
 		CLIProvider: "nope", CLIModel: "ghost",
 		ModelRuntime: &fakeRuntime{models: allMockModels()},
 	})
-	if result.Error == "" || !strings.Contains(result.Error, `Unknown provider "nope"`) {
-		t.Fatalf("cli error = %+v", result)
+	if want := `Unknown provider "nope". Use --list-models to see available providers/models.`; result.Error != want {
+		t.Fatalf("cli error = %+v, want %q", result, want)
 	}
 }
 
