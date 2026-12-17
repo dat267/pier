@@ -60,7 +60,9 @@ func perlPairedManual(prefixes []string, double bool) func(string, int) (int, bo
 				return 0, false
 			}
 		}
-		for i < len(s) && strings.IndexByte("dualxmsipngr", s[i]) >= 0 {
+		// MODIFIERS in the reference is `[dualxmsipngr]{0,12}`: at most twelve
+		// modifier letters belong to the match.
+		for n := 0; n < 12 && i < len(s) && strings.IndexByte("dualxmsipngr", s[i]) >= 0; n++ {
 			i++
 		}
 		return i, true

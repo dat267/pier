@@ -94,6 +94,13 @@ func TestLanguageParityRegressions(t *testing.T) {
 			`<span class="hljs-keyword">\mint</span>{python}|<span class="hljs-string">x = 1</span>|`},
 		{"latex mintinline delimited string", "latex", `\mintinline{go}|x = 1|`,
 			`<span class="hljs-keyword">\mintinline</span>{go}|<span class="hljs-string">x = 1</span>|`},
+		// perl.js (pi v1.10.0 23b38e60d, highlight.js 10.7.3
+		// languages/perl.js) caps regexp modifiers at MODIFIERS
+		// `[dualxmsipngr]{0,12}`; the hand-written paired matcher consumed
+		// every trailing modifier letter, swallowing plain text after the
+		// twelfth.
+		{"perl paired modifiers cap at twelve", "perl", `x = m!a!dualxmsipngrdual`,
+			`<span class="hljs-keyword">x</span> = <span class="hljs-regexp">m!a!dualxmsipngr</span>dual`},
 		// maxima.js nests its comment on `contains: [ 'self' ]`; the same broken
 		// reference meant a nested block comment did not nest.
 		{"maxima nested comment", "maxima", "/* a /* b */ c */",
