@@ -686,6 +686,9 @@ func TestLoginDialogCancelCancelsTheLoginFlow(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("login flow did not start")
 	}
+	if len(wiring.EditorContainer.Children) == 0 {
+		t.Fatal("login dialog was not mounted")
+	}
 	dialog, ok := wiring.EditorContainer.Children[0].(*LoginDialogComponent)
 	if !ok {
 		t.Fatalf("mounted child is %T, want *LoginDialogComponent", wiring.EditorContainer.Children[0])
