@@ -110,6 +110,7 @@ func TestTreeSelectorAgainstUpstreamGolden(t *testing.T) {
 		if err != nil {
 			t.Fatalf("open session: %v", err)
 		}
+		t.Cleanup(func() { manager.Close() })
 		tree := manager.GetTree()
 		checkGolden(t, golden, label+"-tree", projectTree(tree))
 
@@ -125,7 +126,10 @@ func TestTreeSelectorAgainstUpstreamGolden(t *testing.T) {
 		checkGolden(t, golden, label+"@"+strconv.Itoa(spec.Width), normalizeRender(component.Render(spec.Width)))
 		for index, input := range spec.Inputs {
 			component.HandleInput(input)
-			encoded, _ := json.Marshal(input)
+			encoded, err := json.Marshal(input)
+			if err != nil {
+				t.Fatalf("marshal input %q: %v", input, err)
+			}
 			checkGolden(t, golden, label+"+"+strconv.Itoa(index)+"+"+string(encoded)+"@"+strconv.Itoa(spec.Width),
 				normalizeRender(component.Render(spec.Width)))
 		}
@@ -140,10 +144,10 @@ func TestTreeSelectorCompactionMaxTokensDoesNotOverflow(t *testing.T) {
 		tokens++
 	}
 	entry := &coding.SessionTreeNode{Entry: coding.SessionEntry{Type: "compaction", TokensBefore: maxInt64}}
-	got := (&TreeList{}).getEntryDisplayText(&flatNode{Node: entry}, false)
+	got := coding.StripAnsi((&TreeList{}).getEntryDisplayText(&flatNode{Node: entry}, false))
 	want := "[compaction: " + strconv.Itoa(int(tokens)) + "k tokens]"
-	if !strings.Contains(got, want) {
-		t.Fatalf("compaction label = %q, want substring %q", got, want)
+	if got != want {
+		t.Fatalf("compaction label = %q, want %q", got, want)
 	}
 }
 
@@ -169,7 +173,10 @@ func TestTreeSelectorHelpers(t *testing.T) {
 		{Gutter: "> ", Body: "0123456789012345678901234567890123456789", AnchorCol: 30, BodyWidth: 40, IsSelected: true},
 	}
 	panned := renderHorizontalViewport(longRows, 20)
-	if panned[0][:2] != "> " {
+	if len(panned) != 1 {
+		t.Fatalf("panned lines = %d, want 1", len(panned))
+	}
+	if !strings.HasPrefix(panned[0], "> ") {
 		t.Fatalf("gutter lost: %q", panned[0])
 	}
 	if tui.VisibleWidth(panned[0]) > 20 {
@@ -270,6 +277,9 @@ func TestTreeSelectorLabels(t *testing.T) {
 		ScheduleTimer: func(ms int, fn func()) {},
 	})
 	list := component.GetTreeList()
+	if len(list.flatNodes) != 1 {
+		t.Fatalf("flat nodes = %d, want 1", len(list.flatNodes))
+	}
 
 	// Shift+L opens the label input.
 	component.HandleInput("L")
@@ -301,6 +311,9 @@ func TestTreeSelectorLabels(t *testing.T) {
 	component.HandleInput("\r")
 	if len(changes) != 2 || changes[1] != "a=nil" {
 		t.Fatalf("changes = %v", changes)
+	}
+	if len(list.flatNodes) != 1 {
+		t.Fatalf("flat nodes = %d, want 1", len(list.flatNodes))
 	}
 	if list.flatNodes[0].Node.HasLabel {
 		t.Fatal("label not cleared")
@@ -466,7 +479,16 @@ func TestTreeContentBlocksSkipNonObjectElements(t *testing.T) {
 	if !strings.Contains(rendered, "[read: /tmp/file]") {
 		t.Fatalf("tool result lost the call from a mixed content array:\n%s", rendered)
 	}
-	if text, ok := list.getEntryCopyText(list.flatNodes[0].Node); !ok || text != "hello" {
+	var copyNode *coding.SessionTreeNode
+	for _, node := range list.flatNodes {
+		if node.Node.Entry.ID == "m1" {
+			copyNode = node.Node
+		}
+	}
+	if copyNode == nil {
+		t.Fatalf("m1 missing from flat nodes: %+v", list.flatNodes)
+	}
+	if text, ok := list.getEntryCopyText(copyNode); !ok || text != "hello" {
 		t.Fatalf("copy text = %q, %v; want %q, true", text, ok, "hello")
 	}
 	list.searchQuery = "hello"
@@ -799,12 +821,17 @@ func TestTreeRenderDoesNotDecodeRowsAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer session.Close()
 	selector := NewTreeSelectorComponent(session.GetTree(), session.GetLeafID(), 40, func(string) {}, func() {}, TreeSelectorOptions{})
-	_ = selector.Render(100) // warm the previews
+	if len(selector.Render(100)) == 0 { // warm the previews
+		t.Fatal("warm render produced no lines")
+	}
 
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	_ = selector.Render(100)
+	if len(selector.Render(100)) == 0 {
+		t.Fatal("render produced no lines")
+	}
 	runtime.ReadMemStats(&after)
 	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 2<<20 {
 		t.Fatalf("one render allocated %d bytes; the row previews are being decoded again", allocated)
