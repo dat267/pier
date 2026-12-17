@@ -862,9 +862,17 @@ func TestUserMessagesForForkingReadsOnlyUserEntries(t *testing.T) {
 	manager.waitForCacheSeed()
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	_ = session.GetUserMessagesForForking()
+	again := session.GetUserMessagesForForking()
 	runtime.ReadMemStats(&after)
 	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 256*1024 {
 		t.Fatalf("second call allocated %d bytes, want the user messages only", allocated)
+	}
+	if len(again) != len(want) {
+		t.Fatalf("second user messages = %d, want %d", len(again), len(want))
+	}
+	for i, fork := range again {
+		if fork.Text != want[i] {
+			t.Fatalf("second fork %d = %q, want %q", i, fork.Text, want[i])
+		}
 	}
 }
