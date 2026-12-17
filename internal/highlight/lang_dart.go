@@ -73,7 +73,7 @@ func Dart() *Language {
 				"dynamic else enum export extends extension external factory false final finally for Function get hide if " +
 				"implements import in inferface is late library mixin new null on operator part required rethrow return set " +
 				"show static super switch sync this throw true try typedef var void while with yield",
-			"built_in": joinSpace(builtIns),
+			"built_in": strings.Join(builtIns, " "),
 		},
 		Contains: []*Mode{
 			stringMode,
@@ -87,15 +87,4 @@ func Dart() *Language {
 			{Begin: `=>`},
 		},
 	}
-}
-
-func joinSpace(values []string) string {
-	var out strings.Builder
-	for i, v := range values {
-		if i > 0 {
-			out.WriteString(" ")
-		}
-		out.WriteString(v)
-	}
-	return out.String()
 }
