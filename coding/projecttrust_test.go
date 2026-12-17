@@ -554,3 +554,24 @@ func TestProjectTrustStoreMatchesNormalizedKeys(t *testing.T) {
 		t.Fatalf("decision not replaced: %+v err = %v", entry, err)
 	}
 }
+
+// A nil trust store must not panic when the project has trust-requiring
+// resources: it reads as no stored decision, and the default decides.
+func TestResolveProjectTrustedToleratesNilStore(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, ".pi"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".pi", "settings.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	trusted, err := ResolveProjectTrusted(ResolveProjectTrustedOptions{
+		Cwd: dir, DefaultProjectTrust: "never",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if trusted {
+		t.Fatal("a nil store with default never resolved trusted")
+	}
+}

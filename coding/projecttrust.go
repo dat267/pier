@@ -60,12 +60,14 @@ func ResolveProjectTrusted(options ResolveProjectTrustedOptions) (bool, error) {
 		}
 		return true, nil
 	}
-	entry, err := options.TrustStore.ReadEntry(options.Cwd)
-	if err != nil {
-		return false, err
-	}
-	if entry != nil {
-		return entry.Decision, nil
+	if options.TrustStore != nil {
+		entry, err := options.TrustStore.ReadEntry(options.Cwd)
+		if err != nil {
+			return false, err
+		}
+		if entry != nil {
+			return entry.Decision, nil
+		}
 	}
 
 	defaultTrust := cmp.Or(options.DefaultProjectTrust, "ask")
