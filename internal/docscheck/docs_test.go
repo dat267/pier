@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -325,6 +326,37 @@ func TestEveryCitedDRowHasAnEntry(t *testing.T) {
 		})
 		t.Errorf("Go source cites %d D-row numbers with no DECISIONS.md entry: D%s",
 			len(missing), strings.Join(missing, ", D"))
+	}
+}
+
+// TestRootDocumentsCiteExistingDRows keeps D-row references in README, AGENTS,
+// ARCHITECTURE and TODO resolving to rows in DECISIONS.md. DECISIONS.md itself
+// is skipped because its title names the numeric range, not row citations.
+func TestRootDocumentsCiteExistingDRows(t *testing.T) {
+	text := readDoc(t, "DECISIONS.md")
+	defined := map[int]bool{}
+	for _, m := range dRowHeading.FindAllStringSubmatch(text, -1) {
+		for id := range strings.SplitSeq(m[1], "/") {
+			n, err := strconv.Atoi(id[1:])
+			if err != nil {
+				t.Fatalf("bad row id %q", id)
+			}
+			defined[n] = true
+		}
+	}
+	for _, name := range []string{"README.md", "AGENTS.md", "ARCHITECTURE.md", "TODO.md"} {
+		cited := map[int]bool{}
+		citeDRows([]byte(readDoc(t, name)), cited)
+		var missing []int
+		for n := range cited {
+			if !defined[n] {
+				missing = append(missing, n)
+			}
+		}
+		slices.Sort(missing)
+		for _, n := range missing {
+			t.Errorf("%s cites D%d, which has no DECISIONS.md entry", name, n)
+		}
 	}
 }
 
