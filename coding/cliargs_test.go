@@ -352,10 +352,9 @@ func TestParseArgsToolsAndMessages(t *testing.T) {
 	}
 	// An invalid thinking level is a warning naming the valid values.
 	result = ParseArgs([]string{"--thinking", "sometimes"})
-	if result.Thinking != nil || len(result.Diagnostics) != 1 ||
-		!strings.Contains(result.Diagnostics[0].Message, `Invalid thinking level "sometimes"`) ||
-		!strings.Contains(result.Diagnostics[0].Message, "off, minimal, low, medium, high, xhigh, max") {
-		t.Fatalf("diagnostics = %+v", result.Diagnostics)
+	if want := `Invalid thinking level "sometimes". Valid values: off, minimal, low, medium, high, xhigh, max`; result.Thinking != nil ||
+		len(result.Diagnostics) != 1 || result.Diagnostics[0].Type != "warning" || result.Diagnostics[0].Message != want {
+		t.Fatalf("diagnostics = %+v, want warning %q", result.Diagnostics, want)
 	}
 }
 
@@ -557,13 +556,13 @@ func TestParseArgsRejectsInvalidToolModifiers(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"--tools", "read,+grep"}, "tool names cannot be mixed"},
-		{[]string{"--tools", "+gr*"}, "take exact tool names, not patterns"},
+		{[]string{"--tools", "read,+grep"}, "--tools: tool names cannot be mixed with +name or -name entries"},
+		{[]string{"--tools", "+gr*"}, "--tools: +name and -name entries take exact tool names, not patterns: +gr*"},
 	} {
 		result := ParseArgs(tc.args)
-		if !HasErrorDiagnostics(result.Diagnostics) || len(result.Tools) != 0 ||
-			!strings.Contains(result.Diagnostics[0].Message, tc.want) {
-			t.Errorf("ParseArgs(%v) = %+v, want error containing %q", tc.args, result, tc.want)
+		if !HasErrorDiagnostics(result.Diagnostics) || len(result.Diagnostics) != 1 || len(result.Tools) != 0 ||
+			result.Diagnostics[0].Message != tc.want {
+			t.Errorf("ParseArgs(%v) = %+v, want diagnostic %q", tc.args, result, tc.want)
 		}
 	}
 }
