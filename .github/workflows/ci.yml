@@ -10,12 +10,15 @@ env:
   # deadlock helper used to test the SIGQUIT stack parser.
   GOTRACEBACK: all
 
-# Gates are split across jobs so a push finishes in about three minutes. The
-# race suite and the isolated tests are each split into two package shards
-# balanced by top-level test count (scripts/ci_shard.sh); the checks job keeps
-# the static gates and golden fixtures, stress runs the concurrent packages
-# shuffled on one and four CPUs, and cross builds the six targets in one job
-# because a seven-target matrix lost jobs to runner acquisition before.
+# Gates are split across jobs so a push finishes in about four and a half
+# minutes. The race suite and the isolated tests are each split into two
+# package shards balanced by top-level test count (scripts/ci_shard.sh); the
+# checks job keeps the static gates and golden fixtures, stress runs the
+# concurrent packages shuffled on one and four CPUs, and cross builds the six
+# targets in one job because a seven-target matrix lost jobs to runner
+# acquisition before. Measured on run 50032709233: 4m37s wall clock, with
+# test 3m33s/4m33s, stress 3m34s, checks 2m19s, isolated 2m00s/2m42s and
+# cross 3m50s.
 jobs:
   checks:
     runs-on: ubuntu-24.04
