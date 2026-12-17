@@ -513,14 +513,8 @@ func TestLoadMcpConfigProjectCannotReplaceProviderAuth(t *testing.T) {
 		loaded.Servers[0].Scope != McpScopeGlobal {
 		t.Fatalf("servers = %+v", loaded.Servers)
 	}
-	found := false
-	for _, err := range loaded.Errors {
-		if strings.Contains(err, `server "radius": auth is only allowed in the global mcp.json`) {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("errors = %v", loaded.Errors)
+	if len(loaded.Errors) != 1 || !strings.Contains(loaded.Errors[0], `server "radius": auth is only allowed in the global mcp.json`) {
+		t.Fatalf("errors = %v, want one provider-auth error", loaded.Errors)
 	}
 }
 
