@@ -575,3 +575,28 @@ func TestResolveProjectTrustedToleratesNilStore(t *testing.T) {
 		t.Fatal("a nil store with default never resolved trusted")
 	}
 }
+
+// The nil-store tolerance above extends to the ask-with-UI branch: choosing a
+// persistent option must not dereference the absent store when saving.
+func TestResolveProjectTrustedNilStoreSkipsSavingTheSelection(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, ".pi"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".pi", "settings.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	trusted, err := ResolveProjectTrusted(ResolveProjectTrustedOptions{
+		Cwd: dir,
+		ProjectTrustContext: ProjectTrustContext{
+			HasUI:  true,
+			Select: func(string, []string) (string, error) { return "Trust", nil },
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !trusted {
+		t.Fatal("a nil store with a Trust selection resolved untrusted")
+	}
+}

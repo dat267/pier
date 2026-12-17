@@ -94,7 +94,7 @@ func ResolveProjectTrusted(options ResolveProjectTrustedOptions) (bool, error) {
 		if option.Label != selected {
 			continue
 		}
-		if len(option.Updates) > 0 {
+		if len(option.Updates) > 0 && options.TrustStore != nil {
 			if err := options.TrustStore.SetMany(option.Updates); err != nil {
 				return false, err
 			}
