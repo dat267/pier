@@ -463,7 +463,7 @@ func TestLifecycleTerminalTitle(t *testing.T) {
 	}
 	lifecycle.options.SessionName = func() string { return "My Session" }
 	lifecycle.UpdateTerminalTitle()
-	if terminal.titles[1] != "pi - My Session - proj" {
+	if len(terminal.titles) != 2 || terminal.titles[1] != "pi - My Session - proj" {
 		t.Fatalf("titles = %v", terminal.titles)
 	}
 }
