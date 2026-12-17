@@ -352,7 +352,7 @@ func TestBashTruncationKeepsTail(t *testing.T) {
 	}
 	text := result.Content[0].(ai.TextContent).Text
 	if !strings.Contains(text, "[Showing lines 1001-3000 of 3000. Full output:") {
-		t.Fatalf("notice missing: %q", text[len(text)-120:])
+		t.Fatalf("notice missing: %q", text)
 	}
 	// The tail content is the END of the output.
 	if !strings.Contains(text, "\n3000") {
@@ -369,7 +369,7 @@ func TestBashTruncationKeepsTail(t *testing.T) {
 	// The temp file holds the FULL output.
 	full := readFileBytes(t, *details.FullOutputPath)
 	if !strings.Contains(string(full), "\n1\n") && !strings.HasPrefix(string(full), "1\n") {
-		t.Fatalf("full output missing head: %q", string(full)[:20])
+		t.Fatalf("full output missing head: %q", full[:min(20, len(full))])
 	}
 }
 
