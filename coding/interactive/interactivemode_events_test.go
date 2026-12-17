@@ -586,15 +586,18 @@ func TestAFailedRunReportsItsErrorBesideTheToolFrame(t *testing.T) {
 			// The call the failed message carried still gets its frame, drawn
 			// before the notice and settled as failed with no output.
 			children := transcript.Chat.Children
-			tool, ok := children[len(children)-3].(*ToolExecutionComponent)
+			if len(children) != 4 {
+				t.Fatalf("chat children = %d, want the message, tool frame, spacer and notice", len(children))
+			}
+			tool, ok := children[1].(*ToolExecutionComponent)
 			if !ok || tool.result == nil || !tool.result.IsError {
-				t.Fatalf("the failed call's frame = %#v", children[len(children)-3])
+				t.Fatalf("the failed call's frame = %#v", children[1])
 			}
 			if output := GetTextOutput(tool.result, false); output != "" {
 				t.Fatalf("the run's error was put in the frame as output: %q", output)
 			}
-			if _, ok := children[len(children)-1].(*ThemedText); !ok {
-				t.Fatalf("the notice is not the transcript's last child: %T", children[len(children)-1])
+			if _, ok := children[3].(*ThemedText); !ok {
+				t.Fatalf("the notice is not the transcript's last child: %T", children[3])
 			}
 		})
 	}
