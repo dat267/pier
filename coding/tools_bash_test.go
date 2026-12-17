@@ -161,7 +161,10 @@ func TestBashCapturesOutputWrittenAfterShellExit(t *testing.T) {
 	// the grace window is about; the absolute times only have to exceed process
 	// startup.
 	command := `(touch ready; sleep 0.2; printf late) & while [ ! -f ready ]; do sleep 0.01; done; sleep 0.15; exit 0`
-	params, _ := json.Marshal(map[string]string{"command": command})
+	params, err := json.Marshal(map[string]string{"command": command})
+	if err != nil {
+		t.Fatal(err)
+	}
 	result, err := tool.Execute(context.Background(), "c", params, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -357,7 +360,9 @@ func TestBashTruncationKeepsTail(t *testing.T) {
 	}
 	// Details carry the truncation and full-output path.
 	var details BashToolDetails
-	json.Unmarshal(result.Details, &details)
+	if err := json.Unmarshal(result.Details, &details); err != nil {
+		t.Fatalf("decode details %s: %v", result.Details, err)
+	}
 	if details.Truncation == nil || !details.Truncation.Truncated || details.FullOutputPath == nil {
 		t.Fatalf("details = %s", result.Details)
 	}
@@ -522,7 +527,9 @@ func TestBashAbort(t *testing.T) {
 
 func TestBashWorkingDirectoryAndMissingCwd(t *testing.T) {
 	dir := t.TempDir()
-	os.MkdirAll(filepath.Join(dir, "sub"), 0o755)
+	if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	tool := CreateBashTool(filepath.Join(dir, "sub"), nil)
 	result, err := tool.Execute(context.Background(), "c", json.RawMessage(`{"command":"pwd"}`), nil)
 	if err != nil {
@@ -728,9 +735,13 @@ func TestBashStreamingUpdateOmitsAnEmptyFullOutputPath(t *testing.T) {
 // (core/tools/output-accumulator.ts snapshot, v1.6.0, #12092).
 func TestBashSnapshotKeepsAnOverLongTailLine(t *testing.T) {
 	accumulator := NewOutputAccumulator(DefaultMaxLines, DefaultMaxBytes, "pier-bash")
-	accumulator.Append([]byte("first line\n"))
+	if err := accumulator.Append([]byte("first line\n")); err != nil {
+		t.Fatal(err)
+	}
 	long := strings.Repeat("x", 219*1024)
-	accumulator.Append([]byte(long + "\n"))
+	if err := accumulator.Append([]byte(long + "\n")); err != nil {
+		t.Fatal(err)
+	}
 	snapshot := accumulator.Snapshot(false)
 	if snapshot.Content == "" {
 		t.Fatalf("snapshot content is empty; truncation=%+v", snapshot.Truncation)
