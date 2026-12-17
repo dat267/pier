@@ -332,11 +332,11 @@ func TestSettingsCallbacks(t *testing.T) {
 	if got, err := settings.GetHTTPIdleTimeoutMS(); err != nil || got != 60000 {
 		t.Fatalf("http idle timeout = %d, %v", got, err)
 	}
-	if statuses[len(statuses)-1] != "HTTP idle timeout: 1 min" {
+	if lastStatusMessage(t, statuses) != "HTTP idle timeout: 1 min" {
 		t.Fatalf("statuses = %v", statuses)
 	}
 	callbacks.OnCacheWarmingModeChange("idle")
-	if session.cacheWarming != "idle" || statuses[len(statuses)-1] != "Cache warming: idle" {
+	if session.cacheWarming != "idle" || lastStatusMessage(t, statuses) != "Cache warming: idle" {
 		t.Fatalf("cache warming = %q", session.cacheWarming)
 	}
 	// Model thinking level for the current model also updates the session.
@@ -397,7 +397,7 @@ func TestSettingsCallbacks(t *testing.T) {
 		t.Fatal("clear on shrink not applied")
 	}
 	callbacks.OnTuiModeChange("fullscreen")
-	if settings.GetTuiMode() != "fullscreen" || statuses[len(statuses)-1] != "TUI mode: fullscreen" {
+	if settings.GetTuiMode() != "fullscreen" || lastStatusMessage(t, statuses) != "TUI mode: fullscreen" {
 		t.Fatalf("tui mode = %q", settings.GetTuiMode())
 	}
 	callbacks.OnFullscreenScrollbarChange("always")
@@ -433,7 +433,7 @@ func TestSettingsTuiModeRejection(t *testing.T) {
 	if settings.GetTuiMode() != "regular" {
 		t.Fatal("mode should not be persisted on rejection")
 	}
-	if refreshed != 1 || statuses[len(statuses)-1] != "Close active overlays before changing TUI mode" {
+	if refreshed != 1 || lastStatusMessage(t, statuses) != "Close active overlays before changing TUI mode" {
 		t.Fatalf("refreshed = %d, statuses = %v", refreshed, statuses)
 	}
 }
