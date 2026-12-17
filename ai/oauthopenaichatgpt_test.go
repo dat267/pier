@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -306,5 +308,44 @@ func TestOpenAIChatGPTCallbackServerCloseUnblocksWait(t *testing.T) {
 func TestOpenAIChatGPTOAuthToAuthRejectsNilCredential(t *testing.T) {
 	if _, err := OpenAIChatGPTOAuth().ToAuth(nil); !errors.Is(err, errCredentialRequired) {
 		t.Fatalf("ToAuth(nil) err = %v, want errCredentialRequired", err)
+	}
+}
+
+// Cancelling the login context must release LoginOpenAIChatGPT even when the
+// manual prompt never returns: the callback wait races the context, as the
+// Anthropic flow's WaitForCode(manualCtx) does.
+func TestLoginOpenAIChatGPTCancelReleasesWait(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	defer func() { close(release) }()
+	var enteredOnce sync.Once
+	interaction := &AuthInteraction{
+		Ctx:         ctx,
+		GetDeviceID: func() string { return "123e4567-e89b-12d3-a456-426614174000" },
+		Prompt: func(AuthPrompt) (string, error) {
+			enteredOnce.Do(func() { close(entered) })
+			<-release
+			return "", errors.New("prompt released")
+		},
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := LoginOpenAIChatGPT(interaction)
+		done <- err
+	}()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the manual prompt was never entered")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, errLoginCancelled) {
+			t.Fatalf("login err = %v, want Login cancelled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("login did not return after cancel")
 	}
 }

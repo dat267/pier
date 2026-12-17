@@ -448,7 +448,27 @@ func LoginOpenAIChatGPT(interaction *AuthInteraction) (*OAuthCredential, error) 
 		})
 	}
 
-	result, ok := server.Wait()
+	// Race the callback wait against the login context: a manual prompt that
+	// never settles must not pin the login after the caller cancels (the
+	// Anthropic flow's WaitForCode(manualCtx) has the same shape).
+	type waitResult struct {
+		result OpenAIChatGPTAuthorizationResult
+		ok     bool
+	}
+	waitCh := make(chan waitResult, 1)
+	go func() {
+		result, ok := server.Wait()
+		waitCh <- waitResult{result, ok}
+	}()
+	var result OpenAIChatGPTAuthorizationResult
+	var ok bool
+	select {
+	case waited := <-waitCh:
+		result, ok = waited.result, waited.ok
+	case <-ctx.Done():
+		server.CancelWait()
+		return nil, errLoginCancelled
+	}
 	if !ok {
 		if lastErr := server.LastError(); lastErr != nil {
 			return nil, lastErr
