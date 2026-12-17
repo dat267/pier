@@ -809,14 +809,18 @@ func TestBackgroundThresholdDefaultIsSelectable(t *testing.T) {
 	if len(values) == 0 {
 		t.Fatal("the row is not a choice row")
 	}
-	if !slices.Contains(values, coding.DefaultBackgroundToolCallChoice) {
+	defaultIndex := slices.Index(values, coding.DefaultBackgroundToolCallChoice)
+	if defaultIndex < 0 {
 		t.Fatalf("the default %q is not among the choices %v", coding.DefaultBackgroundToolCallChoice, values)
+	}
+	if defaultIndex+1 >= len(values) {
+		t.Fatalf("the default %q is the last choice in %v, so no next entry exists", coding.DefaultBackgroundToolCallChoice, values)
 	}
 	if got := coding.ParseBackgroundToolCallThreshold(coding.DefaultBackgroundToolCallChoice); got != coding.DefaultBackgroundToolCallThreshold {
 		t.Fatalf("the default choice parses to %v, not the default %v", got, coding.DefaultBackgroundToolCallThreshold)
 	}
 	// One Enter from the default lands on the next entry, not the first one.
-	want := values[slices.Index(values, coding.DefaultBackgroundToolCallChoice)+1]
+	want := values[defaultIndex+1]
 	chosen := ""
 	selector = NewFeatureSettingsSelector(FeatureSelectorOptions{
 		Toggles: wiring.featureToggles(),
