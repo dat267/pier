@@ -14,7 +14,7 @@ import (
 // compiles to the same node graph and runs the same thread simulation; the
 // reference's DFA cache, linear fast path and length/affix prechecks only
 // skip work and are left out. Character classes reuse matchClass and case
-// folding reuses the ASCII folding of matchGlobSegment, so a segment means
+// folding reuses toLowerRune via matchGlobSegment, so a segment means
 // the same thing on either path.
 
 type globExtKind uint8
