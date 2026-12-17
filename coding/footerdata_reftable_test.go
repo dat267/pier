@@ -53,7 +53,11 @@ func TestFooterDataProviderSeesASwitchMadeBeforeTheWatcherRuns(t *testing.T) {
 			if branch, ok := provider.GetGitBranch(); !ok || branch == "" {
 				t.Fatalf("initial branch = %q, %v; want a name", branch, ok)
 			}
-			<-started
+			select {
+			case <-started:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the watcher goroutine never started")
+			}
 			run("switch", "-q", "-c", "feature")
 			releaseWatcher()
 			waitForBranch(t, provider, "feature")

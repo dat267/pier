@@ -4,6 +4,7 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"time"
 )
 
 // A kill that starts before the wait finishes runs; once the wait has
@@ -38,7 +39,11 @@ func TestKillGateSerializesWithFinish(t *testing.T) {
 			<-release
 		})
 	})
-	<-entered
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the kill never entered the gate")
+	}
 	finished := make(chan struct{})
 	go func() {
 		gate.finish()
@@ -56,7 +61,11 @@ func TestKillGateSerializesWithFinish(t *testing.T) {
 	}
 	unblock()
 	killWG.Wait()
-	<-finished
+	select {
+	case <-finished:
+	case <-time.After(5 * time.Second):
+		t.Fatal("finish did not return after the kill released the gate")
+	}
 	gate.runKill(func() { killed++ })
 	if killed != 1 {
 		t.Fatalf("kills = %d, want 1", killed)

@@ -97,8 +97,13 @@ func TestManualCompactionKeepsCompactingStateUntilItFinishes(t *testing.T) {
 	}
 
 	summarizer.release(t, 1)
-	if err := <-done; err != nil {
-		t.Fatalf("compaction: %v", err)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("compaction: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("compaction did not finish")
 	}
 	if session.IsCompacting() {
 		t.Fatal("IsCompacting = true after the compaction finished")
