@@ -118,7 +118,12 @@ func TestStdioTransportCloseWaitsForStart(t *testing.T) {
 	transport := NewStdioTransport(StdioTransportOptions{Command: stdioFixtureBin})
 	startDone := make(chan error, 1)
 	go func() { startDone <- transport.Start(context.Background()) }()
-	<-entered
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		releaseStart()
+		t.Fatal("transport startup never entered the start hook")
+	}
 	closeDone := make(chan error, 1)
 	go func() { closeDone <- transport.Close(context.Background()) }()
 
@@ -132,8 +137,13 @@ func TestStdioTransportCloseWaitsForStart(t *testing.T) {
 	case <-time.After(25 * time.Millisecond):
 	}
 	releaseStart()
-	if err := <-startDone; err != nil {
-		t.Fatal(err)
+	select {
+	case err := <-startDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("transport startup never returned after release")
 	}
 	if !earlyClose {
 		select {
