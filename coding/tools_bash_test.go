@@ -754,7 +754,17 @@ func TestBashStreamingUpdateOmitsAnEmptyFullOutputPath(t *testing.T) {
 		t.Fatal("no streaming update")
 	}
 	for _, raw := range updates {
-		if strings.Contains(raw, "fullOutputPath") {
+		if raw == "" {
+			continue
+		}
+		var decoded map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
+			t.Fatalf("decode details %s: %v", raw, err)
+		}
+		if decoded == nil {
+			t.Fatalf("details = %s, want a JSON object", raw)
+		}
+		if _, present := decoded["fullOutputPath"]; present {
 			t.Fatalf("details = %s, want no fullOutputPath for an untruncated command", raw)
 		}
 	}
