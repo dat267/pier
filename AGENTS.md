@@ -83,8 +83,8 @@ Static analysis uses only the Go toolchain: `gofmt`, `go vet` and `go fix`
 third-party linter, its config or its suppression comments.
 
 Go 1.27 is required. Builds and releases set `CGO_ENABLED=0`; the race gate
-needs cgo enabled (CI runs `go test -race -count=2 ./...`). CI runs the race gate
-on linux/amd64 and cross-builds `windows/{amd64,arm64}`, `linux/arm64`,
+needs cgo enabled (CI runs `go test -race -count=2` over package shards). CI runs
+the race gate on linux/amd64 and cross-builds `windows/{amd64,arm64}`, `linux/arm64`,
 `android/arm64`, and `darwin/{amd64,arm64}`. CI also runs the same commands as
 `just test-stress` (the most concurrent packages shuffled, on one CPU and four)
 and `just test-isolated` (every test alone and twice in its process, so none

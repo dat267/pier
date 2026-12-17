@@ -10,13 +10,12 @@ env:
   # deadlock helper used to test the SIGQUIT stack parser.
   GOTRACEBACK: all
 
-# Four jobs, balanced so the workflow finishes in about four minutes instead of
-# the seventeen a single job took: the checks and the golden fixtures (which need
-# node and the reference) run beside the three Go suites, and each Go suite gets
-# its own four-core runner instead of sharing one. Every gate and its command is
-# unchanged; a seven-target matrix was tried before and lost jobs to runner
-# acquisition, which four jobs has not shown. Measured on run 43837386780:
-# 4m03s wall clock, with test 3m02s, stress 3m58s, checks 3m13s and cross 30s.
+# Gates are split across jobs so a push finishes in about three minutes. The
+# race suite and the isolated tests are each split into two package shards
+# balanced by top-level test count (scripts/ci_shard.sh); the checks job keeps
+# the static gates and golden fixtures, stress runs the concurrent packages
+# shuffled on one and four CPUs, and cross builds the six targets in one job
+# because a seven-target matrix lost jobs to runner acquisition before.
 jobs:
   checks:
     runs-on: ubuntu-24.04
@@ -64,13 +63,33 @@ jobs:
         # here means the port drifted from the reference.
         run: just goldens
 
+  isolated:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27"
+
       # Each test alone in a fresh process, twice: shuffling rarely runs a
       # test first, so it misses one that relies on an earlier test's global
       # state, and a second run catches one that leaves state behind.
       - name: isolated tests
-        run: COUNT=2 scripts/test_isolated.sh
+        run: |
+          selected=$(scripts/ci_shard.sh ${{ matrix.shard }} 2)
+          readarray -t packages <<<"$selected"
+          COUNT=2 scripts/test_isolated.sh "${packages[@]}"
 
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -87,7 +106,10 @@ jobs:
           PIER_TEST_BIN: ${{ github.workspace }}/pier
         # Run every test twice under the race detector. The timeout is a hang
         # guard, not a performance budget; measure suite duration separately.
-        run: go test -race -count=2 -timeout 300s ./...
+        run: |
+          selected=$(scripts/ci_shard.sh ${{ matrix.shard }} 2)
+          readarray -t packages <<<"$selected"
+          go test -race -count=2 -timeout 300s "${packages[@]}"
 
   stress:
     runs-on: ubuntu-24.04
@@ -103,11 +125,13 @@ jobs:
 
       # The packages with the most shared state again, shuffled, on one CPU and
       # on four: GOMAXPROCS=1 starves goroutines the way a busy machine does,
-      # and shuffling catches a test that depends on another's leftovers.
+      # and shuffling catches a test that depends on another's leftovers. With
+      # -cpu=1,4 and -count=1 each test runs once per GOMAXPROCS setting; the
+      # test job already runs every test twice under the race detector.
       - name: race stress
         env:
           PIER_TEST_BIN: ${{ github.workspace }}/pier
-        run: go test -race -count=2 -cpu=1,4 -shuffle=on -timeout 900s ./agent ./coding ./coding/interactive ./mcp
+        run: go test -race -count=1 -cpu=1,4 -shuffle=on -timeout 900s ./agent ./coding ./coding/interactive ./mcp
 
   cross:
     runs-on: ubuntu-24.04

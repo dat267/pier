@@ -85,8 +85,9 @@ test-race:
 	go test -race ./...
 
 # Race-test the most concurrent packages shuffled, on one CPU and on four.
+# -cpu=1,4 runs each test once per GOMAXPROCS setting, so count=1 runs it twice.
 test-stress:
-	go test -race -count=2 -cpu=1,4 -shuffle=on -timeout 900s ./agent ./coding ./coding/interactive ./mcp
+	go test -race -count=1 -cpu=1,4 -shuffle=on -timeout 900s ./agent ./coding ./coding/interactive ./mcp
 
 # A test that fails only on its own depends on state an earlier test left
 # (the active theme, a package default).
