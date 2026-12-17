@@ -204,8 +204,9 @@ func TestOpenSessionRejectsAFileWithoutASessionHeader(t *testing.T) {
 		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := OpenSession(path, "", ""); err == nil || !strings.Contains(err.Error(), "not a valid pi session") {
-			t.Errorf("%s: OpenSession error = %v; want a not-a-valid-pi-session error", name, err)
+		wantErr := "Session file is not a valid pi session: " + path
+		if _, err := OpenSession(path, "", ""); err == nil || err.Error() != wantErr {
+			t.Errorf("%s: OpenSession error = %v; want %q", name, err, wantErr)
 		}
 	}
 }
