@@ -60,11 +60,9 @@ func TestMcpManagerReportsFailedServers(t *testing.T) {
 	config := LoadedMcpConfig{Servers: []McpServerEntry{
 		{Name: "broken", Scope: McpScopeGlobal, Config: &McpServerConfig{URL: "http://unused.invalid", Headers: map[string]string{"Authorization": "x"}}},
 	}}
-	attempts := 0
 	manager := NewMcpManager(context.Background(), McpManagerOptions{
 		Config: config,
 		CreateTransport: func(McpServerEntry, string, mcp.AuthProvider) (mcp.Transport, error) {
-			attempts++
 			_, client := newMCPFakeServerTools(t, "broken", nil)
 			return &failingTransport{
 				Transport: client, method: "initialize",
