@@ -563,9 +563,18 @@ func TestLoneSurrogateEntrySurvivesMigration(t *testing.T) {
 		t.Errorf("loaded %d entries, want 2: the lone-surrogate entry was dropped", got)
 	}
 	// The migration rewrites the file; the entry must still be there.
-	after := readFileBytes(t, path)
-	if !strings.Contains(string(after), `"id":"surr"`) {
-		t.Errorf("the migration deleted the lone-surrogate entry from the session file:\n%s", after)
+	after, err := LoadEntriesFromFile(path)
+	if err != nil {
+		t.Fatalf("reload migrated session: %v", err)
+	}
+	var ids []string
+	for _, entry := range after {
+		if entry.Entry != nil {
+			ids = append(ids, entry.Entry.ID)
+		}
+	}
+	if want := []string{"keep", "surr"}; !slices.Equal(ids, want) {
+		t.Errorf("migrated session entry ids = %v, want %v", ids, want)
 	}
 }
 
