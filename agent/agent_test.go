@@ -339,6 +339,54 @@ func TestAgentQueuesAndModes(t *testing.T) {
 	}
 }
 
+// Pier-only batch steering (D538): messages queued together enter the transcript in
+// one turn even when the steering mode is one-at-a-time, while a regular
+// steering message still drains at its own boundary.
+func TestAgentSteerBatchDrainsTogether(t *testing.T) {
+	streamFn, calls := mockStreamFn(
+		createAssistantMessage(ai.ContentList{ai.TextContent{Text: "one"}}, ai.StopStop),
+		createAssistantMessage(ai.ContentList{ai.TextContent{Text: "two"}}, ai.StopStop),
+	)
+	a, err := NewAgent(&AgentOptions{StreamFn: streamFn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Steer(createUserMessage("single-1"))
+	a.Steer(createUserMessage("single-2"))
+	a.SteerBatch(createUserMessage("batch-1"), createUserMessage("batch-2"))
+	if err := a.PromptText(context.Background(), "start"); err != nil {
+		t.Fatal(err)
+	}
+	if *calls != 2 {
+		t.Fatalf("model calls = %d, want 2 (the batch joins the first boundary, then the second single steer)", *calls)
+	}
+	var users []string
+	for _, message := range a.State().Messages {
+		if _, ok := message.(*ai.UserMessage); ok {
+			users = append(users, messageText(message))
+		}
+	}
+	want := []string{"start", "single-1", "batch-1", "batch-2", "single-2"}
+	if !slices.Equal(users, want) {
+		t.Fatalf("user messages = %q, want %q", users, want)
+	}
+}
+
+func TestAgentSteerBatchClearsWithSteeringQueue(t *testing.T) {
+	a, err := NewAgent(&AgentOptions{StreamFn: unusedStreamFn()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.SteerBatch(createUserMessage("batch"))
+	if !a.HasQueuedMessages() || !a.HasDeliverableMessages() {
+		t.Fatal("batch steering is not reported as queued")
+	}
+	a.ClearSteeringQueue()
+	if a.HasQueuedMessages() || a.HasDeliverableMessages() {
+		t.Fatal("ClearSteeringQueue left batch steering queued")
+	}
+}
+
 func TestAgentContinueFromAssistantTail(t *testing.T) {
 	// continue() with an assistant tail drains steering first.
 	streamFn, calls := mockStreamFn(createAssistantMessage(ai.ContentList{ai.TextContent{Text: "r"}}, ai.StopStop))

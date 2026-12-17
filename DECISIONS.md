@@ -3651,10 +3651,12 @@ A pier-only feature, off by default: the `backgroundToolCalls` setting (`off`,
 handle, the call keeps running under `context.WithoutCancel` until dispose, and
 output streams to a `pi-background-` file. User-message notices mark the start
 and the finish (with duration and a 20 KiB head-and-tail cut), queued as steering
-during a run or starting a run when idle. The frame keeps ticking until the
-finish notice, and the editor divider counts running calls. A call that finishes
-in time takes the unchanged path, run exactly once. Adopting a scheduler drains
-the old one.
+during a run or starting a run when idle. Notices queued at the same boundary
+drain together in one turn instead of one per turn, and notices arriving while
+an idle wake is starting join its opening turn, so several completed calls cost
+one model turn. The frame keeps ticking until the finish notice, and the editor
+divider counts running calls. A call that finishes in time takes the unchanged
+path, run exactly once. Adopting a scheduler drains the old one.
 
 Tests: `TestLoopToolRenderers`, `TestLoopToolsHaveRenderers`,
 `TestBackgroundToolCallThresholdSetting`,
@@ -3666,7 +3668,10 @@ Tests: `TestLoopToolRenderers`, `TestLoopToolsHaveRenderers`,
 `TestBackgroundFailedCallReportsOnce`, `TestBackgroundRegistryCloseCancels`,
 `TestBackgroundDisabledByDefault`, `TestBackgroundThroughARun`,
 `TestCloseBackgroundCallsCancels`, `TestSessionWakesOncePerBackgroundCall`,
-`TestBackgroundNoticeQueuesDuringARun`, `TestStartupSessionBackgroundsToolCalls`,
+`TestBackgroundNoticeQueuesDuringARun`, `TestBackgroundCompletionsBatchIntoOneTurn`,
+`TestBackgroundCompletionsBatchAtIdleWake`, `TestAgentSteerBatchDrainsTogether`,
+`TestAgentSteerBatchClearsWithSteeringQueue`,
+`TestStartupSessionBackgroundsToolCalls`,
 `TestSessionSkipsWakeAfterDispose`, `TestBackgroundNoticeNamesFileAndCapsBody`,
 `TestBackgroundFastCallLeavesNoFile`, `TestBackgroundRealShellCallStreamsToFile`,
 `TestBackgroundOutputFileHoldsLatestSnapshot`, `TestBackgroundNoticeCutKeepsUTF8`, `TestBashFrameRendersBackgroundHandle`,

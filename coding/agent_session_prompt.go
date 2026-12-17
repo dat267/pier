@@ -78,6 +78,10 @@ type promptState struct {
 	// claimed and checked under this lock together with runActive, so a run
 	// and a navigation never overlap.
 	navigating bool
+	// backgroundLaunching is set while an idle background notice is about to
+	// start a run, so notices finishing in that window enqueue as a steering
+	// batch with the first run's opening turn instead of starting or missing it.
+	backgroundLaunching bool
 }
 
 // isDisposed reports whether Dispose has run.
@@ -326,6 +330,9 @@ func (s *AgentSession) startAgentPrompt(ctx context.Context, messages []ai.Messa
 	defer cancel()
 	state := s.prompt()
 	state.mu.Lock()
+	// A background-notice start waiting on this lock either loses to this run
+	// or queues behind it once the lock is released.
+	state.backgroundLaunching = false
 	if unlessDisposed && state.disposed {
 		state.mu.Unlock()
 		return nil

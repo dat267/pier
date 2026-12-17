@@ -1320,14 +1320,16 @@ func (s *AgentSession) watchBackgroundCall(handle agent.ToolCallHandle) {
 	}()
 }
 
-// deliverBackgroundNotice queues the notice as a steering message while a run is
-// active, so it reaches the transcript at that run's next turn boundary (after
-// the tool calls in flight, before the next model request) rather than when the
-// run stops (D538), and otherwise starts a run with it: an idle session has no
-// boundary, so a queued notice would wait for the user's next message. The check and the queueing share the run-lifecycle
-// lock, and a start that loses the race to another run checks again (D438). A
-// closed session has nobody to wake, and queueing into it would keep the
-// notice forever.
+// deliverBackgroundNotice queues the notice as a batch steering message while
+// a run is active, so it reaches the transcript at that run's next turn boundary
+// (after the tool calls in flight, before the next model request) rather than
+// when the run stops (D538). Completions queued at the same boundary drain
+// together in one turn instead of one per turn. When idle the notice starts a
+// run, and notices arriving while that start is in flight join the batch so
+// they reach the same opening turn. The check and the queueing share the
+// run-lifecycle lock, and a start that loses the race to another run checks
+// again (D438). A closed session has nobody to wake, and queueing into it would
+// keep the notice forever.
 func (s *AgentSession) deliverBackgroundNotice(notice ai.Message) {
 	for {
 		state := s.prompt()
@@ -1337,13 +1339,13 @@ func (s *AgentSession) deliverBackgroundNotice(notice ai.Message) {
 			return
 		}
 		active := state.runActive || s.Agent.State().IsStreaming
-		if active {
-			s.Agent.Steer(notice)
-		}
-		state.mu.Unlock()
-		if active {
+		if active || state.backgroundLaunching {
+			s.Agent.SteerBatch(notice)
+			state.mu.Unlock()
 			return
 		}
+		state.backgroundLaunching = true
+		state.mu.Unlock()
 		err := s.runAgentPromptUnlessDisposed(context.Background(), []ai.Message{notice})
 		if !errors.Is(err, errRunAlreadyActive) {
 			return

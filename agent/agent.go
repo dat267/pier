@@ -305,8 +305,9 @@ type Agent struct {
 	listenerKeys []*int
 	listenerMu   sync.Mutex
 
-	steeringQueue *pendingMessageQueue
-	followUpQueue *pendingMessageQueue
+	steeringQueue      *pendingMessageQueue
+	batchSteeringQueue *pendingMessageQueue
+	followUpQueue      *pendingMessageQueue
 
 	// Options surface (upstream public fields).
 	ConvertToLlm          func(messages []ai.Message) []ai.Message
@@ -416,6 +417,7 @@ func NewAgent(options *AgentOptions) (*Agent, error) {
 		state:                      state,
 		listeners:                  map[*int]Listener{},
 		steeringQueue:              &pendingMessageQueue{mode: steeringMode},
+		batchSteeringQueue:         &pendingMessageQueue{mode: QueueModeAll},
 		followUpQueue:              &pendingMessageQueue{mode: followUpMode},
 		ConvertToLlm:               options.ConvertToLlm,
 		TransformContext:           options.TransformContext,
@@ -582,11 +584,38 @@ func (a *Agent) SetFollowUpMode(mode QueueMode) { a.followUpQueue.setMode(mode) 
 // Steer queues a message to be injected after the current assistant turn.
 func (a *Agent) Steer(message ai.Message) { a.steeringQueue.enqueue(message) }
 
+// SteerBatch queues messages that drain together at the next steering
+// boundary in one turn, regardless of SteeringMode. Regular Steer messages keep
+// their mode's one-at-a-time behavior; a batch joins the boundary after the
+// regular message drained there.
+func (a *Agent) SteerBatch(messages ...ai.Message) {
+	for _, message := range messages {
+		a.batchSteeringQueue.enqueue(message)
+	}
+}
+
+// drainSteeringMessages drains the steering boundary: the regular steering
+// queue respects its mode, and every queued batch message joins that boundary.
+func (a *Agent) drainSteeringMessages() []ai.Message {
+	batch := a.batchSteeringQueue.takeAll()
+	regular := a.steeringQueue.drain()
+	if len(batch) == 0 {
+		return regular
+	}
+	if len(regular) == 0 {
+		return batch
+	}
+	return slices.Concat(regular, batch)
+}
+
 // FollowUp queues a message to run only after the agent would otherwise stop.
 func (a *Agent) FollowUp(message ai.Message) { a.followUpQueue.enqueue(message) }
 
-// ClearSteeringQueue removes all queued steering messages.
-func (a *Agent) ClearSteeringQueue() { a.steeringQueue.clear() }
+// ClearSteeringQueue removes all queued steering messages, including batches.
+func (a *Agent) ClearSteeringQueue() {
+	a.steeringQueue.clear()
+	a.batchSteeringQueue.clear()
+}
 
 // TakeFollowUpMessages removes and returns every queued follow-up message.
 func (a *Agent) TakeFollowUpMessages() []ai.Message { return a.followUpQueue.takeAll() }
@@ -627,12 +656,12 @@ func (a *Agent) HasDeliverableMessages() bool {
 	a.mu.Lock()
 	deferFollow := a.DeferFollowUp
 	a.mu.Unlock()
-	return a.steeringQueue.hasItems() || a.followUpQueue.hasDeliverable(deferFollow)
+	return a.steeringQueue.hasItems() || a.batchSteeringQueue.hasItems() || a.followUpQueue.hasDeliverable(deferFollow)
 }
 
 // HasQueuedMessages reports whether either queue still holds messages.
 func (a *Agent) HasQueuedMessages() bool {
-	return a.steeringQueue.hasItems() || a.followUpQueue.hasItems()
+	return a.steeringQueue.hasItems() || a.batchSteeringQueue.hasItems() || a.followUpQueue.hasItems()
 }
 
 // Abort cancels the current run, if one is active.
@@ -682,6 +711,7 @@ func (a *Agent) Reset() error {
 	a.refreshSystemPromptLocked()
 	a.followUpQueue.clear()
 	a.steeringQueue.clear()
+	a.batchSteeringQueue.clear()
 	return nil
 }
 
@@ -728,7 +758,7 @@ func (a *Agent) Continue(ctx context.Context) error {
 	a.mu.Unlock()
 
 	if ai.RoleOf(lastMessage) == ai.RoleAssistant {
-		queuedSteering := a.steeringQueue.drain()
+		queuedSteering := a.drainSteeringMessages()
 		if len(queuedSteering) > 0 {
 			return a.runPromptMessages(ctx, queuedSteering, true)
 		}
@@ -864,7 +894,7 @@ func (a *Agent) createLoopConfig(skipInitialSteeringPoll bool) *AgentLoopConfig 
 			skipPoll = false
 			return nil, nil
 		}
-		return a.steeringQueue.drain(), nil
+		return a.drainSteeringMessages(), nil
 	}
 	config.GetFollowUpMessages = func(ctx context.Context) ([]ai.Message, error) {
 		return a.takeFollowUps(), nil

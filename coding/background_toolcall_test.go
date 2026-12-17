@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -124,6 +125,155 @@ func TestBackgroundNoticeQueuesDuringARun(t *testing.T) {
 	}
 	if queued := session.Agent.TakeFollowUpMessages(); len(queued) != 0 {
 		t.Fatalf("the notice is still queued as a follow-up: %d", len(queued))
+	}
+}
+
+// D538: background completion notices queued together reach the transcript at
+// the same turn boundary, so several completed calls cost one model turn rather
+// than one turn each.
+func TestBackgroundCompletionsBatchIntoOneTurn(t *testing.T) {
+	manager, dir := newTestSession(t)
+	model := &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 100000}
+	reply := func(stop ai.StopReason, content ...ai.Content) *ai.AssistantMessage {
+		return &ai.AssistantMessage{API: model.API, Provider: model.Provider, Model: model.ID, StopReason: stop, Content: content}
+	}
+	var session *AgentSession
+	deliver := func(id, output string) {
+		session.deliverBackgroundNotice(agent.CompletionNotice(
+			agent.ToolCallHandle{ID: id, ToolCallID: "c-" + id, ToolName: "bash"},
+			agent.AgentToolResult{Content: []ai.Content{ai.TextContent{Text: output}}}))
+	}
+	work := agent.AgentTool{
+		Name: "work", Label: "work", Description: "work", Parameters: json.RawMessage(`{"type":"object"}`),
+		Execute: func(context.Context, string, json.RawMessage, func(agent.AgentToolResult)) (agent.AgentToolResult, error) {
+			deliver("bg-1", "first output")
+			deliver("bg-2", "second output")
+			return agent.AgentToolResult{Content: []ai.Content{ai.TextContent{Text: "worked"}}, Details: json.RawMessage(`{}`)}, nil
+		},
+	}
+	session, err := NewAgentSession(&SessionConfig{
+		Cwd: dir, Sessions: manager, ConvertToLlm: ConvertToLlm, Model: model,
+		Tools: []agent.AgentTool{work},
+		StreamFn: mockSessionStreamFn(
+			reply(ai.StopToolUse, ai.ToolCall{ID: "t1", Name: "work", Arguments: json.RawMessage(`{}`)}),
+			reply(ai.StopStop, ai.TextContent{Text: "acknowledged"}),
+		),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Dispose()
+	if err := session.PromptText(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	var noticeIndexes []int
+	answerIndex, assistantCount := -1, 0
+	for index, message := range session.Agent.State().Messages {
+		if text := backgroundNoticeText(message); strings.Contains(text, "bg-1") || strings.Contains(text, "bg-2") {
+			noticeIndexes = append(noticeIndexes, index)
+		}
+		if assistant, ok := message.(*ai.AssistantMessage); ok {
+			assistantCount++
+			if assistant.StopReason == ai.StopStop && answerIndex < 0 {
+				answerIndex = index
+			}
+		}
+	}
+	if assistantCount != 2 {
+		t.Fatalf("assistant messages = %d, want 2 (the tool call and one answer)", assistantCount)
+	}
+	if len(noticeIndexes) != 2 {
+		t.Fatalf("background notices = %d, want 2", len(noticeIndexes))
+	}
+	if answerIndex < 0 {
+		t.Fatal("the run produced no answer")
+	}
+	for _, index := range noticeIndexes {
+		if index > answerIndex {
+			t.Fatalf("notice at %d followed the answer at %d; both notices must share the next turn", index, answerIndex)
+		}
+	}
+}
+
+// D538: when an idle notice starts a run, further completions arriving before
+// that run's first turn join the opening batch instead of costing another turn.
+func TestBackgroundCompletionsBatchAtIdleWake(t *testing.T) {
+	manager, dir := newTestSession(t)
+	model := &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 100000}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseNow := func() { releaseOnce.Do(func() { close(release) }) }
+	defer releaseNow()
+	session, err := NewAgentSession(&SessionConfig{
+		Cwd: dir, Sessions: manager, ConvertToLlm: ConvertToLlm, Model: model,
+		StreamFn: mockSessionStreamFn(&ai.AssistantMessage{
+			API: model.API, Provider: model.Provider, Model: model.ID,
+			StopReason: ai.StopStop, Content: ai.ContentList{ai.TextContent{Text: "acknowledged"}},
+		}),
+		BeforeFirstTurn: func(context.Context) {
+			close(entered)
+			<-release
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Dispose()
+	notice := func(id, output string) ai.Message {
+		return agent.CompletionNotice(
+			agent.ToolCallHandle{ID: id, ToolCallID: "c-" + id, ToolName: "bash"},
+			agent.AgentToolResult{Content: []ai.Content{ai.TextContent{Text: output}}})
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		session.deliverBackgroundNotice(notice("bg-1", "first"))
+	}()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the idle notice did not start a run")
+	}
+	session.deliverBackgroundNotice(notice("bg-2", "second"))
+	session.deliverBackgroundNotice(notice("bg-3", "third"))
+	releaseNow()
+	if err := session.WaitForIdle(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the idle notice's run did not return")
+	}
+	var noticeIndexes []int
+	assistantIndex := -1
+	assistantCount := 0
+	for index, message := range session.Agent.State().Messages {
+		text := backgroundNoticeText(message)
+		if strings.Contains(text, "bg-1") || strings.Contains(text, "bg-2") || strings.Contains(text, "bg-3") {
+			noticeIndexes = append(noticeIndexes, index)
+		}
+		if _, ok := message.(*ai.AssistantMessage); ok {
+			assistantCount++
+			if assistantIndex < 0 {
+				assistantIndex = index
+			}
+		}
+	}
+	if assistantCount != 1 {
+		t.Fatalf("assistant messages = %d, want 1 (all three notices share the opening turn)", assistantCount)
+	}
+	if len(noticeIndexes) != 3 {
+		t.Fatalf("background notices = %d, want 3", len(noticeIndexes))
+	}
+	if assistantIndex < 0 {
+		t.Fatal("the run produced no answer")
+	}
+	for _, index := range noticeIndexes {
+		if index > assistantIndex {
+			t.Fatalf("notice at %d followed the answer at %d; all notices must share the opening turn", index, assistantIndex)
+		}
 	}
 }
 
