@@ -443,8 +443,8 @@ func TestToJSONEventStripsPartials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	delta, _ = value["assistantMessageEvent"].(map[string]any)
-	if delta["type"] != ai.EventTextDelta || delta["delta"] != "wor" {
+	delta, ok = value["assistantMessageEvent"].(map[string]any)
+	if !ok || delta["type"] != ai.EventTextDelta || delta["delta"] != "wor" {
 		t.Fatalf("delta = %#v", delta)
 	}
 	if _, hasPartial := delta["partial"]; hasPartial {
@@ -456,7 +456,7 @@ func TestToJSONEventStripsPartials(t *testing.T) {
 		Type: ai.EventToolcallStart, ContentIndex: 0, Partial: partial,
 	}
 	if _, err := ToJSONEvent(event); err == nil ||
-		!strings.Contains(err.Error(), "toolcall_start content at index 0 is not a tool call") {
+		err.Error() != "toolcall_start content at index 0 is not a tool call" {
 		t.Fatalf("err = %v", err)
 	}
 
@@ -466,7 +466,7 @@ func TestToJSONEventStripsPartials(t *testing.T) {
 		Agent: &agent.AgentEvent{Message: &ai.UserMessage{Content: ai.StringOrBlocks{Text: "hi"}}},
 	}
 	if _, err := ToJSONEvent(event); err == nil ||
-		!strings.Contains(err.Error(), "message_update message is not an assistant message") {
+		err.Error() != "message_update message is not an assistant message" {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -497,8 +497,8 @@ func TestToJSONEventPassesThroughOtherEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	steering, _ := value["steering"].([]any)
-	if len(steering) != 1 || steering[0] != "a" {
+	steering, ok := value["steering"].([]any)
+	if !ok || len(steering) != 1 || steering[0] != "a" {
 		t.Fatalf("value = %#v", value)
 	}
 
