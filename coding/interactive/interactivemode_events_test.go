@@ -49,6 +49,15 @@ func agentEvent(eventType string, message ai.Message) *agent.AgentEvent {
 	return &agent.AgentEvent{Type: eventType, Message: message}
 }
 
+func eventTestArgs(t *testing.T, value any) json.RawMessage {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("marshal event args %v: %v", value, err)
+	}
+	return encoded
+}
+
 // TestEventDispatcherLifecycle covers the agent/turn lifecycle events.
 func TestEventDispatcherLifecycle(t *testing.T) {
 	dispatcher, _, _, uiState := newEventTestDispatcher(t)
@@ -120,7 +129,7 @@ func TestEventDispatcherMessages(t *testing.T) {
 	}
 
 	// A message update with a tool call adds a tool component.
-	arguments, _ := json.Marshal(map[string]any{"command": "ls"})
+	arguments := eventTestArgs(t, map[string]any{"command": "ls"})
 	withTool := &ai.AssistantMessage{
 		Content:    ai.ContentList{ai.TextContent{Text: "running"}, ai.ToolCall{ID: "t1", Name: "bash", Arguments: arguments}},
 		StopReason: ai.StopStop,
@@ -133,7 +142,7 @@ func TestEventDispatcherMessages(t *testing.T) {
 		t.Fatalf("pending = %d", len(dispatcher.PendingTools()))
 	}
 	// A second update with different args reuses the component.
-	moreArgs, _ := json.Marshal(map[string]any{"command": "ls -la"})
+	moreArgs := eventTestArgs(t, map[string]any{"command": "ls -la"})
 	updated := &ai.AssistantMessage{
 		Content:    ai.ContentList{ai.ToolCall{ID: "t1", Name: "bash", Arguments: moreArgs}},
 		StopReason: ai.StopStop,
@@ -184,7 +193,7 @@ func TestEventDispatcherAbortedMessage(t *testing.T) {
 	dispatcher.HandleEvent(&coding.SessionEvent{
 		Type: coding.SessionMessageStart, Agent: agentEvent("message_start", assistant),
 	})
-	arguments, _ := json.Marshal(map[string]any{"command": "ls"})
+	arguments := eventTestArgs(t, map[string]any{"command": "ls"})
 	withTool := &ai.AssistantMessage{
 		Content:    ai.ContentList{ai.ToolCall{ID: "t1", Name: "bash", Arguments: arguments}},
 		StopReason: ai.StopAborted,
@@ -212,7 +221,7 @@ func TestEventDispatcherAbortedMessage(t *testing.T) {
 func TestEventDispatcherToolExecution(t *testing.T) {
 	dispatcher, _, transcript, _ := newEventTestDispatcher(t)
 
-	arguments, _ := json.Marshal(map[string]any{"command": "ls"})
+	arguments := eventTestArgs(t, map[string]any{"command": "ls"})
 	dispatcher.HandleEvent(&coding.SessionEvent{
 		Type: coding.SessionToolExecutionStart,
 		Agent: &agent.AgentEvent{
