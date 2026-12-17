@@ -602,7 +602,9 @@ func TestConfiguredHeadersAndStatus(t *testing.T) {
 		t.Fatalf("status = %+v", status)
 	}
 	t.Setenv("CUSTOM_TOKEN", "")
-	os.Unsetenv("CUSTOM_TOKEN")
+	if err := os.Unsetenv("CUSTOM_TOKEN"); err != nil {
+		t.Fatalf("unset CUSTOM_TOKEN: %v", err)
+	}
 	if status := ConfiguredRequestAuthStatus(config); status == nil || status.Configured {
 		t.Fatalf("status = %+v", status)
 	}
