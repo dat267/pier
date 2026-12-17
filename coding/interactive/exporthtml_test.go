@@ -3,11 +3,12 @@ package interactive
 import (
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 
@@ -310,7 +311,9 @@ func TestExportSessionToHTML(t *testing.T) {
 	if defaultOutput != wantName {
 		t.Fatalf("output = %q want %q", defaultOutput, wantName)
 	}
-	os.Remove(defaultOutput)
+	if err := os.Remove(defaultOutput); err != nil {
+		t.Fatal(err)
+	}
 
 	output := filepath.Join(dir, "export.html")
 	if _, err := session.ExportSessionToHTML(output, "dark"); err != nil {
@@ -351,11 +354,8 @@ func TestExportSessionToHTML(t *testing.T) {
 	var data struct {
 		Header  json.RawMessage `json:"header"`
 		Entries []struct {
-			Type    string `json:"type"`
-			Message struct {
-				Role    string          `json:"role"`
-				Content json.RawMessage `json:"content"`
-			} `json:"message"`
+			Type    string          `json:"type"`
+			Message json.RawMessage `json:"message"`
 		} `json:"entries"`
 		LeafID        *string                    `json:"leafId"`
 		SystemPrompt  string                     `json:"systemPrompt"`
@@ -367,8 +367,11 @@ func TestExportSessionToHTML(t *testing.T) {
 	if data.Header == nil || len(data.Entries) != 2 || data.LeafID == nil {
 		t.Fatalf("payload shape: header=%v entries=%d leaf=%v", data.Header, len(data.Entries), data.LeafID)
 	}
-	if !strings.Contains(string(data.Entries[0].Message.Content), "export me") {
-		t.Fatalf("user message missing: %s", data.Entries[0].Message.Content)
+	if role, text := exportPayloadMessage(t, data.Entries[0].Message); role != "user" || text != "export me" {
+		t.Fatalf("first entry = %q %q, want user %q", role, text, "export me")
+	}
+	if role, text := exportPayloadMessage(t, data.Entries[1].Message); role != "assistant" || text != "here you go" {
+		t.Fatalf("second entry = %q %q, want assistant %q", role, text, "here you go")
 	}
 	// Bash/read/write/edit/ls are template-rendered; nothing pre-rendered here.
 	if len(data.RenderedTools) != 0 {
@@ -437,8 +440,32 @@ func TestExportHiddenMessageToggle(t *testing.T) {
 			t.Errorf("export is missing %q", marker)
 		}
 	}
-	if payload := decodeExportPayload(t, document); !strings.Contains(payload, `"display":false`) {
-		t.Errorf("custom message display:false missing from payload: %s", payload)
+	payload := decodeExportPayload(t, document)
+	var exported struct {
+		Entries []struct {
+			Type       string `json:"type"`
+			CustomType string `json:"customType"`
+			Display    *bool  `json:"display"`
+		} `json:"entries"`
+	}
+	if err := json.Unmarshal([]byte(payload), &exported); err != nil {
+		t.Fatalf("payload json: %v", err)
+	}
+	found := false
+	for _, entry := range exported.Entries {
+		if entry.Type != "custom_message" {
+			continue
+		}
+		found = true
+		if entry.CustomType != "preset-state" {
+			t.Errorf("custom message type = %q, want %q", entry.CustomType, "preset-state")
+		}
+		if entry.Display == nil || *entry.Display {
+			t.Errorf("custom message display = %v, want false", entry.Display)
+		}
+	}
+	if !found {
+		t.Fatalf("custom message entry missing from payload: %s", payload)
 	}
 }
 
@@ -483,20 +510,31 @@ func TestExportFromFile(t *testing.T) {
 		t.Error("not an HTML document")
 	}
 	payload := decodeExportPayload(t, string(html))
-	if !strings.Contains(payload, "export me") || !strings.Contains(payload, "here you go") {
-		t.Errorf("the session messages are missing from the export payload: %s", payload)
-	}
 	// A file-based export carries no system prompt or tool set (the process
 	// never had them), which upstream expresses as undefined.
 	var data struct {
 		SystemPrompt string            `json:"systemPrompt"`
 		Tools        []json.RawMessage `json:"tools"`
+		Entries      []struct {
+			Type    string          `json:"type"`
+			Message json.RawMessage `json:"message"`
+		} `json:"entries"`
 	}
 	if err := json.Unmarshal([]byte(payload), &data); err != nil {
 		t.Fatalf("payload json: %v", err)
 	}
 	if data.SystemPrompt != "" || len(data.Tools) != 0 {
 		t.Errorf("a file export should carry no prompt or tools: %s", payload)
+	}
+	if len(data.Entries) != 2 {
+		t.Fatalf("entries = %d, want 2", len(data.Entries))
+	}
+	wantMessages := []struct{ role, text string }{{"user", "export me"}, {"assistant", "here you go"}}
+	for index, want := range wantMessages {
+		role, text := exportPayloadMessage(t, data.Entries[index].Message)
+		if role != want.role || text != want.text {
+			t.Errorf("entry %d = %q %q, want %q %q", index, role, text, want.role, want.text)
+		}
 	}
 }
 
@@ -521,6 +559,29 @@ func decodeExportPayload(t *testing.T, document string) string {
 	return string(payload)
 }
 
+func exportPayloadMessage(t *testing.T, raw json.RawMessage) (role, text string) {
+	t.Helper()
+	var message struct {
+		Role    string            `json:"role"`
+		Content ai.StringOrBlocks `json:"content"`
+	}
+	if err := json.Unmarshal(raw, &message); err != nil {
+		t.Fatalf("message json: %v", err)
+	}
+	if message.Content.String() {
+		return message.Role, message.Content.Text
+	}
+	parts := make([]string, 0, len(message.Content.Blocks))
+	for _, block := range message.Content.Blocks {
+		textBlock, ok := block.(ai.TextContent)
+		if !ok {
+			t.Fatalf("message content block = %T, want text", block)
+		}
+		parts = append(parts, textBlock.Text)
+	}
+	return message.Role, strings.Join(parts, "\n")
+}
+
 // A file that does not exist is an error naming the resolved path, not a panic
 // or an empty document (upstream throws "File not found: <path>").
 func TestExportFromFileMissing(t *testing.T) {
@@ -529,8 +590,8 @@ func TestExportFromFileMissing(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error")
 	}
-	if !strings.Contains(err.Error(), "File not found: ") || !strings.Contains(err.Error(), missing) {
-		t.Errorf("err = %q, want it to name the resolved path", err)
+	if want := "File not found: " + missing; err.Error() != want {
+		t.Errorf("err = %q, want %q", err, want)
 	}
 }
 
@@ -554,7 +615,11 @@ func TestExportFromFileDefaultOutputName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
-	defer os.Remove(got)
+	t.Cleanup(func() {
+		if err := os.Remove(got); err != nil {
+			t.Errorf("remove export: %v", err)
+		}
+	})
 	want := coding.AppName + "-session-" + strings.TrimSuffix(filepath.Base(sessionFile), ".jsonl") + ".html"
 	if got != want {
 		t.Errorf("output = %q, want %q", got, want)
@@ -570,15 +635,26 @@ func TestExportSessionDataShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(live), `"systemPrompt":""`) || !strings.Contains(string(live), `"tools":[]`) {
+	var liveObject map[string]json.RawMessage
+	if err := json.Unmarshal(live, &liveObject); err != nil {
+		t.Fatal(err)
+	}
+	if string(liveObject["systemPrompt"]) != `""` || string(liveObject["tools"]) != `[]` {
 		t.Fatalf("live = %s", live)
 	}
 	standalone, err := ai.MarshalJSON(&exportSessionData{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(standalone), "systemPrompt") || strings.Contains(string(standalone), "tools") {
-		t.Fatalf("standalone = %s", standalone)
+	var standaloneObject map[string]json.RawMessage
+	if err := json.Unmarshal(standalone, &standaloneObject); err != nil {
+		t.Fatal(err)
+	}
+	if _, hasPrompt := standaloneObject["systemPrompt"]; hasPrompt {
+		t.Fatalf("standalone = %s, want no systemPrompt", standalone)
+	}
+	if _, hasTools := standaloneObject["tools"]; hasTools {
+		t.Fatalf("standalone = %s, want no tools", standalone)
 	}
 }
 
@@ -639,22 +715,22 @@ func TestExportThemeVarsAreSorted(t *testing.T) {
 
 	names := make([]string, 0, len(declarations))
 	for _, declaration := range declarations[:len(declarations)-3] {
-		name, _, ok := strings.Cut(strings.TrimPrefix(declaration, "--"), ": ")
-		if !ok {
+		name, value, ok := strings.Cut(declaration, ": ")
+		if !ok || !strings.HasPrefix(name, "--") || value != colors[strings.TrimPrefix(name, "--")]+";" {
 			t.Fatalf("bad declaration %q", declaration)
 		}
-		names = append(names, name)
+		names = append(names, strings.TrimPrefix(name, "--"))
 	}
-	if !sort.StringsAreSorted(names) {
-		t.Errorf("theme vars are not sorted: %v", names)
+	if want := slices.Sorted(maps.Keys(colors)); !slices.Equal(names, want) {
+		t.Errorf("theme vars = %v, want %v", names, want)
 	}
-	if len(names) != len(colors) {
-		t.Errorf("%d declarations for %d resolved colors", len(names), len(colors))
+	pageBg, cardBg, infoBg, err := GetThemeExportColors("dark")
+	if err != nil {
+		t.Fatal(err)
 	}
-	tail := declarations[len(declarations)-3:]
-	if !strings.HasPrefix(tail[0], "--exportPageBg: ") || !strings.HasPrefix(tail[1], "--exportCardBg: ") ||
-		!strings.HasPrefix(tail[2], "--exportInfoBg: ") {
-		t.Errorf("export vars do not end the block: %v", tail)
+	wantTail := []string{"--exportPageBg: " + pageBg + ";", "--exportCardBg: " + cardBg + ";", "--exportInfoBg: " + infoBg + ";"}
+	if tail := declarations[len(declarations)-3:]; !slices.Equal(tail, wantTail) {
+		t.Errorf("export vars = %v, want %v", tail, wantTail)
 	}
 }
 
@@ -664,7 +740,11 @@ func TestExportThemeVarsAreSorted(t *testing.T) {
 // renames a fully written temp file into place.
 func TestExportWritePublishesAtomically(t *testing.T) {
 	dir := t.TempDir()
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	t.Cleanup(func() {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Errorf("restore temp dir mode: %v", err)
+		}
+	})
 	path := filepath.Join(dir, "notes.html")
 
 	previous := []byte("<p>previous export</p>\n")
