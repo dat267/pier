@@ -684,8 +684,8 @@ func TestSchedulePreservesPendingEscapeAcrossIdleBeats(t *testing.T) {
 		case <-time.After(time.Second):
 			t.Fatal("Escape deadline did not wake the loop")
 		}
-		if !reflect.DeepEqual(host.input, []string{"\x1b"}) {
-			t.Fatalf("flushed input = %q, want one Escape", host.input)
+		if want := []string{"\x1b"}; !slices.Equal(host.input, want) {
+			t.Fatalf("flushed input = %q, want %q", host.input, want)
 		}
 	})
 }
