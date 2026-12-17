@@ -26,6 +26,7 @@ var acceptedFindings = map[string]string{
 	"wiring field CheckVersion":     "invoked only from the notifyNewVersion goroutine (go w.notifyNewVersion)",
 	"wiring field WriteDebugLog":    "user-invoked /debug; MkdirAll, one WriteFile and agent-dir path resolution, sub-millisecond",
 	"(*github.com/dat267/pier/coding/interactive.EventDispatcher).HandleEvent -> github.com/dat267/pier/coding.SessionEntryToContextMessages": "one appended custom_message whose display flag is set, decoded so it can be rendered; sub-millisecond, and a new blocking call in the dispatcher still fails above",
+	"(*github.com/dat267/pier/coding/interactive.SessionList).Render":                                                                         "session rows shorten paths against os.UserHomeDir's absolute home; ShortenHomePath's relative-home branch (path.relative parity, 6724b3e7) uses filepath.Abs only for a relative homeDir, never in this row path",
 
 	// Surfaces the gate only saw once it descended into pointer-receiver
 	// methods. Each reason names what was checked.
