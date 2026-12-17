@@ -106,8 +106,13 @@ func TestRendererTerminalQueries(t *testing.T) {
 	}()
 	waitForWrite(t, terminal, "\x1b[?996n")
 	renderer.HandleTerminalInput("\x1b[?997;1n")
-	if scheme := <-schemeResults; scheme != TerminalColorSchemeDark {
-		t.Fatalf("queried scheme = %q", scheme)
+	select {
+	case scheme := <-schemeResults:
+		if scheme != TerminalColorSchemeDark {
+			t.Fatalf("queried scheme = %q", scheme)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("color-scheme query was not resolved by its report")
 	}
 
 	// Notifications toggle writes the mode sequences and Stop disables them.

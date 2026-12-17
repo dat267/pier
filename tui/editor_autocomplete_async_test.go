@@ -333,7 +333,11 @@ func TestEditorAutocompleteDropsStaleResults(t *testing.T) {
 	}
 	editor.SetAutocompleteProvider(first)
 	editor.HandleInput("@")
-	<-first.started
+	select {
+	case <-first.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first provider request did not start")
+	}
 
 	// A second request supersedes the first: cancel the in-flight one and start
 	// another. The first provider is still blocked.
