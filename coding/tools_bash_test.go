@@ -258,8 +258,7 @@ func TestBashNonZeroExitIsErrorResult(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err = %v; want an isError result", err)
 	}
-	text := bashResultText(t, result, true)
-	if !strings.Contains(text, "before") || !strings.Contains(text, "Command exited with code 3") {
+	if text := bashResultText(t, result, true); text != "before\n\n\nCommand exited with code 3" {
 		t.Fatalf("text = %q", text)
 	}
 }
@@ -273,8 +272,7 @@ func TestBashNonZeroExitKeepsNoOutputPlaceholder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := bashResultText(t, result, true)
-	if !strings.HasPrefix(text, "(no output)\n\n") || !strings.Contains(text, "Command exited with code 3") {
+	if text := bashResultText(t, result, true); text != "(no output)\n\nCommand exited with code 3" {
 		t.Fatalf("text = %q; want the (no output) placeholder", text)
 	}
 }
@@ -289,9 +287,18 @@ func TestBashNonZeroExitKeepsTruncationDetails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = bashResultText(t, result, true)
-	if !strings.Contains(string(result.Details), "fullOutputPath") {
-		t.Fatalf("details = %q; want truncation + fullOutputPath", result.Details)
+	if text := bashResultText(t, result, true); text == "" {
+		t.Fatal("truncated nonzero-exit result had no output text")
+	}
+	var details BashToolDetails
+	if err := json.Unmarshal(result.Details, &details); err != nil {
+		t.Fatalf("decode details %s: %v", result.Details, err)
+	}
+	if details.Truncation == nil || !details.Truncation.Truncated || details.FullOutputPath == nil {
+		t.Fatalf("details = %s; want truncation + fullOutputPath", result.Details)
+	}
+	if _, err := os.Stat(*details.FullOutputPath); err != nil {
+		t.Fatalf("full output file %q: %v", *details.FullOutputPath, err)
 	}
 }
 
