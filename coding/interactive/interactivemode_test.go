@@ -236,6 +236,33 @@ func TestFormatResumeCommandResumesAnotherProjectsSessionByPath(t *testing.T) {
 	}
 }
 
+// The resume target is quoted like every other argument (upstream maps
+// quoteIfNeeded over the whole arg list): a session file under a spaced
+// directory outside the session dir must survive copy-paste as one argument.
+func TestFormatResumeCommandQuotesSpacedSessionPath(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("PI_CODING_AGENT_DIR", base)
+	cwdA := filepath.Join(base, "a")
+	cwdB := filepath.Join(base, "b")
+
+	saved := coding.NewSessionManager(cwdA, &coding.SessionManagerOptions{
+		SessionDir: filepath.Join(base, "my sessions"),
+	})
+	saved.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "hi"}})
+	if err := saved.FlushWrites(); err != nil {
+		t.Fatal(err)
+	}
+	opened, err := coding.OpenSession(saved.GetSessionFile(), filepath.Join(base, "elsewhere"), cwdB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := FormatResumeCommand(opened, "pier", true)
+	wantSuffix := " --session '" + saved.GetSessionFile() + "'"
+	if !strings.HasSuffix(command, wantSuffix) {
+		t.Fatalf("command = %q, want suffix %q", command, wantSuffix)
+	}
+}
+
 func TestFormatResumeCommandUsesTheIDInsideTheSessionDir(t *testing.T) {
 	dir := t.TempDir()
 	manager := coding.NewSessionManager("/tmp/proj", &coding.SessionManagerOptions{SessionDir: dir})

@@ -184,7 +184,7 @@ func FormatResumeCommand(manager *coding.SessionManager, appName string, stdoutI
 	if file := manager.GetSessionFile(); file != "" && !coding.PathsEqual(filepath.Dir(file), manager.GetSessionDir()) {
 		target = file
 	}
-	args = append(args, "--session", target)
+	args = append(args, "--session", QuoteIfNeeded(target))
 	return strings.Join(args, " ")
 }
 
