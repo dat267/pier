@@ -175,6 +175,18 @@
     {
       "input": "18446744073709551616.0.0",
       "valid": null
+    },
+    {
+      "input": "1.2.3+a..b",
+      "valid": null
+    },
+    {
+      "input": "1.2.3+a.",
+      "valid": null
+    },
+    {
+      "input": "1.2.3+.a",
+      "valid": null
     }
   ],
   "pairs": [
