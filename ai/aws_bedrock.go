@@ -346,6 +346,50 @@ func ResolveAWSProfileRegion(profile string, env ProviderEnv) string {
 	return ""
 }
 
+// resolveAWSSharedConfigSetting reads a shared config setting for a profile,
+// with the config file overriding the credentials file (Smithy
+// loadSharedConfigFiles and fromSharedConfigFiles). Profile selection and the
+// max_attempts/retry_mode fallback chains live at the call site.
+func resolveAWSSharedConfigSetting(profile, key string, env ProviderEnv) (string, bool) {
+	credentialsPath := GetProviderEnvValueOr("AWS_SHARED_CREDENTIALS_FILE", env)
+	configPath := GetProviderEnvValueOr("AWS_CONFIG_FILE", env)
+	if home, err := os.UserHomeDir(); err == nil {
+		if credentialsPath == "" {
+			credentialsPath = filepath.Join(home, ".aws", "credentials")
+		}
+		if configPath == "" {
+			configPath = filepath.Join(home, ".aws", "config")
+		}
+	}
+	if configValue, ok := readAWSINISetting(configPath, profile, key); ok {
+		return configValue, true
+	}
+	return readAWSINISetting(credentialsPath, profile, key)
+}
+
+// readAWSINISetting returns one setting from a profile's section, accepting
+// both the config file's "profile <name>" and legacy "<name>" section names.
+func readAWSINISetting(path, profile, key string) (string, bool) {
+	if path == "" {
+		return "", false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", false
+	}
+	sections := parseAWSINI(string(raw))
+	for _, name := range []string{"profile " + profile, profile} {
+		values, ok := sections[name]
+		if !ok {
+			continue
+		}
+		if value, present := values[key]; present {
+			return value, true
+		}
+	}
+	return "", false
+}
+
 // ResolveAWSProfileCredentials loads credentials for a named profile from
 // ~/.aws/credentials and ~/.aws/config (upstream delegates to the SDK's default
 // chain; the Go port implements the file-based subset).

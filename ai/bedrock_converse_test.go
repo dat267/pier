@@ -937,6 +937,7 @@ func TestBedrockStreamEmitsOneStartEvent(t *testing.T) {
 // a 500 endpoint reported onResponse. The port only called reportResponse after
 // a successful status, so failed responses never reached the hook.
 func TestBedrockOnResponseReportsFailedHTTPResponses(t *testing.T) {
+	stubBedrockRetryHooks(t)
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("x-amzn-requestid", "req-500")
 		writer.WriteHeader(http.StatusInternalServerError)
@@ -956,8 +957,8 @@ func TestBedrockOnResponseReportsFailedHTTPResponses(t *testing.T) {
 	if message.StopReason != StopError {
 		t.Fatalf("message = %+v", message)
 	}
-	if len(statuses) == 0 || statuses[0] != http.StatusInternalServerError {
-		t.Fatalf("onResponse statuses = %v, want a 500 report", statuses)
+	if !slices.Equal(statuses, []int{http.StatusInternalServerError, http.StatusInternalServerError, http.StatusInternalServerError}) {
+		t.Fatalf("onResponse statuses = %v, want three 500 reports", statuses)
 	}
 }
 

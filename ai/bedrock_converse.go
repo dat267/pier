@@ -3,16 +3,22 @@ package ai
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
+	"math/rand"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -749,6 +755,614 @@ func bedrockRequestURL(model *Model, region string, useExplicitEndpoint bool) st
 	return base + "/model/" + strings.ReplaceAll(url.QueryEscape(model.ID), "+", "%20") + "/converse-stream"
 }
 
+// Port of the Smithy standard/adaptive retry strategy that
+// @aws-sdk/client-bedrock-runtime installs for the reference's
+// BedrockRuntimeClient (pi v1.10.0 23b38e60d
+// packages/ai/src/api/bedrock-converse-stream.ts). The raw Go adapter replaces
+// the SDK, so the retry middleware, its config resolution, classification,
+// backoff/Retry-After handling and token bucket live here.
+
+const (
+	bedrockDefaultMaxAttempts        = 3.0
+	bedrockDefaultRetryDelayMS       = 100.0
+	bedrockThrottlingRetryDelayMS    = 500.0
+	bedrockMaxRetryDelayMS           = 20_000.0
+	bedrockInitialRetryTokens        = 500
+	bedrockRetryCost                 = 5
+	bedrockThrottlingRetryCost       = 10
+	bedrockNoRetryIncrement          = 1
+	bedrockRetryModeStandard         = "standard"
+	bedrockRetryModeAdaptive         = "adaptive"
+	bedrockRetryThrottling           = "THROTTLING"
+	bedrockRetryTransient            = "TRANSIENT"
+	bedrockRetryServerError          = "SERVER_ERROR"
+	bedrockRetryClientError          = "CLIENT_ERROR"
+	bedrockMaxRetryAfterMilliseconds = 5_000.0
+	bedrockRetryAfterGMTValuePattern = ` GMT, ([0-9]+|[0-9]+\.[0-9]+)$`
+	bedrockRetryAfterSecondsPattern  = `^([0-9]+|[0-9]+\.[0-9]+)$`
+)
+
+var (
+	bedrockRetryAfterGMTValueRE = regexp.MustCompile(bedrockRetryAfterGMTValuePattern)
+	bedrockRetryAfterSecondsRE  = regexp.MustCompile(bedrockRetryAfterSecondsPattern)
+	bedrockRetrySleep           = func(ctx context.Context, delayMS int64) error {
+		return providerRetrySleep(ctx, delayMS)
+	}
+	bedrockRetryRandom = rand.Float64
+	bedrockRetryNow    = time.Now
+	errBedrockNoRetry  = errors.New("No retry token available")
+)
+
+var bedrockThrottlingErrorCodes = map[string]bool{
+	"BandwidthLimitExceeded":                 true,
+	"EC2ThrottledException":                  true,
+	"LimitExceededException":                 true,
+	"PriorRequestNotComplete":                true,
+	"ProvisionedThroughputExceededException": true,
+	"RequestLimitExceeded":                   true,
+	"RequestThrottled":                       true,
+	"RequestThrottledException":              true,
+	"SlowDown":                               true,
+	"ThrottledException":                     true,
+	"Throttling":                             true,
+	"ThrottlingException":                    true,
+	"TooManyRequestsException":               true,
+	"TransactionInProgressException":         true,
+}
+
+var bedrockTransientProviderErrorCodes = map[string]bool{
+	"TimeoutError":            true,
+	"RequestTimeout":          true,
+	"RequestTimeoutException": true,
+	"ModelNotReadyException":  true,
+}
+
+type bedrockRetryConfig struct {
+	maxAttempts float64
+	adaptive    bool
+}
+
+// resolveBedrockRetryConfig mirrors the AWS SDK config providers: env first,
+// then the shared config file for the selected profile, then the default.
+// Invalid max_attempts values fall through to the next provider (Smithy's
+// NODE_MAX_ATTEMPT_CONFIG_OPTIONS throws and the chain continues to default).
+func resolveBedrockRetryConfig(options *BedrockOptions) bedrockRetryConfig {
+	var env ProviderEnv
+	if options != nil {
+		env = options.Env
+	}
+	profile := "default"
+	if options != nil && options.Profile != "" {
+		profile = options.Profile
+	} else if selected := GetProviderEnvValueOr("AWS_PROFILE", env); selected != "" {
+		profile = selected
+	}
+	maxAttempts := bedrockDefaultMaxAttempts
+	envMaxAttempts, hasEnvMax := GetProviderEnvValue("AWS_MAX_ATTEMPTS", env)
+	if hasEnvMax {
+		if parsed, ok := parseJSIntPrefix(envMaxAttempts); ok {
+			maxAttempts = parsed
+		} else {
+			maxAttempts = bedrockConfigMaxAttempts(profile, env)
+		}
+	} else {
+		maxAttempts = bedrockConfigMaxAttempts(profile, env)
+	}
+	retryMode := bedrockRetryModeStandard
+	if value, ok := GetProviderEnvValue("AWS_RETRY_MODE", env); ok {
+		retryMode = value
+	} else if value, present := resolveAWSSharedConfigSetting(profile, "retry_mode", env); present {
+		retryMode = value
+	}
+	return bedrockRetryConfig{maxAttempts: maxAttempts, adaptive: retryMode == bedrockRetryModeAdaptive}
+}
+
+func bedrockConfigMaxAttempts(profile string, env ProviderEnv) float64 {
+	if raw, present := resolveAWSSharedConfigSetting(profile, "max_attempts", env); present && raw != "" {
+		if parsed, ok := parseJSIntPrefix(raw); ok {
+			return parsed
+		}
+	}
+	return bedrockDefaultMaxAttempts
+}
+
+// parseJSIntPrefix is Number.parseInt(value) with no radix argument: leading
+// JavaScript whitespace and a sign are accepted, 0x prefixes use base 16, the
+// parse stops at the first non-digit, and NaN becomes not-ok.
+func parseJSIntPrefix(value string) (float64, bool) {
+	trimmed := strings.TrimLeftFunc(value, jsnum.Whitespace)
+	if trimmed == "" {
+		return 0, false
+	}
+	sign := 1.0
+	switch trimmed[0] {
+	case '+':
+		trimmed = trimmed[1:]
+	case '-':
+		sign = -1
+		trimmed = trimmed[1:]
+	}
+	if trimmed == "" {
+		return 0, false
+	}
+	base := 10
+	digits := trimmed
+	if len(trimmed) >= 2 && trimmed[0] == '0' && (trimmed[1] == 'x' || trimmed[1] == 'X') {
+		if len(trimmed) > 2 && isBedrockHexDigit(trimmed[2]) {
+			base = 16
+			digits = trimmed[2:]
+		} else {
+			digits = trimmed[:1]
+		}
+	}
+	end := 0
+	for end < len(digits) && isBedrockParseIntDigit(digits[end], base) {
+		end++
+	}
+	if end == 0 {
+		return 0, false
+	}
+	literal := digits[:end]
+	if base == 16 {
+		literal = "0x" + literal
+	}
+	number, ok := jsnum.Number(literal)
+	if !ok {
+		number = math.Inf(1)
+	}
+	return sign * number, true
+}
+
+func isBedrockHexDigit(char byte) bool {
+	return char >= '0' && char <= '9' || char >= 'a' && char <= 'f' || char >= 'A' && char <= 'F'
+}
+
+func isBedrockParseIntDigit(char byte, base int) bool {
+	if base == 16 {
+		return isBedrockHexDigit(char)
+	}
+	return char >= '0' && char <= '9'
+}
+
+type bedrockRetryStrategy struct {
+	maxAttempts float64
+	adaptive    bool
+	capacity    int
+	v2026       bool
+	rateLimiter *bedrockRateLimiter
+}
+
+func newBedrockRetryStrategy(config bedrockRetryConfig) *bedrockRetryStrategy {
+	strategy := &bedrockRetryStrategy{
+		maxAttempts: config.maxAttempts,
+		adaptive:    config.adaptive,
+		capacity:    bedrockInitialRetryTokens,
+		v2026:       GetProviderEnvValueOr("SMITHY_NEW_RETRIES_2026", nil) == "true",
+	}
+	if config.adaptive {
+		strategy.rateLimiter = newBedrockRateLimiter()
+	}
+	return strategy
+}
+
+// capacityCost reproduces Retry.getCapacityCost: the pre-2026 legacy mapping
+// charges TRANSIENT the throttling constant (10) and THROTTLING the retry
+// constant (5); SMITHY_NEW_RETRIES_2026 flips the mapping to 14 and 5.
+func (s *bedrockRetryStrategy) capacityCost(errorType string) int {
+	if s.v2026 {
+		if errorType == bedrockRetryThrottling {
+			return bedrockRetryCost
+		}
+		return 14
+	}
+	if errorType == bedrockRetryTransient {
+		return bedrockThrottlingRetryCost
+	}
+	return bedrockRetryCost
+}
+
+func (s *bedrockRetryStrategy) retryBaseDelayMS(errorType string) float64 {
+	if s.v2026 {
+		if errorType == bedrockRetryThrottling {
+			return 1_000
+		}
+		return 50
+	}
+	if errorType == bedrockRetryThrottling {
+		return bedrockThrottlingRetryDelayMS
+	}
+	return bedrockDefaultRetryDelayMS
+}
+
+func (s *bedrockRetryStrategy) recordSuccess(retryCost int) {
+	if s.adaptive && s.rateLimiter != nil {
+		s.rateLimiter.updateClientSendingRate("")
+	}
+	increment := retryCost
+	if increment == 0 {
+		increment = bedrockNoRetryIncrement
+	}
+	s.capacity = min(bedrockInitialRetryTokens, s.capacity+increment)
+}
+
+// refresh mirrors StandardRetryStrategy.refreshRetryTokenForRetry (and the
+// adaptive rate-limiter hooks around it). It returns errBedrockNoRetry when
+// the error is not retryable, attempts are exhausted, or the token bucket is
+// empty; other errors are context/sleep failures.
+func (s *bedrockRetryStrategy) refresh(ctx context.Context, errorType string, headers http.Header, retryCount int) (int, int, error) {
+	if s.adaptive && s.rateLimiter != nil {
+		s.rateLimiter.updateClientSendingRate(errorType)
+	}
+	retryable := errorType == bedrockRetryThrottling || errorType == bedrockRetryTransient
+	cost := s.capacityCost(errorType)
+	attempts := retryCount + 1
+	if !retryable || float64(attempts) >= s.maxAttempts || s.capacity < cost {
+		return 0, 0, errBedrockNoRetry
+	}
+	s.capacity -= cost
+	delay := s.retryDelayMS(errorType, retryCount, headers)
+	if err := bedrockRetrySleep(ctx, delay); err != nil {
+		return 0, 0, err
+	}
+	if s.adaptive && s.rateLimiter != nil {
+		if err := s.rateLimiter.getSendToken(ctx); err != nil {
+			return 0, 0, err
+		}
+	}
+	return retryCount + 1, cost, nil
+}
+
+func (s *bedrockRetryStrategy) retryDelayMS(errorType string, retryCount int, headers http.Header) int64 {
+	now := bedrockRetryNow()
+	base := s.retryBaseDelayMS(errorType)
+	maximum := math.Min(base*math.Pow(2, float64(retryCount)), bedrockMaxRetryDelayMS)
+	delay := math.Floor(bedrockRetryRandom() * maximum)
+	if hintMS, ok := bedrockRetryAfterHintMS(headers, now); ok {
+		hintDelay := float64(hintMS - now.UnixMilli())
+		delay = math.Max(delay, math.Min(hintDelay, delay+bedrockMaxRetryAfterMilliseconds))
+	}
+	if delay < 0 {
+		delay = 0
+	}
+	return int64(delay)
+}
+
+func (s *bedrockRetryStrategy) send(ctx context.Context, options *BedrockOptions, model *Model, build func(invocationID string, attempt int, maxAttempts string) (*http.Request, error)) (*http.Response, error) {
+	retryCount := 0
+	retryCost := 0
+	if s.adaptive && s.rateLimiter != nil {
+		if err := s.rateLimiter.getSendToken(ctx); err != nil {
+			return nil, err
+		}
+	}
+	invocationID := randomUUIDString()
+	maxAttempts := JSNumberToString(s.maxAttempts)
+	for {
+		request, err := build(invocationID, retryCount+1, maxAttempts)
+		if err != nil {
+			return nil, err
+		}
+		response, requestErr := DoProviderRequestWithIdleTimeout(request, options.TimeoutMs, options.HTTPIdleTimeoutMs)
+		if requestErr != nil {
+			if ctxErr(ctx) != nil {
+				return nil, requestErr
+			}
+			errorType := classifyBedrockError(requestErr)
+			nextCount, nextCost, retryErr := s.refresh(ctx, errorType, nil, retryCount)
+			if errors.Is(retryErr, errBedrockNoRetry) {
+				return nil, requestErr
+			}
+			if retryErr != nil {
+				return nil, retryErr
+			}
+			retryCount, retryCost = nextCount, nextCost
+			continue
+		}
+		reportResponse(options.OnResponse, response, model)
+		if response.StatusCode < 400 {
+			s.recordSuccess(retryCost)
+			return response, nil
+		}
+		raw, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+		_ = response.Body.Close()
+		providerErr := bedrockHTTPError(response.StatusCode, response.Header, raw)
+		if ctxErr(ctx) != nil {
+			return nil, providerErr
+		}
+		errorType := classifyBedrockError(providerErr)
+		nextCount, nextCost, retryErr := s.refresh(ctx, errorType, response.Header, retryCount)
+		if errors.Is(retryErr, errBedrockNoRetry) {
+			return nil, providerErr
+		}
+		if retryErr != nil {
+			return nil, retryErr
+		}
+		retryCount, retryCost = nextCount, nextCost
+	}
+}
+
+func classifyBedrockError(err error) string {
+	if providerErr, ok := errors.AsType[*ProviderError](err); ok && providerErr != nil {
+		if providerErr.Status == http.StatusTooManyRequests || bedrockThrottlingErrorCodes[providerErr.Code] {
+			return bedrockRetryThrottling
+		}
+		if bedrockTransientProviderErrorCodes[providerErr.Code] ||
+			providerErr.Status == 500 || providerErr.Status == 502 ||
+			providerErr.Status == 503 || providerErr.Status == 504 ||
+			(providerErr.Code == "InvalidSignatureException" && strings.Contains(providerErr.Message, "Signature expired")) {
+			return bedrockRetryTransient
+		}
+		if providerErr.Status >= 500 && providerErr.Status <= 599 {
+			return bedrockRetryServerError
+		}
+		return bedrockRetryClientError
+	}
+	if isBedrockTransientTransportError(err) {
+		return bedrockRetryTransient
+	}
+	return bedrockRetryClientError
+}
+
+func isBedrockTransientTransportError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	if _, ok := errors.AsType[*idleTimeoutError](err); ok {
+		return true
+	}
+	if _, ok := errors.AsType[*net.DNSError](err); ok {
+		return true
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+	for _, target := range []error{
+		syscall.ECONNREFUSED, syscall.ECONNRESET, syscall.EPIPE, syscall.ETIMEDOUT,
+		syscall.EHOSTUNREACH, syscall.ENETUNREACH,
+	} {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+	if networkErr, ok := errors.AsType[net.Error](err); ok && networkErr.Timeout() {
+		return true
+	}
+	message := strings.ToLower(err.Error())
+	for _, phrase := range []string{
+		"connection reset by peer", "broken pipe", "i/o timeout",
+		"connection refused", "no such host", "unexpected eof",
+	} {
+		if strings.Contains(message, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
+func parseBedrockRFC7231Date(value string) (time.Time, bool) {
+	if parsed, err := http.ParseTime(value); err == nil {
+		return parsed, true
+	}
+	for _, layout := range []string{
+		"Mon, 02 Jan 2006 15:04:05.999999999 GMT",
+		"Monday, 02-Jan-06 15:04:05.999999999 GMT",
+		"Mon Jan _2 15:04:05.999999999 2006",
+	} {
+		if parsed, err := time.Parse(layout, value); err == nil {
+			return parsed, true
+		}
+	}
+	return time.Time{}, false
+}
+
+func parseBedrockRetryAfterMS(value string, now time.Time) (int64, bool) {
+	nowMS := now.UnixMilli()
+	withSeconds := func(seconds float64) (int64, bool) {
+		milliseconds := seconds * 1000
+		if math.IsNaN(milliseconds) || math.IsInf(milliseconds, 0) ||
+			milliseconds > float64(math.MaxInt64) || milliseconds < float64(math.MinInt64) {
+			return 0, false
+		}
+		return nowMS + int64(math.Trunc(milliseconds)), true
+	}
+	if strings.HasSuffix(value, "GMT") {
+		parsed, ok := parseBedrockRFC7231Date(value)
+		if !ok {
+			return 0, false
+		}
+		return withSeconds(float64(parsed.UnixMilli()-nowMS) / 1000)
+	}
+	if match := bedrockRetryAfterGMTValueRE.FindStringSubmatch(value); match != nil {
+		seconds, err := strconv.ParseFloat(match[1], 64)
+		if err != nil {
+			return 0, false
+		}
+		return withSeconds(seconds)
+	}
+	if bedrockRetryAfterSecondsRE.MatchString(value) {
+		seconds, err := strconv.ParseFloat(value, 64)
+		if err != nil {
+			return 0, false
+		}
+		return withSeconds(seconds)
+	}
+	parsed, err := parseHTTPDateLikeDateParse(value)
+	if err != nil || parsed.UnixMilli() < nowMS {
+		return 0, false
+	}
+	return withSeconds(float64(parsed.UnixMilli()-nowMS) / 1000)
+}
+
+func bedrockHeaderRawValues(headers http.Header, name string) ([]string, bool) {
+	if headers == nil {
+		return nil, false
+	}
+	for key, values := range headers {
+		if strings.EqualFold(key, name) {
+			return values, true
+		}
+	}
+	return nil, false
+}
+
+func bedrockRetryAfterHintMS(headers http.Header, now time.Time) (int64, bool) {
+	if values, present := bedrockHeaderRawValues(headers, "Retry-After"); present {
+		return parseBedrockRetryAfterMS(strings.Join(values, ", "), now)
+	}
+	if values, present := bedrockHeaderRawValues(headers, "X-Amz-Retry-After"); present {
+		milliseconds, ok := jsnum.Number(strings.Join(values, ", "))
+		if !ok {
+			return 0, false
+		}
+		nowMS := now.UnixMilli()
+		if math.IsNaN(milliseconds) || math.IsInf(milliseconds, 0) ||
+			milliseconds > float64(math.MaxInt64)-float64(nowMS) ||
+			milliseconds < float64(math.MinInt64)-float64(nowMS) {
+			return 0, false
+		}
+		return nowMS + int64(math.Trunc(milliseconds)), true
+	}
+	return 0, false
+}
+
+// bedrockRateLimiter is a port of DefaultRateLimiter's adaptive send-rate
+// token bucket.
+type bedrockRateLimiter struct {
+	beta             float64
+	minCapacity      float64
+	minFillRate      float64
+	scaleConstant    float64
+	smooth           float64
+	enabled          bool
+	availableTokens  float64
+	lastMaxRate      float64
+	measuredTxRate   float64
+	requestCount     int
+	fillRate         float64
+	lastThrottleTime float64
+	lastTimestamp    float64
+	lastTxRateBucket float64
+	maxCapacity      float64
+	timeWindow       float64
+}
+
+func bedrockNowSeconds() float64 {
+	return float64(bedrockRetryNow().UnixMilli()) / 1000
+}
+
+func newBedrockRateLimiter() *bedrockRateLimiter {
+	now := bedrockNowSeconds()
+	return &bedrockRateLimiter{
+		beta: 0.7, minCapacity: 1, minFillRate: 0.5, scaleConstant: 0.4, smooth: 0.8,
+		lastThrottleTime: now, lastTxRateBucket: math.Floor(now),
+		fillRate: 0.5, maxCapacity: 1,
+	}
+}
+
+func (l *bedrockRateLimiter) getSendToken(ctx context.Context) error {
+	return l.acquireTokenBucket(ctx, 1)
+}
+
+func (l *bedrockRateLimiter) updateClientSendingRate(errorType string) {
+	l.updateMeasuredRate()
+	throttling := errorType == bedrockRetryThrottling
+	var calculatedRate float64
+	if throttling {
+		rateToUse := l.measuredTxRate
+		if l.enabled {
+			rateToUse = math.Min(l.measuredTxRate, l.fillRate)
+		}
+		l.lastMaxRate = rateToUse
+		l.calculateTimeWindow()
+		l.lastThrottleTime = bedrockNowSeconds()
+		calculatedRate = l.cubicThrottle(rateToUse)
+		l.enabled = true
+	} else {
+		l.calculateTimeWindow()
+		calculatedRate = l.cubicSuccess(bedrockNowSeconds())
+	}
+	newRate := math.Min(calculatedRate, 2*l.measuredTxRate)
+	l.updateTokenBucketRate(newRate)
+}
+
+func (l *bedrockRateLimiter) acquireTokenBucket(ctx context.Context, amount float64) error {
+	if !l.enabled {
+		return nil
+	}
+	l.refillTokenBucket()
+	for amount > l.availableTokens {
+		delayMS := ((amount - l.availableTokens) / l.fillRate) * 1000
+		before := bedrockRetryNow().UnixMilli()
+		if err := bedrockRetrySleep(ctx, int64(delayMS)); err != nil {
+			return err
+		}
+		l.refillTokenBucket()
+		if bedrockRetryNow().UnixMilli() == before && amount > l.availableTokens {
+			break
+		}
+	}
+	l.availableTokens -= amount
+	return nil
+}
+
+func (l *bedrockRateLimiter) refillTokenBucket() {
+	timestamp := bedrockNowSeconds()
+	if l.lastTimestamp == 0 {
+		l.lastTimestamp = timestamp
+		return
+	}
+	fillAmount := (timestamp - l.lastTimestamp) * l.fillRate
+	l.availableTokens = math.Min(l.maxCapacity, l.availableTokens+fillAmount)
+	l.lastTimestamp = timestamp
+}
+
+func (l *bedrockRateLimiter) calculateTimeWindow() {
+	base := l.lastMaxRate * (1 - l.beta) / l.scaleConstant
+	if base < 0 {
+		l.timeWindow = math.NaN()
+		return
+	}
+	l.timeWindow = l.getPrecise(math.Pow(base, 1.0/3.0))
+}
+
+func (l *bedrockRateLimiter) cubicThrottle(rateToUse float64) float64 {
+	return l.getPrecise(rateToUse * l.beta)
+}
+
+func (l *bedrockRateLimiter) cubicSuccess(timestamp float64) float64 {
+	delta := timestamp - l.lastThrottleTime - l.timeWindow
+	return l.getPrecise(l.scaleConstant*(delta*delta*delta) + l.lastMaxRate)
+}
+
+func (l *bedrockRateLimiter) updateTokenBucketRate(newRate float64) {
+	l.refillTokenBucket()
+	l.fillRate = math.Max(newRate, l.minFillRate)
+	l.maxCapacity = math.Max(newRate, l.minCapacity)
+	l.availableTokens = math.Min(l.availableTokens, l.maxCapacity)
+}
+
+func (l *bedrockRateLimiter) updateMeasuredRate() {
+	timestamp := bedrockNowSeconds()
+	timeBucket := math.Floor(timestamp*2) / 2
+	l.requestCount++
+	if timeBucket > l.lastTxRateBucket {
+		currentRate := float64(l.requestCount) / (timeBucket - l.lastTxRateBucket)
+		l.measuredTxRate = l.getPrecise(currentRate*l.smooth + l.measuredTxRate*(1-l.smooth))
+		l.requestCount = 0
+		l.lastTxRateBucket = timeBucket
+	}
+}
+
+func (l *bedrockRateLimiter) getPrecise(value float64) float64 {
+	if math.IsNaN(value) || math.IsInf(value, 0) {
+		return value
+	}
+	return math.Round(value*1e8) / 1e8
+}
+
 // StreamBedrockConverse streams a Bedrock Converse request (upstream stream).
 func StreamBedrockConverse(model *Model, context TranscriptContext, options *BedrockOptions) *AssistantMessageEventStream {
 	stream := NewAssistantMessageEventStream()
@@ -894,6 +1508,7 @@ func StreamBedrockConverse(model *Model, context TranscriptContext, options *Bed
 		// them (pi v1.5.2 api/strict-tool-limits.ts).
 		disablePreferredStrictTools := HasExceededStrictToolLimits(options.SessionID)
 		hasPreferredStrictTools := false
+		retryStrategy := newBedrockRetryStrategy(resolveBedrockRetryConfig(options))
 		var response *http.Response
 		for {
 			delete(commandInput, "toolConfig")
@@ -955,55 +1570,58 @@ func StreamBedrockConverse(model *Model, context TranscriptContext, options *Bed
 				}
 			}
 
-			request, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bytes.NewReader(body))
-			if err != nil {
-				fail(err, "", 0, nil)
-				return
-			}
-			request.Header.Set("content-type", "application/json")
-			// D-row D266: detailed mode sends pi/1.4.0 in both UA headers,
-			// without an aws-sdk-js/runtime prefix. The raw Go adapter emits
-			// the escaped identity contribution, not fabricated SDK metadata.
-			userAgent := bedrockIdentityUserAgent(options.Identity)
-			request.Header.Set("User-Agent", userAgent)
-			request.Header.Set("x-amz-user-agent", userAgent)
-			for name, value := range customHeaders {
-				request.Header.Set(name, value)
-			}
-			if useBearerToken {
-				request.Header.Set("Authorization", "Bearer "+bearerToken)
-			} else if !skipAuth || !credentials.IsZero() {
-				if _, err := SignAWSRequest(request, body, credentials, "bedrock", region, time.Now()); err != nil {
-					fail(err, "", 0, nil)
-					return
+			sendResponse, sendErr := retryStrategy.send(ctx, options, model, func(invocationID string, attempt int, maxAttempts string) (*http.Request, error) {
+				request, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bytes.NewReader(body))
+				if err != nil {
+					return nil, err
 				}
-			}
-
-			response, err = DoProviderRequestWithIdleTimeout(request, options.TimeoutMs, options.HTTPIdleTimeoutMs)
-			if err != nil {
-				fail(err, "", 0, nil)
+				request.Header.Set("content-type", "application/json")
+				// D-row D266: detailed mode sends pi/1.4.0 in both UA headers,
+				// without an aws-sdk-js/runtime prefix. The raw Go adapter emits
+				// the escaped identity contribution, not fabricated SDK metadata.
+				userAgent := bedrockIdentityUserAgent(options.Identity)
+				request.Header.Set("User-Agent", userAgent)
+				request.Header.Set("x-amz-user-agent", userAgent)
+				for name, value := range customHeaders {
+					request.Header.Set(name, value)
+				}
+				// Smithy retry middleware sets these before SigV4 signing.
+				request.Header.Set("amz-sdk-invocation-id", invocationID)
+				request.Header.Set("amz-sdk-request", fmt.Sprintf("attempt=%d; max=%s", attempt, maxAttempts))
+				if useBearerToken {
+					request.Header.Set("Authorization", "Bearer "+bearerToken)
+				} else if !skipAuth || !credentials.IsZero() {
+					if _, err := SignAWSRequest(request, body, credentials, "bedrock", region, time.Now()); err != nil {
+						return nil, err
+					}
+				}
+				return request, nil
+			})
+			if sendErr != nil {
+				if !disablePreferredStrictTools && hasPreferredStrictTools && ctxErr(ctx) == nil &&
+					isBedrockStrictToolLimitError(sendErr) {
+					disablePreferredStrictTools = true
+					MarkStrictToolLimitsExceeded(options.SessionID)
+					output.Diagnostics = append(output.Diagnostics, AssistantMessageDiagnostic{
+						Type: "bedrock_strict_tools_fallback", Timestamp: time.Now().UnixMilli(),
+						Error:   &DiagnosticErrorInfo{Message: sendErr.Error()},
+						Details: json.RawMessage(`{"reason":"strict_tool_limits_exceeded"}`),
+					})
+					continue
+				}
+				status := 0
+				var headers http.Header
+				requestID := ""
+				if providerErr, ok := errors.AsType[*ProviderError](sendErr); ok && providerErr != nil {
+					status = providerErr.Status
+					headers = providerErr.Headers
+					requestID = headers.Get("x-amzn-requestid")
+				}
+				fail(sendErr, requestID, status, headers)
 				return
 			}
-			reportResponse(options.OnResponse, response, model)
-			if response.StatusCode < 400 {
-				break
-			}
-			raw, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
-			_ = response.Body.Close()
-			providerErr := bedrockHTTPError(response.StatusCode, response.Header, raw)
-			if !disablePreferredStrictTools && hasPreferredStrictTools && ctxErr(ctx) == nil &&
-				isBedrockStrictToolLimitError(providerErr) {
-				disablePreferredStrictTools = true
-				MarkStrictToolLimitsExceeded(options.SessionID)
-				output.Diagnostics = append(output.Diagnostics, AssistantMessageDiagnostic{
-					Type: "bedrock_strict_tools_fallback", Timestamp: time.Now().UnixMilli(),
-					Error:   &DiagnosticErrorInfo{Message: providerErr.Error()},
-					Details: json.RawMessage(`{"reason":"strict_tool_limits_exceeded"}`),
-				})
-				continue
-			}
-			fail(providerErr, response.Header.Get("x-amzn-requestid"), response.StatusCode, response.Header)
-			return
+			response = sendResponse
+			break
 		}
 		defer func() { _ = response.Body.Close() }()
 		requestID := response.Header.Get("x-amzn-requestid")

@@ -14,6 +14,7 @@ import (
 // pinned @aws-sdk/client-bedrock-runtime ConverseStream deserializer.
 // Regenerate: node --experimental-strip-types testdata/bedrock-errors/generate.mjs ../pi > testdata/bedrock-errors/golden.json
 func TestBedrockErrorsMatchPinnedSDK(t *testing.T) {
+	stubBedrockRetryHooks(t)
 	data, err := os.ReadFile("testdata/bedrock-errors/golden.json")
 	if err != nil {
 		t.Fatal(err)

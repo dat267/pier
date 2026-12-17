@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -280,5 +281,158 @@ func TestIsAnthropicClaudeModelLowersLikeJavaScript(t *testing.T) {
 	}
 	if !IsAnthropicClaudeModel(&Model{ID: "anthropic/claude"}) {
 		t.Fatal("anthropic/claude must match")
+	}
+}
+
+// pi v1.10.0 23b38e60d packages/ai/src/api/bedrock-converse-stream.ts creates
+// BedrockRuntimeClient, whose runtimeConfig reads AWS_MAX_ATTEMPTS/AWS_RETRY_MODE
+// from env and the selected shared config profile before the SDK defaults.
+func TestBedrockRetryConfigResolution(t *testing.T) {
+	tests := []struct {
+		name         string
+		env          ProviderEnv
+		profile      string
+		config       string
+		credentials  string
+		wantAttempts float64
+		wantAdaptive bool
+	}{
+		{name: "defaults", wantAttempts: 3},
+		{name: "env max attempts", env: ProviderEnv{"AWS_MAX_ATTEMPTS": "4"}, wantAttempts: 4},
+		{name: "env fractional truncates", env: ProviderEnv{"AWS_MAX_ATTEMPTS": "2.5"}, wantAttempts: 2},
+		{name: "env hex parses", env: ProviderEnv{"AWS_MAX_ATTEMPTS": "0x10"}, wantAttempts: 16},
+		{name: "env invalid falls back", env: ProviderEnv{"AWS_MAX_ATTEMPTS": "abc"}, wantAttempts: 3},
+		{name: "env negative keeps value", env: ProviderEnv{"AWS_MAX_ATTEMPTS": "-1"}, wantAttempts: -1},
+		{name: "env empty falls back", env: ProviderEnv{"AWS_MAX_ATTEMPTS": ""}, wantAttempts: 3},
+		{name: "env adaptive mode", env: ProviderEnv{"AWS_RETRY_MODE": "adaptive"}, wantAttempts: 3, wantAdaptive: true},
+		{name: "env invalid mode stays standard", env: ProviderEnv{"AWS_RETRY_MODE": "bogus"}, wantAttempts: 3},
+		{
+			name: "profile config max attempts and mode", profile: "work",
+			config:       "[profile work]\nmax_attempts = 4\nretry_mode = adaptive\n",
+			wantAttempts: 4, wantAdaptive: true,
+		},
+		{
+			name: "env overrides profile config", profile: "work",
+			env:          ProviderEnv{"AWS_MAX_ATTEMPTS": "2", "AWS_RETRY_MODE": "standard"},
+			config:       "[profile work]\nmax_attempts = 4\nretry_mode = adaptive\n",
+			wantAttempts: 2,
+		},
+		{
+			name: "config beats credentials file", profile: "work",
+			config: "[profile work]\nmax_attempts = 5\n", credentials: "[work]\nmax_attempts = 2\n",
+			wantAttempts: 5,
+		},
+		{
+			name: "default profile config", config: "[default]\nmax_attempts = 6\n",
+			wantAttempts: 6,
+		},
+		{
+			name: "invalid config falls back", profile: "work",
+			config: "[profile work]\nmax_attempts = abc\n", wantAttempts: 3,
+		},
+		{
+			name: "invalid env falls through to config", profile: "work",
+			env:    ProviderEnv{"AWS_MAX_ATTEMPTS": "abc"},
+			config: "[profile work]\nmax_attempts = 4\n", wantAttempts: 4,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			isolateBedrockRetryEnv(t)
+			if test.config != "" || test.credentials != "" {
+				configPath := filepath.Join(t.TempDir(), "config")
+				credentialsPath := filepath.Join(t.TempDir(), "credentials")
+				if err := os.WriteFile(configPath, []byte(test.config), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(credentialsPath, []byte(test.credentials), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("AWS_CONFIG_FILE", configPath)
+				t.Setenv("AWS_SHARED_CREDENTIALS_FILE", credentialsPath)
+				if test.env == nil {
+					test.env = ProviderEnv{}
+				}
+				test.env["AWS_CONFIG_FILE"] = configPath
+				test.env["AWS_SHARED_CREDENTIALS_FILE"] = credentialsPath
+			}
+			for name, value := range test.env {
+				if name == "AWS_MAX_ATTEMPTS" || name == "AWS_RETRY_MODE" {
+					t.Setenv(name, value)
+				}
+			}
+			got := resolveBedrockRetryConfig(&BedrockOptions{Profile: test.profile, Env: test.env})
+			if got.maxAttempts != test.wantAttempts || got.adaptive != test.wantAdaptive {
+				t.Fatalf("retry config = %+v, want maxAttempts=%v adaptive=%v", got, test.wantAttempts, test.wantAdaptive)
+			}
+		})
+	}
+}
+
+// pi v1.10.0 23b38e60d packages/ai/src/api/bedrock-converse-stream.ts:
+// the SDK max_attempts/retry_mode configuration drives the adapter's actual
+// request count.
+func TestBedrockRetryConfigDrivesStreamAttempts(t *testing.T) {
+	tests := []struct {
+		name         string
+		env          map[string]string
+		profile      string
+		config       string
+		wantRequests int
+	}{
+		{name: "env max attempts", env: map[string]string{"AWS_MAX_ATTEMPTS": "2"}, wantRequests: 2},
+		{name: "env max zero means one request", env: map[string]string{"AWS_MAX_ATTEMPTS": "0"}, wantRequests: 1},
+		{
+			name: "profile config max attempts", profile: "work",
+			config: "[profile work]\nmax_attempts = 4\n", wantRequests: 4,
+		},
+		{
+			name: "env profile selects config", env: map[string]string{"AWS_PROFILE": "work"},
+			config: "[profile work]\nmax_attempts = 5\n", wantRequests: 5,
+		},
+		{
+			name: "adaptive mode still retries", env: map[string]string{"AWS_RETRY_MODE": "adaptive"},
+			wantRequests: 3,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			delays := stubBedrockRetryHooks(t)
+			for name, value := range test.env {
+				t.Setenv(name, value)
+			}
+			env := ProviderEnv{}
+			if test.config != "" {
+				configPath := filepath.Join(t.TempDir(), "config")
+				if err := os.WriteFile(configPath, []byte(test.config), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("AWS_CONFIG_FILE", configPath)
+				env["AWS_CONFIG_FILE"] = configPath
+			}
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				requests.Add(1)
+				writer.Header().Set("content-type", "application/json")
+				writer.WriteHeader(http.StatusInternalServerError)
+				_, _ = writer.Write([]byte(`{"message":"boom"}`))
+			}))
+			defer server.Close()
+			message, err := StreamBedrockConverse(bedrockTestModel(server.URL), TranscriptContext{Messages: []Message{
+				&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+			}}, &BedrockOptions{BearerToken: "token", Profile: test.profile, Env: env}).Result(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := int(requests.Load()); got != test.wantRequests {
+				t.Fatalf("requests = %d, want %d", got, test.wantRequests)
+			}
+			if len(*delays) != test.wantRequests-1 {
+				t.Fatalf("retry sleeps = %d, want %d", len(*delays), test.wantRequests-1)
+			}
+			if message.StopReason != StopError {
+				t.Fatalf("stopReason = %s, want error", message.StopReason)
+			}
+		})
 	}
 }

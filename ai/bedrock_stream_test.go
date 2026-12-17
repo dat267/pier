@@ -10,7 +10,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -330,6 +332,295 @@ func TestBedrockStreamRedactedReasoning(t *testing.T) {
 	encodedRedacted, _ := reasoningContent["redactedContent"].(string)
 	if encodedRedacted != base64.StdEncoding.EncodeToString(redacted) {
 		t.Fatalf("payload = %#v", body)
+	}
+}
+
+// pi v1.10.0 23b38e60d packages/ai/src/api/bedrock-converse-stream.ts sends
+// through BedrockRuntimeClient, whose Smithy standard retry strategy retries a
+// retryable HTTP failure up to the default 3 attempts and reports every
+// response through addResponseHeadersMiddleware.
+func TestBedrockDefaultRetriesHTTPFailure(t *testing.T) {
+	var requests atomic.Int32
+	requestHeaders := make(chan http.Header, 3)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		requests.Add(1)
+		requestHeaders <- request.Header.Clone()
+		writer.Header().Set("content-type", "application/json")
+		writer.WriteHeader(http.StatusInternalServerError)
+		_, _ = writer.Write([]byte(`{"message":"boom"}`))
+	}))
+	defer server.Close()
+	var statuses []int
+	message, err := StreamBedrockConverse(bedrockTestModel(server.URL), TranscriptContext{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+	}}, &BedrockOptions{
+		BearerToken: "token",
+		OnResponse: func(response ProviderResponse, _ *Model) {
+			statuses = append(statuses, response.Status)
+		},
+	}).Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := requests.Load(); got != 3 {
+		t.Fatalf("requests = %d, want 3 (default AWS_MAX_ATTEMPTS)", got)
+	}
+	if len(statuses) != 3 || statuses[0] != 500 || statuses[1] != 500 || statuses[2] != 500 {
+		t.Fatalf("onResponse statuses = %v, want three 500 reports", statuses)
+	}
+	var invocationIDs []string
+	var retryHeaders []string
+	for range 3 {
+		headers := <-requestHeaders
+		invocationIDs = append(invocationIDs, headers.Get("amz-sdk-invocation-id"))
+		retryHeaders = append(retryHeaders, headers.Get("amz-sdk-request"))
+	}
+	if len(invocationIDs) != 3 || !isUUID(invocationIDs[0]) ||
+		invocationIDs[0] != invocationIDs[1] || invocationIDs[1] != invocationIDs[2] {
+		t.Fatalf("invocation ids = %v, want one stable v4 UUID across retries", invocationIDs)
+	}
+	if want := []string{"attempt=1; max=3", "attempt=2; max=3", "attempt=3; max=3"}; !slices.Equal(retryHeaders, want) {
+		t.Fatalf("amz-sdk-request headers = %v, want %v", retryHeaders, want)
+	}
+	if message.StopReason != StopError || message.ErrorMessage == nil || *message.ErrorMessage != "Unknown: boom" {
+		t.Fatalf("message = %+v, want Unknown: boom", message)
+	}
+}
+
+// isolateBedrockRetryEnv pins the AWS retry environment so a developer's
+// profile or env cannot change the retry tests' expected defaults.
+func isolateBedrockRetryEnv(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{
+		"AWS_PROFILE", "AWS_REGION", "AWS_DEFAULT_REGION", "AWS_MAX_ATTEMPTS",
+		"AWS_RETRY_MODE", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE",
+		"SMITHY_NEW_RETRIES_2026",
+	} {
+		t.Setenv(name, "")
+	}
+	t.Setenv("HOME", t.TempDir())
+}
+
+func stubBedrockRetryHooks(t *testing.T) *[]int64 {
+	t.Helper()
+	isolateBedrockRetryEnv(t)
+	previousSleep := bedrockRetrySleep
+	previousRandom := bedrockRetryRandom
+	previousNow := bedrockRetryNow
+	delays := []int64{}
+	bedrockRetrySleep = func(ctx context.Context, delayMS int64) error {
+		delays = append(delays, delayMS)
+		return nil
+	}
+	bedrockRetryRandom = func() float64 { return 0.5 }
+	fixedNow := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	bedrockRetryNow = func() time.Time { return fixedNow }
+	t.Cleanup(func() {
+		bedrockRetrySleep = previousSleep
+		bedrockRetryRandom = previousRandom
+		bedrockRetryNow = previousNow
+	})
+	return &delays
+}
+
+// pi v1.10.0 23b38e60d packages/ai/src/api/bedrock-converse-stream.ts sends
+// through BedrockRuntimeClient, whose @smithy/core service-error-classification
+// and StandardRetryStrategy decide retryability and backoff for HTTP statuses
+// and modeled AWS exception names.
+func TestBedrockRetriesClassifyHTTPFailures(t *testing.T) {
+	tests := []struct {
+		name         string
+		status       int
+		headers      map[string]string
+		body         string
+		wantRequests int
+		wantDelays   []int64
+	}{
+		{name: "500 transient", status: 500, body: `{"message":"boom"}`, wantRequests: 3, wantDelays: []int64{50, 100}},
+		{name: "502 transient", status: 502, body: `{"message":"boom"}`, wantRequests: 3, wantDelays: []int64{50, 100}},
+		{name: "503 transient despite validation type", status: 503, headers: map[string]string{"x-amzn-errortype": "ValidationException"}, body: `{"message":"bad"}`, wantRequests: 3, wantDelays: []int64{50, 100}},
+		{name: "504 transient", status: 504, body: `{"message":"boom"}`, wantRequests: 3, wantDelays: []int64{50, 100}},
+		{name: "501 server error not retryable", status: 501, body: `{"message":"nope"}`, wantRequests: 1},
+		{name: "400 validation not retryable", status: 400, headers: map[string]string{"x-amzn-errortype": "ValidationException"}, body: `{"message":"bad"}`, wantRequests: 1},
+		{name: "400 throttling header retries", status: 400, headers: map[string]string{"x-amzn-errortype": "ThrottlingException"}, body: `{"message":"slow"}`, wantRequests: 3, wantDelays: []int64{250, 500}},
+		{name: "400 limit exceeded throttles", status: 400, headers: map[string]string{"x-amzn-errortype": "LimitExceededException"}, body: `{"message":"limit"}`, wantRequests: 3, wantDelays: []int64{250, 500}},
+		{name: "400 model not ready retryable trait", status: 400, headers: map[string]string{"x-amzn-errortype": "ModelNotReadyException"}, body: `{"message":"not ready"}`, wantRequests: 3, wantDelays: []int64{50, 100}},
+		{name: "400 model timeout not retryable", status: 400, headers: map[string]string{"x-amzn-errortype": "ModelTimeoutException"}, body: `{"message":"timeout"}`, wantRequests: 1},
+		{name: "400 internal server type not retryable", status: 400, headers: map[string]string{"x-amzn-errortype": "InternalServerException"}, body: `{"message":"internal"}`, wantRequests: 1},
+		{name: "403 access denied not retryable", status: 403, body: `{"message":"denied"}`, wantRequests: 1},
+		{name: "429 throttles by status", status: 429, body: `{"message":"slow"}`, wantRequests: 3, wantDelays: []int64{250, 500}},
+		{name: "500 throttling type uses throttle backoff", status: 500, headers: map[string]string{"x-amzn-errortype": "ThrottlingException"}, body: `{"message":"slow"}`, wantRequests: 3, wantDelays: []int64{250, 500}},
+		{name: "500 internal server retries by status", status: 500, headers: map[string]string{"x-amzn-errortype": "InternalServerException"}, body: `{"message":"internal"}`, wantRequests: 3, wantDelays: []int64{50, 100}},
+		{name: "body namespaced throttling type", status: 400, headers: map[string]string{"content-type": "application/json"}, body: `{"__type":"com.amazon#ThrottlingException","message":"slow"}`, wantRequests: 3, wantDelays: []int64{250, 500}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			delays := stubBedrockRetryHooks(t)
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				requests.Add(1)
+				for name, value := range test.headers {
+					writer.Header().Set(name, value)
+				}
+				writer.WriteHeader(test.status)
+				_, _ = writer.Write([]byte(test.body))
+			}))
+			defer server.Close()
+			var statuses []int
+			message, err := StreamBedrockConverse(bedrockTestModel(server.URL), TranscriptContext{Messages: []Message{
+				&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+			}}, &BedrockOptions{
+				BearerToken: "token",
+				OnResponse: func(response ProviderResponse, _ *Model) {
+					statuses = append(statuses, response.Status)
+				},
+			}).Result(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := int(requests.Load()); got != test.wantRequests {
+				t.Fatalf("requests = %d, want %d", got, test.wantRequests)
+			}
+			wantStatuses := make([]int, test.wantRequests)
+			for i := range wantStatuses {
+				wantStatuses[i] = test.status
+			}
+			if !slices.Equal(statuses, wantStatuses) {
+				t.Fatalf("onResponse statuses = %v, want %v", statuses, wantStatuses)
+			}
+			if !slices.Equal(*delays, test.wantDelays) {
+				t.Fatalf("retry delays = %v, want %v", *delays, test.wantDelays)
+			}
+			if message.StopReason != StopError {
+				t.Fatalf("stopReason = %s, want error", message.StopReason)
+			}
+		})
+	}
+}
+
+// pi v1.10.0 23b38e60d packages/ai/src/api/bedrock-converse-stream.ts relies on
+// the SDK middleware's parseRetryAfterHeader and StandardRetryStrategy Retry-After
+// clamp (delay + 5s).
+func TestBedrockRetryDelayHonorsRetryAfter(t *testing.T) {
+	futureDate := "Fri, 02 Jan 2026 03:04:07 GMT"
+	tests := []struct {
+		name       string
+		headers    map[string]string
+		wantDelays []int64
+	}{
+		{name: "retry-after zero keeps backoff", headers: map[string]string{"Retry-After": "0"}, wantDelays: []int64{50, 100}},
+		{name: "retry-after seconds", headers: map[string]string{"Retry-After": "1"}, wantDelays: []int64{1000, 1000}},
+		{name: "retry-after fractional seconds", headers: map[string]string{"Retry-After": "1.5"}, wantDelays: []int64{1500, 1500}},
+		{name: "retry-after caps at delay plus five seconds", headers: map[string]string{"Retry-After": "600"}, wantDelays: []int64{5050, 5100}},
+		{name: "retry-after future http date", headers: map[string]string{"Retry-After": futureDate}, wantDelays: []int64{2000, 2000}},
+		{name: "retry-after gmt value suffix", headers: map[string]string{"Retry-After": "Fri, 02 Jan 2026 03:04:05 GMT, 2"}, wantDelays: []int64{2000, 2000}},
+		{name: "retry-after past date keeps backoff", headers: map[string]string{"Retry-After": "Wed, 21 Oct 2015 07:28:00 GMT"}, wantDelays: []int64{50, 100}},
+		{name: "retry-after invalid ignored", headers: map[string]string{"Retry-After": "bogus"}, wantDelays: []int64{50, 100}},
+		{name: "x-amz-retry-after milliseconds", headers: map[string]string{"X-Amz-Retry-After": "2000"}, wantDelays: []int64{2000, 2000}},
+		{name: "x-amz-retry-after below backoff", headers: map[string]string{"X-Amz-Retry-After": "50"}, wantDelays: []int64{50, 100}},
+		{name: "x-amz-retry-after invalid ignored", headers: map[string]string{"X-Amz-Retry-After": "nope"}, wantDelays: []int64{50, 100}},
+		{name: "invalid retry-after skips x-amz header", headers: map[string]string{"Retry-After": "bogus", "X-Amz-Retry-After": "2000"}, wantDelays: []int64{50, 100}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			delays := stubBedrockRetryHooks(t)
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				requests.Add(1)
+				for name, value := range test.headers {
+					writer.Header().Set(name, value)
+				}
+				writer.Header().Set("content-type", "application/json")
+				writer.WriteHeader(http.StatusInternalServerError)
+				_, _ = writer.Write([]byte(`{"message":"boom"}`))
+			}))
+			defer server.Close()
+			message, err := StreamBedrockConverse(bedrockTestModel(server.URL), TranscriptContext{Messages: []Message{
+				&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+			}}, &BedrockOptions{BearerToken: "token"}).Result(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := requests.Load(); got != 3 {
+				t.Fatalf("requests = %d, want 3", got)
+			}
+			if !slices.Equal(*delays, test.wantDelays) {
+				t.Fatalf("retry delays = %v, want %v", *delays, test.wantDelays)
+			}
+			if message.StopReason != StopError {
+				t.Fatalf("stopReason = %s, want error", message.StopReason)
+			}
+		})
+	}
+}
+
+// pi v1.10.0 23b38e60d packages/ai/src/api/bedrock-converse-stream.ts uses the
+// SDK StandardRetryStrategy token bucket (500 initial tokens, 10 for TRANSIENT,
+// 5 for THROTTLING under the legacy mapping).
+func TestBedrockRetryTokenBucketLimitsAttempts(t *testing.T) {
+	tests := []struct {
+		name         string
+		status       int
+		header       string
+		maxAttempts  string
+		wantRequests int
+	}{
+		{name: "transient costs ten tokens", status: 500, maxAttempts: "1000", wantRequests: 51},
+		{name: "throttling costs five tokens", status: 400, header: "ThrottlingException", maxAttempts: "1000", wantRequests: 101},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			delays := stubBedrockRetryHooks(t)
+			t.Setenv("AWS_MAX_ATTEMPTS", test.maxAttempts)
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				requests.Add(1)
+				if test.header != "" {
+					writer.Header().Set("x-amzn-errortype", test.header)
+				}
+				writer.Header().Set("content-type", "application/json")
+				writer.WriteHeader(test.status)
+				_, _ = writer.Write([]byte(`{"message":"boom"}`))
+			}))
+			defer server.Close()
+			message, err := StreamBedrockConverse(bedrockTestModel(server.URL), TranscriptContext{Messages: []Message{
+				&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+			}}, &BedrockOptions{BearerToken: "token"}).Result(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := int(requests.Load()); got != test.wantRequests {
+				t.Fatalf("requests = %d, want %d", got, test.wantRequests)
+			}
+			if len(*delays) != test.wantRequests-1 {
+				t.Fatalf("sleeps = %d, want %d", len(*delays), test.wantRequests-1)
+			}
+			if message.StopReason != StopError {
+				t.Fatalf("stopReason = %s, want error", message.StopReason)
+			}
+		})
+	}
+}
+
+// pi v1.10.0 23b38e60d packages/ai/src/api/bedrock-converse-stream.ts sends
+// through BedrockRuntimeClient, whose Node transport errors classified by the
+// SDK service-error-classification retry up to AWS_MAX_ATTEMPTS.
+func TestBedrockRetryTransportErrorsRetry(t *testing.T) {
+	delays := stubBedrockRetryHooks(t)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {}))
+	serverURL := server.URL
+	server.Close()
+	message, err := StreamBedrockConverse(bedrockTestModel(serverURL), TranscriptContext{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+	}}, &BedrockOptions{BearerToken: "token"}).Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(*delays) != 2 {
+		t.Fatalf("retry sleeps = %d, want 2 for three transport attempts: %v", len(*delays), *delays)
+	}
+	if message.StopReason != StopError || message.ErrorMessage == nil || *message.ErrorMessage == "" {
+		t.Fatalf("message = %+v, want a transport error", message)
 	}
 }
 
