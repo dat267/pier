@@ -490,7 +490,11 @@ func TestAuthStorageLockingAndCancellation(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("modify: %v", err)
 	}
-	<-done
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the lock release goroutine never ran")
+	}
 	if api := readAuthAPIKey(t, storage, ctxpkg.Background(), "late"); api.Key != "sk-late" {
 		t.Fatalf("late key = %q, want %q", api.Key, "sk-late")
 	}
@@ -737,7 +741,12 @@ func TestAuthStorageLostLeaseDoesNotCommitOrReleaseSuccessor(t *testing.T) {
 		})
 		firstDone <- err
 	}()
-	<-entered
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		close(finishFirst)
+		t.Fatal("the first lock callback never ran")
+	}
 	// Model stale recovery without waiting 30 seconds. Retain the old inode
 	// so an immediately recreated directory cannot reuse its identity.
 	lockPath := path + ".lock"
@@ -757,14 +766,31 @@ func TestAuthStorageLostLeaseDoesNotCommitOrReleaseSuccessor(t *testing.T) {
 		})
 		secondDone <- err
 	}()
-	<-secondEntered
+	select {
+	case <-secondEntered:
+	case <-time.After(5 * time.Second):
+		close(finishSecond)
+		close(finishFirst)
+		t.Fatal("the second lock callback never ran")
+	}
 	close(finishFirst)
-	firstErr := <-firstDone
+	var firstErr error
+	select {
+	case firstErr = <-firstDone:
+	case <-time.After(5 * time.Second):
+		close(finishSecond)
+		t.Fatal("the first lock operation never returned")
+	}
 	raw, readErr := os.ReadFile(path)
 	_, lockErr := os.Stat(lockPath)
 	close(finishSecond)
-	if err := <-secondDone; err != nil {
-		t.Fatal(err)
+	select {
+	case err := <-secondDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second lock operation never returned")
 	}
 	if firstErr == nil {
 		t.Error("operation committed after losing its lock lease")

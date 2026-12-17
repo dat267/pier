@@ -770,7 +770,12 @@ func TestGetEntriesDoesNotHoldTheManagerLockWhileHydrating(t *testing.T) {
 		close(locked)
 		manager.mu.Unlock()
 	}()
-	<-lockAttemptStarted
+	select {
+	case <-lockAttemptStarted:
+	case <-time.After(5 * time.Second):
+		reader.mu.Unlock()
+		t.Fatal("the lock attempt goroutine never started")
+	}
 	select {
 	case <-locked:
 	case <-time.After(5 * time.Second):
@@ -786,7 +791,11 @@ func TestGetEntriesDoesNotHoldTheManagerLockWhileHydrating(t *testing.T) {
 	default:
 	}
 	reader.mu.Unlock()
-	<-snapshotDone
+	select {
+	case <-snapshotDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the snapshot never finished after the reader was released")
+	}
 	if entries := <-entriesCh; len(entries) != 4 {
 		t.Fatalf("snapshot entries = %d, want 4", len(entries))
 	}
