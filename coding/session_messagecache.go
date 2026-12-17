@@ -255,11 +255,11 @@ func projectedRole(entry *SessionEntry, cache *messageCache) string {
 	if entry.roleKnown {
 		return entry.role
 	}
-	if len(entry.Message) == 0 {
-		return ""
-	}
 	if cache != nil {
 		return cache.role(entry)
+	}
+	if len(entry.Message) == 0 {
+		return ""
 	}
 	return decodeEntryRole(entry)
 }

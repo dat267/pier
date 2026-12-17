@@ -1,6 +1,7 @@
 package coding
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/dat267/pier/ai"
@@ -91,5 +92,18 @@ func TestMessageCacheAppendKeepsEarlierProjection(t *testing.T) {
 	}
 	if len(before) > 0 && before[0] != after[0] {
 		t.Fatal("an earlier message was re-created after an append")
+	}
+}
+
+// projectedRole must consult the cache (whose resolve hook hydrates lazy
+// shells) before treating an empty Message as no role: a shell whose role the
+// line scanner could not read has no bytes until resolved, and answering ""
+// keeps a system message inside the compaction window.
+func TestProjectedRoleResolvesLazyShellThroughCache(t *testing.T) {
+	shell := &SessionEntry{Type: "message", ID: "lazy-1", lazy: true}
+	hydrated := &SessionEntry{Type: "message", ID: "lazy-1", Message: json.RawMessage(`{"role":"system","content":"note"}`)}
+	cache := &messageCache{resolve: func(entry *SessionEntry) *SessionEntry { return hydrated }}
+	if role := projectedRole(shell, cache); role != "system" {
+		t.Fatalf("projectedRole(lazy shell) = %q, want system", role)
 	}
 }
