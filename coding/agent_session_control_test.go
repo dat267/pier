@@ -445,9 +445,24 @@ func TestSessionAutoTogglesAndBash(t *testing.T) {
 	}
 	entries := session.Sessions.GetEntries()
 	last := lastEntry(t, entries)
-	if last.Type != "message" || !strings.Contains(string(last.Message), "bashExecution") ||
-		!strings.Contains(string(last.Message), "echo hi") {
-		t.Fatalf("entry = %+v", last)
+	if last.Type != "message" {
+		t.Fatalf("entry = %+v, want a message entry", last)
+	}
+	lastMessages := session.Sessions.EntryMessages(&last)
+	if len(lastMessages) != 1 {
+		t.Fatalf("entry messages = %+v, want one bash execution message", lastMessages)
+	}
+	lastCustom, ok := lastMessages[0].(*ai.CustomMessage)
+	if !ok || lastCustom.Role != RoleBashExecution {
+		t.Fatalf("entry message = %#v, want a bashExecution custom message", lastMessages[0])
+	}
+	var fields BashExecutionFields
+	if err := json.Unmarshal(lastCustom.Content, &fields); err != nil {
+		t.Fatalf("decode bash fields %s: %v", lastCustom.Content, err)
+	}
+	if fields.Command != "echo hi" || fields.Output != "hi" || fields.ExitCode == nil || *fields.ExitCode != 1 ||
+		!fields.Truncated || fields.FullOutputPath == nil || *fields.FullOutputPath != "/tmp/full" {
+		t.Fatalf("bash fields = %+v", fields)
 	}
 	foundBash := false
 	for _, message := range session.Messages() {
@@ -476,8 +491,23 @@ func TestSessionAutoTogglesAndBash(t *testing.T) {
 	}
 	entries = session.Sessions.GetEntries()
 	last = lastEntry(t, entries)
-	if !strings.Contains(string(last.Message), "echo deferred") {
-		t.Fatalf("flushed entry = %+v", last)
+	if last.Type != "message" {
+		t.Fatalf("flushed entry = %+v, want a message entry", last)
+	}
+	flushedMessages := session.Sessions.EntryMessages(&last)
+	if len(flushedMessages) != 1 {
+		t.Fatalf("flushed entry messages = %+v, want one", flushedMessages)
+	}
+	flushedCustom, ok := flushedMessages[0].(*ai.CustomMessage)
+	if !ok || flushedCustom.Role != RoleBashExecution {
+		t.Fatalf("flushed message = %#v, want a bashExecution custom message", flushedMessages[0])
+	}
+	var flushedFields BashExecutionFields
+	if err := json.Unmarshal(flushedCustom.Content, &flushedFields); err != nil {
+		t.Fatalf("decode flushed bash fields %s: %v", flushedCustom.Content, err)
+	}
+	if flushedFields.Command != "echo deferred" || flushedFields.Output != "deferred" {
+		t.Fatalf("flushed bash fields = %+v", flushedFields)
 	}
 }
 
