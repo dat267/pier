@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -571,9 +572,9 @@ func TestCommandStop(t *testing.T) {
 		func() { calls = append(calls, "unsubscribe") },
 		func(output string) { calls = append(calls, "stopTui:"+output) },
 		func() { calls = append(calls, "signals") })
-	want := "selector,status,sync,listeners,footer,footerData,unsubscribe,stopTui:transcript,signals"
-	if strings.Join(calls, ",") != want {
-		t.Fatalf("calls = %v", calls)
+	want := []string{"selector", "status", "sync", "listeners", "footer", "footerData", "unsubscribe", "stopTui:transcript", "signals"}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("calls = %v, want %v", calls, want)
 	}
 }
 
