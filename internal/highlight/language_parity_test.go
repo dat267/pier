@@ -84,6 +84,16 @@ func TestLanguageParityRegressions(t *testing.T) {
 			`<span class="hljs-keyword">\mintinline</span>{go}{<span class="hljs-string">a{b{c}d}</span>}`},
 		{"latex url nested braces", "latex", `\url{a{b{c}d}}`,
 			`<span class="hljs-keyword">\url</span>{<span class="hljs-link">a{b{c}d}</span>}`},
+		// latex.js (pi v1.10.0 23b38e60d, highlight.js 10.7.3
+		// languages/latex.js:251-252) builds mint and mintinline on
+		// VERBATIM_DELIMITED_EQUAL, so their strings end only on the opening
+		// delimiter. The port left those two string modes unwrapped, so the
+		// generic (.|\r?\n) end matched the first content character and the
+		// string came out empty.
+		{"latex mint delimited string", "latex", `\mint{python}|x = 1|`,
+			`<span class="hljs-keyword">\mint</span>{python}|<span class="hljs-string">x = 1</span>|`},
+		{"latex mintinline delimited string", "latex", `\mintinline{go}|x = 1|`,
+			`<span class="hljs-keyword">\mintinline</span>{go}|<span class="hljs-string">x = 1</span>|`},
 		// maxima.js nests its comment on `contains: [ 'self' ]`; the same broken
 		// reference meant a nested block comment did not nest.
 		{"maxima nested comment", "maxima", "/* a /* b */ c */",

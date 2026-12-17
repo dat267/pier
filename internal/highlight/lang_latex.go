@@ -66,14 +66,14 @@ func Latex() *Language {
 					Starts: &Mode{
 						HasRelevance: true, Relevance: 0,
 						Starts: &Mode{
-							Contains: []*Mode{{
+							Contains: []*Mode{EndSameAsBegin(&Mode{
 								ClassName:    "string",
 								Begin:        "(.|\\r?\\n)",
 								End:          "(.|\\r?\\n)",
 								ExcludeBegin: true,
 								ExcludeEnd:   true,
 								EndsParent:   true,
-							}},
+							})},
 						},
 						Contains: []*Mode{{
 							Begin:        "\\{",
@@ -295,14 +295,14 @@ func Latex() *Language {
 										}},
 									}},
 								},
-							}, {
+							}, EndSameAsBegin(&Mode{
 								ClassName:    "string",
 								Begin:        "(.|\\r?\\n)",
 								End:          "(.|\\r?\\n)",
 								ExcludeBegin: true,
 								ExcludeEnd:   true,
 								EndsParent:   true,
-							}},
+							})},
 						},
 						Contains: []*Mode{{
 							Begin:        "\\{",
