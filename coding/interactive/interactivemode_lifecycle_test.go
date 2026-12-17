@@ -193,8 +193,8 @@ func TestLifecycleShutdown(t *testing.T) {
 		t.Fatalf("exits = %v", *exits)
 	}
 	// The command sits on its own line, so a triple-click selects it (#12237).
-	if len(writes) != 1 || !strings.Contains(writes[0], "To resume this session:\npi --session abc") {
-		t.Fatalf("writes = %v", writes)
+	if want := []string{"To resume this session:\npi --session abc\n"}; !slices.Equal(writes, want) {
+		t.Fatalf("writes = %q, want %q", writes, want)
 	}
 	if disposed != 1 || synced != 1 {
 		t.Fatalf("disposed = %d, synced = %d", disposed, synced)
