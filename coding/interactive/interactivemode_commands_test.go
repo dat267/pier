@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -452,6 +453,9 @@ func TestCommandLabelsFollowThemeChanges(t *testing.T) {
 		wiring.ShowError = func(string) {}
 		entered := make(chan struct{})
 		release := make(chan struct{})
+		var releaseOnce sync.Once
+		releaseReload := func() { releaseOnce.Do(func() { close(release) }) }
+		t.Cleanup(releaseReload)
 		wiring.ReloadNow = func() (string, string, bool, error) {
 			close(entered)
 			<-release
@@ -462,7 +466,12 @@ func TestCommandLabelsFollowThemeChanges(t *testing.T) {
 			defer close(done)
 			wiring.HandleReloadCommand()
 		}()
-		<-entered
+		select {
+		case <-entered:
+		case <-time.After(2 * time.Second):
+			releaseReload()
+			t.Fatal("reload command did not enter ReloadNow")
+		}
 		if got := render(wiring.EditorContainer); !strings.Contains(got, fgCode("muted")+"Reloading "+reloadedItems) {
 			t.Fatalf("dark reload box missing muted color: %q", got)
 		}
@@ -471,8 +480,12 @@ func TestCommandLabelsFollowThemeChanges(t *testing.T) {
 		if got := render(wiring.EditorContainer); !strings.Contains(got, fgCode("muted")+"Reloading "+reloadedItems) {
 			t.Fatalf("light reload box kept the old color: %q", got)
 		}
-		close(release)
-		<-done
+		releaseReload()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("reload command did not return after releasing ReloadNow")
+		}
 	})
 }
 
