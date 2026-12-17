@@ -184,8 +184,7 @@ func TestBashCapturesOutputWrittenAfterShellExit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := bashResultText(t, result, false)
-	if !strings.Contains(text, "late") {
+	if text := bashResultText(t, result, false); text != "late" {
 		t.Fatalf("output = %q, want descendant output written after shell exit", text)
 	}
 }
@@ -202,7 +201,7 @@ func TestExecuteBashCapturesOutputWrittenAfterShellExit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(result.Output, "late") {
+	if result.Output != "late" {
 		t.Fatalf("output = %q, want descendant output written after shell exit", result.Output)
 	}
 }
