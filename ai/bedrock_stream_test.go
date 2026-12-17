@@ -340,6 +340,7 @@ func TestBedrockStreamRedactedReasoning(t *testing.T) {
 // retryable HTTP failure up to the default 3 attempts and reports every
 // response through addResponseHeadersMiddleware.
 func TestBedrockDefaultRetriesHTTPFailure(t *testing.T) {
+	stubBedrockRetryHooks(t)
 	var requests atomic.Int32
 	requestHeaders := make(chan http.Header, 3)
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
