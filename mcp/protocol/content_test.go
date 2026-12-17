@@ -151,3 +151,14 @@ func TestEmbeddedResourceImagePrefixBoundary(t *testing.T) {
 		t.Errorf("Content(empty) = %+v", got)
 	}
 }
+
+// A resource block with no resource member is server-controlled input: the
+// conversion must not dereference the nil resource (upstream throws there;
+// the port degrades to the binary placeholder instead of panicking).
+func TestToLlmContentToleratesResourceBlockWithoutResource(t *testing.T) {
+	got := Content(&CallToolResult{Content: []ContentBlock{{Type: "resource"}}})
+	want := []ai.UserContent{ai.TextContent{Text: "[binary resource  (unknown type) omitted]"}}
+	if len(got) != 1 || got[0] != want[0] {
+		t.Fatalf("Content = %#v, want %#v", got, want)
+	}
+}

@@ -147,6 +147,9 @@ func blockToLlmContent(block ContentBlock) ai.UserContent {
 		return ai.TextContent{Text: block.Name + ": " + block.URI}
 	case ContentTypeResource:
 		resource := block.Resource
+		if resource == nil {
+			return ai.TextContent{Text: "[binary resource  (unknown type) omitted]"}
+		}
 		if resource.TextArm {
 			return ai.TextContent{Text: resource.Text}
 		}
