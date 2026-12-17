@@ -475,8 +475,8 @@ func TestLifecycleCtrlZ(t *testing.T) {
 	suspended := 0
 	lifecycle.options.Platform = "win32"
 	lifecycle.HandleCtrlZ(func(message string) { statuses = append(statuses, message) }, func() { suspended++ })
-	if len(statuses) != 1 || suspended != 0 {
-		t.Fatalf("statuses = %v, suspended = %d", statuses, suspended)
+	if want := []string{"Suspend to background is not supported on Windows"}; !slices.Equal(statuses, want) || suspended != 0 {
+		t.Fatalf("statuses = %v, suspended = %d; want %q", statuses, suspended, want)
 	}
 	lifecycle.options.Platform = "linux"
 	lifecycle.HandleCtrlZ(nil, func() { suspended++ })
@@ -587,8 +587,8 @@ func TestHandleCtrlZSuspendsProcess(t *testing.T) {
 	called = 0
 	statuses := []string{}
 	lifecycle.HandleCtrlZ(func(m string) { statuses = append(statuses, m) }, nil)
-	if called != 0 || len(statuses) != 1 {
-		t.Fatalf("windows: suspend=%d statuses=%v", called, statuses)
+	if want := []string{"Suspend to background is not supported on Windows"}; called != 0 || !slices.Equal(statuses, want) {
+		t.Fatalf("windows: suspend=%d statuses=%v, want %q", called, statuses, want)
 	}
 }
 
