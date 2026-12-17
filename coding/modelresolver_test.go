@@ -2,6 +2,7 @@ package coding
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/dat267/pier/ai"
@@ -478,8 +479,22 @@ func TestDefaultModelPerProviderTracksCurrentModels(t *testing.T) {
 			t.Fatalf("%s default = %s, want %s", provider, got, want)
 		}
 	}
-	if len(DefaultProviderOrder) != len(DefaultModelPerProvider) {
-		t.Fatalf("provider order has %d entries for %d defaults", len(DefaultProviderOrder), len(DefaultModelPerProvider))
+	wantOrder := []ai.ProviderId{
+		"amazon-bedrock", "ant-ling", "anthropic", "openai", "azure", "openai-codex",
+		"radius", "nvidia", "deepseek", "google", "google-vertex", "google-ai-ultra", "github-copilot",
+		"openrouter",
+		"vercel-ai-gateway", "xai", "groq", "cerebras", "zai", "zai-coding-cn", "mistral", "minimax",
+		"minimax-cn", "moonshotai", "moonshotai-cn", "huggingface", "fireworks", "together", "baseten",
+		"opencode", "opencode-go", "kimi-coding", "meta", "cloudflare-workers-ai", "cloudflare-ai-gateway",
+		"qwen-token-plan", "qwen-token-plan-cn", "qwen-token-plan-individual",
+		"qwen-token-plan-individual-cn", "xiaomi",
+		"xiaomi-token-plan-cn", "xiaomi-token-plan-ams", "xiaomi-token-plan-sgp",
+	}
+	if !slices.Equal(DefaultProviderOrder, wantOrder) {
+		t.Fatalf("provider order = %v, want %v", DefaultProviderOrder, wantOrder)
+	}
+	if len(DefaultModelPerProvider) != len(wantOrder) {
+		t.Fatalf("defaults have %d providers, want %d", len(DefaultModelPerProvider), len(wantOrder))
 	}
 	for _, provider := range DefaultProviderOrder {
 		if _, ok := DefaultModelPerProvider[provider]; !ok {
