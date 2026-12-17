@@ -2044,7 +2044,7 @@ func (e *Editor) jumpToChar(char string, direction string) {
 			if lineIndex == e.state.cursorLine {
 				searchFrom = e.state.cursorCol + 1
 			}
-			offset, ok := indexOfRuneFrom(line, char, searchFrom, true)
+			offset, ok := indexOfRuneFrom(line, char, searchFrom)
 			if ok {
 				e.state.cursorLine = lineIndex
 				e.setCursorCol(offset)
@@ -2076,7 +2076,7 @@ func (e *Editor) jumpToChar(char string, direction string) {
 	}
 }
 
-func indexOfRuneFrom(text string, target string, from int, _ bool) (int, bool) {
+func indexOfRuneFrom(text string, target string, from int) (int, bool) {
 	if from > len(text) {
 		return 0, false
 	}
