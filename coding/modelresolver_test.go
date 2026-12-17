@@ -732,8 +732,8 @@ func TestSplitProviderPrefixKeepsTheLongestRawProvider(t *testing.T) {
 		{Provider: "p", ID: "a"},
 		{Provider: " p ", ID: "b"},
 	}
-	if provider, _, ok := splitProviderPrefix("p/b", tie); !ok || provider != " p " {
-		t.Fatalf("tie split = %q, %v", provider, ok)
+	if provider, model, ok := splitProviderPrefix("p/b", tie); !ok || provider != " p " || model != "b" {
+		t.Fatalf("tie split = %q, %q, %v", provider, model, ok)
 	}
 }
 
