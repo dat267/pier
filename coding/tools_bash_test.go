@@ -124,6 +124,21 @@ func TestOutputAccumulatorReplacesIncompleteUTF8BeforeInvalidContinuation(t *tes
 	}
 }
 
+func bashResultText(t *testing.T, result agent.AgentToolResult, wantError bool) string {
+	t.Helper()
+	if result.IsError != wantError {
+		t.Fatalf("IsError = %v, want %v; result = %+v", result.IsError, wantError, result)
+	}
+	if len(result.Content) != 1 {
+		t.Fatalf("content = %+v, want exactly one block", result.Content)
+	}
+	text, ok := result.Content[0].(ai.TextContent)
+	if !ok {
+		t.Fatalf("content[0] = %T, want ai.TextContent", result.Content[0])
+	}
+	return text.Text
+}
+
 func TestBashSimpleOutput(t *testing.T) {
 	dir := t.TempDir()
 	tool := CreateBashTool(dir, nil)
@@ -132,7 +147,7 @@ func TestBashSimpleOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Untruncated output passes through raw (trailing newline included).
-	if text := result.Content[0].(ai.TextContent).Text; text != "hello\n" {
+	if text := bashResultText(t, result, false); text != "hello\n" {
 		t.Fatalf("text = %q, want raw output with its trailing newline", text)
 	}
 }
@@ -144,7 +159,7 @@ func TestBashStdoutAndStderr(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := result.Content[0].(ai.TextContent).Text
+	text := bashResultText(t, result, false)
 	if !strings.Contains(text, "out") || !strings.Contains(text, "err") {
 		t.Fatalf("text = %q", text)
 	}
@@ -169,7 +184,7 @@ func TestBashCapturesOutputWrittenAfterShellExit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := result.Content[0].(ai.TextContent).Text
+	text := bashResultText(t, result, false)
 	if !strings.Contains(text, "late") {
 		t.Fatalf("output = %q, want descendant output written after shell exit", text)
 	}
@@ -243,10 +258,7 @@ func TestBashNonZeroExitIsErrorResult(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err = %v; want an isError result", err)
 	}
-	if !result.IsError {
-		t.Fatal("IsError = false; want true")
-	}
-	text := result.Content[0].(ai.TextContent).Text
+	text := bashResultText(t, result, true)
 	if !strings.Contains(text, "before") || !strings.Contains(text, "Command exited with code 3") {
 		t.Fatalf("text = %q", text)
 	}
@@ -261,7 +273,7 @@ func TestBashNonZeroExitKeepsNoOutputPlaceholder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := result.Content[0].(ai.TextContent).Text
+	text := bashResultText(t, result, true)
 	if !strings.HasPrefix(text, "(no output)\n\n") || !strings.Contains(text, "Command exited with code 3") {
 		t.Fatalf("text = %q; want the (no output) placeholder", text)
 	}
@@ -277,9 +289,7 @@ func TestBashNonZeroExitKeepsTruncationDetails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !result.IsError {
-		t.Fatal("IsError = false")
-	}
+	_ = bashResultText(t, result, true)
 	if !strings.Contains(string(result.Details), "fullOutputPath") {
 		t.Fatalf("details = %q; want truncation + fullOutputPath", result.Details)
 	}
@@ -329,10 +339,7 @@ func TestBashSignalKillIsNotSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err = %v; want an isError result", err)
 	}
-	if !result.IsError {
-		t.Fatal("signal-terminated command must set IsError")
-	}
-	text := result.Content[0].(ai.TextContent).Text
+	text := bashResultText(t, result, true)
 	// 128+N needs a wait status that carries the signal. Windows has none: the
 	// WSL launcher surfaces the raw code (15) instead, so only assert it where
 	// the status reports the signal.
@@ -350,7 +357,7 @@ func TestBashTruncationKeepsTail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := result.Content[0].(ai.TextContent).Text
+	text := bashResultText(t, result, false)
 	if !strings.Contains(text, "[Showing lines 1001-3000 of 3000. Full output:") {
 		t.Fatalf("notice missing: %q", text)
 	}
@@ -446,9 +453,11 @@ func TestBashTimeoutAfterTheShellExited(t *testing.T) {
 	}
 	// A command that exits in time still reports its exit code.
 	result, err := tool.Execute(context.Background(), "c", json.RawMessage(`{"command":"exit 7","timeout":5}`), nil)
-	if err != nil || !result.IsError || len(result.Content) == 0 ||
-		!strings.Contains(result.Content[0].(ai.TextContent).Text, "Command exited with code 7") {
-		t.Fatalf("in-time exit = %#v, %v", result, err)
+	if err != nil {
+		t.Fatalf("in-time exit err = %v", err)
+	}
+	if text := bashResultText(t, result, true); !strings.Contains(text, "Command exited with code 7") {
+		t.Fatalf("in-time exit text = %q", text)
 	}
 }
 
@@ -479,9 +488,12 @@ func TestBashDefaultTimeoutEndsAHungCommand(t *testing.T) {
 		t.Fatalf("explicit err = %v", err)
 	}
 	// A command that finishes in time is unaffected.
-	if result, err := tool.Execute(context.Background(), "c", json.RawMessage(`{"command":"echo quick"}`), nil); err != nil ||
-		!strings.Contains(result.Content[0].(ai.TextContent).Text, "quick") {
-		t.Fatalf("quick = %v %v", result, err)
+	result, err := tool.Execute(context.Background(), "c", json.RawMessage(`{"command":"echo quick"}`), nil)
+	if err != nil {
+		t.Fatalf("quick err = %v", err)
+	}
+	if text := bashResultText(t, result, false); text != "quick\n" {
+		t.Fatalf("quick text = %q", text)
 	}
 }
 
@@ -538,7 +550,7 @@ func TestBashWorkingDirectoryAndMissingCwd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if text := result.Content[0].(ai.TextContent).Text; text != filepath.Join(dir, "sub")+"\n" {
+	if text := bashResultText(t, result, false); text != filepath.Join(dir, "sub")+"\n" {
 		t.Fatalf("pwd = %q, want %q", text, filepath.Join(dir, "sub")+"\n")
 	}
 
@@ -558,7 +570,7 @@ func TestBashSessionEnvStripped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if text := result.Content[0].(ai.TextContent).Text; text != "0\n" {
+	if text := bashResultText(t, result, false); text != "0\n" {
 		t.Fatalf("PI_MODEL leaked: %q, want 0 followed by a newline", text)
 	}
 
@@ -568,7 +580,7 @@ func TestBashSessionEnvStripped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if text := result.Content[0].(ai.TextContent).Text; text != "gpt-5\n" {
+	if text := bashResultText(t, result, false); text != "gpt-5\n" {
 		t.Fatalf("PI_MODEL = %q, want gpt-5 followed by a newline", text)
 	}
 }
@@ -669,6 +681,7 @@ func TestBashStreamedUpdatesAreSerializedInOrder(t *testing.T) {
 	slept := false
 	active := 0
 	overlap := false
+	badContent := false
 	onUpdate := func(result agent.AgentToolResult) {
 		mu.Lock()
 		call++
@@ -678,8 +691,14 @@ func TestBashStreamedUpdatesAreSerializedInOrder(t *testing.T) {
 			overlap = true
 		}
 		text := ""
-		if len(result.Content) > 0 {
-			text = result.Content[0].(ai.TextContent).Text
+		if result.IsError || len(result.Content) > 1 {
+			badContent = true
+		} else if len(result.Content) == 1 {
+			if textContent, ok := result.Content[0].(ai.TextContent); ok {
+				text = textContent.Text
+			} else {
+				badContent = true
+			}
 		}
 		lengths = append(lengths, len(text))
 		hold := !slept && mine > 1 && len(text) > 0
@@ -704,6 +723,9 @@ func TestBashStreamedUpdatesAreSerializedInOrder(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
+	if badContent {
+		t.Fatalf("streamed update was not one non-error text block: %v", lengths)
+	}
 	if overlap {
 		t.Fatalf("streamed updates re-entered the sink: %v", lengths)
 	}
