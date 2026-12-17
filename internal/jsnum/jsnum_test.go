@@ -135,6 +135,14 @@ func TestToIntSaturatesOutOfRange(t *testing.T) {
 	if got := ToInt(-2.9); got != -2 {
 		t.Errorf("ToInt(-2.9) = %d; want -2", got)
 	}
+	// JavaScript ToIntegerOrInfinity(NaN) is +0; Go's float-to-int conversion
+	// of NaN is implementation-defined (MinInt on linux/amd64).
+	if got := ToInt(math.NaN()); got != 0 {
+		t.Errorf("ToInt(NaN) = %d, want 0", got)
+	}
+	if got := ToInt64(math.NaN()); got != 0 {
+		t.Errorf("ToInt64(NaN) = %d, want 0", got)
+	}
 	if got := ToInt64(1e19); got != math.MaxInt64 {
 		t.Errorf("ToInt64(1e19) = %d", got)
 	}

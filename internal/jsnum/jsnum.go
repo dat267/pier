@@ -145,6 +145,9 @@ func isRadixDigits(text string, base int) bool {
 // outside int's range saturates at its bound, because the port cannot
 // represent that number in its result type (D313, D336).
 func ToInt(value float64) int {
+	if math.IsNaN(value) {
+		return 0
+	}
 	if value >= math.MaxInt {
 		return math.MaxInt
 	}
@@ -158,6 +161,9 @@ func ToInt(value float64) int {
 // configuration value saturates instead of wrapping negative (D334, D336,
 // D337).
 func ToInt64(value float64) int64 {
+	if math.IsNaN(value) {
+		return 0
+	}
 	if value >= math.MaxInt64 {
 		return math.MaxInt64
 	}
