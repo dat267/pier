@@ -286,7 +286,15 @@ func prepareBranchEntriesWith(entries []SessionEntry, tokenBudget int, payloads 
 			continue
 		}
 		if edit := edits[entry.ID]; edit != nil && (entry.Type == "message" || entry.Type == "custom_message") {
-			projected := applyContextEdit(projectedMessages(entry, nil), edit.Replacement)
+			// An index-only shell carries no bytes to project: hydrate a copy
+			// first, or the edited message vanishes from the summary input.
+			target := entry
+			if entry.lazy && payloads != nil {
+				if hydrated, err := payloads.hydrateCopy(entry); err == nil {
+					target = &hydrated
+				}
+			}
+			projected := applyContextEdit(projectedMessages(target, nil), edit.Replacement)
 			if len(projected) == 0 {
 				continue
 			}

@@ -562,3 +562,37 @@ func TestGenerateBranchSummaryOptionsCarryThePayloadReader(t *testing.T) {
 		t.Fatalf("summary = %q, want the summarized branch", result.Summary)
 	}
 }
+
+// A context edit targeting an index-only (lazy) entry must apply to the
+// hydrated message: the edit path projected from the shell, which carries no
+// bytes, and dropped the edited message from the summary instead of carrying
+// its replacement.
+func TestPrepareBranchEntriesAppliesContextEditsToLoadedMessages(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.jsonl")
+	lines := []string{
+		`{"type":"session","version":3,"id":"s1","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/tmp"}`,
+		`{"type":"message","id":"m1","parentId":null,"timestamp":"2026-01-01T00:00:01.000Z","message":{"role":"user","content":"original text","timestamp":1}}`,
+		`{"type":"context_edit","id":"e1","parentId":"m1","timestamp":"2026-01-01T00:00:02.000Z","targetId":"m1","replacement":{"content":"replaced text"}}`,
+		`{"type":"message","id":"m2","parentId":"e1","timestamp":"2026-01-01T00:00:03.000Z","message":{"role":"user","content":"second text","timestamp":3}}`,
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manager, err := OpenSession(path, dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(manager.Close)
+
+	prepared := manager.PrepareBranchEntries(100000)
+	var texts []string
+	for _, message := range prepared.Messages {
+		if user, ok := message.(*ai.UserMessage); ok {
+			texts = append(texts, user.Content.Text)
+		}
+	}
+	if !slices.Equal(texts, []string{"replaced text", "second text"}) {
+		t.Fatalf("prepared texts = %q, want the edited message replaced", texts)
+	}
+}
