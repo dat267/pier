@@ -107,7 +107,7 @@ func TestSetActiveToolsKeepsOrderForTheSameSet(t *testing.T) {
 		t.Fatalf("active = %v", names)
 	}
 	session.SetActiveToolsByName([]string{"edit", "read", "bash"})
-	if names := session.GetActiveToolNames(); strings.Join(names, ",") != "read,bash,edit" {
+	if names := session.GetActiveToolNames(); !slices.Equal(names, []string{"read", "bash", "edit"}) {
 		t.Fatalf("same set reordered: active = %v", names)
 	}
 	if session.SystemPromptOptions == nil || !slices.Equal(session.SystemPromptOptions.SelectedTools, []string{"read", "bash", "edit"}) {
