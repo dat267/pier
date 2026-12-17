@@ -378,16 +378,16 @@ func TestAuthCompleteAuthentication(t *testing.T) {
 	if want := "Saved API key for llama.cpp. Credentials saved to /tmp/auth.json"; statuses.last() != want {
 		t.Fatalf("statuses = %v, want %q", statuses.messages, want)
 	}
-	if !strings.Contains(errorsShown.last(), "No llama.cpp models are loaded") {
-		t.Fatalf("errors = %v", errorsShown.messages)
+	if want := "Saved API key for llama.cpp. No llama.cpp models are loaded. Use /llama to load a model, then /model to select it."; errorsShown.last() != want {
+		t.Fatalf("errors = %v, want %q", errorsShown.messages, want)
 	}
 
 	// A provider without a configured default reports the guidance error
 	// synchronously (no deferral).
 	session.model = &ai.Model{Provider: "unknown", ID: "unknown", API: "unknown"}
 	wiring.CompleteProviderAuthentication(context.Background(), "no-default-provider", "NoDefault", "api_key", session.model)
-	if !strings.Contains(errorsShown.last(), `no default model is configured for provider "no-default-provider"`) {
-		t.Fatalf("errors = %v", errorsShown.messages)
+	if want := `Saved API key for NoDefault, but no default model is configured for provider "no-default-provider". Use /model to select a model.`; errorsShown.last() != want {
+		t.Fatalf("errors = %v, want %q", errorsShown.messages, want)
 	}
 }
 
