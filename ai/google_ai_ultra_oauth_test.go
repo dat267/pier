@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -931,5 +932,12 @@ func TestGoogleAIUltraRefreshAcceptsAFractionalExpiresIn(t *testing.T) {
 	want := before + 3_599_500
 	if delta := next.Expires - want; delta < -5_000 || delta > 5_000 {
 		t.Fatalf("expires = %d, want about %d (delta %d)", next.Expires, want, delta)
+	}
+}
+
+func TestGoogleAIUltraToAuthRejectsNilCredential(t *testing.T) {
+	auth := CreateGoogleAIUltraOAuth(GoogleAIUltraClient{ClientID: "cid", ClientSecret: "sec"})
+	if _, err := auth.ToAuth(nil); !errors.Is(err, errCredentialRequired) {
+		t.Fatalf("ToAuth(nil) err = %v, want errCredentialRequired", err)
 	}
 }

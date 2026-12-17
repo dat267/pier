@@ -101,6 +101,9 @@ func CreateGoogleAIUltraOAuth(client GoogleAIUltraClient) *OAuthAuth {
 			return refreshGoogleAIUltra(ctx, client, credential)
 		},
 		ToAuth: func(credential *OAuthCredential) (*ModelAuth, error) {
+			if credential == nil {
+				return nil, errCredentialRequired
+			}
 			bearer := "Bearer " + credential.Access
 			return &ModelAuth{Headers: ProviderHeaders{"Authorization": &bearer}}, nil
 		},
