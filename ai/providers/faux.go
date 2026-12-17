@@ -766,7 +766,7 @@ func (c *FauxCore) resolveResponse(
 ) (*ai.AssistantMessage, error) {
 	resolved := step.Message
 	if step.Factory != nil {
-		msg, err := step.Factory(context, options, &c.state, requestModel)
+		msg, err := step.Factory(context, options, c.State(), requestModel)
 		if err != nil {
 			return nil, err
 		}

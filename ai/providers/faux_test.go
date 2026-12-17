@@ -798,3 +798,35 @@ func TestFauxModelsCarryRankAndLabel(t *testing.T) {
 		}
 	}
 }
+
+// A factory receives a snapshot of the provider state, so a later stream
+// incrementing the counters does not race the factory's view (H23).
+func TestFauxFactoryReceivesStateSnapshot(t *testing.T) {
+	core := NewFauxCore(FauxOptions{})
+	model := core.GetModel("")
+	captured := make(chan *FauxProviderState, 1)
+	core.SetResponses([]FauxResponseStep{
+		{Factory: func(_ ai.TranscriptContext, _ *ai.SimpleStreamOptions, state *FauxProviderState, _ *ai.Model) (*ai.AssistantMessage, error) {
+			captured <- state
+			return FauxAssistantMessage("a", FauxMessageOptions{}), nil
+		}},
+		{Message: FauxAssistantMessage("b", FauxMessageOptions{})},
+	})
+	ctx := ai.TranscriptContext{Messages: []ai.Message{&ai.UserMessage{Content: ai.StringOrBlocks{Text: "hi"}}}}
+	first := core.Stream(model, ctx, &ai.SimpleStreamOptions{})
+	_, ferr := first.Result(context.Background())
+	if ferr != nil {
+		t.Fatal(ferr)
+	}
+	seen := <-captured
+	if seen.CallCount != 1 {
+		t.Fatalf("factory saw CallCount = %d, want 1", seen.CallCount)
+	}
+	second := core.Stream(model, ctx, &ai.SimpleStreamOptions{})
+	if _, err := second.Result(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if seen.CallCount != 1 {
+		t.Fatalf("factory snapshot moved to CallCount = %d after a later stream, want still 1", seen.CallCount)
+	}
+}
