@@ -325,6 +325,43 @@ func TestCatalogRequestUsesBaseOrigin(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) core/remote-catalog-provider.ts requestCatalog sends
+// getPiUserAgent(VERSION), and pi.dev selects a catalog by that pi version.
+// D865: pier identifies with the pinned pi version, not its own 0.0.x CLI version.
+func TestRemoteCatalogRequestUsesPinnedPiVersion(t *testing.T) {
+	previous := Version
+	t.Cleanup(func() { Version = previous })
+	Version = "0.0.57"
+	var gotUA string
+	fetch := func(_ context.Context, request *http.Request) (*http.Response, error) {
+		gotUA = request.Header.Get("User-Agent")
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(`[{"id":"muse-ember-1.1"}]`)),
+		}, nil
+	}
+	base := ai.CreateProvider(ai.CreateProviderOptions{ID: "p"})
+	provider := WithRemoteCatalog(base, "https://catalog.invalid", 0, false, fetch)
+	if err := provider.RefreshModels(&ai.RefreshModelsContext{
+		Ctx: context.Background(), AllowNetwork: true,
+		Publish: func(p ai.ModelsPublication) bool {
+			if p.Update != nil {
+				p.Update()
+			}
+			return true
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if want := PiUserAgent(ai.AIVersion); gotUA != want {
+		t.Fatalf("User-Agent = %q, want %q", gotUA, want)
+	}
+	if got := catalogModelIDs(provider.GetModels()); !reflect.DeepEqual(got, []string{"muse-ember-1.1"}) {
+		t.Fatalf("published IDs = %v, want [muse-ember-1.1]", got)
+	}
+}
+
 func catalogModelIDs(models []*ai.Model) []string {
 	ids := make([]string, 0, len(models))
 	for _, model := range models {

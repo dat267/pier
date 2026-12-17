@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D864)
+# Deliberate divergences from pi (D1–D865)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -6881,3 +6881,16 @@ screenful into the scrollback each time. The port skips the repaint when
 upstream repaint stands. `TestMainScreenTermuxHeightChange` pins both sides, and
 the main-screen golden neutralizes `TERMUX_VERSION` so it still compares
 upstream's stream.
+
+### D865
+
+**The pi.dev catalog request identifies as the pinned pi version, not pier's CLI version.**
+
+`requestCatalog` sends `getPiUserAgent(VERSION)`, and pi.dev selects a catalog by
+the pi version in that header, returning 404 below the published minimum. Pier
+sent its own `Version` (`0.0.57`), so every refresh received 404, cleared the
+overlay and stayed on the bundled catalog, which lacked models published after
+the pin. `newRemoteCatalogRequest` now sends `PiUserAgent(ai.AIVersion)` while
+`pier --version` and the updater keep reporting `Version`.
+
+Test: `TestRemoteCatalogRequestUsesPinnedPiVersion`

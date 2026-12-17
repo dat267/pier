@@ -225,7 +225,10 @@ func newRemoteCatalogRequest(ctx context.Context, catalogBaseURL, providerID, va
 		return nil, err
 	}
 	request.Header.Set("accept", "application/json")
-	request.Header.Set("User-Agent", PiUserAgent(Version))
+	// pi.dev selects the catalog shard by the pi version in this header and
+	// returns 404 below its published minimum. The port's own Version is not a
+	// pi release, so identify as the pinned upstream pi version (D865).
+	request.Header.Set("User-Agent", PiUserAgent(ai.AIVersion))
 	query := request.URL.Query()
 	query.Set("types", remoteCatalogModelTypes)
 	request.URL.RawQuery = query.Encode()
