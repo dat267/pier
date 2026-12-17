@@ -226,7 +226,11 @@ func TruncateHead(content string, options TruncationOptions) TruncationResult {
 		}
 	}
 
-	if firstLineBytes := len(lines[0]); firstLineBytes > maxBytes {
+	firstLineBytes := 0
+	if len(lines) > 0 {
+		firstLineBytes = len(lines[0])
+	}
+	if firstLineBytes > maxBytes {
 		return TruncationResult{
 			Content: "", Truncated: true, TruncatedBy: TruncatedByBytes,
 			TotalLines: totalLines, TotalBytes: totalBytes,

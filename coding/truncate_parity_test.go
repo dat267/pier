@@ -314,3 +314,13 @@ func TestTruncateTailKeepsTheEndOfAnOverLongLineBeforeBlankLines(t *testing.T) {
 		t.Fatalf("result = %+v", result)
 	}
 }
+
+// Empty content with a negative byte limit takes the first-line branch
+// (upstream's split yields one empty line of length 0) instead of panicking
+// on the nil split (H24).
+func TestTruncateHeadEmptyNegativeBytes(t *testing.T) {
+	out := TruncateHead("", TruncationOptions{MaxBytes: -1})
+	if !out.Truncated || !out.FirstLineExceedsLimit || out.Content != "" {
+		t.Fatalf("out = %+v, want first-line-exceeds truncation with empty content", out)
+	}
+}
