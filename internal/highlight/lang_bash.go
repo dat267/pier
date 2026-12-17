@@ -75,7 +75,7 @@ func Bash() *Language {
 		},
 	}
 	shells := []string{"fish", "bash", "zsh", "sh", "csh", "ksh", "tcsh", "dash", "scsh"}
-	binary := `(` + joinStrings(shells, "|") + `)`
+	binary := `(` + strings.Join(shells, "|") + `)`
 	function := Zero(Mode{
 		ClassName:   "function",
 		Begin:       `\w[\w\d_]*\s*\(\s*\)\s*\{`,
@@ -115,15 +115,4 @@ func Bash() *Language {
 			varMode,
 		},
 	}
-}
-
-func joinStrings(values []string, sep string) string {
-	var out strings.Builder
-	for i, v := range values {
-		if i > 0 {
-			out.WriteString(sep)
-		}
-		out.WriteString(v)
-	}
-	return out.String()
 }
