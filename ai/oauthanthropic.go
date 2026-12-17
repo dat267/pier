@@ -2,6 +2,7 @@ package ai
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -183,6 +184,7 @@ type OAuthCallbackServer struct {
 
 	mu       sync.Mutex
 	settled  bool
+	err      error
 	result   chan OAuthAuthorizationInput
 	finished chan struct{}
 }
@@ -220,22 +222,26 @@ func StartOAuthCallbackServer(expectedState string, port int) (*OAuthCallbackSer
 			writeHTML(http.StatusNotFound, OAuthErrorHTML("Callback route not found.", ""))
 			return
 		}
+		// callback-server.ts checks state, then claimed-or-settled, then settles
+		// an error redirect as the wait's failure, and only then reads the code.
+		if query.Get("state") != expectedState {
+			writeHTML(http.StatusBadRequest, OAuthErrorHTML("State mismatch.", ""))
+			return
+		}
 		if callback.isSettled() {
 			writeHTML(http.StatusConflict, OAuthErrorHTML("This sign-in has already been handled.", ""))
 			return
 		}
 		if errParam := query.Get("error"); errParam != "" {
-			writeHTML(http.StatusBadRequest, OAuthErrorHTML("Anthropic authentication did not complete.", "Error: "+errParam))
+			description := cmp.Or(query.Get("error_description"), errParam)
+			writeHTML(http.StatusBadRequest, OAuthErrorHTML("Anthropic authorization failed.", description))
+			callback.settleErr(fmt.Errorf("Anthropic authorization failed: %s", description))
 			return
 		}
 		code := query.Get("code")
 		state := query.Get("state")
 		if code == "" || state == "" {
 			writeHTML(http.StatusBadRequest, OAuthErrorHTML("Missing code or state parameter.", ""))
-			return
-		}
-		if state != expectedState {
-			writeHTML(http.StatusBadRequest, OAuthErrorHTML("State mismatch.", ""))
 			return
 		}
 		writeHTML(http.StatusOK, OAuthSuccessHTML("Signed in to Anthropic. You may now close this page."))
@@ -263,6 +269,26 @@ func (s *OAuthCallbackServer) settle(value OAuthAuthorizationInput) {
 	s.mu.Unlock()
 	s.result <- value
 	close(s.finished)
+}
+
+// settleErr finishes the wait with an authorization failure.
+func (s *OAuthCallbackServer) settleErr(err error) {
+	s.mu.Lock()
+	if s.settled {
+		s.mu.Unlock()
+		return
+	}
+	s.settled = true
+	s.err = err
+	s.mu.Unlock()
+	close(s.finished)
+}
+
+// WaitError returns the authorization failure that settled the wait, if any.
+func (s *OAuthCallbackServer) WaitError() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.err
 }
 
 // CancelWait unblocks WaitForCode without a code.
@@ -490,6 +516,11 @@ func LoginAnthropic(interaction *AuthInteraction) (*OAuthCredential, error) {
 	ok := false
 	if server != nil {
 		result, ok = server.WaitForCode(manualCtx)
+	}
+	if !ok && server != nil {
+		if err := server.WaitError(); err != nil {
+			return nil, err
+		}
 	}
 	if ok && result.Code != "" {
 		cancelManual()

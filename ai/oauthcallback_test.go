@@ -63,6 +63,44 @@ func TestOAuthCallbackServer(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) auth/oauth/callback-server.ts finishes the
+// wait with the authorization error, so a denied browser sign-in ends the
+// login instead of leaving it hanging on the manual paste prompt.
+func TestOAuthCallbackServerErrorSettlesTheWait(t *testing.T) {
+	server, err := StartOAuthCallbackServer("expected-state", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+
+	response, err := http.Get(server.RedirectURI + "?error=access_denied&error_description=The+user+denied&state=expected-state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusBadRequest {
+		t.Fatalf("error callback status = %d, want 400", response.StatusCode)
+	}
+
+	waited := make(chan bool, 1)
+	go func() {
+		_, ok := server.WaitForCode(context.Background())
+		waited <- ok
+	}()
+	select {
+	case ok := <-waited:
+		if ok {
+			t.Fatal("an error callback reported a code")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the error callback did not settle the wait")
+	}
+	if err := server.WaitError(); err == nil || err.Error() != "Anthropic authorization failed: The user denied" {
+		t.Fatalf("WaitError = %v, want the authorization failure", err)
+	}
+}
+
 // Matches pinned pi/packages/ai/src/auth/oauth/callback-server.ts, which aborts
 // the concurrent manual prompt when a browser callback wins.
 func TestLoginAnthropicCallbackUnblocksManualPrompt(t *testing.T) {
