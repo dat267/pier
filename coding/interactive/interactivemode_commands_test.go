@@ -152,8 +152,8 @@ func TestCommandExportImport(t *testing.T) {
 		return SessionExporters{HTML: func(string) (string, error) { return "", errors.New("nope") }}
 	}
 	wiring.HandleExportCommand(context.Background(), "/export bad.html")
-	if !strings.Contains(lastStatusMessage(t, errorsShown), "Failed to export session: nope") {
-		t.Fatalf("errors = %v", errorsShown)
+	if got := lastStatusMessage(t, errorsShown); got != "Failed to export session: nope" {
+		t.Fatalf("errors = %v, want %q", errorsShown, "Failed to export session: nope")
 	}
 
 	// Import without a path reports the usage error.
@@ -523,8 +523,8 @@ func TestCommandClearDebugEggs(t *testing.T) {
 	// A failing new session reports the error.
 	wiring.NewSession = func(context.Context) (bool, error) { return false, errors.New("boom") }
 	wiring.HandleClearCommand(context.Background())
-	if !strings.Contains(lastStatusMessage(t, errorsShown), "Failed to create session: boom") {
-		t.Fatalf("errors = %v", errorsShown)
+	if got := lastStatusMessage(t, errorsShown); got != "Failed to create session: boom" {
+		t.Fatalf("errors = %v, want %q", errorsShown, "Failed to create session: boom")
 	}
 
 	// Debug log.
