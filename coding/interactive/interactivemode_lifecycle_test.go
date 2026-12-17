@@ -744,10 +744,10 @@ func TestLifecycleTerminalLostExitsAfterCleanup(t *testing.T) {
 func TestLifecycleShutdownKillsDetachedChildren(t *testing.T) {
 	for _, fromSignal := range []bool{false, true} {
 		name := "normal"
-		want := "sync,dispose,kill,exit:0"
+		want := []string{"sync", "dispose", "kill", "exit:0"}
 		if fromSignal {
 			name = "signal"
-			want = "dispose,sync,kill,exit:0"
+			want = []string{"dispose", "sync", "kill", "exit:0"}
 		}
 		t.Run(name, func(t *testing.T) {
 			lifecycle, _, _, _ := newLifecycleTest(t)
@@ -759,8 +759,8 @@ func TestLifecycleShutdownKillsDetachedChildren(t *testing.T) {
 
 			lifecycle.Shutdown(fromSignal)
 
-			if got := strings.Join(order, ","); got != want {
-				t.Fatalf("order = %q, want %q", got, want)
+			if !slices.Equal(order, want) {
+				t.Fatalf("order = %q, want %q", order, want)
 			}
 		})
 	}
