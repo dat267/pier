@@ -214,7 +214,7 @@ func RenderGoalEventMessage(kind, content string, turn int, hasTurn bool, curren
 func RenderGoalTurnEntry(data GoalTurnEntry, theme Theme, expanded bool) *tui.Text {
 	detail := ""
 	if expanded {
-		detail = fmt.Sprintf(" · goal %s rev %d", data.GoalID, data.Revision)
+		detail = fmt.Sprintf(" · goal %s rev %d", tui.SanitizeUntrustedText(data.GoalID), data.Revision)
 	}
 	return tui.NewText(theme.Fg(PhaseColor[PhaseActive], fmt.Sprintf("Goal round admitted #%d", data.Turn))+theme.Fg("dim", detail), 1, 0, nil)
 }
@@ -290,7 +290,7 @@ func RenderGetGoalRenderResult(goal *GoalView, theme Theme, expanded bool) *tui.
 	if goal == nil {
 		return tui.NewText("\n"+theme.Fg("muted", "No goal set"), 0, 0, nil)
 	}
-	state := fmt.Sprintf("%s · rev %d · %d rounds", goal.Phase, goal.Revision, goal.TurnsStarted)
+	state := fmt.Sprintf("%s · rev %d · %d rounds", tui.SanitizeUntrustedText(string(goal.Phase)), goal.Revision, goal.TurnsStarted)
 	if goal.Phase == PhaseActive && !goal.Armed {
 		state += " · disarmed"
 	}

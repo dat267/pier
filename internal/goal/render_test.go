@@ -382,3 +382,25 @@ func TestGoalCallCardsPreserveNonJSWhitespace(t *testing.T) {
 		t.Errorf("missing line-count expansion hint: %q", text)
 	}
 }
+
+// A turn entry's goal id and a view's phase come from stored session data, so
+// neither may carry a raw escape sequence into the card (D342).
+func TestGoalCardsSanitizeStoredIdentifiers(t *testing.T) {
+	turn := RenderGoalTurnEntry(GoalTurnEntry{GoalID: "g\x1b[31mRED", Revision: 1, Turn: 3, Timestamp: t0}, stubTheme{}, true)
+	turnText := strings.Join(turn.Render(200), "\n")
+	if strings.Contains(turnText, "\x1b[31mRED") {
+		t.Errorf("turn card carries the raw escape: %q", turnText)
+	}
+	if !strings.Contains(turnText, "gRED") {
+		t.Errorf("turn card = %q, want the sanitized goal id", turnText)
+	}
+
+	view := &GoalView{GoalSnapshot: GoalSnapshot{ID: "g1", Revision: 1, Objective: "x", Phase: GoalPhase("act\x1b[32mGRN")}}
+	stateText := strings.Join(RenderGetGoalRenderResult(view, stubTheme{}, false).Render(200), "\n")
+	if strings.Contains(stateText, "\x1b[32mGRN") {
+		t.Errorf("state line carries the raw escape: %q", stateText)
+	}
+	if !strings.Contains(stateText, "actGRN") {
+		t.Errorf("state line = %q, want the sanitized phase", stateText)
+	}
+}
