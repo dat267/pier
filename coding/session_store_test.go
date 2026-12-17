@@ -74,8 +74,16 @@ func TestCustomEntryDataField(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	if !strings.Contains(line, `"data":{"hello":"world"}`) || strings.Contains(line, `"details"`) {
-		t.Fatalf("line = %s", line)
+	var decoded map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(line), &decoded); err != nil {
+		t.Fatalf("decode line %s: %v", line, err)
+	}
+	if _, hasDetails := decoded["details"]; hasDetails {
+		t.Fatalf("line = %s, want no details field", line)
+	}
+	data, ok := decoded["data"]
+	if !ok || string(data) != string(payload) {
+		t.Fatalf("line = %s, data = %s, want %s", line, data, payload)
 	}
 	parsed, err := UnmarshalFileEntry(line)
 	if err != nil || parsed.Entry == nil {
