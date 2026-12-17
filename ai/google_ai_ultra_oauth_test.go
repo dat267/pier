@@ -941,3 +941,40 @@ func TestGoogleAIUltraToAuthRejectsNilCredential(t *testing.T) {
 		t.Fatalf("ToAuth(nil) err = %v, want errCredentialRequired", err)
 	}
 }
+
+// Cancelling the login context must release LoginGoogleAIUltra even when
+// the manual prompt never settles (H21, the ChatGPT/Codex H17/H19 shape).
+func TestLoginGoogleAIUltraCancelReleasesWait(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	defer func() { close(release) }()
+	var enteredOnce sync.Once
+	interaction := &AuthInteraction{
+		Ctx: ctx,
+		Prompt: func(AuthPrompt) (string, error) {
+			enteredOnce.Do(func() { close(entered) })
+			<-release
+			return "", errors.New("prompt released")
+		},
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := LoginGoogleAIUltra(GoogleAIUltraClient{ClientID: "cid", ClientSecret: "sec"}, interaction)
+		done <- err
+	}()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the manual prompt was never entered")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, errLoginCancelled) {
+			t.Fatalf("login err = %v, want Login cancelled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("login did not return after cancel")
+	}
+}

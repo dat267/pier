@@ -185,7 +185,27 @@ func LoginGoogleAIUltra(client GoogleAIUltraClient, interaction *AuthInteraction
 		manualCh <- manualResult{input: input, err: perr}
 	}()
 
-	if credential, ok := server.outcome.wait(); ok {
+	// Race the callback wait against the login context: a manual prompt that
+	// never settles must not pin the login after the caller cancels (H21).
+	type waitResult struct {
+		credential *OAuthCredential
+		ok         bool
+	}
+	waitCh := make(chan waitResult, 1)
+	go func() {
+		credential, ok := server.outcome.wait()
+		waitCh <- waitResult{credential, ok}
+	}()
+	var credential *OAuthCredential
+	var ok bool
+	select {
+	case waited := <-waitCh:
+		credential, ok = waited.credential, waited.ok
+	case <-ctx.Done():
+		server.outcome.CancelWait()
+		return nil, errLoginCancelled
+	}
+	if ok {
 		cancelManual()
 		return credential, nil
 	}
@@ -194,7 +214,13 @@ func LoginGoogleAIUltra(client GoogleAIUltraClient, interaction *AuthInteraction
 	if lastErr := server.outcome.LastError(); lastErr != nil {
 		return nil, lastErr
 	}
-	manual := <-manualCh
+	var manual manualResult
+	select {
+	case manual = <-manualCh:
+	case <-ctx.Done():
+		server.outcome.CancelWait()
+		return nil, errLoginCancelled
+	}
 	if manual.err != nil {
 		return nil, manual.err
 	}
