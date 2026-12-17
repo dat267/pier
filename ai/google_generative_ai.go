@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -729,8 +728,9 @@ func googleStreamErrorChunk(data string) error {
 	}
 	code := *detail.Code
 	// `typeof code === "number" && code >= 400 && code < 600`, so a 3xx or a
-	// code outside the range stays a candidate-less chunk.
-	if code != math.Trunc(code) || code < 400 || code >= 600 {
+	// code outside the range stays a candidate-less chunk. A fractional code
+	// in range throws upstream too; the SDK keeps it as a number.
+	if code < 400 || code >= 600 {
 		return nil
 	}
 	status := "undefined"

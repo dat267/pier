@@ -846,3 +846,31 @@ func TestStreamGoogleReportsAMidStreamErrorChunk(t *testing.T) {
 		t.Fatalf("errorMessage =\n%s\nwant:\n%s", *msg.ErrorMessage, want)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) @google/genai throwIfStreamErrorChunk
+// throws for any numeric code in [400, 600), fractional included; the port
+// required an integral code, so a 503.5 error chunk fell through to the
+// no-finish-reason failure instead of the ApiError message.
+func TestStreamGoogleReportsAFractionalErrorChunkCode(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`data: {"error":{"code":503.5,"status":"UNAVAILABLE","message":"overloaded"}}` + "\n\n"))
+	}))
+	defer server.Close()
+
+	model := testGoogleModel()
+	model.BaseURL = server.URL
+	stream := StreamGoogleGenerativeAI(model, NormalizeContext(Context{
+		Messages: []Message{&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1}},
+	}), &GoogleOptions{APIKey: "k"})
+	msg, err := stream.Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg.StopReason != StopError || msg.ErrorMessage == nil {
+		t.Fatalf("message = %+v", msg)
+	}
+	want := `got status: UNAVAILABLE. {"error":{"code":503.5,"status":"UNAVAILABLE","message":"overloaded"}}`
+	if *msg.ErrorMessage != want {
+		t.Fatalf("errorMessage =\n%s\nwant:\n%s", *msg.ErrorMessage, want)
+	}
+}
