@@ -912,6 +912,52 @@ func TestGoogleAIUltraCallbackServerCloseUnblocksWait(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) auth/oauth/callback-server.ts claims the
+// callback only after the code check: a request with no code gets 400 and
+// leaves the sign-in unsettled, so the real redirect can still complete. The
+// port claimed first, so a codeless hit made every later callback a 409.
+func TestGoogleAIUltraCodelessCallbackDoesNotClaimTheSignIn(t *testing.T) {
+	_, tokenServer := newGoogleAIUltraTokenServer(t,
+		googleAIUltraTestResponse{status: 500, body: `{"error":"server_error","error_description":"down"}`})
+	defer tokenServer.Close()
+	previous := googleAIUltraTokenURLValue
+	googleAIUltraTokenURLValue = tokenServer.URL
+	defer func() { googleAIUltraTokenURLValue = previous }()
+
+	key, err := createGoogleAIUltraDpopKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := &googleAIUltraSignInSession{DpopKey: key}
+	server, err := startGoogleAIUltraCallbackServer(context.Background(),
+		GoogleAIUltraClient{ClientID: "app-client", ClientSecret: "app-secret"}, "state", session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+
+	for _, query := range []string{"?state=state", "?state=state&code=abc"} {
+		response, err := http.Get(server.RedirectURI + query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.ReadAll(response.Body)
+		_ = response.Body.Close()
+		if query == "?state=state" {
+			if response.StatusCode != http.StatusBadRequest {
+				t.Fatalf("codeless callback status = %d, want 400", response.StatusCode)
+			}
+			if server.outcome.isSettled() {
+				t.Fatal("a codeless callback settled the sign-in")
+			}
+			continue
+		}
+		if response.StatusCode == http.StatusConflict {
+			t.Fatal("the callback after a codeless hit was refused as already handled")
+		}
+	}
+}
+
 // Reference: pi v1.10.0 (23b38e60d) auth/oauth/google-ai-ultra.ts:56,312:
 // expires_in is a JSON number and accessExpiry keeps a fractional lifetime.
 // The port decoded it into int64, so 3599.5 rejected the whole token response.

@@ -61,21 +61,28 @@ func startGoogleAIUltraCallbackServer(ctx context.Context, client GoogleAIUltraC
 			writeHTML(http.StatusBadRequest, OAuthErrorHTML("State mismatch.", ""))
 			return
 		}
-		// Claim before the exchange, so a second request for the same single-use
-		// code is refused instead of racing this one to settle the sign-in
-		// (pi v1.10.0 e456b5e5d auth/oauth/callback-server.ts).
-		if !server.outcome.claim() {
+		// pi v1.10.0 (23b38e60d) auth/oauth/callback-server.ts checks claimed or
+		// settled, settles an error redirect, and claims only once a code is
+		// present: a codeless hit is a 400 that leaves the sign-in open for the
+		// real redirect.
+		if server.outcome.isSettled() {
 			writeHTML(http.StatusConflict, OAuthErrorHTML("This sign-in has already been handled.", ""))
 			return
 		}
 		if errParam := query.Get("error"); errParam != "" {
 			writeHTML(http.StatusBadRequest, OAuthErrorHTML("Google authentication did not complete.", "Error: "+errParam))
-			server.outcome.reject(fmt.Errorf("Google authentication did not complete: %s", errParam))
+			server.outcome.fail(fmt.Errorf("Google authentication did not complete: %s", errParam))
 			return
 		}
 		code := query.Get("code")
 		if code == "" {
 			writeHTML(http.StatusBadRequest, OAuthErrorHTML("Missing authorization code.", ""))
+			return
+		}
+		// Claim before the exchange, so a second request for the same single-use
+		// code is refused instead of racing this one to settle the sign-in.
+		if !server.outcome.claim() {
+			writeHTML(http.StatusConflict, OAuthErrorHTML("This sign-in has already been handled.", ""))
 			return
 		}
 		if notify := authInteractionNotifyFromContext(ctx); notify != nil {
