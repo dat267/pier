@@ -3910,14 +3910,6 @@ Past 256 hex digits the scale is `+Inf`, and Go's `int(math.Round(NaN))` is
 `MinInt`, which panicked the theme. A non-finite scale now yields 0, as
 JavaScript's `NaN` does. `TestParseOscColorResponse`.
 
-### D562
-
-**An ANSI 256-color index past the table exports as black, not a malformed
-color.**
-
-A clamped `38;5;1000` produced `#1e081e081e08`; an index above 255 now returns
-black. `TestAnsiToHTML`.
-
 ### D563
 
 **A Responses event the handlers reject becomes the stream's error, not a panic
