@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -793,7 +792,7 @@ func TestStdinBufferPreservesUnicodeEscapeCharacters(t *testing.T) {
 			var got []string
 			buffer.OnData = func(sequence string) { got = append(got, sequence) }
 			buffer.ProcessString(c.input)
-			if !reflect.DeepEqual(got, c.want) {
+			if !slices.Equal(got, c.want) {
 				t.Fatalf("sequences = %q, want %q", got, c.want)
 			}
 		})

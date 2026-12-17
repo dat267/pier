@@ -426,7 +426,7 @@ func TestWheelScrollLinesCallbackCycle(t *testing.T) {
 		"onFullscreenWheelScrollLinesChange:auto",
 		"onFullscreenWheelScrollLinesChange:1",
 	}
-	if strings.Join(events, ",") != strings.Join(want, ",") {
+	if !slices.Equal(events, want) {
 		t.Fatalf("cycle = %v (want %v)", events, want)
 	}
 }
@@ -693,7 +693,7 @@ func TestToolsSelectorTogglesSessionTools(t *testing.T) {
 	if len(applied) != 1 || applied[0] != "bash:false" {
 		t.Fatalf("applied = %v", applied)
 	}
-	if strings.Join(session.activeTools, ",") != "read" {
+	if !slices.Equal(session.activeTools, []string{"read"}) {
 		t.Fatalf("active tools = %v", session.activeTools)
 	}
 	selector.HandleInput("\x1b[B")
@@ -701,7 +701,7 @@ func TestToolsSelectorTogglesSessionTools(t *testing.T) {
 	if len(applied) != 2 || applied[1] != "edit:true" {
 		t.Fatalf("applied = %v", applied)
 	}
-	if strings.Join(session.activeTools, ",") != "read,edit" {
+	if !slices.Equal(session.activeTools, []string{"read", "edit"}) {
 		t.Fatalf("active tools = %v", session.activeTools)
 	}
 }
@@ -729,13 +729,13 @@ func TestToolsSelectorFiltersAsYouType(t *testing.T) {
 		t.Fatalf("query = %q, want the typed text", got)
 	}
 	// The order is the fuzzy scorer's, so the set is what matters here.
-	if got := shownToolRows(selector); got != "mcp__radius__fetch,mcp__radius__search" {
+	if got := shownToolRows(selector); !slices.Equal(got, []string{"mcp__radius__fetch", "mcp__radius__search"}) {
 		t.Fatalf("rendered rows = %q, want only the two MCP tools", got)
 	}
 
 	// A query matching nothing shows the empty state rather than every tool.
 	selector.HandleInput("z")
-	if got := shownToolRows(selector); got != "" {
+	if got := shownToolRows(selector); len(got) != 0 {
 		t.Fatalf("rendered rows = %q, want none", got)
 	}
 	rendered := strings.Join(selector.Render(100), "\n")
@@ -747,7 +747,7 @@ func TestToolsSelectorFiltersAsYouType(t *testing.T) {
 	for list.SearchInput().Value() != "" {
 		selector.HandleInput("\x7f")
 	}
-	if got := shownToolRows(selector); got != "bash,edit,mcp__radius__fetch,mcp__radius__search,read" {
+	if got := shownToolRows(selector); !slices.Equal(got, []string{"bash", "edit", "mcp__radius__fetch", "mcp__radius__search", "read"}) {
 		t.Fatalf("rendered rows = %q, want every tool", got)
 	}
 }
@@ -755,7 +755,7 @@ func TestToolsSelectorFiltersAsYouType(t *testing.T) {
 // shownToolRows reports which tool rows the selector actually renders, sorted, so
 // the assertion fails if rendering ignores the filter. The fuzzy scorer owns the
 // row order, so only the set is asserted.
-func shownToolRows(selector *ToolSettingsSelector) string {
+func shownToolRows(selector *ToolSettingsSelector) []string {
 	rendered := strings.Join(selector.Render(100), "\n")
 	var rows []string
 	for _, item := range selector.GetSettingsList().Items() {
@@ -764,7 +764,7 @@ func shownToolRows(selector *ToolSettingsSelector) string {
 		}
 	}
 	slices.Sort(rows)
-	return strings.Join(rows, ",")
+	return rows
 }
 
 // pi v1.6.0 (faac5858) modes/interactive/components/settings-selector.ts sorts
@@ -782,9 +782,9 @@ func TestSortModelsForPickerUsesLocaleOrdering(t *testing.T) {
 	for _, model := range models {
 		got = append(got, model.Provider)
 	}
-	want := "current,default,a_b,a-b,anthropic,Anthropic,openai,Zai"
-	if strings.Join(got, ",") != want {
-		t.Fatalf("order = %s, want %s", strings.Join(got, ","), want)
+	want := []string{"current", "default", "a_b", "a-b", "anthropic", "Anthropic", "openai", "Zai"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("order = %s, want %s", strings.Join(got, ","), strings.Join(want, ","))
 	}
 }
 
