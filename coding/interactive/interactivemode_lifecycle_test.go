@@ -428,10 +428,14 @@ func TestLifecycleSignalHandlers(t *testing.T) {
 		t.Fatalf("terminal errors = %d, uncaught = %d", len(terminalErrors), len(uncaught))
 	}
 	// A dead-terminal error exits 129.
+	var recovered any
 	func() {
-		defer func() { _ = recover() }()
+		defer func() { recovered = recover() }()
 		terminalErrors[0](&lifecycleTestError{message: "ENOTTY"})
 	}()
+	if recovered != nil {
+		t.Fatalf("dead-terminal handler panicked: %v", recovered)
+	}
 	if len(*exits) != 1 || (*exits)[0] != 129 {
 		t.Fatalf("exits = %v", *exits)
 	}
