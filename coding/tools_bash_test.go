@@ -132,8 +132,8 @@ func TestBashSimpleOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Untruncated output passes through raw (trailing newline included).
-	if text := result.Content[0].(ai.TextContent).Text; strings.TrimSpace(text) != "hello" {
-		t.Fatalf("text = %q", text)
+	if text := result.Content[0].(ai.TextContent).Text; text != "hello\n" {
+		t.Fatalf("text = %q, want raw output with its trailing newline", text)
 	}
 }
 
@@ -535,8 +535,8 @@ func TestBashWorkingDirectoryAndMissingCwd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if text := result.Content[0].(ai.TextContent).Text; !strings.HasSuffix(strings.TrimSpace(text), "sub") {
-		t.Fatalf("pwd = %q", text)
+	if text := result.Content[0].(ai.TextContent).Text; text != filepath.Join(dir, "sub")+"\n" {
+		t.Fatalf("pwd = %q, want %q", text, filepath.Join(dir, "sub")+"\n")
 	}
 
 	missing := CreateBashTool(filepath.Join(dir, "nope"), nil)
@@ -555,8 +555,8 @@ func TestBashSessionEnvStripped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if text := result.Content[0].(ai.TextContent).Text; strings.TrimSpace(text) != "0" {
-		t.Fatalf("PI_MODEL leaked: %q", text)
+	if text := result.Content[0].(ai.TextContent).Text; text != "0\n" {
+		t.Fatalf("PI_MODEL leaked: %q, want 0 followed by a newline", text)
 	}
 
 	// Explicit session env exposure.
@@ -565,8 +565,8 @@ func TestBashSessionEnvStripped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if text := result.Content[0].(ai.TextContent).Text; strings.TrimSpace(text) != "gpt-5" {
-		t.Fatalf("PI_MODEL = %q", text)
+	if text := result.Content[0].(ai.TextContent).Text; text != "gpt-5\n" {
+		t.Fatalf("PI_MODEL = %q, want gpt-5 followed by a newline", text)
 	}
 }
 
