@@ -510,7 +510,11 @@ func TestKeyWiringCopyBound(t *testing.T) {
 // leave the user's bindings truncated.
 func TestKeybindingMigrationKeepsTheFileOnFailure(t *testing.T) {
 	dir := t.TempDir()
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	t.Cleanup(func() {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Errorf("restore fixture directory mode: %v", err)
+		}
+	})
 	path := filepath.Join(dir, "keybindings.json")
 
 	// A legacy name the migration rewrites.
