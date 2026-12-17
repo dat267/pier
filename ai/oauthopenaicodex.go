@@ -584,14 +584,39 @@ func LoginOpenAICodex(interaction *AuthInteraction) (*OAuthCredential, error) {
 	}
 
 	var code string
-	callbackCode, ok := server.WaitForCode()
+	// Race the callback wait against the login context: a manual prompt that
+	// never settles must not pin the login after the caller cancels (H19).
+	type waitResult struct {
+		code string
+		ok   bool
+	}
+	waitCh := make(chan waitResult, 1)
+	go func() {
+		code, ok := server.WaitForCode()
+		waitCh <- waitResult{code, ok}
+	}()
+	var callbackCode string
+	var ok bool
+	select {
+	case waited := <-waitCh:
+		callbackCode, ok = waited.code, waited.ok
+	case <-ctx.Done():
+		server.CancelWait()
+		return nil, errLoginCancelled
+	}
 	if ok && callbackCode != "" {
 		cancelManual()
 		code = callbackCode
 	} else if lastErr := server.LastError(); lastErr != nil {
 		return nil, lastErr
 	} else {
-		manual := <-manualCh
+		var manual manualResult
+		select {
+		case manual = <-manualCh:
+		case <-ctx.Done():
+			server.CancelWait()
+			return nil, errLoginCancelled
+		}
 		if manual.err != nil {
 			return nil, manual.err
 		}

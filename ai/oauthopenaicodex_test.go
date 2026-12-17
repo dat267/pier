@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -660,5 +661,43 @@ func TestOpenAICodexCallbackServerCloseUnblocksWait(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("Close left WaitForCode blocked")
+	}
+}
+
+// Cancelling the login context must release LoginOpenAICodex even when the
+// manual prompt never settles: both the callback wait and the manual read
+// race ctx.Done, as the ChatGPT flow now does (H17).
+func TestLoginOpenAICodexCancelReleasesWait(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	defer func() { close(release) }()
+	var enteredOnce sync.Once
+	interaction := &AuthInteraction{
+		Ctx: ctx,
+		Prompt: func(AuthPrompt) (string, error) {
+			enteredOnce.Do(func() { close(entered) })
+			<-release
+			return "", errors.New("prompt released")
+		},
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := LoginOpenAICodex(interaction)
+		done <- err
+	}()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the manual prompt was never entered")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, errLoginCancelled) {
+			t.Fatalf("login err = %v, want Login cancelled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("login did not return after cancel")
 	}
 }
