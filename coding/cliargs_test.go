@@ -2,6 +2,7 @@ package coding
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -609,10 +610,10 @@ func TestArgsToolSelection(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			got := ParseArgs(c.argv).ToolSelection()
-			if strings.Join(got.Tools, ",") != strings.Join(c.want.Tools, ",") {
+			if !slices.Equal(got.Tools, c.want.Tools) {
 				t.Errorf("Tools = %v, want %v", got.Tools, c.want.Tools)
 			}
-			if strings.Join(got.ExcludeTools, ",") != strings.Join(c.want.ExcludeTools, ",") {
+			if !slices.Equal(got.ExcludeTools, c.want.ExcludeTools) {
 				t.Errorf("ExcludeTools = %v, want %v", got.ExcludeTools, c.want.ExcludeTools)
 			}
 			if got.NoTools != c.want.NoTools {
