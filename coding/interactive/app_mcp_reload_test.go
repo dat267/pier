@@ -29,8 +29,8 @@ func TestMCPFirstTurnNoticesApplyOnUIOwner(t *testing.T) {
 	defer cleanup()
 	direct := coding.McpExposureDirect
 	config := coding.LoadedMcpConfig{Servers: []coding.McpServerEntry{
-		{Name: "broken", Config: &coding.McpServerConfig{McpServerConfigBase: coding.McpServerConfigBase{Exposure: &direct}, Command: "unused"}},
-		{Name: "slow", Config: &coding.McpServerConfig{McpServerConfigBase: coding.McpServerConfigBase{Exposure: &direct}, Command: "unused"}},
+		{Name: "broken", Config: &coding.McpServerConfig{Exposure: &direct, Command: "unused"}},
+		{Name: "slow", Config: &coding.McpServerConfig{Exposure: &direct, Command: "unused"}},
 	}}
 	release := make(chan struct{})
 	manager := coding.NewMcpManagerAsync(context.Background(), coding.McpManagerOptions{

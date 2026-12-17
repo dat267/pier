@@ -327,13 +327,13 @@ func TestTrustAndCrashNoticesFollowThemeChanges(t *testing.T) {
 			ProjectTrusted: new(false),
 		})
 		wiring.RenderProjectTrustWarningIfNeeded()
-		dark := strings.SplitN(ActiveTheme().Fg("warning", "x"), "x", 2)[0]
+		dark, _, _ := strings.Cut(ActiveTheme().Fg("warning", "x"), "x")
 		before := strings.Join(wiring.Chat.Render(160), "\n")
 		if !strings.Contains(before, dark+"This project is not trusted.") {
 			t.Fatalf("dark trust warning missing %q: %q", dark, before)
 		}
 		InitTheme("light", false)
-		light := strings.SplitN(ActiveTheme().Fg("warning", "x"), "x", 2)[0]
+		light, _, _ := strings.Cut(ActiveTheme().Fg("warning", "x"), "x")
 		wiring.Chat.Invalidate()
 		after := strings.Join(wiring.Chat.Render(160), "\n")
 		if !strings.Contains(after, light+"This project is not trusted.") {
@@ -347,13 +347,13 @@ func TestTrustAndCrashNoticesFollowThemeChanges(t *testing.T) {
 		wiring.Exit = func(int) {}
 		wiring.SessionFile = func() string { return "" }
 		wiring.HandleFatalRuntimeError(context.Background(), "fatal", errors.New("boom"))
-		dark := strings.SplitN(ActiveTheme().Fg("muted", "x"), "x", 2)[0]
+		dark, _, _ := strings.Cut(ActiveTheme().Fg("muted", "x"), "x")
 		before := strings.Join(wiring.Chat.Render(160), "\n")
 		if !strings.Contains(before, dark+"To report this crash:") {
 			t.Fatalf("dark crash hint missing %q: %q", dark, before)
 		}
 		InitTheme("light", false)
-		light := strings.SplitN(ActiveTheme().Fg("muted", "x"), "x", 2)[0]
+		light, _, _ := strings.Cut(ActiveTheme().Fg("muted", "x"), "x")
 		wiring.Chat.Invalidate()
 		after := strings.Join(wiring.Chat.Render(160), "\n")
 		if !strings.Contains(after, light+"To report this crash:") {

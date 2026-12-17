@@ -678,8 +678,7 @@ func TestLoginDialogCancelCancelsTheLoginFlow(t *testing.T) {
 	wiring.UI = inline
 	wiring.ShowWarning = func(string) {}
 	wiring.ShowError = func(string) {}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	wiring.ShowLoginDialog(ctx, "openai", "OpenAI")
 	select {
 	case <-entered:

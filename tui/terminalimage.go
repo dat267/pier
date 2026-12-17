@@ -349,7 +349,7 @@ func addExtentClamped(start int, width int) int {
 // GetImageLineExtent reports the cells an image line draws over: Kitty extends
 // downward by its row count, iTerm2 may move the cursor up before drawing.
 func GetImageLineExtent(line string) (ImageLineExtent, bool) {
-	if kittyStart := strings.Index(line, kittyPrefix); kittyStart != -1 {
+	if before0, _, ok := strings.Cut(line, kittyPrefix); ok {
 		controls := ""
 		if match := kittyControlsPattern.FindStringSubmatch(line); match != nil {
 			controls = match[1]
@@ -360,7 +360,7 @@ func GetImageLineExtent(line string) (ImageLineExtent, bool) {
 		} else if metadata, ok := registeredKittyFromControls(controls); ok {
 			columns = metadata.Columns
 		}
-		startCol := VisibleWidth(line[:kittyStart])
+		startCol := VisibleWidth(before0)
 		endCol := int(^uint(0) >> 1)
 		if columns >= 0 {
 			endCol = addExtentClamped(startCol, columns)

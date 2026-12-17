@@ -610,11 +610,9 @@ func TestStreamProxyTrimsTrailingSlashFromProxyURL(t *testing.T) {
 func TestProxyForwardsEmptyOptionObjects(t *testing.T) {
 	model := &ai.Model{ID: "m", Provider: "p", API: ai.APIOpenAIResponses}
 	body, err := buildProxyRequest(model, proxyContext(), ProxyStreamOptions{
-		StreamOptions: ai.StreamOptions{
-			SamplingParams: ai.SamplingParams{},
-			Headers:        ai.ProviderHeaders{},
-			Metadata:       map[string]json.RawMessage{},
-		},
+		SamplingParams: ai.SamplingParams{},
+		Headers:        ai.ProviderHeaders{},
+		Metadata:       map[string]json.RawMessage{},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -643,14 +641,12 @@ func TestProxyForwardsEmptyOptionObjects(t *testing.T) {
 func TestProxyPreservesSamplingParamsOrder(t *testing.T) {
 	model := &ai.Model{ID: "m", Provider: "p", API: ai.APIOpenAIResponses}
 	body, err := buildProxyRequest(model, proxyContext(), ProxyStreamOptions{
-		StreamOptions: ai.StreamOptions{
-			SamplingParams: ai.SamplingParams{
-				"top_p": json.RawMessage("0.9"),
-				"top_k": json.RawMessage("40"),
-				"alpha": json.RawMessage("true"),
-			},
-			SamplingParamsOrder: []string{"top_p", "top_k"},
+		SamplingParams: ai.SamplingParams{
+			"top_p": json.RawMessage("0.9"),
+			"top_k": json.RawMessage("40"),
+			"alpha": json.RawMessage("true"),
 		},
+		SamplingParamsOrder: []string{"top_p", "top_k"},
 	})
 	if err != nil {
 		t.Fatal(err)
