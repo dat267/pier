@@ -62,8 +62,11 @@ func TestAPIRegistryBuiltins(t *testing.T) {
 	// A mismatched api produces an error stream naming both apis.
 	model := &ai.Model{ID: "m", API: ai.APIOpenAICompletions, Provider: "p"}
 	stream := ai.GetAPIProvider(ai.APIAnthropicMessages).Stream(model, ai.TranscriptContext{}, nil)
-	message, _ := stream.Result(t.Context())
-	if message.StopReason != ai.StopError || message.ErrorMessage == nil ||
+	message, err := stream.Result(t.Context())
+	if err != nil {
+		t.Fatalf("mismatched api result: %v", err)
+	}
+	if message == nil || message.StopReason != ai.StopError || message.ErrorMessage == nil ||
 		*message.ErrorMessage != "Mismatched api: openai-completions expected anthropic-messages" {
 		t.Fatalf("message = %+v", message)
 	}
