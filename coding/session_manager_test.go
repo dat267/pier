@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -71,14 +73,20 @@ func TestSessionManagerNewSessionHeader(t *testing.T) {
 		t.Fatal("file must exist after the first user message")
 	}
 	// The file holds ALL entries (backfill on first message).
-	data, _ := os.ReadFile(m.GetSessionFile())
+	data, err := os.ReadFile(m.GetSessionFile())
+	if err != nil {
+		t.Fatal(err)
+	}
 	lines := strings.Count(string(data), "\n")
 	if lines != 3 {
 		t.Fatalf("lines = %d; want 3 (header + model change + user message)", lines)
 	}
 	// Later entries append without rewriting the earlier ones.
 	m.AppendMessage(createAssistantMessageT("reply"))
-	data, _ = os.ReadFile(m.GetSessionFile())
+	data, err = os.ReadFile(m.GetSessionFile())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if lines := strings.Count(string(data), "\n"); lines != 4 {
 		t.Fatalf("lines = %d; want 4 after the assistant message", lines)
 	}
@@ -189,6 +197,7 @@ func TestSessionManagerPersistAndReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer reloaded.Close()
 	if reloaded.GetSessionID() != m.GetSessionID() {
 		t.Fatal("session id mismatch")
 	}
@@ -201,8 +210,8 @@ func TestSessionManagerPersistAndReload(t *testing.T) {
 	// Context equivalence after reload.
 	original := m.Projection()
 	reloadedContext := reloaded.Projection()
-	if len(original.Messages) != len(reloadedContext.Messages) {
-		t.Fatalf("context sizes = %d vs %d", len(original.Messages), len(reloadedContext.Messages))
+	if !reflect.DeepEqual(original.Messages, reloadedContext.Messages) {
+		t.Fatalf("projected messages changed across reload: %#v vs %#v", original.Messages, reloadedContext.Messages)
 	}
 }
 
@@ -252,12 +261,18 @@ func TestSessionManagerCachesBranch(t *testing.T) {
 
 	// A leaf move invalidates the cache too.
 	tree := m.GetEntries()
-	if len(tree) >= 2 {
-		target := tree[0].ID
-		path := m.GetBranch(target)
-		if len(path) == 0 {
-			t.Fatal("explicit branch is empty")
-		}
+	if len(tree) != 3 {
+		t.Fatalf("entries = %d, want 3", len(tree))
+	}
+	if err := m.Branch(tree[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	moved := m.GetBranch("")
+	if len(moved) != 1 || moved[0].ID != tree[0].ID {
+		t.Fatalf("moved leaf branch = %+v, want only %q", moved, tree[0].ID)
+	}
+	if &moved[0] == &third[0] {
+		t.Fatal("leaf move did not invalidate the cached branch")
 	}
 }
 
@@ -363,13 +378,14 @@ func TestSessionFileCreationFollowsTheFirstMessage(t *testing.T) {
 		m, _ := newTestSession(t)
 		m.AppendModelChange("anthropic", "claude-sonnet-4-5")
 		m.AppendMessage(createUserMessage("first question"))
-		if got := strings.Join(sessionFileRoles(t, m.GetSessionFile()), ","); got != "session,model_change,user" {
-			t.Fatalf("roles = %q", got)
+		if got := sessionFileRoles(t, m.GetSessionFile()); !slices.Equal(got, []string{"session", "model_change", "user"}) {
+			t.Fatalf("roles = %v", got)
 		}
 		reloaded, err := OpenSession(m.GetSessionFile(), "", "")
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer reloaded.Close()
 		if n := len(reloaded.Projection().Messages); n != 1 {
 			t.Fatalf("reloaded messages = %d", n)
 		}
@@ -379,8 +395,8 @@ func TestSessionFileCreationFollowsTheFirstMessage(t *testing.T) {
 		m.AppendMessage(createUserMessage("first question"))
 		m.AppendCustomEntry("preset-state", json.RawMessage(`{"name":"plan"}`))
 		m.AppendMessage(createAssistantMessageT("first answer"))
-		if got := strings.Join(sessionFileRoles(t, m.GetSessionFile()), ","); got != "session,user,custom,assistant" {
-			t.Fatalf("roles = %q", got)
+		if got := sessionFileRoles(t, m.GetSessionFile()); !slices.Equal(got, []string{"session", "user", "custom", "assistant"}) {
+			t.Fatalf("roles = %v", got)
 		}
 	})
 }
@@ -737,9 +753,10 @@ func TestGetEntriesDoesNotHoldTheManagerLockWhileHydrating(t *testing.T) {
 	reader.mu.Lock()
 
 	snapshotDone := make(chan struct{})
+	entriesCh := make(chan []SessionEntry, 1)
 	go func() {
 		defer close(snapshotDone)
-		_ = manager.GetEntries()
+		entriesCh <- manager.GetEntries()
 	}()
 
 	// Once the manager lock is free, the snapshot is in its hydration pass. A
@@ -770,6 +787,9 @@ func TestGetEntriesDoesNotHoldTheManagerLockWhileHydrating(t *testing.T) {
 	}
 	reader.mu.Unlock()
 	<-snapshotDone
+	if entries := <-entriesCh; len(entries) != 4 {
+		t.Fatalf("snapshot entries = %d, want 4", len(entries))
+	}
 }
 
 // Reference: pi v1.7.0 (fb0fe823), core/session-manager.ts:617 keeps whatever
@@ -830,7 +850,7 @@ func TestScanSessionDirOrdersNamesByDescendingLocaleCollation(t *testing.T) {
 	}
 	// Reference order: z, é, B, A, a (descending localeCompare).
 	want := []string{"z.jsonl", "é.jsonl", "B.jsonl", "A.jsonl", "a.jsonl"}
-	if strings.Join(got, ",") != strings.Join(want, ",") {
+	if !slices.Equal(got, want) {
 		t.Fatalf("order = %q, want %q", got, want)
 	}
 }
