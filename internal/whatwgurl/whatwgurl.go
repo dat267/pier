@@ -141,11 +141,13 @@ func Serialize(value *url.URL) string {
 	serialized.Scheme = strings.ToLower(serialized.Scheme)
 	host := strings.ToLower(value.Hostname())
 	port := value.Port()
-	if normalized, ok := normalizePort(port); ok {
-		if normalized == defaultPort(serialized.Scheme) {
-			port = ""
-		} else {
-			port = normalized
+	if port != "" {
+		if normalized, ok := normalizePort(port); ok {
+			if normalized == defaultPort(serialized.Scheme) {
+				port = ""
+			} else {
+				port = normalized
+			}
 		}
 	}
 	if strings.Contains(host, ":") {

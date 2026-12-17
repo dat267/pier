@@ -100,6 +100,9 @@ func TestDefaultPortCoversEverySpecialScheme(t *testing.T) {
 		// which serializes every port as a number without leading zeros.
 		{"https://h:08443/a", "https://h:8443/a"},
 		{"http://h:0000/a", "http://h:0/a"},
+		// A URL without a port keeps it absent.
+		{"https://h/a", "https://h/a"},
+		{"foo://h/a", "foo://h/a"},
 		// A non-special scheme keeps its port.
 		{"gopher://h:21/a", "gopher://h:21/a"},
 		{"foo://h:80/a", "foo://h:80/a"},
