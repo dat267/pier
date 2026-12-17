@@ -330,7 +330,7 @@ UI-state worker.
 Four gates keep the inventory honest. `internal/lockcall` fails the tests when
 code calls a func value (field, parameter, variable, map entry) with a sync
 mutex held, outside a short allowlist of locks that exist to cover their call.
-`internal/leakcheck`, run by every package's `TestMain`, fails a package whose
+`internal/leakcheck`, called from the package `TestMain`s, fails a package whose
 tests leave goroutines running. `just test-stress` (also in CI) race-tests the
 most concurrent packages shuffled on one CPU and on four, beside lifecycle
 stress tests that overlap prompt, abort, Dispose, Close and Stop.
@@ -515,7 +515,7 @@ The transcript-preparation rows keep their state owner-only and add no queue:
 | `stdinReader.mu`, `stdinReaders.mu` | `tui/terminal.go` | stdin-reader admission and exit across terminal restarts, and the per-file registry of shared readers (D50) | **retained**: I/O lifetime handoff only; reads, buffer parsing and callbacks run outside it. Restart reuses an in-flight reader or starts another after the old reader relinquishes ownership; the legacy buffer is atomically published |
 | `ProcessTerminal.writeMu` | `tui/terminal.go` | terminal writes, raw-mode transitions, Kitty negotiation bookkeeping shared with the reader | **retained**: not UI state |
 | `ProcessTerminal.writesMu` | `tui/terminal.go` | the console-write FIFO, byte backlog counters, open-frame buffer, deferred metadata hints and cancellation-aware optional-admission waiters (`Write` appends essential output in submission order; a dedicated goroutine drains it) | **retained**: off-loop writer; the UI loop never writes to the console itself |
-| `resizeWatcherMu` | `tui/terminal_windows.go` | the Windows console-resize poller's stop/done channels | **retained**: the poller runs off the loop; `Stop` signals it without joining, so an admitted callback finishes instead of deadlocking (CR-063) |
+| `resizeWatcherMu` | `tui/terminal_unix.go`, `tui/terminal_windows.go` | the platform console-resize watcher's stop/quit and done channels | **retained**: the watcher runs off the loop; stopping signals it without joining, so an admitted callback finishes instead of deadlocking (CR-063) |
 | `prerenderState.mu` | `coding/interactive/transcript.go` | the transcript warm-ahead handoff (ready chunk, width, generation) | **retained**: loop ↔ warm-worker handoff, not UI state |
 | `systemThemeState.mu` | `coding/interactive/theme.go` | the terminal-report colors the system theme is generated from (written by the terminal query reply path, read at theme load) | **retained**: a pointer swap of two values, never UI state |
 | `themePublishMu` | `coding/interactive/theme.go` | the order of writes to the current theme and the registered-theme map (readers load the atomics without it) | **retained**: a leaf around atomic stores; the custom-theme watcher re-checks its selection and publishes its reload under it, so a theme switch made during the file read stands (`TestThemeSwitchDuringAWatcherReloadStands`) |
