@@ -477,8 +477,6 @@ func OpenAIChatGPTOAuth() *OAuthAuth {
 		LoginLabel:     "Sign in with ChatGPT",
 		Login:          LoginOpenAIChatGPT,
 		Refresh:        RefreshOpenAIChatGPTToken,
-		ToAuth: func(credential *OAuthCredential) (*ModelAuth, error) {
-			return &ModelAuth{APIKey: credential.Access}, nil
-		},
+		ToAuth:         accessTokenAuth,
 	}
 }

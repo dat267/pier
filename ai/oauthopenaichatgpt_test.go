@@ -302,3 +302,9 @@ func TestOpenAIChatGPTCallbackServerCloseUnblocksWait(t *testing.T) {
 		t.Fatal("Close left Wait blocked")
 	}
 }
+
+func TestOpenAIChatGPTOAuthToAuthRejectsNilCredential(t *testing.T) {
+	if _, err := OpenAIChatGPTOAuth().ToAuth(nil); !errors.Is(err, errCredentialRequired) {
+		t.Fatalf("ToAuth(nil) err = %v, want errCredentialRequired", err)
+	}
+}
