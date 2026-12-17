@@ -496,8 +496,15 @@ func LoginAnthropic(interaction *AuthInteraction) (*OAuthCredential, error) {
 		code = result.Code
 		state = result.State
 	} else {
-		// The manual paste path: wait for the prompt to settle.
-		manual := <-manualCh
+		// The manual paste path: wait for the prompt to settle, racing the
+		// login context so a prompt that never settles cannot pin the login
+		// after cancellation (H22).
+		var manual manualResult
+		select {
+		case manual = <-manualCh:
+		case <-ctx.Done():
+			return nil, errLoginCancelled
+		}
 		if manual.err != nil {
 			return nil, manual.err
 		}

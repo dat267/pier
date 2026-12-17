@@ -5,11 +5,13 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -315,6 +317,42 @@ func TestLoginAnthropicManualCode(t *testing.T) {
 		!strings.Contains(notified[0].URL, "claude.ai/oauth/authorize") ||
 		notified[1].Type != AuthEventProgress {
 		t.Fatalf("notifications = %+v", notified)
+	}
+}
+
+// Cancelling the login context must release LoginAnthropic even when the
+// manual prompt never settles (H22, the H17/H19/H21 shape).
+func TestLoginAnthropicCancelReleasesManualRead(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	defer func() { close(release) }()
+	var once sync.Once
+	done := make(chan error, 1)
+	go func() {
+		_, err := LoginAnthropic(&AuthInteraction{
+			Ctx: ctx,
+			Prompt: func(AuthPrompt) (string, error) {
+				once.Do(func() { close(entered) })
+				<-release
+				return "", errors.New("prompt released")
+			},
+		})
+		done <- err
+	}()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the manual prompt was never entered")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, errLoginCancelled) {
+			t.Fatalf("login err = %v, want Login cancelled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("login did not return after cancel")
 	}
 }
 
