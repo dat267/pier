@@ -472,6 +472,7 @@ func backgroundOutcome(
 		<-call.finished
 		return call.result
 	}
+	handle.Done = handle.Wait
 	call.handle = handle
 
 	// Record the result and let whoever waits read it, exactly once.

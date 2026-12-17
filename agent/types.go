@@ -305,7 +305,8 @@ type ToolCallHandle struct {
 	// StartedAt is when the call began, so a notice can say how long it took. The
 	// zero time means unknown, and the notice then omits the duration.
 	StartedAt time.Time
-	// Done reports the call's final result once it ends. It closes exactly once.
+	// Done is the same completion wait as Wait: it blocks until the call ends
+	// and returns its final result.
 	Done func() AgentToolResult
 	// Wait blocks until the call ends and returns its final result.
 	Wait func() AgentToolResult

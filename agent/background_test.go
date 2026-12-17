@@ -167,6 +167,14 @@ func TestBackgroundSlowCallReturnsHandle(t *testing.T) {
 	if got := text(final); !strings.Contains(got, "collected output") {
 		t.Fatalf("the final result = %q", got)
 	}
+	// Done is the same completion wait as Wait for a real handle: a caller
+	// following the ToolCallHandle doc must not find a nil func value.
+	if handles[0].Done == nil {
+		t.Fatal("handle Done is nil, want the completion wait")
+	}
+	if got := text(handles[0].Done()); !strings.Contains(got, "collected output") {
+		t.Fatalf("the Done result = %q", got)
+	}
 	if registry.active() != 0 {
 		t.Fatalf("registry still holds %d calls after the call ended", registry.active())
 	}
