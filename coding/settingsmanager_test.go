@@ -17,6 +17,15 @@ import (
 // Tests ported from packages/coding-agent/test/settings-manager.test.ts (and
 // the escaping/migration cases from the -bug/-compaction suites).
 
+func decodeSettingsObject(t *testing.T, encoded string) map[string]any {
+	t.Helper()
+	var document map[string]any
+	if err := json.Unmarshal([]byte(encoded), &document); err != nil {
+		t.Fatalf("decode settings JSON %q: %v", encoded, err)
+	}
+	return document
+}
+
 func TestSettingsReload(t *testing.T) {
 	agentDir, projectDir := settingsDirs(t)
 	settingsPath := filepath.Join(agentDir, "settings.json")
@@ -166,7 +175,7 @@ func TestSettingsProjectTrust(t *testing.T) {
 	untrustedManager := NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{ProjectTrusted: &untrusted})
 	untrustedManager.SetProjectPackages([]any{"npm:new"})
 	errors := untrustedManager.DrainErrors()
-	if len(errors) != 1 || !strings.Contains(errors[0].Error.Error(), "Project is not trusted; refusing to write project settings") {
+	if len(errors) != 1 || errors[0].Error.Error() != "Project is not trusted; refusing to write project settings" {
 		t.Fatalf("errors = %+v", errors)
 	}
 	if saved := readSettingsFile(t, projectPath); len(saved) != 1 || saved["packages"] == nil {
@@ -334,11 +343,9 @@ func TestSettingsQuietStartup(t *testing.T) {
 	}
 	// The file's key order survives the write (upstream merges into the parsed
 	// object).
-	raw := readFileBytes(t, settingsPath)
-	text := string(raw)
-	if strings.Index(text, `"quietStartup"`) >= strings.Index(text, `"defaultModel"`) ||
-		strings.Index(text, `"defaultModel"`) >= strings.Index(text, `"theme"`) {
-		t.Fatalf("key order changed:\n%s", text)
+	text := string(readFileBytes(t, settingsPath))
+	if order := topLevelKeyOrder(text); !slices.Equal(order, []string{"quietStartup", "defaultModel", "theme"}) {
+		t.Fatalf("key order = %v, want quietStartup, defaultModel, theme:\n%s", order, text)
 	}
 }
 
@@ -438,12 +445,12 @@ func TestSettingsExternalEditorAndTUISettings(t *testing.T) {
 // default selection" case (30a1d1849).
 func TestSettingsDefaultToolModifiers(t *testing.T) {
 	manager := NewInMemorySettingsManager(&Settings{DefaultTools: []string{"+codemode", "-write"}}, SettingsManagerCreateOptions{})
-	if got := strings.Join(manager.GetDefaultTools(), ","); got != "read,bash,edit,codemode" {
-		t.Fatalf("+codemode -write = %q", got)
+	if got := manager.GetDefaultTools(); !slices.Equal(got, []string{"read", "bash", "edit", "codemode"}) {
+		t.Fatalf("+codemode -write = %v", got)
 	}
 	manager = NewInMemorySettingsManager(&Settings{DefaultTools: []string{"read", "+grep", "+read"}}, SettingsManagerCreateOptions{})
-	if got := strings.Join(manager.GetDefaultTools(), ","); got != "read,grep" {
-		t.Fatalf("read +grep +read = %q", got)
+	if got := manager.GetDefaultTools(); !slices.Equal(got, []string{"read", "grep"}) {
+		t.Fatalf("read +grep +read = %v", got)
 	}
 }
 
@@ -454,12 +461,12 @@ func TestSettingsDefaultToolsLayerModifiers(t *testing.T) {
 	writeFileMkdir(t, filepath.Join(agentDir, "settings.json"), `{"defaultTools":["read","bash","+codemode"]}`)
 	writeFileMkdir(t, filepath.Join(projectDir, ConfigDirName, "settings.json"), `{"defaultTools":["-codemode","+tool_search"]}`)
 	manager := NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{})
-	if got := strings.Join(manager.GetDefaultTools(), ","); got != "read,bash,tool_search" {
-		t.Fatalf("layered defaultTools = %q", got)
+	if got := manager.GetDefaultTools(); !slices.Equal(got, []string{"read", "bash", "tool_search"}) {
+		t.Fatalf("layered defaultTools = %v", got)
 	}
 	manager.ApplyOverrides(&Settings{DefaultTools: []string{"+codemode"}})
-	if got := strings.Join(manager.GetDefaultTools(), ","); got != "read,bash,tool_search,codemode" {
-		t.Fatalf("override defaultTools = %q", got)
+	if got := manager.GetDefaultTools(); !slices.Equal(got, []string{"read", "bash", "tool_search", "codemode"}) {
+		t.Fatalf("override defaultTools = %v", got)
 	}
 }
 
@@ -469,8 +476,8 @@ func TestSettingsDefaultToolsProjectOnlyModifiers(t *testing.T) {
 	agentDir, projectDir := settingsDirs(t)
 	writeFileMkdir(t, filepath.Join(projectDir, ConfigDirName, "settings.json"), `{"defaultTools":["+codemode"]}`)
 	manager := NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{})
-	if got := strings.Join(manager.GetDefaultTools(), ","); got != "read,bash,edit,write,codemode" {
-		t.Fatalf("project-only modifiers = %q", got)
+	if got := manager.GetDefaultTools(); !slices.Equal(got, []string{"read", "bash", "edit", "write", "codemode"}) {
+		t.Fatalf("project-only modifiers = %v", got)
 	}
 }
 
@@ -577,7 +584,7 @@ func TestSettingsCompactionTokenResolution(t *testing.T) {
 	negative := int64(-1)
 	invalid := NewInMemorySettingsManager(&Settings{Compaction: &SettingsCompaction{ReserveTokens: &negative}}, SettingsManagerCreateOptions{})
 	if _, err := invalid.GetCompactionReserveTokens(nil); err == nil ||
-		!strings.Contains(err.Error(), "Invalid compaction.reserveTokens setting") {
+		err.Error() != "Invalid compaction.reserveTokens setting: -1. Expected a non-negative safe integer." {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -684,15 +691,17 @@ func TestSettingsFullscreenWheelScrollLines(t *testing.T) {
 		t.Fatalf("upper clamp = %#v", got)
 	}
 	manager.SetFullscreenWheelScrollLines(tui.FixedWheelScrollLines(3))
-	if encoded := marshalSettingsIndent(manager.globalSettings); !strings.Contains(encoded, `"fullscreenWheelScrollLines": 3`) {
-		t.Fatalf("fixed encoding = %s", encoded)
+	encoded := marshalSettingsIndent(manager.globalSettings)
+	if document := decodeSettingsObject(t, encoded); document["fullscreenWheelScrollLines"] != float64(3) {
+		t.Fatalf("fixed encoding = %s, field = %v", encoded, document["fullscreenWheelScrollLines"])
 	}
 	if reloaded := mapToSettings(settingsToMap(manager.settings)); reloaded.FullscreenWheelScrollLines == nil || *reloaded.FullscreenWheelScrollLines != tui.FixedWheelScrollLines(3) {
 		t.Fatalf("reload = %#v", reloaded.FullscreenWheelScrollLines)
 	}
 	manager.SetFullscreenWheelScrollLines(tui.AutoWheelScrollLines())
-	if encoded := marshalSettingsIndent(manager.globalSettings); !strings.Contains(encoded, `"fullscreenWheelScrollLines": "auto"`) {
-		t.Fatalf("auto encoding = %s", encoded)
+	encoded = marshalSettingsIndent(manager.globalSettings)
+	if document := decodeSettingsObject(t, encoded); document["fullscreenWheelScrollLines"] != "auto" {
+		t.Fatalf("auto encoding = %s, field = %v", encoded, document["fullscreenWheelScrollLines"])
 	}
 
 	settings := mapToSettings(map[string]any{"fullscreenWheelScrollLines": float64(1e308)})
@@ -762,19 +771,25 @@ func TestCompactionTokenSettingsRejectUnsafeIntegers(t *testing.T) {
 		name    string
 		content string
 		model   *ai.Model
+		keep    bool
+		want    int64
+		err     string
 	}{
-		{"reserveTokens", `{"compaction":{"reserveTokens":9007199254740993}}`, nil},
-		{"keepRecentTokens", `{"compaction":{"keepRecentTokens":9007199254740993}}`, nil},
+		{"reserveTokens", `{"compaction":{"reserveTokens":9007199254740993}}`, nil, false, 0,
+			"Invalid compaction.reserveTokens setting: 9007199254740992. Expected a non-negative safe integer."},
+		{"keepRecentTokens", `{"compaction":{"keepRecentTokens":9007199254740993}}`, nil, true, 0,
+			"Invalid compaction.keepRecentTokens setting: 9007199254740992. Expected a non-negative safe integer."},
 		{
 			name:    "model override",
 			content: `{"compaction":{"modelOverrides":{"anthropic/m":{"reserveTokens":9007199254740993}}}}`,
 			model:   &ai.Model{Provider: "anthropic", ID: "m"},
+			err:     `Invalid compaction.modelOverrides["anthropic/m"].reserveTokens setting: 9007199254740992. Expected a non-negative safe integer.`,
 		},
 		{
-			// 2^53-1 is Number.MAX_SAFE_INTEGER: the reference accepts it.
 			name:    "model override at the limit",
 			content: `{"compaction":{"modelOverrides":{"anthropic/m":{"reserveTokens":9007199254740991}}}}`,
 			model:   &ai.Model{Provider: "anthropic", ID: "m"},
+			want:    9007199254740991,
 		},
 	}
 	for _, testCase := range cases {
@@ -783,20 +798,18 @@ func TestCompactionTokenSettingsRejectUnsafeIntegers(t *testing.T) {
 			if err := json.Unmarshal([]byte(testCase.content), &raw); err != nil {
 				t.Fatal(err)
 			}
-			_ = MigrateSettingsRaw(raw)
-			manager := NewInMemorySettingsManager(mapToSettings(raw), SettingsManagerCreateOptions{})
-			_, reserveErr := manager.GetCompactionReserveTokens(testCase.model)
-			_, keepErr := manager.GetCompactionKeepRecentTokens(testCase.model)
-			err := reserveErr
-			if err == nil {
-				err = keepErr
+			manager := NewInMemorySettingsManager(MigrateSettingsRaw(raw), SettingsManagerCreateOptions{})
+			getter := manager.GetCompactionReserveTokens
+			if testCase.keep {
+				getter = manager.GetCompactionKeepRecentTokens
 			}
-			atLimit := testCase.name == "model override at the limit"
-			if atLimit && err != nil {
-				t.Fatalf("2^53 was rejected: %v", err)
-			}
-			if !atLimit && err == nil {
-				t.Fatal("an unsafe integer was accepted")
+			got, err := getter(testCase.model)
+			if testCase.err == "" {
+				if err != nil || got != testCase.want {
+					t.Fatalf("got %d, err %v; want %d, nil", got, err, testCase.want)
+				}
+			} else if err == nil || err.Error() != testCase.err {
+				t.Fatalf("err = %v, want %q", err, testCase.err)
 			}
 		})
 	}
@@ -809,10 +822,13 @@ func TestCompactionTokenSettingsRejectUnsafeIntegers(t *testing.T) {
 // an array at all) dropped defaultTools entirely and the caller fell back to
 // every built-in tool: a malformed setting silently widened the tool set.
 func TestSettingsDefaultToolsIgnoresNonStringEntries(t *testing.T) {
-	for _, testCase := range []struct{ name, stored, want string }{
-		{"mixed", `{"defaultTools":["read",5]}`, "read"},
-		{"not an array", `{"defaultTools":"read"}`, ""},
-		{"objects", `{"defaultTools":[{"name":"read"},"bash"]}`, "bash"},
+	for _, testCase := range []struct {
+		name, stored string
+		want         []string
+	}{
+		{"mixed", `{"defaultTools":["read",5]}`, []string{"read"}},
+		{"not an array", `{"defaultTools":"read"}`, []string{}},
+		{"objects", `{"defaultTools":[{"name":"read"},"bash"]}`, []string{"bash"}},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			agentDir, projectDir := settingsDirs(t)
@@ -822,8 +838,8 @@ func TestSettingsDefaultToolsIgnoresNonStringEntries(t *testing.T) {
 			if tools == nil {
 				t.Fatalf("GetDefaultTools = nil; the malformed member must still resolve to a selection")
 			}
-			if got := strings.Join(tools, ","); got != testCase.want {
-				t.Fatalf("GetDefaultTools = %q, want %q", got, testCase.want)
+			if !slices.Equal(tools, testCase.want) {
+				t.Fatalf("GetDefaultTools = %q, want %q", tools, testCase.want)
 			}
 		})
 	}
@@ -1127,18 +1143,25 @@ func TestToleratedNumberMembersRefuseAValueOutsideTheIntRange(t *testing.T) {
 	// EditorPaddingX is a plain int, so the strict decode accepts any int64 and
 	// the floor path only sees a fractional value or one past the range: these
 	// three stored MinInt64 before the fix.
-	for _, raw := range []string{
-		`{"editorPaddingX": 9223372036854775807}`,
-		`{"editorPaddingX": 9223372036854775808}`,
-		`{"editorPaddingX": 9223372036854775296}`,
+	for _, testCase := range []struct {
+		raw      string
+		want     *int
+		rejected bool
+	}{
+		{`{"editorPaddingX": 9223372036854775807}`, new(int(9223372036854775807)), false},
+		{`{"editorPaddingX": 9223372036854775808}`, nil, true},
+		{`{"editorPaddingX": 9223372036854775296}`, new(int(9223372036854775296)), false},
 	} {
 		var settings Settings
-		rejected := decodeSettingsTolerantWithRejects([]byte(raw), &settings)
-		if settings.EditorPaddingX != nil && *settings.EditorPaddingX < 0 {
-			t.Errorf("%s: stored %d; a value past MaxInt64 must be refused, not wrapped", raw, *settings.EditorPaddingX)
+		rejected := decodeSettingsTolerantWithRejects([]byte(testCase.raw), &settings)
+		if testCase.want == nil {
+			if settings.EditorPaddingX != nil || !slices.Contains(rejected, "/editorPaddingX") {
+				t.Errorf("%s: stored %v, rejected %v; a value past MaxInt64 must be refused", testCase.raw, settings.EditorPaddingX, rejected)
+			}
+			continue
 		}
-		if settings.EditorPaddingX == nil && !slices.Contains(rejected, "/editorPaddingX") {
-			t.Errorf("%s: dropped without naming the member: %v", raw, rejected)
+		if settings.EditorPaddingX == nil || *settings.EditorPaddingX != *testCase.want || len(rejected) != 0 {
+			t.Errorf("%s: stored %v, rejected %v; want %d and no rejection", testCase.raw, settings.EditorPaddingX, rejected, *testCase.want)
 		}
 	}
 	// The largest float64 below 2^63 is still a valid int64 and stays.
@@ -1277,7 +1300,10 @@ func TestSettingsRowsWriteTheWorkspaceFileWhenItExists(t *testing.T) {
 		t.Fatalf("theme = %v", theme)
 	}
 	project := readSettingsFile(t, projectPath)
-	terminal, _ := project["terminal"].(map[string]any)
+	terminal, ok := project["terminal"].(map[string]any)
+	if !ok {
+		t.Fatalf("workspace terminal = %#v, want an object", project["terminal"])
+	}
 	if terminal["showImages"] != false {
 		t.Fatalf("workspace terminal = %#v", project["terminal"])
 	}
@@ -1293,7 +1319,11 @@ func TestSettingsRowsWriteTheWorkspaceFileWhenItExists(t *testing.T) {
 	writeFileMkdir(t, projectPath, `{}`)
 	fresh := NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{})
 	fresh.SetImageWidthCells(50)
-	terminal, _ = readSettingsFile(t, projectPath)["terminal"].(map[string]any)
+	terminalValue := readSettingsFile(t, projectPath)["terminal"]
+	terminal, ok = terminalValue.(map[string]any)
+	if !ok {
+		t.Fatalf("workspace terminal = %#v, want an object", terminalValue)
+	}
 	if len(terminal) != 1 || terminal["imageWidthCells"] != float64(50) {
 		t.Fatalf("workspace terminal = %#v, want only the toggled key", terminal)
 	}
@@ -1368,7 +1398,10 @@ func TestSettingsNoticesMigrationAndSetNotice(t *testing.T) {
 	if _, legacy := global["showCacheMissNotices"]; legacy {
 		t.Fatalf("legacy key survived a save: %#v", global)
 	}
-	notices, _ := global["notices"].(map[string]any)
+	notices, ok := global["notices"].(map[string]any)
+	if !ok {
+		t.Fatalf("notices = %#v, want an object", global["notices"])
+	}
 	if notices["reasoningDrops"] != false || notices["cacheMisses"] != true {
 		t.Fatalf("notices = %#v", notices)
 	}
