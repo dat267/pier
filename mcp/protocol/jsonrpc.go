@@ -8,6 +8,8 @@ import (
 	"math"
 	"regexp"
 	"strconv"
+
+	"github.com/dat267/pier/ai"
 )
 
 // JsonRpcId is upstream's `string | number` request id. The zero value is
@@ -27,7 +29,7 @@ func NumberId(n float64) JsonRpcId { return JsonRpcId{Num: n} }
 // String renders the id as JSON text (a quoted string or a bare number).
 func (id JsonRpcId) String() string {
 	if id.IsStr {
-		enc, _ := json.Marshal(id.Str)
+		enc, _ := ai.MarshalJSON(id.Str)
 		return string(enc)
 	}
 	return formatJSONNumber(id.Num)
@@ -36,7 +38,7 @@ func (id JsonRpcId) String() string {
 // MarshalJSON encodes the id as a JSON string or number.
 func (id JsonRpcId) MarshalJSON() ([]byte, error) {
 	if id.IsStr {
-		return json.Marshal(id.Str)
+		return ai.MarshalJSON(id.Str)
 	}
 	return []byte(formatJSONNumber(id.Num)), nil
 }

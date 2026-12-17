@@ -49,6 +49,25 @@ func TestJsonRpcIDUnmarshalRejectsNull(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d packages/mcp/src/protocol/jsonrpc.ts: a string id is
+// rendered with JSON.stringify, which does not HTML-escape <, > or &.
+// encoding/json does, so the id's own MarshalJSON/String diverged from the
+// reference (whole messages stayed correct only because ai.MarshalJSON
+// re-encodes).
+func TestJsonRpcIDStringEscapesLikeJSON(t *testing.T) {
+	id := StringId("a<b>&\u2028c")
+	encoded, err := id.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "\"a<b>&\u2028c\""; string(encoded) != want {
+		t.Errorf("MarshalJSON = %s, want %s", encoded, want)
+	}
+	if want := "\"a<b>&\u2028c\""; id.String() != want {
+		t.Errorf("String() = %s, want %s", id.String(), want)
+	}
+}
+
 // jsonrpc.ts isJsonRpcRequest / isJsonRpcNotification / isJsonRpcResponse: a
 // request and a response carry a valid JSON-RPC id (string, or a finite
 // number), a notification carries no id at all, and a response carries exactly
