@@ -837,10 +837,14 @@ func TestStreamableHTTPStopsTheResponseStreamOnCancel(t *testing.T) {
 // built requests from `url.Parse(options.URL).String()`, keeping the configured
 // spelling in the Host header.
 func TestStreamableHTTPRequestsTheWHATWGSerialization(t *testing.T) {
-	var requested []string
+	requested := make(chan string, 2)
 	fetch := func(_ context.Context, request *http.Request) (*http.Response, error) {
-		requested = append(requested, request.URL.String())
-		return &http.Response{StatusCode: http.StatusAccepted, Body: io.NopCloser(strings.NewReader(""))}, nil
+		requested <- request.URL.String()
+		status := http.StatusAccepted
+		if request.Method == http.MethodGet {
+			status = http.StatusMethodNotAllowed
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(""))}, nil
 	}
 	transport := NewStreamableHttpTransport(StreamableHttpTransportOptions{
 		URL:   "HTTPS://MCP.EXAMPLE:443/mcp",
@@ -854,7 +858,14 @@ func TestStreamableHTTPRequestsTheWHATWGSerialization(t *testing.T) {
 	if err := transport.Send(context.Background(), notification); err != nil {
 		t.Fatal(err)
 	}
-	if len(requested) != 1 || requested[0] != "https://mcp.example/mcp" {
-		t.Fatalf("requested URLs = %v, want [https://mcp.example/mcp]", requested)
+	for i, want := range []string{"https://mcp.example/mcp", "https://mcp.example/mcp"} {
+		select {
+		case got := <-requested:
+			if got != want {
+				t.Fatalf("request %d URL = %q, want %q", i+1, got, want)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("request %d was not made", i+1)
+		}
 	}
 }
