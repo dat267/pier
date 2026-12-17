@@ -310,3 +310,34 @@ func TestTailSessionFirstKeptSystemMessageKeepsTheWindow(t *testing.T) {
 		t.Fatalf("tail projection differs from the source:\n got %q\nwant %q", got, want)
 	}
 }
+
+// GetBranch("") hands out the manager's cached slice: it is shared read-only.
+// Hydrating lazily loaded entries for the tail copy must not rewrite the
+// source's shells in that cache (D488), or the source keeps every message
+// payload resident and concurrent readers race the replacement.
+func TestTailSessionLeavesTheSourceBranchShellsLazy(t *testing.T) {
+	source, model := newTailSource(t)
+	reopened, err := OpenSession(source.GetSessionFile(), "", "")
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	messageShells := func() int {
+		lazy := 0
+		for _, entry := range reopened.GetBranch("") {
+			if entry.Type == "message" && len(entry.Message) == 0 {
+				lazy++
+			}
+		}
+		return lazy
+	}
+	before := messageShells()
+	if before == 0 {
+		t.Fatal("the reopened branch holds no lazy shells; the test cannot observe hydration")
+	}
+	if _, err := TailSession(reopened, model, ai.ThinkHigh, reopened.GetCwd(), reopened.GetSessionDir(), true, nil); err != nil {
+		t.Fatalf("tail: %v", err)
+	}
+	if after := messageShells(); after != before {
+		t.Fatalf("tail hydrated the source branch in place: lazy shells %d -> %d", before, after)
+	}
+}

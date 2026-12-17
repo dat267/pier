@@ -3,6 +3,7 @@ package coding
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/internal/goal"
@@ -33,7 +34,10 @@ func TailSession(source *SessionManager, model *ai.Model, thinking ai.ThinkingLe
 	}
 
 	// The re-chained chain is written from each entry's retained line, so a
-	// lazily loaded branch entry must be read before it is mutated.
+	// lazily loaded branch entry must be read before it is mutated. Clone
+	// first: GetBranch("") hands out the manager's shared cached slice, and
+	// hydrating in place would rewrite the source's lazy shells (D488).
+	branch = slices.Clone(branch)
 	for i := range branch {
 		branch[i] = source.HydrateEntry(branch[i])
 	}
