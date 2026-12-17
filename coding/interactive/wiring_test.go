@@ -173,14 +173,23 @@ func TestScopedModelsRefreshObservesDismissalSafely(t *testing.T) {
 		return ai.ModelsRefreshResult{}, errors.New("offline")
 	}}
 	wiring, _, _ := newModelTestWiring(t, runtime)
+	screen, ok := wiring.UI.(*tui.MainScreen)
+	if !ok {
+		t.Fatalf("UI = %T, want *tui.MainScreen", wiring.UI)
+	}
 	wiring.ShowModelsSelector(context.Background())
-	<-finished
+	select {
+	case <-finished:
+	case <-time.After(2 * time.Second):
+		wiring.Slot.DisposeActiveSelector()
+		t.Fatal("model refresh did not finish")
+	}
 	// The refresh has settled, so the worker is about to re-read the dismissal
 	// flag while the owner sets it. No channel orders those two accesses, so
 	// -race reports the unsynchronized read.
 	wiring.Slot.DisposeActiveSelector()
 	for range 2 {
-		wiring.UI.(*tui.MainScreen).RenderNow(true)
+		screen.RenderNow(true)
 	}
 }
 
