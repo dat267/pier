@@ -80,6 +80,16 @@ func newSelectorTestWiring(t *testing.T) (*SelectorWiring, *selectorTestSession,
 	return wiring, session, editorContainer, editor
 }
 
+func requireTreeSelector(t *testing.T, wiring *SelectorWiring) *TreeSelectorComponent {
+	t.Helper()
+	selector := wiring.Slot.ActiveSelectorComponent()
+	tree, ok := selector.(*TreeSelectorComponent)
+	if !ok {
+		t.Fatalf("selector type = %T, want *TreeSelectorComponent", selector)
+	}
+	return tree
+}
+
 // pi v1.4.0 (4a080252), interactive-mode.ts showSelector closes over the
 // selector's own dispose callback, not the current slot's disposer. A stale
 // async completion must not cancel a replacement selector's background work.
@@ -199,6 +209,9 @@ func TestThinkingSelectorKeepsEmptyStoredDefault(t *testing.T) {
 	if !ok {
 		t.Fatalf("selector = %T", wiring.Slot.ActiveSelectorComponent())
 	}
+	if len(selector.allItems) == 0 {
+		t.Fatal("thinking selector has no items")
+	}
 	for _, item := range selector.allItems {
 		if strings.Contains(item.Description, "· default") {
 			t.Fatalf("item %q marked default with an empty stored value: %q", item.Value, item.Description)
@@ -216,7 +229,7 @@ func TestSelectorThinking(t *testing.T) {
 
 	// Unknown level.
 	wiring.HandleThinkingCommand("bogus")
-	if len(errors) != 1 || !strings.Contains(errors[0], `Unknown thinking level "bogus"`) {
+	if len(errors) != 1 || errors[0] != `Unknown thinking level "bogus". Available levels: off, medium, high.` {
 		t.Fatalf("errors = %v", errors)
 	}
 	// Exact match (case-insensitive).
@@ -224,8 +237,8 @@ func TestSelectorThinking(t *testing.T) {
 	if session.thinkingLevel != "high" {
 		t.Fatalf("level = %q", session.thinkingLevel)
 	}
-	if statuses[len(statuses)-1] != "Thinking level: high" {
-		t.Fatalf("statuses = %v", statuses)
+	if got := lastStatusMessage(t, statuses); got != "Thinking level: high" {
+		t.Fatalf("status = %q, want %q", got, "Thinking level: high")
 	}
 	// Empty search opens the selector.
 	wiring.HandleThinkingCommand("")
@@ -252,8 +265,8 @@ func TestSelectorUserMessages(t *testing.T) {
 
 	// No messages.
 	wiring.ShowUserMessageSelector(context.Background())
-	if statuses[len(statuses)-1] != "No messages to fork from" {
-		t.Fatalf("statuses = %v", statuses)
+	if got := lastStatusMessage(t, statuses); got != "No messages to fork from" {
+		t.Fatalf("status = %q, want %q", got, "No messages to fork from")
 	}
 
 	session.forkMessages = []coding.UserMessageFork{
@@ -281,8 +294,8 @@ func TestSelectorUserMessages(t *testing.T) {
 	if selected != "e2:forked text" {
 		t.Fatalf("selected = %q", selected)
 	}
-	if statuses[len(statuses)-1] != "Forked to new session" {
-		t.Fatalf("statuses = %v", statuses)
+	if got := lastStatusMessage(t, statuses); got != "Forked to new session" {
+		t.Fatalf("status = %q, want %q", got, "Forked to new session")
 	}
 }
 
@@ -308,8 +321,8 @@ func TestSelectorTrust(t *testing.T) {
 	trust.Select(TrustSelection{Trusted: true, Updates: []coding.ProjectTrustUpdate{
 		{Path: "/tmp/proj", Decision: new(true)},
 	}})
-	if !strings.Contains(statuses[len(statuses)-1], "Saved trust decision: trusted") {
-		t.Fatalf("statuses = %v", statuses)
+	if got := lastStatusMessage(t, statuses); got != "Saved trust decision: trusted. Restart pi for this to take effect." {
+		t.Fatalf("status = %q, want the saved-trust confirmation", got)
 	}
 	store := coding.NewProjectTrustStore(wiring.AgentDir)
 	if entry := store.GetEntry("/tmp/proj"); entry == nil || !entry.Decision {
@@ -331,8 +344,8 @@ func TestSelectorTree(t *testing.T) {
 
 	// No entries.
 	wiring.ShowTreeSelector(context.Background(), "", false)
-	if statuses[len(statuses)-1] != "No entries in session" {
-		t.Fatalf("statuses = %v", statuses)
+	if got := lastStatusMessage(t, statuses); got != "No entries in session" {
+		t.Fatalf("status = %q, want %q", got, "No entries in session")
 	}
 
 	// Add a user message so the tree has one entry.
@@ -348,49 +361,55 @@ func TestSelectorTree(t *testing.T) {
 	// so selecting it must navigate (interactive-mode.ts showTreeSelector checks
 	// resolveTreeNavigationTarget(entry).newLeafId === entryId).
 	leaf := manager.GetLeafID()
+	if leaf == nil {
+		t.Fatal("session has no leaf after the user message")
+	}
 	session.navigateResult = &coding.NavigateTreeResult{}
 	tree.GetTreeList().OnSelect(*leaf)
 	if len(session.navigateCalls) != 1 || session.navigateCalls[0] != *leaf {
 		t.Fatalf("a user-message leaf must navigate, calls = %v, statuses = %v", session.navigateCalls, statuses)
 	}
-	if statuses[len(statuses)-1] == "Already at this point" {
-		t.Fatalf("statuses = %v", statuses)
+	if got := lastStatusMessage(t, statuses); got == "Already at this point" {
+		t.Fatalf("status = %q, want a navigation result", got)
 	}
 
 	// Selecting a leaf that stays the leaf (an assistant message) is the no-op.
 	manager.AppendMessage(ai.Message(&ai.AssistantMessage{Content: []ai.Content{ai.TextContent{Text: "done"}}}))
 	assistantLeaf := manager.GetLeafID()
+	if assistantLeaf == nil {
+		t.Fatal("session has no leaf after the assistant message")
+	}
 	wiring.ShowTreeSelector(context.Background(), "", false)
-	tree = wiring.Slot.ActiveSelectorComponent().(*TreeSelectorComponent)
+	tree = requireTreeSelector(t, wiring)
 	callsBefore := len(session.navigateCalls)
 	tree.GetTreeList().OnSelect(*assistantLeaf)
 	if len(session.navigateCalls) != callsBefore {
 		t.Fatalf("an assistant leaf navigated: %v", session.navigateCalls)
 	}
-	if statuses[len(statuses)-1] != "Already at this point" {
-		t.Fatalf("statuses = %v", statuses)
+	if got := lastStatusMessage(t, statuses); got != "Already at this point" {
+		t.Fatalf("status = %q, want %q", got, "Already at this point")
 	}
 
 	// Navigating to another entry reports success.
 	session.navigateResult = &coding.NavigateTreeResult{}
 	wiring.ShowTreeSelector(context.Background(), "", false)
-	tree = wiring.Slot.ActiveSelectorComponent().(*TreeSelectorComponent)
+	tree = requireTreeSelector(t, wiring)
 	before := len(session.navigateCalls)
 	tree.GetTreeList().OnSelect("other-entry")
-	if last := session.navigateCalls[len(session.navigateCalls)-1]; len(session.navigateCalls) != before+1 || last != "other-entry" {
+	if len(session.navigateCalls) != before+1 || session.navigateCalls[before] != "other-entry" {
 		t.Fatalf("navigate calls = %v", session.navigateCalls)
 	}
-	if statuses[len(statuses)-1] != "Navigated to selected point" {
-		t.Fatalf("statuses = %v", statuses)
+	if got := lastStatusMessage(t, statuses); got != "Navigated to selected point" {
+		t.Fatalf("status = %q, want %q", got, "Navigated to selected point")
 	}
 
 	// A compaction in flight reports the guard error.
 	session.compacting = true
 	wiring.ShowTreeSelector(context.Background(), "", false)
-	tree = wiring.Slot.ActiveSelectorComponent().(*TreeSelectorComponent)
+	tree = requireTreeSelector(t, wiring)
 	tree.GetTreeList().OnSelect("another")
-	if len(errors) != 1 || !strings.Contains(errors[0], "Wait for the current compaction") {
-		t.Fatalf("errors = %v", errors)
+	if len(errors) != 1 || errors[0] != "Wait for the current compaction or tree navigation to finish before navigating the session tree." {
+		t.Fatalf("errors = %v, want the busy guard message", errors)
 	}
 }
 
@@ -427,8 +446,8 @@ func TestTreeSelectorCopyKeyCopiesSelectedEntry(t *testing.T) {
 	if len(copied) != 1 || copied[0] != "copy me" {
 		t.Fatalf("copied = %q", copied)
 	}
-	if len(statuses) == 0 || statuses[len(statuses)-1] != "Copied selected message to clipboard" {
-		t.Fatalf("statuses = %v", statuses)
+	if got := lastStatusMessage(t, statuses); got != "Copied selected message to clipboard" {
+		t.Fatalf("status = %q, want %q", got, "Copied selected message to clipboard")
 	}
 
 	wiring.handleTreeCopy("", false)
@@ -486,8 +505,8 @@ func TestTreeNavigationRebuildsTranscript(t *testing.T) {
 	if flushes != 1 {
 		t.Errorf("flushes = %d, want the compaction queue flushed once", flushes)
 	}
-	if statuses[len(statuses)-1] != "Navigated to selected point" {
-		t.Errorf("statuses = %v", statuses)
+	if got := lastStatusMessage(t, statuses); got != "Navigated to selected point" {
+		t.Errorf("status = %q, want %q", got, "Navigated to selected point")
 	}
 
 	// A point whose message has no text leaves the editor alone.
@@ -663,7 +682,11 @@ func TestTreeNavigationAvailability(t *testing.T) {
 			escape := original
 			wiring.EditorEscapeHandler = func() func() { return escape }
 			wiring.SetEditorEscapeHandler = func(handler func()) { escape = handler }
-			leafBefore := *wiring.SessionInfo.GetLeafID()
+			leafBeforePtr := wiring.SessionInfo.GetLeafID()
+			if leafBeforePtr == nil {
+				t.Fatal("session has no leaf before navigation")
+			}
+			leafBefore := *leafBeforePtr
 
 			// A compaction can start while the dialog is open.
 			wiring.ShowExtensionSelector = func(context.Context, string, []string) (string, bool) {
@@ -687,8 +710,8 @@ func TestTreeNavigationAvailability(t *testing.T) {
 			if session.abortCalls != 0 || *restores != 0 {
 				t.Errorf("abort/restore ran while not streaming: %d/%d", session.abortCalls, *restores)
 			}
-			if leaf := *wiring.SessionInfo.GetLeafID(); leaf != leafBefore {
-				t.Errorf("the leaf moved: %s -> %s", leafBefore, leaf)
+			if leafPtr := wiring.SessionInfo.GetLeafID(); leafPtr == nil || *leafPtr != leafBefore {
+				t.Errorf("the leaf moved: %s -> %v", leafBefore, leafPtr)
 			}
 		})
 	}
@@ -860,7 +883,7 @@ func TestTreeSelectorOpensWithTheSavedFilterMode(t *testing.T) {
 	wiring.Settings.SetTreeFilterMode("no-tools")
 
 	wiring.ShowTreeSelector(context.Background(), "", false)
-	tree := wiring.Slot.ActiveSelectorComponent().(*TreeSelectorComponent)
+	tree := requireTreeSelector(t, wiring)
 	if got := tree.GetTreeList().filterMode; got != FilterNoTools {
 		t.Fatalf("filter mode = %q, want %q", got, FilterNoTools)
 	}
@@ -882,7 +905,7 @@ func TestTreeSelectorPreselectsTheRequestedEntry(t *testing.T) {
 	wiring.SessionInfo = manager
 
 	wiring.ShowTreeSelector(context.Background(), firstID, true)
-	tree := wiring.Slot.ActiveSelectorComponent().(*TreeSelectorComponent)
+	tree := requireTreeSelector(t, wiring)
 	selected := tree.GetTreeList().GetSelectedNode()
 	if selected == nil || selected.Entry.ID != firstID {
 		t.Fatalf("selected = %v, want %q", selected, firstID)
