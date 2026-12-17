@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -87,7 +87,7 @@ func TestLoadMcpConfigMergesAndValidates(t *testing.T) {
 	agentDir, projectDir := writeMCPFile(t, global, project)
 
 	trusted := LoadMcpConfig(McpConfigLoadOptions{AgentDir: agentDir, Cwd: projectDir, ProjectTrusted: true})
-	if got := mcpEntryNames(trusted.Servers); strings.Join(got, ",") != "shared,remote,off" {
+	if got := mcpEntryNames(trusted.Servers); !slices.Equal(got, []string{"shared", "remote", "off"}) {
 		t.Fatalf("servers = %v", got)
 	}
 	// The project entry replaced the global one (and keeps its position).
@@ -144,7 +144,7 @@ func TestLoadMcpConfigRejectsNamespaceClashes(t *testing.T) {
 	global := `{ "mcpServers": { "work-files": { "command": "a" }, "work_files": { "command": "b" } } }`
 	agentDir, projectDir := writeMCPFile(t, global, "")
 	loaded := LoadMcpConfig(McpConfigLoadOptions{AgentDir: agentDir, Cwd: projectDir})
-	if got := mcpEntryNames(loaded.Servers); strings.Join(got, ",") != "work-files" {
+	if got := mcpEntryNames(loaded.Servers); !slices.Equal(got, []string{"work-files"}) {
 		t.Fatalf("servers = %v", got)
 	}
 	if len(loaded.Errors) != 1 || !strings.Contains(loaded.Errors[0], `server "work_files" conflicts with "work-files"`) {
@@ -173,7 +173,7 @@ func TestLoadMcpConfigExposureAndCodemode(t *testing.T) {
 	if untrusted.AutoEnableCodemode == nil || *untrusted.AutoEnableCodemode {
 		t.Fatalf("autoEnableCodemode = %v", untrusted.AutoEnableCodemode)
 	}
-	if got := mcpEntryNames(untrusted.Servers); strings.Join(got, ",") != "later,scripts,off,described" {
+	if got := mcpEntryNames(untrusted.Servers); !slices.Equal(got, []string{"later", "scripts", "off", "described"}) {
 		t.Fatalf("servers = %v", got)
 	}
 	// The retired alias resolves to codemode, for the server and its tools.
@@ -229,7 +229,7 @@ func TestValidateMcpServerOAuth(t *testing.T) {
 	}`
 	agentDir, projectDir := writeMCPFile(t, global, "")
 	loaded := LoadMcpConfig(McpConfigLoadOptions{AgentDir: agentDir, Cwd: projectDir})
-	if got := mcpEntryNames(loaded.Servers); strings.Join(got, ",") != "ok,ipv6,same,named,metadata" {
+	if got := mcpEntryNames(loaded.Servers); !slices.Equal(got, []string{"ok", "ipv6", "same", "named", "metadata"}) {
 		t.Fatalf("servers = %v", got)
 	}
 	for index, want := range []string{
@@ -296,7 +296,7 @@ func TestValidateMcpProviderAuth(t *testing.T) {
 	}`
 	agentDir, projectDir := writeMCPFile(t, global, "")
 	loaded := LoadMcpConfig(McpConfigLoadOptions{AgentDir: agentDir, Cwd: projectDir})
-	if got := mcpEntryNames(loaded.Servers); strings.Join(got, ",") != "radius,local" {
+	if got := mcpEntryNames(loaded.Servers); !slices.Equal(got, []string{"radius", "local"}) {
 		t.Fatalf("servers = %v", got)
 	}
 	if len(loaded.Errors) != 2 ||
@@ -345,7 +345,7 @@ func TestValidateMcpProviderAuthMixedCaseLoopback(t *testing.T) {
 	global := `{ "mcpServers": { "local": { "url": "http://LOCALHOST:8788/mcp", "auth": { "provider": "radius-dev" } } } }`
 	agentDir, projectDir := writeMCPFile(t, global, "")
 	loaded := LoadMcpConfig(McpConfigLoadOptions{AgentDir: agentDir, Cwd: projectDir})
-	if got := mcpEntryNames(loaded.Servers); strings.Join(got, ",") != "local" {
+	if got := mcpEntryNames(loaded.Servers); !slices.Equal(got, []string{"local"}) {
 		t.Fatalf("servers = %v errors = %v", got, loaded.Errors)
 	}
 }
@@ -578,12 +578,14 @@ func TestLoadMcpConfigProjectOverrides(t *testing.T) {
 		t.Fatalf("other = %+v", other)
 	}
 	// An override without a global server is an error, as is an extra key.
-	joined := strings.Join(loaded.Errors, "\n")
-	if !strings.Contains(joined, `"new-server" needs "command" or "url"`) {
-		t.Fatalf("errors = %v", loaded.Errors)
+	if len(loaded.Errors) != 2 {
+		t.Fatalf("errors = %v, want two override errors", loaded.Errors)
 	}
-	if !strings.Contains(joined, `"bad-extra": an override can only set enabled, exposure, toolExposure`) {
-		t.Fatalf("errors = %v", loaded.Errors)
+	if !strings.Contains(loaded.Errors[0], `"new-server" needs "command" or "url"`) {
+		t.Fatalf("error 0 = %q", loaded.Errors[0])
+	}
+	if !strings.Contains(loaded.Errors[1], `"bad-extra": an override can only set enabled, exposure, toolExposure`) {
+		t.Fatalf("error 1 = %q", loaded.Errors[1])
 	}
 	if _, ok := byName["new-server"]; ok {
 		t.Fatal("an override without a base must not create a server")
@@ -683,7 +685,7 @@ func TestLoadMcpConfigOrdersIntegerServerKeysLikeJavaScript(t *testing.T) {
 	for _, server := range loaded.Servers {
 		names = append(names, server.Name)
 	}
-	if want := []string{"0", "1", "2", "10", "4294967294", "01", "4294967295"}; !reflect.DeepEqual(names, want) {
+	if want := []string{"0", "1", "2", "10", "4294967294", "01", "4294967295"}; !slices.Equal(names, want) {
 		t.Fatalf("server names = %v, want JavaScript property order %v", names, want)
 	}
 }
