@@ -139,12 +139,20 @@ func TestLifecycleCurrentUIConcurrentWithModeSwitch(t *testing.T) {
 			}
 		}
 	}()
+	waitReader := func(what string) {
+		t.Helper()
+		select {
+		case <-readerDone:
+		case <-time.After(2 * time.Second):
+			t.Fatal(what)
+		}
+	}
 	close(start)
 	mode := "fullscreen"
 	for range 100 {
 		if !lifecycle.SwitchTuiMode(mode, false, false) {
 			close(stop)
-			<-readerDone
+			waitReader("the UI reader did not stop after a blocked mode switch")
 			t.Fatal("mode switch was blocked")
 		}
 		if mode == "fullscreen" {
@@ -155,7 +163,7 @@ func TestLifecycleCurrentUIConcurrentWithModeSwitch(t *testing.T) {
 		runtime.Gosched()
 	}
 	close(stop)
-	<-readerDone
+	waitReader("the UI reader did not stop after the mode switches")
 }
 
 // TestLifecycleStopInteractiveTui covers the fullscreen transcript replay.
