@@ -57,21 +57,21 @@ func TestGenerateEditDiffMatchesWholeFileDiff(t *testing.T) {
 // into two windows that each mark the gap as skipped and join with one marker.
 func TestGenerateEditDiffMergesAndSplitsWindows(t *testing.T) {
 	base := numberedLines(120)
-	split := func(pairs ...[2]int) (string, []textReplacement) {
+	split := func(lines ...int) (string, []textReplacement) {
 		content := base
 		delta := 0
 		var replacements []textReplacement
-		for _, pair := range pairs {
-			target := fmt.Sprintf("line %d: the quick brown fox jumps over the lazy dog %d\n", pair[0], pair[0])
-			replacement := fmt.Sprintf("line %d: CHANGED\n", pair[0])
+		for _, line := range lines {
+			target := fmt.Sprintf("line %d: the quick brown fox jumps over the lazy dog %d\n", line, line)
+			replacement := fmt.Sprintf("line %d: CHANGED\n", line)
 			baseIndex := strings.Index(base, target)
 			if baseIndex < 0 {
-				t.Fatalf("line %d not found", pair[0])
+				t.Fatalf("line %d not found", line)
 			}
 			replacements = append(replacements, textReplacement{matchIndex: baseIndex, matchLength: len(target), newText: replacement})
 			index := baseIndex + delta
 			if index < 0 || index+len(target) > len(content) || content[index:index+len(target)] != target {
-				t.Fatalf("line %d offset %d does not match the edited content", pair[0], index)
+				t.Fatalf("line %d offset %d does not match the edited content", line, index)
 			}
 			content = content[:index] + replacement + content[index+len(target):]
 			delta += len(replacement) - len(target)
@@ -80,7 +80,7 @@ func TestGenerateEditDiffMergesAndSplitsWindows(t *testing.T) {
 	}
 
 	near := func(t *testing.T) {
-		next, replacements := split([2]int{10, 1}, [2]int{20, 1})
+		next, replacements := split(10, 20)
 		if got := len(getDiffWindows(base, replacements)); got != 1 {
 			t.Errorf("near edits: %d windows, want 1", got)
 		}
@@ -90,7 +90,7 @@ func TestGenerateEditDiffMergesAndSplitsWindows(t *testing.T) {
 		}
 	}
 	far := func(t *testing.T) {
-		next, replacements := split([2]int{3, 1}, [2]int{97, 1})
+		next, replacements := split(3, 97)
 		if got := len(getDiffWindows(base, replacements)); got != 2 {
 			t.Errorf("far edits: %d windows, want 2", got)
 		}
