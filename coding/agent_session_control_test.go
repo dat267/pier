@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -57,7 +58,7 @@ func TestSessionToolManagement(t *testing.T) {
 		Reasoning: true, ContextWindow: 1000, MaxTokens: 100,
 	}, nil)
 
-	if names := session.GetActiveToolNames(); strings.Join(names, ",") != "read" {
+	if names := session.GetActiveToolNames(); !slices.Equal(names, []string{"read"}) {
 		t.Fatalf("active = %v", names)
 	}
 	all := session.GetAllTools()
@@ -86,10 +87,10 @@ func TestSessionToolManagement(t *testing.T) {
 
 	// Unknown names are ignored when activating.
 	session.SetActiveToolsByName([]string{"bash", "missing", "edit"})
-	if names := session.GetActiveToolNames(); strings.Join(names, ",") != "bash,edit" {
+	if names := session.GetActiveToolNames(); !slices.Equal(names, []string{"bash", "edit"}) {
 		t.Fatalf("active = %v", names)
 	}
-	if session.SystemPromptOptions == nil || strings.Join(session.SystemPromptOptions.SelectedTools, ",") != "bash,edit" {
+	if session.SystemPromptOptions == nil || !slices.Equal(session.SystemPromptOptions.SelectedTools, []string{"bash", "edit"}) {
 		t.Fatalf("prompt options = %+v", session.SystemPromptOptions)
 	}
 }
@@ -102,19 +103,19 @@ func TestSetActiveToolsKeepsOrderForTheSameSet(t *testing.T) {
 		ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 1000, MaxTokens: 100,
 	}, nil)
 	session.SetActiveToolsByName([]string{"read", "bash", "edit"})
-	if names := session.GetActiveToolNames(); strings.Join(names, ",") != "read,bash,edit" {
+	if names := session.GetActiveToolNames(); !slices.Equal(names, []string{"read", "bash", "edit"}) {
 		t.Fatalf("active = %v", names)
 	}
 	session.SetActiveToolsByName([]string{"edit", "read", "bash"})
 	if names := session.GetActiveToolNames(); strings.Join(names, ",") != "read,bash,edit" {
 		t.Fatalf("same set reordered: active = %v", names)
 	}
-	if session.SystemPromptOptions == nil || strings.Join(session.SystemPromptOptions.SelectedTools, ",") != "read,bash,edit" {
+	if session.SystemPromptOptions == nil || !slices.Equal(session.SystemPromptOptions.SelectedTools, []string{"read", "bash", "edit"}) {
 		t.Fatalf("prompt tools = %+v", session.SystemPromptOptions)
 	}
 	// Kept tools keep their order; newly active ones append in request order.
 	session.SetActiveToolsByName([]string{"write", "read"})
-	if names := session.GetActiveToolNames(); strings.Join(names, ",") != "read,write" {
+	if names := session.GetActiveToolNames(); !slices.Equal(names, []string{"read", "write"}) {
 		t.Fatalf("active = %v", names)
 	}
 }
