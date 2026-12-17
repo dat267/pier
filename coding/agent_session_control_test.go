@@ -188,7 +188,7 @@ func TestSessionModelAndThinking(t *testing.T) {
 		t.Fatalf("level = %q", session.ThinkingLevel())
 	}
 	entries := session.Sessions.GetEntries()
-	last := entries[len(entries)-1]
+	last := lastEntry(t, entries)
 	if last.Type != "thinking_level_change" || last.ThinkingLevel != ai.ThinkHigh {
 		t.Fatalf("last entry = %+v", last)
 	}
@@ -327,8 +327,8 @@ func TestSessionModelSwitchAuth(t *testing.T) {
 	// Without configured auth the switch is rejected.
 	model := runtime.GetModel("anthropic", "anthropic-model")
 	if err := session.SetModel(ctxpkg.Background(), model, ModelMutationOptions{}); err == nil ||
-		!strings.Contains(err.Error(), "No API key for anthropic/anthropic-model") {
-		t.Fatalf("err = %v", err)
+		err.Error() != "No API key for anthropic/anthropic-model" {
+		t.Fatalf("err = %v, want the missing API key error", err)
 	}
 	// With a runtime key it succeeds and appends a model-change entry.
 	if err := runtime.SetRuntimeAPIKey(ctxpkg.Background(), "anthropic", "sk-1"); err != nil {
@@ -341,7 +341,7 @@ func TestSessionModelSwitchAuth(t *testing.T) {
 		t.Fatalf("model = %+v", session.Model())
 	}
 	entries := session.Sessions.GetEntries()
-	last := entries[len(entries)-1]
+	last := lastEntry(t, entries)
 	if last.Type != "model_change" && last.Type != "thinking_level_change" {
 		t.Fatalf("last entry = %+v", last)
 	}
@@ -444,7 +444,7 @@ func TestSessionAutoTogglesAndBash(t *testing.T) {
 		t.Fatal("idle results are not deferred")
 	}
 	entries := session.Sessions.GetEntries()
-	last := entries[len(entries)-1]
+	last := lastEntry(t, entries)
 	if last.Type != "message" || !strings.Contains(string(last.Message), "bashExecution") ||
 		!strings.Contains(string(last.Message), "echo hi") {
 		t.Fatalf("entry = %+v", last)
@@ -475,7 +475,7 @@ func TestSessionAutoTogglesAndBash(t *testing.T) {
 		t.Fatal("flush must clear pending")
 	}
 	entries = session.Sessions.GetEntries()
-	last = entries[len(entries)-1]
+	last = lastEntry(t, entries)
 	if !strings.Contains(string(last.Message), "echo deferred") {
 		t.Fatalf("flushed entry = %+v", last)
 	}
