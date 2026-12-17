@@ -273,46 +273,46 @@ func TestParseArgsToolsAndMessages(t *testing.T) {
 	if result := ParseArgs([]string{"-nbt"}); !result.NoBuiltinTools {
 		t.Fatal("-nbt")
 	}
-	if result := ParseArgs([]string{"--tools", "read,bash"}); len(result.Tools) != 2 || result.Tools[1] != "bash" {
-		t.Fatal("--tools")
+	if result := ParseArgs([]string{"--tools", "read,bash"}); !slices.Equal(result.Tools, []string{"read", "bash"}) {
+		t.Fatalf("--tools = %#v", result.Tools)
 	}
-	if result := ParseArgs([]string{"-t", "read,bash"}); len(result.Tools) != 2 {
-		t.Fatal("-t")
+	if result := ParseArgs([]string{"-t", "read,bash"}); !slices.Equal(result.Tools, []string{"read", "bash"}) {
+		t.Fatalf("-t = %#v", result.Tools)
 	}
-	if result := ParseArgs([]string{"--exclude-tools", "read,bash"}); len(result.ExcludeTools) != 2 {
-		t.Fatal("--exclude-tools")
+	if result := ParseArgs([]string{"--exclude-tools", "read,bash"}); !slices.Equal(result.ExcludeTools, []string{"read", "bash"}) {
+		t.Fatalf("--exclude-tools = %#v", result.ExcludeTools)
 	}
-	if result := ParseArgs([]string{"-xt", "read,bash"}); len(result.ExcludeTools) != 2 {
-		t.Fatal("-xt")
+	if result := ParseArgs([]string{"-xt", "read,bash"}); !slices.Equal(result.ExcludeTools, []string{"read", "bash"}) {
+		t.Fatalf("-xt = %#v", result.ExcludeTools)
 	}
 	result := ParseArgs([]string{"--no-tools", "--tools", "read,bash"})
-	if !result.NoTools || len(result.Tools) != 2 {
+	if !result.NoTools || !slices.Equal(result.Tools, []string{"read", "bash"}) {
 		t.Fatalf("result = %+v", result)
 	}
 	result = ParseArgs([]string{"--no-builtin-tools", "--tools", "read,bash"})
-	if !result.NoBuiltinTools || len(result.Tools) != 2 {
+	if !result.NoBuiltinTools || !slices.Equal(result.Tools, []string{"read", "bash"}) {
 		t.Fatalf("result = %+v", result)
 	}
 
 	// Messages, @files, and the -- separator.
 	result = ParseArgs([]string{"hello", "world"})
-	if len(result.Messages) != 2 || result.Messages[0] != "hello" {
+	if !slices.Equal(result.Messages, []string{"hello", "world"}) {
 		t.Fatalf("messages = %#v", result.Messages)
 	}
 	result = ParseArgs([]string{"@README.md", "@src/main.ts"})
-	if len(result.FileArgs) != 2 || result.FileArgs[0] != "README.md" || result.FileArgs[1] != "src/main.ts" {
+	if !slices.Equal(result.FileArgs, []string{"README.md", "src/main.ts"}) {
 		t.Fatalf("fileArgs = %#v", result.FileArgs)
 	}
 	result = ParseArgs([]string{"@file.txt", "explain this", "@image.png"})
-	if len(result.FileArgs) != 2 || len(result.Messages) != 1 || result.Messages[0] != "explain this" {
+	if !slices.Equal(result.FileArgs, []string{"file.txt", "image.png"}) || !slices.Equal(result.Messages, []string{"explain this"}) {
 		t.Fatalf("result = %+v", result)
 	}
 	result = ParseArgs([]string{"-p", "--", "- Summarize these points"})
-	if len(result.Messages) != 1 || result.Messages[0] != "- Summarize these points" {
+	if !slices.Equal(result.Messages, []string{"- Summarize these points"}) {
 		t.Fatalf("messages = %#v", result.Messages)
 	}
 	result = ParseArgs([]string{"--", "@prompt.md", "a message"})
-	if len(result.FileArgs) != 1 || len(result.Messages) != 1 {
+	if !slices.Equal(result.FileArgs, []string{"prompt.md"}) || !slices.Equal(result.Messages, []string{"a message"}) {
 		t.Fatalf("result = %+v", result)
 	}
 
@@ -341,8 +341,8 @@ func TestParseArgsToolsAndMessages(t *testing.T) {
 	})
 	if result.Provider == nil || *result.Provider != "anthropic" || result.Model == nil || *result.Model != "claude-sonnet" ||
 		!result.Print || result.Thinking == nil || string(*result.Thinking) != "high" ||
-		len(result.FileArgs) != 1 || result.FileArgs[0] != "prompt.md" ||
-		len(result.Messages) != 1 || result.Messages[0] != "Do the task" {
+		!slices.Equal(result.FileArgs, []string{"prompt.md"}) ||
+		!slices.Equal(result.Messages, []string{"Do the task"}) {
 		t.Fatalf("result = %+v", result)
 	}
 	// An invalid thinking level is a warning naming the valid values.
