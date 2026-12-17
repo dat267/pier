@@ -256,6 +256,22 @@ func TestGoogleChunkParserAcceptsCROnlyEventBoundaries(t *testing.T) {
 	}
 }
 
+// The SDK stream the reference consumes throws on a chunk whose JSON does
+// not parse (chunk.json() in @google/genai) and on a trailing segment with
+// no terminating blank line at EOF ("Incomplete JSON segment at the end");
+// neither is silently dropped or flushed.
+func TestGoogleChunkParserRejectsMalformedAndUnterminatedChunks(t *testing.T) {
+	emit := func(*googleChunk) error { return nil }
+	malformed := "data: {not json}\n\n"
+	if err := iterateGoogleChunks(context.Background(), strings.NewReader(malformed), emit); err == nil {
+		t.Fatal("a malformed chunk was silently skipped")
+	}
+	unterminated := `data: {"candidates":[{"content":{"parts":[{"text":"one"}]}}]}`
+	if err := iterateGoogleChunks(context.Background(), strings.NewReader(unterminated), emit); err == nil || err.Error() != "Incomplete JSON segment at the end" {
+		t.Fatalf("unterminated chunk err = %v, want Incomplete JSON segment at the end", err)
+	}
+}
+
 // pi v1.4.0 api/google-generative-ai.ts keys block creation on
 // `part.text !== undefined`, so an empty text part still opens a block and
 // emits a delta.

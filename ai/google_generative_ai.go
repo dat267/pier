@@ -671,11 +671,13 @@ func iterateGoogleChunks(ctx context.Context, body io.Reader, emit func(chunk *g
 			return err
 		}
 		var chunk googleChunk
-		if json.Unmarshal(json.RawMessage(data), &chunk) == nil {
-			chunk.Raw = json.RawMessage(data)
-			return emit(&chunk)
+		if err := json.Unmarshal(json.RawMessage(data), &chunk); err != nil {
+			// The SDK's chunk.json() throws on malformed chunk JSON; the
+			// reference surfaces that failure instead of dropping the chunk.
+			return fmt.Errorf("exception parsing stream chunk %s. %w", data, err)
 		}
-		return nil
+		chunk.Raw = json.RawMessage(data)
+		return emit(&chunk)
 	}
 	for scanner.Scan() {
 		if ctxErr(ctx) != nil {
@@ -690,8 +692,10 @@ func iterateGoogleChunks(ctx context.Context, body io.Reader, emit func(chunk *g
 	if err := scanner.Err(); err != nil {
 		return err
 	}
-	if event := decoder.flush(); event != nil {
-		return process(event.Data)
+	// The SDK throws on a trailing segment with no terminating blank line
+	// instead of dispatching it (processStreamResponse at EOF).
+	if JSTrim(strings.Join(decoder.raw, "\n")) != "" {
+		return errors.New("Incomplete JSON segment at the end")
 	}
 	return nil
 }
