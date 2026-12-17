@@ -431,3 +431,39 @@ func TestStreamableHTTPTokenHonorsRequestCancel(t *testing.T) {
 		t.Fatal("Send did not return after cancel while Token blocked")
 	}
 }
+
+// A request joining an in-flight refresh must stop waiting when its own
+// context is cancelled instead of blocking until the shared run ends.
+func TestOAuthRefreshJoinerHonorsContextCancel(t *testing.T) {
+	adapter := &oauthAdapter{}
+	run := &refreshRun{done: make(chan struct{})}
+	run.wg.Add(1)
+	adapter.mu.Lock()
+	adapter.inFlight = run
+	adapter.mu.Unlock()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	waited := make(chan struct{})
+	go func() {
+		defer close(waited)
+		adapter.runRefreshLocked(ctx, "stale-token")
+	}()
+	cancel()
+	select {
+	case <-waited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("runRefreshLocked joiner did not return after cancel")
+	}
+
+	info := UnauthorizedInfo{Response: &http.Response{Header: make(http.Header)}}
+	unauthorized := make(chan error, 1)
+	go func() { unauthorized <- adapter.OnUnauthorized(ctx, info) }()
+	select {
+	case err := <-unauthorized:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("OnUnauthorized err = %v, want context canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("OnUnauthorized joiner did not return after cancel")
+	}
+}

@@ -129,10 +129,15 @@ func (a *oauthAdapter) runRefreshLocked(ctx context.Context, staleToken string) 
 	if a.inFlight != nil {
 		run := a.inFlight
 		a.mu.Unlock()
-		run.wg.Wait()
+		// A joiner waits on its own context, not the starter's: cancelling
+		// this request must not wait out another request's refresh.
+		select {
+		case <-run.done:
+		case <-ctx.Done():
+		}
 		return
 	}
-	run := &refreshRun{}
+	run := &refreshRun{done: make(chan struct{})}
 	run.wg.Add(1)
 	a.inFlight = run
 	a.mu.Unlock()
@@ -140,6 +145,7 @@ func (a *oauthAdapter) runRefreshLocked(ctx context.Context, staleToken string) 
 	// SaveTokens, which holds writesMu, so waiting here must not hold it.
 	go func() {
 		defer run.wg.Done()
+		defer close(run.done)
 		// The token may have moved while this waited for admission.
 		expiresAt, accessToken, ok := tokenExpiry(ctx, a.provider)
 		if !ok || accessToken != staleToken || expiresAt == nil {
@@ -180,7 +186,7 @@ func (a *oauthAdapter) OnUnauthorized(ctx context.Context, info UnauthorizedInfo
 		a.mu.Lock()
 	}
 	if a.inFlight == nil {
-		run := &refreshRun{}
+		run := &refreshRun{done: make(chan struct{})}
 		run.wg.Add(1)
 		a.inFlight = run
 		a.mu.Unlock()
@@ -193,13 +199,18 @@ func (a *oauthAdapter) OnUnauthorized(ctx context.Context, info UnauthorizedInfo
 	}
 	run := a.inFlight
 	a.mu.Unlock()
-	run.wg.Wait()
-	return run.err
+	select {
+	case <-run.done:
+		return run.err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // runRefresh performs the shared refresh or authorization.
 func (a *oauthAdapter) runRefresh(ctx context.Context, run *refreshRun, info UnauthorizedInfo, challenge oauth.OAuthChallenge, insufficientScope bool) {
 	defer run.wg.Done()
+	defer close(run.done)
 	var granted *oauth.OAuthTokens
 	if insufficientScope {
 		granted, _ = a.provider.Tokens(ctx)
@@ -228,8 +239,9 @@ func (a *oauthAdapter) runRefresh(ctx context.Context, run *refreshRun, info Una
 }
 
 type refreshRun struct {
-	wg  sync.WaitGroup
-	err error
+	wg   sync.WaitGroup
+	done chan struct{}
+	err  error
 }
 
 func tokenScope(tokens *oauth.OAuthTokens) *string {
