@@ -140,6 +140,24 @@ func TestRewriteGoogleConstAsEnum(t *testing.T) {
 }
 
 // The Gemini function declaration sends the rewritten schema.
+// pi v1.10.0 23b38e60d google-shared.ts:473 rewrites only when
+// result.enum === undefined, so an explicit null enum blocks the rewrite
+// and both members survive.
+func TestConvertGoogleToolsKeepsConstWhenEnumIsNull(t *testing.T) {
+	tools := []Tool{{
+		Name: "probe", Description: "d",
+		Parameters: json.RawMessage(`{"type":"object","properties":{"mode":{"type":"string","const":"fast","enum":null}}}`),
+	}}
+	groups, err := ConvertGoogleTools(tools, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := string(groups[0].FunctionDeclarations[0].ParametersJSONSchema)
+	if want := `{"type":"string","const":"fast","enum":null}`; !strings.Contains(schema, want) {
+		t.Fatalf("parametersJsonSchema = %s, want it to contain %s", schema, want)
+	}
+}
+
 func TestConvertGoogleToolsRewritesConstToEnum(t *testing.T) {
 	tools := []Tool{{
 		Name: "probe", Description: "d",
