@@ -537,15 +537,6 @@ func TestPromptResizeProfileUsesThePhysicalModelForAVirtualSelection(t *testing.
 	if err != nil {
 		t.Fatalf("create runtime: %v", err)
 	}
-	// The runtime resolves the physical model by the response's provider and id,
-	// so the catalog entry is the one the latest response must name.
-	physical := runtime.GetModel("anthropic", "claude-haiku-4-5")
-	if physical == nil {
-		t.Fatal("catalog is missing the physical model")
-	}
-	physical.InputLimits = &ai.ModelInputLimits{Images: &ai.ModelImageLimits{
-		Resize: &ai.ModelImageResize{MaxWidth: 20, MaxHeight: 20},
-	}}
 	virtual := &ai.Model{
 		ID: "router", Name: "Router", API: VirtualModelAPI, Provider: "anthropic",
 		ContextWindow: 1000, MaxTokens: 128,
@@ -558,11 +549,22 @@ func TestPromptResizeProfileUsesThePhysicalModelForAVirtualSelection(t *testing.
 	if err := runtime.RegisterVirtualModel(VirtualModelDefinition{
 		Provider: "anthropic", ID: "router", Name: "Router",
 		Route: func(ModelRouteRequest) (ModelRoute, error) {
-			return ModelRoute{Model: &ai.Model{Provider: physical.Provider, ID: physical.ID}, ThinkingLevel: "off"}, nil
+			return ModelRoute{Model: &ai.Model{Provider: "anthropic", ID: "claude-haiku-4-5"}, ThinkingLevel: "off"}, nil
 		},
 	}); err != nil {
 		t.Fatalf("register router: %v", err)
 	}
+	// Set the physical model's limits last: SetRuntimeAPIKey above rebuilds
+	// the provider catalog, which would discard a mutation made before it.
+	// The runtime resolves the physical model by the response's provider and
+	// id, so the catalog entry is the one the latest response must name.
+	physical := runtime.GetModel("anthropic", "claude-haiku-4-5")
+	if physical == nil {
+		t.Fatal("catalog is missing the physical model")
+	}
+	physical.InputLimits = &ai.ModelInputLimits{Images: &ai.ModelImageLimits{
+		Resize: &ai.ModelImageResize{MaxWidth: 20, MaxHeight: 20},
+	}}
 	// The latest response came from the physical model.
 	session.Agent.SetMessages([]ai.Message{&ai.AssistantMessage{
 		API: ai.APIAnthropicMessages, Provider: physical.Provider, Model: physical.ID,
