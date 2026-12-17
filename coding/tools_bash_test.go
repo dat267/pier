@@ -489,6 +489,7 @@ func TestBashAbort(t *testing.T) {
 	dir := t.TempDir()
 	tool := CreateBashTool(dir, nil)
 	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
 	// Abort *after* the command has produced output, not after a fixed delay: the
 	// assertion below is that an abort keeps the partial output, and cancelling on
 	// a 100ms timer raced the shell's own start-up. On a loaded runner the abort
@@ -508,6 +509,8 @@ func TestBashAbort(t *testing.T) {
 	go func() {
 		select {
 		case <-started:
+		case <-ctx.Done():
+			return
 		case <-time.After(15 * time.Second):
 		}
 		cancel()
@@ -625,6 +628,8 @@ func TestBashAbortDetachedWriter(t *testing.T) {
 	go func() {
 		select {
 		case <-started:
+		case <-ctx.Done():
+			return
 		case <-time.After(15 * time.Second):
 		}
 		cancel()
@@ -636,7 +641,12 @@ func TestBashAbortDetachedWriter(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "Command aborted") {
 		t.Fatalf("err = %v", err)
 	}
-	at := <-cancelledAt
+	var at time.Time
+	select {
+	case at = <-cancelledAt:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the cancellation goroutine did not report its timestamp")
+	}
 	if after := returnedAt.Sub(at); after > 3*time.Second {
 		t.Fatalf("abort took %v after cancelling: a detached writer held the output pipe", after)
 	}
