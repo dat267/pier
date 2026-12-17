@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -24,6 +23,27 @@ func writeAuthFile(t *testing.T, path, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func readAuthCredential(t *testing.T, store ai.CredentialStore, ctx ctxpkg.Context, providerID string) *ai.Credential {
+	t.Helper()
+	credential, err := store.Read(ctx, providerID)
+	if err != nil {
+		t.Fatalf("Read(%q): %v", providerID, err)
+	}
+	if credential == nil {
+		t.Fatalf("Read(%q) = nil", providerID)
+	}
+	return credential
+}
+
+func readAuthAPIKey(t *testing.T, store ai.CredentialStore, ctx ctxpkg.Context, providerID string) *ai.ApiKeyCredential {
+	t.Helper()
+	credential := readAuthCredential(t, store, ctx, providerID)
+	if credential.APIKey == nil {
+		t.Fatalf("Read(%q) = %+v, want an api_key credential", providerID, credential)
+	}
+	return credential.APIKey
 }
 
 func TestAuthStorageFileBackendRoundTrip(t *testing.T) {
@@ -68,21 +88,20 @@ func TestAuthStorageFileBackendRoundTrip(t *testing.T) {
 	}
 
 	// Read resolves the stored value; a second store sees it (shared snapshot).
-	read, err := storage.Read(ctx, "anthropic")
-	if err != nil || read.APIKey.Key != "sk-1" {
-		t.Fatalf("read = %+v err = %v", read, err)
+	if api := readAuthAPIKey(t, storage, ctx, "anthropic"); api.Key != "sk-1" {
+		t.Fatalf("read key = %q, want %q", api.Key, "sk-1")
 	}
 	other := NewAuthStorage(authPath)
-	if read, err := other.Read(ctx, "anthropic"); err != nil || read.APIKey.Key != "sk-1" {
-		t.Fatalf("read = %+v err = %v", read, err)
+	if api := readAuthAPIKey(t, other, ctx, "anthropic"); api.Key != "sk-1" {
+		t.Fatalf("shared read key = %q, want %q", api.Key, "sk-1")
 	}
 
 	// A returned nil leaves the entry unchanged.
 	if _, err := storage.Modify(ctx, "anthropic", func(current *ai.Credential) (*ai.Credential, error) { return nil, nil }); err != nil {
 		t.Fatal(err)
 	}
-	if read, _ := storage.Read(ctx, "anthropic"); read.APIKey.Key != "sk-1" {
-		t.Fatalf("read = %+v", read)
+	if api := readAuthAPIKey(t, storage, ctx, "anthropic"); api.Key != "sk-1" {
+		t.Fatalf("read key = %q, want %q", api.Key, "sk-1")
 	}
 
 	// An error from the callback propagates and writes nothing.
@@ -90,16 +109,16 @@ func TestAuthStorageFileBackendRoundTrip(t *testing.T) {
 	if _, err := storage.Modify(ctx, "anthropic", func(current *ai.Credential) (*ai.Credential, error) { return nil, boom }); !errors.Is(err, boom) {
 		t.Fatalf("err = %v", err)
 	}
-	if read, _ := storage.Read(ctx, "anthropic"); read.APIKey.Key != "sk-1" {
-		t.Fatalf("read = %+v", read)
+	if api := readAuthAPIKey(t, storage, ctx, "anthropic"); api.Key != "sk-1" {
+		t.Fatalf("read key = %q, want %q", api.Key, "sk-1")
 	}
 
 	// Delete removes the provider.
 	if err := storage.Delete(ctx, "anthropic"); err != nil {
 		t.Fatal(err)
 	}
-	if read, _ := storage.Read(ctx, "anthropic"); read != nil {
-		t.Fatalf("read = %+v", read)
+	if read, err := storage.Read(ctx, "anthropic"); err != nil || read != nil {
+		t.Fatalf("read after delete = %+v, err = %v; want nil, nil", read, err)
 	}
 	entries, err = storage.List(ctx)
 	if err != nil || len(entries) != 0 {
@@ -113,9 +132,8 @@ func TestAuthStorageConfiguredKeyResolution(t *testing.T) {
 	writeAuthFile(t, authPath, `{"anthropic":{"type":"api_key","key":"$AUTH_TEST_KEY","env":{"AUTH_TEST_KEY":"from-env"}}}`)
 	storage := NewAuthStorage(authPath)
 
-	read, err := storage.Read(ctxpkg.Background(), "anthropic")
-	if err != nil || read.APIKey.Key != "from-env" {
-		t.Fatalf("read = %+v err = %v", read, err)
+	if api := readAuthAPIKey(t, storage, ctxpkg.Background(), "anthropic"); api.Key != "from-env" {
+		t.Fatalf("read key = %q, want %q", api.Key, "from-env")
 	}
 	// List never resolves configured values.
 	entries, err := storage.List(ctxpkg.Background())
@@ -127,14 +145,12 @@ func TestAuthStorageConfiguredKeyResolution(t *testing.T) {
 	// store is the one that returns it unresolved).
 	writeAuthFile(t, authPath, `{"anthropic":{"type":"api_key","key":"!printf sk-cmd"}}`)
 	command := NewAuthStorage(authPath)
-	read, err = command.Read(ctxpkg.Background(), "anthropic")
-	if err != nil || read.APIKey.Key != "sk-cmd" {
-		t.Fatalf("read = %+v err = %v", read, err)
+	if api := readAuthAPIKey(t, command, ctxpkg.Background(), "anthropic"); api.Key != "sk-cmd" {
+		t.Fatalf("command read key = %q, want %q", api.Key, "sk-cmd")
 	}
 	readOnly := NewReadOnlyAuthStorage(authPath)
-	read, err = readOnly.Read(ctxpkg.Background(), "anthropic")
-	if err != nil || read.APIKey.Key != "!printf sk-cmd" {
-		t.Fatalf("read-only read = %+v err = %v", read, err)
+	if api := readAuthAPIKey(t, readOnly, ctxpkg.Background(), "anthropic"); api.Key != "!printf sk-cmd" {
+		t.Fatalf("read-only key = %q, want %q", api.Key, "!printf sk-cmd")
 	}
 }
 
@@ -169,11 +185,19 @@ func TestAuthStorageDropsAnUnresolvableKey(t *testing.T) {
 			if err != nil || credential == nil {
 				t.Fatalf("unset = %+v, %v", credential, err)
 			}
-			if credential.APIKey.Key != "" || credential.APIKey.KeyPresent || credential.APIKey.Env["KEEP"] != "1" {
-				t.Fatalf("unset = %+v (key resolved to %q)", credential.APIKey, credential.APIKey.Key)
+			if credential.APIKey == nil || credential.APIKey.Key != "" || credential.APIKey.KeyPresent || credential.APIKey.Env["KEEP"] != "1" {
+				t.Fatalf("unset = %+v, want no key and preserved environment", credential)
 			}
-			if encoded, err := ai.MarshalJSON(credential); err != nil || strings.Contains(string(encoded), `"key"`) {
-				t.Fatalf("unset marshals with a key member: %s, %v", encoded, err)
+			encoded, err := ai.MarshalJSON(credential)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var object map[string]json.RawMessage
+			if err := json.Unmarshal(encoded, &object); err != nil {
+				t.Fatal(err)
+			}
+			if _, hasKey := object["key"]; hasKey {
+				t.Fatalf("unset marshals with a key member: %s", encoded)
 			}
 
 			// An empty env var is not a value either (JS truthiness).
@@ -197,8 +221,8 @@ func TestAuthStorageDropsAnUnresolvableKey(t *testing.T) {
 			}
 
 			// A literal still wins, and a present empty key stays present.
-			if credential, err := tc.store.Read(ctx, "literal"); err != nil || credential.APIKey.Key != "plain" {
-				t.Fatalf("literal = %+v, %v", credential, err)
+			if api := readAuthAPIKey(t, tc.store, ctx, "literal"); api.Key != "plain" {
+				t.Fatalf("literal key = %q, want %q", api.Key, "plain")
 			}
 			credential, err = tc.store.Read(ctx, "present-empty")
 			if err != nil || credential.APIKey.Key != "" || !credential.APIKey.KeyPresent {
@@ -214,18 +238,18 @@ func TestAuthStorageExternalChange(t *testing.T) {
 	writeAuthFile(t, authPath, `{"anthropic":{"type":"api_key","key":"sk-1"}}`)
 	storage := NewAuthStorage(authPath)
 	ctx := ctxpkg.Background()
-	if read, _ := storage.Read(ctx, "anthropic"); read.APIKey.Key != "sk-1" {
-		t.Fatalf("read = %+v", read)
+	if api := readAuthAPIKey(t, storage, ctx, "anthropic"); api.Key != "sk-1" {
+		t.Fatalf("read key = %q, want %q", api.Key, "sk-1")
 	}
 
 	// Change the file behind the store; the revision check picks it up.
 	time.Sleep(5 * time.Millisecond)
 	writeAuthFile(t, authPath, `{"anthropic":{"type":"api_key","key":"sk-2"},"openai":{"type":"api_key","key":"sk-3"}}`)
-	if read, err := storage.Read(ctx, "anthropic"); err != nil || read.APIKey.Key != "sk-2" {
-		t.Fatalf("read = %+v err = %v", read, err)
+	if api := readAuthAPIKey(t, storage, ctx, "anthropic"); api.Key != "sk-2" {
+		t.Fatalf("read key = %q, want %q", api.Key, "sk-2")
 	}
-	if read, err := storage.Read(ctx, "openai"); err != nil || read.APIKey.Key != "sk-3" {
-		t.Fatalf("read = %+v err = %v", read, err)
+	if api := readAuthAPIKey(t, storage, ctx, "openai"); api.Key != "sk-3" {
+		t.Fatalf("openai key = %q, want %q", api.Key, "sk-3")
 	}
 }
 
@@ -236,16 +260,16 @@ func TestAuthStorageInMemoryAndReadOnly(t *testing.T) {
 	storage := AuthStorageInMemory(authStorageData{
 		"openai": {Type: ai.CredentialAPIKey, APIKey: &ai.ApiKeyCredential{Key: "sk-in-memory"}},
 	})
-	if read, err := storage.Read(ctx, "openai"); err != nil || read.APIKey.Key != "sk-in-memory" {
-		t.Fatalf("read = %+v err = %v", read, err)
+	if api := readAuthAPIKey(t, storage, ctx, "openai"); api.Key != "sk-in-memory" {
+		t.Fatalf("read key = %q, want %q", api.Key, "sk-in-memory")
 	}
 	if _, err := storage.Modify(ctx, "openai", func(current *ai.Credential) (*ai.Credential, error) {
 		return &ai.Credential{Type: ai.CredentialAPIKey, APIKey: &ai.ApiKeyCredential{Key: "sk-new"}}, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if read, _ := storage.Read(ctx, "openai"); read.APIKey.Key != "sk-new" {
-		t.Fatalf("read = %+v", read)
+	if api := readAuthAPIKey(t, storage, ctx, "openai"); api.Key != "sk-new" {
+		t.Fatalf("read key = %q, want %q", api.Key, "sk-new")
 	}
 
 	// A backend without a file path reloads on every read.
@@ -257,8 +281,8 @@ func TestAuthStorageInMemoryAndReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	pathless := AuthStorageFromBackend(backend)
-	if read, err := pathless.Read(ctx, "openai"); err != nil || read.APIKey.Key != "sk-1" {
-		t.Fatalf("read = %+v err = %v", read, err)
+	if api := readAuthAPIKey(t, pathless, ctx, "openai"); api.Key != "sk-1" {
+		t.Fatalf("pathless key = %q, want %q", api.Key, "sk-1")
 	}
 	updated := `{"openai":{"type":"api_key","key":"sk-2"}}`
 	if _, err := backend.WithLock(func(current *string) (LockResult, error) {
@@ -266,8 +290,8 @@ func TestAuthStorageInMemoryAndReadOnly(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if read, err := pathless.Read(ctx, "openai"); err != nil || read.APIKey.Key != "sk-2" {
-		t.Fatalf("read = %+v err = %v", read, err)
+	if api := readAuthAPIKey(t, pathless, ctx, "openai"); api.Key != "sk-2" {
+		t.Fatalf("reloaded pathless key = %q, want %q", api.Key, "sk-2")
 	}
 
 	// The read-only storage parses and validates but never writes.
@@ -275,13 +299,12 @@ func TestAuthStorageInMemoryAndReadOnly(t *testing.T) {
 	authPath := filepath.Join(dir, "auth.json")
 	writeAuthFile(t, authPath, `{"anthropic":{"type":"api_key","key":"sk-readonly"},"openai":{"type":"oauth","access":"a","refresh":"r","expires":123}}`)
 	readOnly := NewReadOnlyAuthStorage(authPath)
-	read, err := readOnly.Read(ctx, "anthropic")
-	if err != nil || read.APIKey.Key != "sk-readonly" {
-		t.Fatalf("read = %+v err = %v", read, err)
+	if api := readAuthAPIKey(t, readOnly, ctx, "anthropic"); api.Key != "sk-readonly" {
+		t.Fatalf("read-only key = %q, want %q", api.Key, "sk-readonly")
 	}
-	oauth, err := readOnly.Read(ctx, "openai")
-	if err != nil || oauth.Type != ai.CredentialOAuth || oauth.OAuth.Access != "a" {
-		t.Fatalf("oauth = %+v err = %v", oauth, err)
+	oauth := readAuthCredential(t, readOnly, ctx, "openai")
+	if oauth.Type != ai.CredentialOAuth || oauth.OAuth == nil || oauth.OAuth.Access != "a" {
+		t.Fatalf("oauth = %+v, want oauth access %q", oauth, "a")
 	}
 	entries, err := readOnly.List(ctx)
 	if err != nil || len(entries) != 2 {
@@ -305,7 +328,7 @@ func TestReadOnlyAuthStorageValidation(t *testing.T) {
 	// Invalid JSON.
 	writeAuthFile(t, authPath, "not json")
 	if _, err := NewReadOnlyAuthStorage(authPath).List(ctx); err == nil ||
-		!strings.HasPrefix(err.Error(), "Failed to read auth.json:") {
+		err.Error() != "Failed to read auth.json: invalid character 'o' in literal null (expecting 'u')" {
 		t.Fatalf("err = %v", err)
 	}
 	// Arrays are not objects.
@@ -322,23 +345,27 @@ func TestReadOnlyAuthStorageValidation(t *testing.T) {
 	}
 	// An api_key with a non-string key.
 	writeAuthFile(t, authPath, `{"anthropic":{"type":"api_key","key":5}}`)
-	if _, err := NewReadOnlyAuthStorage(authPath).List(ctx); err == nil {
-		t.Fatal("numeric key must fail")
+	if _, err := NewReadOnlyAuthStorage(authPath).List(ctx); err == nil ||
+		err.Error() != `Invalid auth.json credential for provider "anthropic"` {
+		t.Fatalf("numeric key err = %v", err)
 	}
 	// An api_key with a non-string env value.
 	writeAuthFile(t, authPath, `{"anthropic":{"type":"api_key","key":"k","env":{"A":1}}}`)
-	if _, err := NewReadOnlyAuthStorage(authPath).List(ctx); err == nil {
-		t.Fatal("numeric env must fail")
+	if _, err := NewReadOnlyAuthStorage(authPath).List(ctx); err == nil ||
+		err.Error() != `Invalid auth.json credential for provider "anthropic"` {
+		t.Fatalf("numeric env err = %v", err)
 	}
 	// An oauth credential missing expires.
 	writeAuthFile(t, authPath, `{"openai":{"type":"oauth","access":"a","refresh":"r"}}`)
-	if _, err := NewReadOnlyAuthStorage(authPath).List(ctx); err == nil {
-		t.Fatal("missing expires must fail")
+	if _, err := NewReadOnlyAuthStorage(authPath).List(ctx); err == nil ||
+		err.Error() != `Invalid auth.json credential for provider "openai"` {
+		t.Fatalf("missing expires err = %v", err)
 	}
 	// An unknown type.
 	writeAuthFile(t, authPath, `{"x":{"type":"other"}}`)
-	if _, err := NewReadOnlyAuthStorage(authPath).List(ctx); err == nil {
-		t.Fatal("unknown type must fail")
+	if _, err := NewReadOnlyAuthStorage(authPath).List(ctx); err == nil ||
+		err.Error() != `Invalid auth.json credential for provider "x"` {
+		t.Fatalf("unknown type err = %v", err)
 	}
 	// A missing file is an empty store.
 	if entries, err := NewReadOnlyAuthStorage(filepath.Join(dir, "missing.json")).List(ctx); err != nil || len(entries) != 0 {
@@ -464,8 +491,8 @@ func TestAuthStorageLockingAndCancellation(t *testing.T) {
 		t.Fatalf("modify: %v", err)
 	}
 	<-done
-	if read, err := storage.Read(ctxpkg.Background(), "late"); err != nil || read.APIKey.Key != "sk-late" {
-		t.Fatalf("read = %+v err = %v", read, err)
+	if api := readAuthAPIKey(t, storage, ctxpkg.Background(), "late"); api.Key != "sk-late" {
+		t.Fatalf("late key = %q, want %q", api.Key, "sk-late")
 	}
 }
 
@@ -645,8 +672,12 @@ func TestAuthStorageArrayRootIsNotDiscardedByMutation(t *testing.T) {
 	if err := json.Unmarshal(document["0"], &preserved); err != nil || preserved != "preserve-me" {
 		t.Fatalf("array entry was lost: document=%s entry=%q err=%v", got, preserved, err)
 	}
-	if len(document["openai"]) == 0 {
-		t.Fatalf("new credential was not written: %s", got)
+	var written ai.Credential
+	if err := json.Unmarshal(document["openai"], &written); err != nil {
+		t.Fatalf("new credential = %s: %v", document["openai"], err)
+	}
+	if written.Type != ai.CredentialAPIKey || written.APIKey == nil || written.APIKey.Key != "synthetic-key" {
+		t.Fatalf("new credential = %+v, want synthetic-key api_key", written)
 	}
 }
 
@@ -782,24 +813,25 @@ func TestReadOnlyAuthStorageReturnsOwnedCredentialData(t *testing.T) {
 	writeAuthFile(t, path, `{"api":{"type":"api_key","key":"synthetic","env":{"ACCOUNT":"original"}},"oauth":{"type":"oauth","access":"synthetic","refresh":"synthetic","expires":123,"tenant":"original"}}`)
 	storage := NewReadOnlyAuthStorage(path)
 	ctx := ctxpkg.Background()
-	api, err := storage.Read(ctx, "api")
-	if err != nil {
-		t.Fatal(err)
+	api := readAuthAPIKey(t, storage, ctx, "api")
+	api.Env["ACCOUNT"] = "changed"
+	again := readAuthAPIKey(t, storage, ctx, "api")
+	if again.Env["ACCOUNT"] != "original" {
+		t.Errorf("environment mutation reached cached credential: %v", again.Env)
 	}
-	api.APIKey.Env["ACCOUNT"] = "changed"
-	again, err := storage.Read(ctx, "api")
-	if err != nil || again.APIKey.Env["ACCOUNT"] != "original" {
-		t.Errorf("environment mutation reached cached credential: %v, %v", again.APIKey.Env, err)
+	oauth := readAuthCredential(t, storage, ctx, "oauth")
+	if oauth.OAuth == nil {
+		t.Fatalf("oauth credential = %+v, want OAuth data", oauth)
 	}
-	oauth, err := storage.Read(ctx, "oauth")
-	if err != nil {
-		t.Fatal(err)
+	jwt := oauth.OAuth.Extra["tenant"]
+	if len(jwt) < 2 {
+		t.Fatalf("fixture OAuth tenant = %q, want at least two bytes", jwt)
 	}
-	oauth.OAuth.Extra["tenant"][1] = 'X'
+	jwt[1] = 'X'
 	oauth.OAuth.Extra["added"] = []byte(`true`)
-	again, err = storage.Read(ctx, "oauth")
-	if err != nil || string(again.OAuth.Extra["tenant"]) != `"original"` || again.OAuth.Extra["added"] != nil {
-		t.Errorf("OAuth mutation reached cached credential: %v, %v", again.OAuth.Extra, err)
+	reloaded := readAuthCredential(t, storage, ctx, "oauth")
+	if reloaded.OAuth == nil || string(reloaded.OAuth.Extra["tenant"]) != `"original"` || reloaded.OAuth.Extra["added"] != nil {
+		t.Errorf("OAuth mutation reached cached credential: %v", reloaded.OAuth)
 	}
 }
 
@@ -814,6 +846,9 @@ func TestAuthStorageMutationsPreserveUntouchedEntries(t *testing.T) {
 	var cases []struct{ Name, Initial, Op, Expected string }
 	if err := json.Unmarshal(data, &cases); err != nil {
 		t.Fatal(err)
+	}
+	if len(cases) == 0 {
+		t.Fatal("auth-preservation golden has no cases")
 	}
 	for _, tc := range cases {
 		t.Run(tc.Name+"/"+tc.Op, func(t *testing.T) {
@@ -885,12 +920,9 @@ func TestAuthStorageReloadPairsRevisionWithContent(t *testing.T) {
 	}
 	storage.Reload()
 
-	read, err := storage.Read(ctxpkg.Background(), "p")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if read == nil || read.APIKey == nil || read.APIKey.Key != "new-key" {
-		t.Fatalf("read = %+v, want the credential written after the reload lock", read)
+	read := readAuthAPIKey(t, storage, ctxpkg.Background(), "p")
+	if read.Key != "new-key" {
+		t.Fatalf("read key = %q, want the credential written after the reload lock", read.Key)
 	}
 }
 
