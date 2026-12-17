@@ -250,7 +250,7 @@ func TestStreamableHTTPHeaderOverridesAreCaseInsensitive(t *testing.T) {
 	})
 	transport.sessionID = "server-session"
 	transport.protocolVersion = "2025-11-25"
-	headers, _, err := transport.headers(map[string]string{"accept": "application/json"}, "")
+	headers, _, err := transport.headers(context.Background(), map[string]string{"accept": "application/json"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,5 +387,47 @@ func TestStreamableHTTPCanceledTokenWaitDoesNotDispatch(t *testing.T) {
 				t.Fatalf("fetch dispatches = %d, want %d", calls, wantCalls)
 			}
 		})
+	}
+}
+
+// Token acquisition takes the request context: cancelling a send must
+// interrupt a token provider blocked in Token instead of waiting for it.
+type blockingTokenProvider struct{ entered chan struct{} }
+
+func (p *blockingTokenProvider) Token(ctx context.Context) (string, error) {
+	close(p.entered)
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+func (p *blockingTokenProvider) OnUnauthorized(context.Context, UnauthorizedInfo) error { return nil }
+
+func TestStreamableHTTPTokenHonorsRequestCancel(t *testing.T) {
+	fixture := newHTTPFixture(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
+	defer fixture.close(t)
+	provider := &blockingTokenProvider{entered: make(chan struct{})}
+	transport := NewStreamableHttpTransport(StreamableHttpTransportOptions{URL: fixture.url, AuthProvider: provider})
+	if err := transport.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = transport.Close(context.Background()) }()
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- transport.Send(ctx, &protocol.JsonRpcNotification{JSONRPC: protocol.JSONRPCVersion, Method: "ping"})
+	}()
+	select {
+	case <-provider.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Token was never called")
+	}
+	cancel()
+	select {
+	case err := <-errCh:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Send err = %v, want context canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Send did not return after cancel while Token blocked")
 	}
 }

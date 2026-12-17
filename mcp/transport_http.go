@@ -551,7 +551,7 @@ func (t *StreamableHttpTransport) Close(ctx context.Context) error {
 // retried with whatever credentials it left behind.
 func (t *StreamableHttpTransport) authorizedFetch(ctx context.Context, method string, extra map[string]string, body []byte) (*http.Response, error) {
 	for attempt := 0; ; attempt++ {
-		headers, token, err := t.headers(extra, "")
+		headers, token, err := t.headers(ctx, extra)
 		if err != nil {
 			return nil, err
 		}
@@ -602,11 +602,11 @@ func (t *StreamableHttpTransport) authorizedFetch(ctx context.Context, method st
 
 // headers builds the request headers: static options, per-request extras,
 // session and protocol headers, then the bearer token.
-func (t *StreamableHttpTransport) headers(extra map[string]string, _ string) (map[string]string, string, error) {
+func (t *StreamableHttpTransport) headers(ctx context.Context, extra map[string]string) (map[string]string, string, error) {
 	token := ""
 	if t.options.AuthProvider != nil {
 		var err error
-		token, err = t.options.AuthProvider.Token(context.Background())
+		token, err = t.options.AuthProvider.Token(ctx)
 		if err != nil {
 			return nil, "", err
 		}
