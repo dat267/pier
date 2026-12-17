@@ -64,3 +64,20 @@ func TestReadCardStaysQuietWhenTheModelIDIsEmpty(t *testing.T) {
 		}
 	}
 }
+
+// The warning names the model from the stored result details, which a session
+// file carries: a model id with an escape sequence must render as data (D342).
+func TestReadCardSanitizesTheUnsupportedModelID(t *testing.T) {
+	theme := newRendererTestTheme(t)
+	result := &SortToolResultContent{
+		Content: []ToolResultContent{{Type: "text", Text: "Read image file [image/png]"}},
+		Details: []byte(`{"imageUnsupportedByModel":"evil\u001b[31mRED"}`),
+	}
+	rendered := formatReadResult(map[string]any{}, result, ToolRenderResultOptions{}, theme, false, false)
+	if strings.Contains(rendered, "\x1b[31mRED") {
+		t.Errorf("card carries the raw escape: %q", rendered)
+	}
+	if !strings.Contains(rendered, "evilRED does not support images") {
+		t.Errorf("card = %q, want the sanitized model id", rendered)
+	}
+}

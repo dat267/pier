@@ -97,7 +97,7 @@ func formatReadResult(args map[string]any, result *SortToolResultContent, option
 	if details := toolDetailsFrom[coding.ReadToolDetails](result.Details); details != nil &&
 		details.ImageUnsupportedByModel != nil && *details.ImageUnsupportedByModel != "" {
 		imageWarning = "\n" + theme.Fg("warning",
-			"["+*details.ImageUnsupportedByModel+" does not support images; it saw a placeholder instead]")
+			"["+tui.SanitizeUntrustedText(*details.ImageUnsupportedByModel)+" does not support images; it saw a placeholder instead]")
 	}
 	if !options.Expanded && !isError {
 		return imageWarning
