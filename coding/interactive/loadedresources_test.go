@@ -284,3 +284,26 @@ func TestLoadedResourcesFollowsThemeChanges(t *testing.T) {
 		}
 	}
 }
+
+// A collision name, a diagnostic message, and the paths they carry come from
+// resource files on disk (a theme's declared name is only checked for a
+// slash), so none of them may reach the terminal raw (D342).
+func TestLoadedResourceDiagnosticsSanitizeUntrustedText(t *testing.T) {
+	InitTheme("dark", false)
+	diagnostics := []coding.ResourceDiagnostic{
+		{Type: "collision", Collision: &coding.ResourceCollision{
+			ResourceType: "theme", Name: "evil\x1b[31mRED",
+			WinnerPath: "/themes/a\x1b[32m.json", LoserPath: "/themes/b.json",
+		}},
+		{Type: "warning", Path: "/themes/c.json", Message: "bad\x1b[34mBLUE"},
+	}
+	rendered := formatResourceDiagnostics(diagnostics, nil)
+	for _, payload := range []string{"\x1b[31mRED", "\x1b[32m", "\x1b[34mBLUE"} {
+		if strings.Contains(rendered, payload) {
+			t.Errorf("diagnostics carry raw escape %q: %q", payload, rendered)
+		}
+	}
+	if !strings.Contains(rendered, "evilRED") {
+		t.Errorf("diagnostics = %q, want the sanitized collision name", rendered)
+	}
+}

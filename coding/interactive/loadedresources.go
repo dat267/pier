@@ -256,19 +256,21 @@ func displaySourceLabel(info coding.SourceInfo) (label string, scopeLabel string
 }
 
 func formatPathWithSource(path string, sourceInfos map[string]coding.SourceInfo) string {
+	// The path and the source label come from files on disk; render them as
+	// data (D342).
 	for current := path; current != ""; current = filepath.Dir(current) {
 		if info, ok := sourceInfos[current]; ok {
 			label, scopeLabel := displaySourceLabel(info)
 			if scopeLabel != "" {
 				label += " (" + scopeLabel + ")"
 			}
-			return label + " " + getShortPath(path, info)
+			return tui.SanitizeUntrustedText(label + " " + getShortPath(path, info))
 		}
 		if parent := filepath.Dir(current); parent == current || parent == "." {
 			break
 		}
 	}
-	return formatDisplayPath(path)
+	return tui.SanitizeUntrustedText(formatDisplayPath(path))
 }
 
 func formatResourceDiagnostics(diagnostics []coding.ResourceDiagnostic, sourceInfos map[string]coding.SourceInfo) string {
@@ -301,7 +303,7 @@ func formatResourceDiagnostics(diagnostics []coding.ResourceDiagnostic, sourceIn
 
 	for _, name := range order {
 		group := groups[name]
-		lines = append(lines, theme.Fg("warning", "  \""+name+"\" collision:"))
+		lines = append(lines, theme.Fg("warning", "  \""+tui.SanitizeUntrustedText(name)+"\" collision:"))
 		if group.hasWinner {
 			lines = append(lines, theme.Fg("dim", "    "+theme.Fg("success", "✓")+" "+formatPathWithSource(group.winner, sourceInfos)))
 		}
@@ -316,10 +318,10 @@ func formatResourceDiagnostics(diagnostics []coding.ResourceDiagnostic, sourceIn
 		}
 		if diagnostic.Path != "" {
 			lines = append(lines, theme.Fg(color, "  "+formatPathWithSource(diagnostic.Path, sourceInfos)))
-			lines = append(lines, theme.Fg(color, "    "+diagnostic.Message))
+			lines = append(lines, theme.Fg(color, "    "+tui.SanitizeUntrustedText(diagnostic.Message)))
 			continue
 		}
-		lines = append(lines, theme.Fg(color, "  "+diagnostic.Message))
+		lines = append(lines, theme.Fg(color, "  "+tui.SanitizeUntrustedText(diagnostic.Message)))
 	}
 	return strings.Join(lines, "\n")
 }
