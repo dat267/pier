@@ -6019,7 +6019,7 @@ Test: `TestFilterInputSequenceForwardsAReassembledSplit`
 The pin moves from v1.7.0 to v1.8.0 (`867444aa`). Ported: the list `stylePrefix`
 (`be59c5cff`), `Input.setValue` placing the cursor at the end (`35b9817da`,
 which updates `TestTreeSelectorLabels`), and the shift-delete defaults
-(`8dfd53c83`). `openrouter-images` remains in `TODO.md`.
+(`8dfd53c83`). `openrouter-images` was tracked in `TODO.md` at that pin.
 
 Test: `TestMarkdownAgainstUpstreamGolden`
 
