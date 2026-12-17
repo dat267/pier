@@ -494,7 +494,7 @@ func TestComposeModelProvider(t *testing.T) {
 	}
 	// Structural errors surface at composition time.
 	if _, err := ComposeModelProvider("bad", nil, loadConfig(t, `{"providers":{"bad":{"models":[{"id":"m"}]}}}`)); err == nil ||
-		!strings.Contains(err.Error(), `no "api" specified`) {
+		err.Error() != `Provider bad, model m: no "api" specified. Set at provider or model level.` {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -623,7 +623,7 @@ func TestComposeModelProviderCustomModelDefaultsStayChatOnly(t *testing.T) {
 	})
 	config := &ModelsJSONProvider{Models: []ModelsJSONModel{{ID: "custom"}}}
 	_, err := applyModelsJSON("openai", baseModels(base), config)
-	if err == nil || !strings.Contains(err.Error(), `no "api" specified`) {
+	if err == nil || err.Error() != `Provider openai, model custom: no "api" specified. Set at provider or model level.` {
 		t.Fatalf("err = %v, want the missing-api error", err)
 	}
 }
