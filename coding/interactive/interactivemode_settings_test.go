@@ -212,8 +212,8 @@ func TestSettingsConfigAssembly(t *testing.T) {
 			t.Errorf("%s = %v, want %v", check.name, check.got, check.want)
 		}
 	}
-	if len(config.AvailableThinkingLevels) != 7 {
-		t.Errorf("thinking levels = %v", config.AvailableThinkingLevels)
+	if want := []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}; !slices.Equal(config.AvailableThinkingLevels, want) {
+		t.Errorf("thinking levels = %v, want %v", config.AvailableThinkingLevels, want)
 	}
 	if config.ModelThinkingLevels["anthropic/claude-x"] != "max" {
 		t.Errorf("model thinking = %v", config.ModelThinkingLevels)
@@ -366,12 +366,12 @@ func TestSettingsCallbacks(t *testing.T) {
 		t.Fatalf("theme set calls = %v", theme.setCalls)
 	}
 	callbacks.OnThemePreview("light")
-	if len(theme.previews) != 1 {
-		t.Fatalf("previews = %v", theme.previews)
+	if want := []string{"light"}; !slices.Equal(theme.previews, want) {
+		t.Fatalf("previews = %v, want %v", theme.previews, want)
 	}
 	callbacks.OnHideThinkingBlockChange(true)
-	if !hideThinking || !settings.GetHideThinkingBlock() || len(thinkingVisible) != 1 {
-		t.Fatal("hide thinking not applied")
+	if want := []bool{true}; !hideThinking || !settings.GetHideThinkingBlock() || !slices.Equal(thinkingVisible, want) {
+		t.Fatalf("hide thinking not applied: thinkingVisible = %v, want %v", thinkingVisible, want)
 	}
 	callbacks.OnNoticeChange("cacheMisses", true)
 	if !settings.GetNotices().CacheMisses || rebuilt != 1 {
