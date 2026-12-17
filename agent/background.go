@@ -52,9 +52,8 @@ type backgroundCall struct {
 	cancel   context.CancelFunc
 	finished chan struct{}
 	// result is written before finished closes, and read only after.
-	result   AgentToolResult
-	once     sync.Once
-	reported sync.Once
+	result AgentToolResult
+	once   sync.Once
 }
 
 // newBackgroundRegistry creates an empty registry.
