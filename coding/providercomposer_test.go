@@ -223,7 +223,7 @@ func TestApplyModelsJSONCustomModels(t *testing.T) {
 	}
 	config.Models = []ModelsJSONModel{{ID: "no-name"}}
 	models, err = applyModelsJSON("p", nil, config)
-	if err != nil || models[0].Name != "no-name" {
+	if err != nil || len(models) != 1 || models[0].Name != "no-name" {
 		t.Fatalf("models = %+v err = %v", models, err)
 	}
 }
@@ -262,7 +262,7 @@ func TestApplyModelsJSONErrors(t *testing.T) {
 	}
 	// A radius oauth provider keeps the base urls.
 	models, err := applyModelsJSON("radius", []*ai.Model{anthropicBaseModel()}, &ModelsJSONProvider{OAuth: "radius", BaseURL: "https://keep"})
-	if err != nil || models[0].BaseURL != "https://api.anthropic.com" {
+	if err != nil || len(models) != 1 || models[0].BaseURL != "https://api.anthropic.com" {
 		t.Fatalf("models = %+v err = %v", models, err)
 	}
 }
@@ -311,8 +311,11 @@ func TestApplyModelOverride(t *testing.T) {
 	if updated.Cost.Input != 1 || updated.Cost.Output != 15 || updated.Cost.CacheRead != 0.3 || updated.Cost.CacheWrite != 3.75 {
 		t.Fatalf("cost = %+v", updated.Cost)
 	}
-	if len(updated.Cost.Tiers) != 1 || updated.Cost.Tiers[0].InputTokensAbove != 100 || updated.Cost.Tiers[0].Output != 3 {
+	if len(updated.Cost.Tiers) != 1 {
 		t.Fatalf("tiers = %+v", updated.Cost.Tiers)
+	}
+	if tier := updated.Cost.Tiers[0]; tier.InputTokensAbove != 100 || tier.Input != 2 || tier.Output != 3 || tier.CacheRead != 4 || tier.CacheWrite != 5 {
+		t.Fatalf("tier = %+v", tier)
 	}
 	// Sampling params merge, with the override winning.
 	var temperature float64
