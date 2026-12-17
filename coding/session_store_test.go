@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -303,23 +304,29 @@ func TestAppendedEntryKeyOrderMatchesReference(t *testing.T) {
 	}
 	data := readFileBytes(t, manager.GetSessionFile())
 
-	byType := map[string][]string{}
+	byType := map[string][][]string{}
 	for line := range strings.SplitSeq(strings.TrimRight(string(data), "\n"), "\n") {
 		keys, entryType := objectKeys(t, line)
 		if entryType == "custom" || entryType == "custom_message" || entryType == "usage" || entryType == "branch_summary" {
 			// Two custom_message rows are expected; keep both.
-			byType[entryType] = append(byType[entryType], strings.Join(keys, ","))
+			byType[entryType] = append(byType[entryType], keys)
 		}
 	}
 
-	want := map[string][]string{
-		"custom": {"type,customType,data,id,parentId,timestamp"},
-		"custom_message": {
-			"type,customType,content,display,details,id,parentId,timestamp",
-			"type,customType,content,display,id,parentId,timestamp",
+	want := map[string][][]string{
+		"custom": {
+			{"type", "customType", "data", "id", "parentId", "timestamp"},
 		},
-		"usage":          {"type,id,parentId,timestamp,kind,provider,model,usage"},
-		"branch_summary": {"type,id,parentId,timestamp,fromId,summary,fromHook"},
+		"custom_message": {
+			{"type", "customType", "content", "display", "details", "id", "parentId", "timestamp"},
+			{"type", "customType", "content", "display", "id", "parentId", "timestamp"},
+		},
+		"usage": {
+			{"type", "id", "parentId", "timestamp", "kind", "provider", "model", "usage"},
+		},
+		"branch_summary": {
+			{"type", "id", "parentId", "timestamp", "fromId", "summary", "fromHook"},
+		},
 	}
 	for entryType, orders := range want {
 		got := byType[entryType]
@@ -327,8 +334,8 @@ func TestAppendedEntryKeyOrderMatchesReference(t *testing.T) {
 			t.Fatalf("%s: %d entries %v, want %d", entryType, len(got), got, len(orders))
 		}
 		for index := range orders {
-			if got[index] != orders[index] {
-				t.Errorf("%s entry %d key order = %s, want %s", entryType, index, got[index], orders[index])
+			if !slices.Equal(got[index], orders[index]) {
+				t.Errorf("%s entry %d key order = %v, want %v", entryType, index, got[index], orders[index])
 			}
 		}
 	}
@@ -352,14 +359,19 @@ func objectKeys(t *testing.T, line string) ([]string, string) {
 		if err != nil {
 			t.Fatalf("key: %v", err)
 		}
-		key := keyToken.(string)
+		key, ok := keyToken.(string)
+		if !ok {
+			t.Fatalf("key token = %T, want string", keyToken)
+		}
 		keys = append(keys, key)
 		var value json.RawMessage
 		if err := decoder.Decode(&value); err != nil {
 			t.Fatalf("value for %s: %v", key, err)
 		}
 		if key == "type" {
-			_ = json.Unmarshal(value, &entryType)
+			if err := json.Unmarshal(value, &entryType); err != nil {
+				t.Fatalf("decode entry type %s: %v", value, err)
+			}
 		}
 	}
 	return keys, entryType
