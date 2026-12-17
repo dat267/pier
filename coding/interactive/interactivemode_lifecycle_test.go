@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -292,9 +293,13 @@ func TestLifecycleCrashPaths(t *testing.T) {
 	if len(*exits2) != 1 || (*exits2)[0] != 1 {
 		t.Fatalf("exits = %v", *exits2)
 	}
-	joined := strings.Join(errText, "")
-	if !strings.Contains(joined, "exiting due to uncaughtException") || !strings.Contains(joined, "Report hint") {
-		t.Fatalf("stderr = %q", joined)
+	wantErr := []string{
+		"pi exiting due to uncaughtException:\n",
+		"boom\n",
+		"\nReport hint\n",
+	}
+	if !slices.Equal(errText, wantErr) {
+		t.Fatalf("stderr = %q, want %q", errText, wantErr)
 	}
 
 	// A crash while already shutting down exits without reporting.
