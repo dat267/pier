@@ -564,7 +564,7 @@ func TestLifecycleSwitchCarriesRawChildren(t *testing.T) {
 		t.Fatalf("renderer = %T", lifecycle.options.UI)
 	}
 	back.RenderNow(false)
-	if rendered := strings.Join(back.Render(80), "\n"); !strings.Contains(rendered, "transcript text marker") {
+	if rendered := back.Render(80); !slices.Equal(rendered, []string{"transcript text marker"}) {
 		t.Fatalf("regular screen lost the chat content: %q", rendered)
 	}
 }
