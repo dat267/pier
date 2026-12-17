@@ -134,7 +134,7 @@ func TestCommandExportImport(t *testing.T) {
 
 	// JSONL export.
 	wiring.HandleExportCommand(context.Background(), "/export out.jsonl")
-	if len(session.exported) != 1 || statuses[len(statuses)-1] != "Session exported to: out.jsonl" {
+	if len(session.exported) != 1 || lastStatusMessage(t, statuses) != "Session exported to: out.jsonl" {
 		t.Fatalf("exported = %v statuses = %v", session.exported, statuses)
 	}
 	// HTML export.
@@ -142,7 +142,7 @@ func TestCommandExportImport(t *testing.T) {
 		return SessionExporters{HTML: func(outputPath string) (string, error) { return "out.html", nil }}
 	}
 	wiring.HandleExportCommand(context.Background(), "/export out.html")
-	if statuses[len(statuses)-1] != "Session exported to: out.html" {
+	if lastStatusMessage(t, statuses) != "Session exported to: out.html" {
 		t.Fatalf("statuses = %v", statuses)
 	}
 	// A failing export reports the error.
@@ -150,13 +150,13 @@ func TestCommandExportImport(t *testing.T) {
 		return SessionExporters{HTML: func(string) (string, error) { return "", errors.New("nope") }}
 	}
 	wiring.HandleExportCommand(context.Background(), "/export bad.html")
-	if !strings.Contains(errorsShown[len(errorsShown)-1], "Failed to export session: nope") {
+	if !strings.Contains(lastStatusMessage(t, errorsShown), "Failed to export session: nope") {
 		t.Fatalf("errors = %v", errorsShown)
 	}
 
 	// Import without a path reports the usage error.
 	wiring.HandleImportCommand(context.Background(), "/import")
-	if errorsShown[len(errorsShown)-1] != "Usage: /import <path.jsonl>" {
+	if lastStatusMessage(t, errorsShown) != "Usage: /import <path.jsonl>" {
 		t.Fatalf("errors = %v", errorsShown)
 	}
 	// Pinned interactive-mode.ts treats a quoted empty argument like no path.
@@ -166,13 +166,13 @@ func TestCommandExportImport(t *testing.T) {
 		onDone(false, nil)
 	}
 	wiring.HandleImportCommand(context.Background(), `/import ""`)
-	if emptyImportCalls != 0 || errorsShown[len(errorsShown)-1] != "Usage: /import <path.jsonl>" {
+	if emptyImportCalls != 0 || lastStatusMessage(t, errorsShown) != "Usage: /import <path.jsonl>" {
 		t.Fatalf("empty import calls=%d errors=%v", emptyImportCalls, errorsShown)
 	}
 	// A declined confirm cancels.
 	wiring.ShowExtensionConfirm = func(_ context.Context, _, _ string, onAnswer func(bool)) { onAnswer(false) }
 	wiring.HandleImportCommand(context.Background(), "/import in.jsonl")
-	if statuses[len(statuses)-1] != "Import cancelled" {
+	if lastStatusMessage(t, statuses) != "Import cancelled" {
 		t.Fatalf("statuses = %v", statuses)
 	}
 	// A successful import.
@@ -183,7 +183,7 @@ func TestCommandExportImport(t *testing.T) {
 		onDone(false, nil)
 	}
 	wiring.HandleImportCommand(context.Background(), "/import in.jsonl")
-	if len(imported) != 1 || statuses[len(statuses)-1] != "Session imported from: in.jsonl" {
+	if len(imported) != 1 || lastStatusMessage(t, statuses) != "Session imported from: in.jsonl" {
 		t.Fatalf("imported = %v statuses = %v", imported, statuses)
 	}
 	// A missing-cwd error prompts and retries.
@@ -200,7 +200,7 @@ func TestCommandExportImport(t *testing.T) {
 		onAnswer(coding.MissingSessionCwdContinue)
 	}
 	wiring.HandleImportCommand(context.Background(), "/import in.jsonl")
-	if statuses[len(statuses)-1] != "Session imported from: in.jsonl" {
+	if lastStatusMessage(t, statuses) != "Session imported from: in.jsonl" {
 		t.Fatalf("statuses = %v", statuses)
 	}
 	// Forking the imported session into the current cwd switches to the fork
@@ -217,7 +217,7 @@ func TestCommandExportImport(t *testing.T) {
 	if len(forked) != 1 || forked[0] != "in.jsonl -> /here" {
 		t.Fatalf("forked = %v", forked)
 	}
-	if statuses[len(statuses)-1] != "Forked into new session fork-1 in /here" {
+	if lastStatusMessage(t, statuses) != "Forked into new session fork-1 in /here" {
 		t.Fatalf("statuses = %v", statuses)
 	}
 	// A vetoed switch reports the import as cancelled and leaves no fork.
@@ -225,7 +225,7 @@ func TestCommandExportImport(t *testing.T) {
 		onDone(&ForkedSessionResult{Cancelled: true}, nil)
 	}
 	wiring.HandleImportCommand(context.Background(), "/import in.jsonl")
-	if statuses[len(statuses)-1] != "Import cancelled" {
+	if lastStatusMessage(t, statuses) != "Import cancelled" {
 		t.Fatalf("statuses = %v", statuses)
 	}
 	// Declining the prompt cancels the import.
@@ -233,7 +233,7 @@ func TestCommandExportImport(t *testing.T) {
 		onAnswer(coding.MissingSessionCwdCancel)
 	}
 	wiring.HandleImportCommand(context.Background(), "/import in.jsonl")
-	if statuses[len(statuses)-1] != "Import cancelled" {
+	if lastStatusMessage(t, statuses) != "Import cancelled" {
 		t.Fatalf("statuses = %v", statuses)
 	}
 	// A fork failure is fatal with the import prefix.
@@ -261,7 +261,7 @@ func TestCommandCopy(t *testing.T) {
 
 	// No assistant text.
 	wiring.HandleCopyCommand(false, false)
-	if errorsShown[len(errorsShown)-1] != "No agent messages to copy yet." {
+	if lastStatusMessage(t, errorsShown) != "No agent messages to copy yet." {
 		t.Fatalf("errors = %v", errorsShown)
 	}
 	// A successful copy.
@@ -269,13 +269,13 @@ func TestCommandCopy(t *testing.T) {
 	copied := []string{}
 	wiring.CopyToClipboard = func(text string) (bool, string) { copied = append(copied, text); return true, "" }
 	wiring.HandleCopyCommand(false, false)
-	if len(copied) != 1 || statuses[len(statuses)-1] != "Copied last agent message to clipboard" {
+	if len(copied) != 1 || lastStatusMessage(t, statuses) != "Copied last agent message to clipboard" {
 		t.Fatalf("copied = %v statuses = %v", copied, statuses)
 	}
 	// A failing copy reports the message.
 	wiring.CopyToClipboard = func(string) (bool, string) { return false, "clipboard blocked" }
 	wiring.HandleCopyCommand(false, false)
-	if errorsShown[len(errorsShown)-1] != "clipboard blocked" {
+	if lastStatusMessage(t, errorsShown) != "clipboard blocked" {
 		t.Fatalf("errors = %v", errorsShown)
 	}
 }
@@ -288,7 +288,7 @@ func TestCommandName(t *testing.T) {
 
 	// No name and no current name: usage warning.
 	wiring.HandleNameCommand("/name")
-	if warnings[len(warnings)-1] != "Usage: /name <name>" {
+	if lastStatusMessage(t, warnings) != "Usage: /name <name>" {
 		t.Fatalf("warnings = %v", warnings)
 	}
 	// Setting a name renders the confirmation.
@@ -509,7 +509,7 @@ func TestCommandClearDebugEggs(t *testing.T) {
 	// A failing new session reports the error.
 	wiring.NewSession = func(context.Context) (bool, error) { return false, errors.New("boom") }
 	wiring.HandleClearCommand(context.Background())
-	if !strings.Contains(errorsShown[len(errorsShown)-1], "Failed to create session: boom") {
+	if !strings.Contains(lastStatusMessage(t, errorsShown), "Failed to create session: boom") {
 		t.Fatalf("errors = %v", errorsShown)
 	}
 
