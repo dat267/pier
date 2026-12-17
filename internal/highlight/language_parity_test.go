@@ -101,6 +101,13 @@ func TestLanguageParityRegressions(t *testing.T) {
 		// twelfth.
 		{"perl paired modifiers cap at twelve", "perl", `x = m!a!dualxmsipngrdual`,
 			`<span class="hljs-keyword">x</span> = <span class="hljs-regexp">m!a!dualxmsipngr</span>dual`},
+		// pgsql.js (pi v1.10.0 23b38e60d, highlight.js 10.7.3
+		// languages/pgsql.js:561-563) wraps the dollar-quoted string in
+		// END_SAME_AS_BEGIN, so only the opening tag closes it. The port
+		// left it unwrapped, so a different tag ($tag$ inside $$...$$)
+		// ended the string early.
+		{"pgsql dollar string ends on its opening tag", "pgsql", "SELECT $$body $tag$ still$$ more$$;\n",
+			`<span class="hljs-keyword">SELECT</span> $$<span class="ruby">body $tag<span class="hljs-variable">$ </span>still<span class="hljs-variable">$$</span></span> more$$;` + "\n"},
 		// maxima.js nests its comment on `contains: [ 'self' ]`; the same broken
 		// reference meant a nested block comment did not nest.
 		{"maxima nested comment", "maxima", "/* a /* b */ c */",

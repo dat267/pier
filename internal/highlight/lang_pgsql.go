@@ -335,14 +335,14 @@ func PostgreSQL() *Language {
 					Begin: "\\\\.",
 				}},
 			},
-			{
+			EndSameAsBegin(&Mode{
 				Begin: "\\$([a-zA-Z_]?|[a-zA-Z_][a-zA-Z_0-9]*)\\$",
 				End:   "\\$([a-zA-Z_]?|[a-zA-Z_][a-zA-Z_0-9]*)\\$",
 				Contains: []*Mode{{
 					EndsWithParent: true,
 					SubLanguage:    []string{"pgsql", "perl", "python", "tcl", "r", "lua", "java", "php", "ruby", "bash", "scheme", "xml", "json"},
 				}},
-			},
+			}),
 			{
 				Begin: "\"",
 				End:   "\"",
