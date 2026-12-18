@@ -395,7 +395,7 @@ func TestGoalCardsSanitizeStoredIdentifiers(t *testing.T) {
 		t.Errorf("turn card = %q, want the sanitized goal id", turnText)
 	}
 
-	view := &GoalView{GoalSnapshot: GoalSnapshot{ID: "g1", Revision: 1, Objective: "x", Phase: GoalPhase("act\x1b[32mGRN")}}
+	view := &GoalView{ID: "g1", Revision: 1, Objective: "x", Phase: GoalPhase("act\x1b[32mGRN")}
 	stateText := strings.Join(RenderGetGoalRenderResult(view, stubTheme{}, false).Render(200), "\n")
 	if strings.Contains(stateText, "\x1b[32mGRN") {
 		t.Errorf("state line carries the raw escape: %q", stateText)
