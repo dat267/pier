@@ -178,6 +178,18 @@ func CreateAgentSession(ctx context.Context, options *CreateAgentSessionOptions)
 	if settingsManager == nil {
 		settingsManager = NewSettingsManagerFromFiles(cwd, agentDir, SettingsManagerCreateOptions{})
 	}
+	// Reference: pi v1.10.0 (23b38e60d) core/settings-manager.ts
+	// parseTimeoutSetting throws for a present but unparseable timeout, and
+	// core/sdk.ts:342-348 builds request options through both getters, so an
+	// invalid stored value fails session creation instead of silently
+	// defaulting. buildRequestOptions below cannot return the error, so the
+	// getters are validated here, once.
+	if _, err := settingsManager.GetHTTPIdleTimeoutMS(); err != nil {
+		return nil, err
+	}
+	if _, _, err := settingsManager.GetWebSocketConnectTimeoutMS(); err != nil {
+		return nil, err
+	}
 	sessionManager := options.SessionManager
 	if sessionManager == nil {
 		sessionManager = NewSessionManager(cwd, &SessionManagerOptions{
@@ -493,7 +505,7 @@ func CreateAgentSession(ctx context.Context, options *CreateAgentSessionOptions)
 			maxDelay := int(providerRetry.MaxRetryDelayMS)
 			merged.MaxRetryDelayMs = &maxDelay
 		}
-		if connectTimeout, ok := settingsManager.GetWebSocketConnectTimeoutMS(); ok && merged.WebsocketConnectTimeoutMs == nil {
+		if connectTimeout, ok, _ := settingsManager.GetWebSocketConnectTimeoutMS(); ok && merged.WebsocketConnectTimeoutMs == nil {
 			connect := int(connectTimeout)
 			merged.WebsocketConnectTimeoutMs = &connect
 		}

@@ -82,6 +82,32 @@ func TestCreateAgentSessionDefaults(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) core/settings-manager.ts
+// parseTimeoutSetting throws for a present but unparseable timeout, and
+// core/sdk.ts:342-348 builds request options through both getters. Pier
+// validated neither at creation: the HTTP idle error was swallowed in
+// buildRequestOptions and the WebSocket getter silently reported absent.
+func TestCreateAgentSessionRejectsInvalidTimeoutSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name, settings, want string
+	}{
+		{"http idle", `{"httpIdleTimeoutMs":"5s"}`, "Invalid httpIdleTimeoutMs setting: 5s"},
+		{"websocket connect", `{"websocketConnectTimeoutMs":-1}`, "Invalid websocketConnectTimeoutMs setting: -1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tempAgentDir(t)
+			agentDir, projectDir := settingsDirs(t)
+			writeFileMkdir(t, filepath.Join(agentDir, "settings.json"), tc.settings)
+			settings := NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{})
+			if _, err := CreateAgentSession(ctxpkg.Background(), &CreateAgentSessionOptions{
+				Cwd: projectDir, SettingsManager: settings,
+			}); err == nil || err.Error() != tc.want {
+				t.Fatalf("CreateAgentSession err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestCreateAgentSessionModelResolveAndPersist(t *testing.T) {
 	tempAgentDir(t)
 	runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{

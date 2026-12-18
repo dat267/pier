@@ -285,6 +285,41 @@ func TestSettingsHTTPIdleTimeout(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) core/settings-manager.ts:989
+// getWebSocketConnectTimeoutMs returns parseTimeoutSetting(...), which throws
+// `Invalid websocketConnectTimeoutMs setting: ${String(value)}` for a present
+// but unparseable value, exactly like getHttpIdleTimeoutMs above. Pier's
+// getter returned (0, false) for those, so the value silently vanished.
+func TestSettingsWebSocketConnectTimeoutThrowsOnInvalidValue(t *testing.T) {
+	// Absent stays absent, and a valid value resolves.
+	agentDir, projectDir := settingsDirs(t)
+	manager := NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{})
+	if value, ok, err := manager.GetWebSocketConnectTimeoutMS(); err != nil || ok || value != 0 {
+		t.Fatalf("absent = %d, %v, %v; want 0, false, nil", value, ok, err)
+	}
+	writeFileMkdir(t, filepath.Join(agentDir, "settings.json"), `{"websocketConnectTimeoutMs":5000}`)
+	manager = NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{})
+	if value, ok, err := manager.GetWebSocketConnectTimeoutMS(); err != nil || !ok || value != 5000 {
+		t.Fatalf("5000 = %d, %v, %v; want 5000, true, nil", value, ok, err)
+	}
+	for _, testCase := range []struct {
+		value string
+		err   string
+	}{
+		{`-1`, "Invalid websocketConnectTimeoutMs setting: -1"},
+		{`"5s"`, "Invalid websocketConnectTimeoutMs setting: 5s"},
+		{`{}`, "Invalid websocketConnectTimeoutMs setting: [object Object]"},
+		{`[1,2]`, "Invalid websocketConnectTimeoutMs setting: 1,2"},
+	} {
+		agentDir, projectDir = settingsDirs(t)
+		writeFileMkdir(t, filepath.Join(agentDir, "settings.json"), `{"websocketConnectTimeoutMs":`+testCase.value+`}`)
+		manager = NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{})
+		if _, _, err := manager.GetWebSocketConnectTimeoutMS(); err == nil || err.Error() != testCase.err {
+			t.Errorf("websocketConnectTimeoutMs %s: err = %v, want %q", testCase.value, err, testCase.err)
+		}
+	}
+}
+
 // TestSettingsTuiMode mirrors settings-manager.test.ts's "TUI mode" block:
 // the mode defaults to fullscreen, an explicit regular mode is persisted, and
 // unsupported values (including the retired uiMode key) fall back to

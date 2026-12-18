@@ -2711,9 +2711,19 @@ func (m *SettingsManager) GetProviderRetrySettings() ProviderRetrySettingsResult
 }
 
 // GetWebSocketConnectTimeoutMS resolves the WebSocket connect timeout.
-func (m *SettingsManager) GetWebSocketConnectTimeoutMS() (int64, bool) {
+// Reference: pi v1.10.0 (23b38e60d) core/settings-manager.ts:988
+// getWebSocketConnectTimeoutMs returns parseTimeoutSetting(...), which throws
+// for a present but unparseable value, exactly like GetHTTPIdleTimeoutMS.
+func (m *SettingsManager) GetWebSocketConnectTimeoutMS() (int64, bool, error) {
 	settings := m.merged.Load()
-	return ParseHTTPIdleTimeoutMS(settings.WebsocketConnectTimeoutMS)
+	value, ok := ParseHTTPIdleTimeoutMS(settings.WebsocketConnectTimeoutMS)
+	if ok {
+		return value, true, nil
+	}
+	if settings.WebsocketConnectTimeoutMS != nil {
+		return 0, false, fmt.Errorf("Invalid websocketConnectTimeoutMs setting: %s", ai.JSValueToString(settings.WebsocketConnectTimeoutMS))
+	}
+	return 0, false, nil
 }
 
 // GetHideThinkingBlock reports whether thinking blocks are hidden.
