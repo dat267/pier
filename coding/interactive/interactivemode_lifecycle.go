@@ -27,6 +27,18 @@ import (
 // stdout writes) are injected so the lifecycle is testable (D90); the
 // extension/resource collaborators are seams (D41).
 
+// programResumeAfterResume holds the active app's OSC 7577 re-report
+// (upstream's SIGCONT handler calling programResume.reportAgain()). The
+// suspend path is a package-level helper with no app handle, so the hook
+// is process-wide; NewApp replaces it when a terminal supplied a token.
+var programResumeAfterResume atomic.Value // stores func()
+
+func reportProgramResumeAfterResume() {
+	if hook := programResumeAfterResume.Load(); hook != nil {
+		hook.(func())()
+	}
+}
+
 // LifecycleSession is the session surface the lifecycle needs.
 type LifecycleSession interface {
 	IsStreaming() bool
@@ -74,6 +86,10 @@ type LifecycleOptions struct {
 	DisposeRuntime func()
 	// ResumeCommand builds the resume command ("" to skip).
 	ResumeCommand func() string
+	// ClearProgramResume removes the OSC 7577 resume command because the
+	// user quit (upstream interactive-mode.ts shutdown). Signal shutdowns
+	// keep it, because that is when the terminal needs it.
+	ClearProgramResume func()
 	// StopMode tears the whole mode down (upstream's stop()); the argument is
 	// the fullscreen exit output setting. Nil falls back to Stop.
 	StopMode func(fullscreenExitOutput string)
@@ -370,6 +386,10 @@ func (l *Lifecycle) Shutdown(fromSignal bool) {
 	}
 	if l.options.Terminal != nil {
 		_ = l.options.Terminal.DrainInput(1000, 0)
+	}
+	// The user ended pier, so the terminal must not bring it back.
+	if l.options.ClearProgramResume != nil {
+		l.options.ClearProgramResume()
 	}
 	l.stopMode()
 	if l.options.DisposeRuntime != nil {

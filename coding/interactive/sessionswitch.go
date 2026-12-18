@@ -391,6 +391,11 @@ func (a *App) bindSessionManager(sessionManager *coding.SessionManager) (*Sessio
 	for _, message := range mcpErrors {
 		a.showWarning(message)
 	}
+	// The resume command follows the session (upstream rebindCurrentSession
+	// reports it before applying runtime settings).
+	if a.programResume != nil {
+		a.programResume.Report()
+	}
 	a.ui.RequestRender(false)
 	return &SessionSwitchResult{}, nil
 }

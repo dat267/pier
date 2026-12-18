@@ -483,6 +483,7 @@ coding/interactive/ownerloop_bench_test.go
 coding/interactive/perf_toggle_bench_test.go
 coding/interactive/persistenceerrors_test.go
 coding/interactive/piertheme_test.go
+coding/interactive/programresumereporter_test.go
 coding/interactive/programstatusreporter_test.go
 coding/interactive/ptyflow_test.go
 coding/interactive/ptytimings_test.go

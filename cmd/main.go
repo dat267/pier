@@ -49,6 +49,12 @@ func executableName() string {
 	return name
 }
 
+// programResumeToken is the OSC7577_TOKEN taken from the environment in
+// Execute, before anything starts a child process (upstream main.ts:619).
+// It is process-wide because Execute is the single entry point; run reads
+// it when composing the interactive app.
+var programResumeToken string
+
 // errAlreadyReported marks a failure that has already been written to stderr as
 // a diagnostic, so main only has to set the exit status.
 var errAlreadyReported = errors.New("already reported")
@@ -78,6 +84,11 @@ func Execute() {
 		os.Exit(1)
 	}
 	os.Args = append([]string{os.Args[0]}, rest...)
+	// Taken in every mode, before anything starts a child process: pier
+	// reports its own resume command, and shells, editors and tool processes
+	// it starts must not replace it or register commands that later run
+	// with the user's rights (OSC 7577, upstream main.ts:618).
+	programResumeToken = tui.TakeProgramResumeToken()
 	// Diagnostic color follows the same supports-color decision as the pinned
 	// chalk: stdout's terminal state plus the FORCE_COLOR/CI/TERM fallbacks, so
 	// a redirected or CI run carries no escape codes (coding/clicolor.go).
@@ -720,6 +731,10 @@ func run(appName string, args *coding.Args) error {
 		// Model-scope warnings ("No models match pattern ...") are shown at
 		// startup, the way upstream passes its startup diagnostics in.
 		StartupDiagnostics: startupDiagnostics,
+		// OSC 7577: the token the terminal supplied, and the restriction
+		// flags as typed (upstream main.ts:1059-1060).
+		ProgramResumeToken: programResumeToken,
+		ProgramResumeFlags: args.ResumeFlags,
 		Exit:               os.Exit,
 	})
 	coding.Time("newApp", coding.TimingMain)

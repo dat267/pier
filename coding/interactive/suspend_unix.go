@@ -37,6 +37,9 @@ func suspendProcess(ui tui.TUI) {
 			ui.Start()
 			ui.RequestRender(true)
 		}
+		// A program that ran while pier was suspended may have replaced
+		// pier's OSC 7577 command in a terminal that keeps only the latest.
+		reportProgramResumeAfterResume()
 	}()
 	// pid 0 addresses the whole process group, matching upstream's
 	// process.kill(0, "SIGTSTP").

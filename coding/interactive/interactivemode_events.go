@@ -44,6 +44,9 @@ type EventDispatcher struct {
 	TerminalProgress func(active bool)
 	// ProgramStatus folds one session event into the OSC 7501 program status.
 	ProgramStatus func(event *coding.SessionEvent)
+	// ReportProgramResumeIfNone reports the OSC 7577 resume command when
+	// none is reported yet (on message_start and agent_settled, upstream).
+	ReportProgramResumeIfNone func()
 	// ShowError reports an error to the user.
 	ShowError func(message string)
 	// UpdatePendingMessagesDisplay refreshes the queued steering/follow-up
@@ -157,6 +160,12 @@ func (d *EventDispatcher) HandleEvent(event *coding.SessionEvent) {
 
 	if d.ProgramStatus != nil {
 		d.ProgramStatus(event)
+	}
+	// The session file, and with it the resume command, appears when the
+	// first prompt is written, which happens after its message_end reaches
+	// listeners. The reply's message_start or the run's end sees it.
+	if (event.Type == coding.SessionMessageStart || event.Type == coding.SessionAgentSettled) && d.ReportProgramResumeIfNone != nil {
+		d.ReportProgramResumeIfNone()
 	}
 
 	switch event.Type {

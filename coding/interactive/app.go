@@ -100,6 +100,13 @@ type AppOptions struct {
 	InitialProjectTrust *bool
 	// Offline disables the startup catalog refresh.
 	Offline bool
+	// ProgramResumeToken is the OSC7577_TOKEN the terminal supplied, taken
+	// out of the environment by the command before anything started a child
+	// process. Empty means the terminal has no resume support.
+	ProgramResumeToken string
+	// ProgramResumeFlags are the restriction flags as typed
+	// (coding.Args.ResumeFlags), repeated in the OSC 7577 resume command.
+	ProgramResumeFlags []string
 	// Hyperlinks enables OSC 8 links in the update cards.
 	Hyperlinks bool
 	// StdoutIsTTY gates the resume hint (upstream's process.stdout.isTTY).
@@ -176,6 +183,9 @@ type App struct {
 	transcript *TranscriptRenderer
 	// programStatus reports OSC 7501 state to terminals that support it.
 	programStatus *ProgramStatusReporter
+	// programResume reports OSC 7577 resume commands to terminals that
+	// support them (nil without a token).
+	programResume *ProgramResumeReporter
 	// mcpManager is the session's MCP manager, swapped on /reload (nil = none
 	// configured). reloadMCP builds a fresh one from the re-read config.
 	mcpManager *coding.McpManager
@@ -310,6 +320,24 @@ func NewApp(options AppOptions) *App {
 		runtime:     options.Runtime,
 		keybindings: keybindings,
 		mcpAgentDir: options.AgentDir,
+	}
+	// OSC 7577 (upstream interactive-mode.ts:757): only created when the
+	// terminal supplied a token. The terminal object is shared across
+	// renderer swaps, so the reporter keeps writing to it.
+	if options.ProgramResumeToken != "" {
+		app.programResume = NewProgramResumeReporter(options.ProgramResumeToken,
+			func() tui.Terminal { return terminal },
+			func() (tui.ProgramResumeCommand, bool) {
+				if app.sessionMgr == nil {
+					return tui.ProgramResumeCommand{}, false
+				}
+				cwd, err := os.Getwd()
+				if err != nil {
+					return tui.ProgramResumeCommand{}, false
+				}
+				return GetProgramResumeCommand(app.sessionMgr, options.AppName, options.ProgramResumeFlags, cwd)
+			})
+		programResumeAfterResume.Store(app.programResume.ReportAgain)
 	}
 
 	// The /loop scheduler is created here, before any wiring, because a session
@@ -597,6 +625,11 @@ func NewApp(options AppOptions) *App {
 		},
 	)
 	app.events.ProgramStatus = app.programStatus.HandleEvent
+	app.events.ReportProgramResumeIfNone = func() {
+		if app.programResume != nil {
+			app.programResume.ReportIfNone()
+		}
+	}
 	app.events.MarkdownPreparation = markdownPreparation
 	app.events.ShowError = func(message string) { app.showError(message) }
 	app.events.UpdatePendingMessagesDisplay = app.queue.UpdatePendingMessagesDisplay
@@ -682,6 +715,11 @@ func NewApp(options AppOptions) *App {
 		OnTerminalError:     options.OnTerminalError,
 		OnUncaughtException: options.OnUncaughtException,
 
+		ClearProgramResume: func() {
+			if app.programResume != nil {
+				app.programResume.Clear()
+			}
+		},
 		DisableThemeAutoSync: func() {
 			app.theme.DisableAutoSync()
 			StopThemeWatcher()
@@ -924,6 +962,9 @@ func (a *App) Init(ctx context.Context) {
 	a.lifecycle.MarkInitialized()
 	if a.programStatus != nil {
 		a.programStatus.Report()
+	}
+	if a.programResume != nil {
+		a.programResume.Report()
 	}
 
 	if a.unsubscribe == nil {
