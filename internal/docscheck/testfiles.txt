@@ -1039,6 +1039,7 @@ tui/padding_test.go
 tui/perframe_cache_test.go
 tui/post_test.go
 tui/preparer_test.go
+tui/programresume_test.go
 tui/programstatus_fuzz_test.go
 tui/programstatus_test.go
 tui/render_test.go
