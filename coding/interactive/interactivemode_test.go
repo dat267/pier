@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -274,6 +275,52 @@ func TestFormatResumeCommandUsesTheIDInsideTheSessionDir(t *testing.T) {
 		" --session-dir " + QuoteIfNeeded(dir) + " --session " + manager.GetSessionID()
 	if command != want {
 		t.Fatalf("command = %q, want %q", command, want)
+	}
+}
+
+// Reference: pi v1.10.0 (23b38e60d)
+// modes/interactive/interactive-mode.ts getProgramResumeCommand and
+// test/format-resume-command.test.ts: the OSC 7577 argv is the printed
+// resume args plus the restriction flags as typed, run in the session's
+// directory. Flags typed in another directory suppress the report entirely,
+// because a relative path in them would point elsewhere; without flags a
+// session from another directory still reports.
+func TestGetProgramResumeCommand(t *testing.T) {
+	dir := t.TempDir()
+	manager := coding.NewSessionManager("/tmp/proj", &coding.SessionManagerOptions{SessionDir: dir})
+	if err := os.WriteFile(manager.GetSessionFile(), []byte("{}\n"), 0o644); err != nil {
+		t.Fatalf("write session file: %v", err)
+	}
+	base := []string{"pier", "--agent-dir", resolvedAgentDir(), "--session-dir", dir, "--session", manager.GetSessionID()}
+
+	command, ok := GetProgramResumeCommand(manager, "pier", []string{"-t", "read", "-e", "./ext.ts"}, "/tmp/proj")
+	if !ok {
+		t.Fatal("no program resume command for a persisted session")
+	}
+	wantArgv := append(append([]string{}, base...), "-t", "read", "-e", "./ext.ts")
+	if !slices.Equal(command.Argv, wantArgv) {
+		t.Fatalf("argv = %v, want %v", command.Argv, wantArgv)
+	}
+	if command.Cwd == nil || *command.Cwd != "/tmp/proj" {
+		t.Fatalf("cwd = %v, want the session cwd /tmp/proj", command.Cwd)
+	}
+
+	// The command printed on exit does not gain the flags.
+	quoted := make([]string, len(base))
+	for i, arg := range base {
+		quoted[i] = QuoteIfNeeded(arg)
+	}
+	if printed := FormatResumeCommand(manager, "pier", true); printed != strings.Join(quoted, " ") {
+		t.Fatalf("printed resume command = %q, want %q", printed, strings.Join(quoted, " "))
+	}
+
+	if _, ok := GetProgramResumeCommand(manager, "pier", []string{"-e", "./ext.ts"}, "/tmp/other-project"); ok {
+		t.Fatal("flags typed in another directory produced a resume command")
+	}
+
+	command, ok = GetProgramResumeCommand(manager, "pier", nil, "/tmp/other-project")
+	if !ok || !slices.Equal(command.Argv, base) {
+		t.Fatalf("flagless cross-directory command = %+v ok=%v, want %v", command, ok, base)
 	}
 }
 

@@ -152,15 +152,30 @@ func FormatResumeCommand(manager *coding.SessionManager, appName string, stdoutI
 	if !stdoutIsTTY {
 		return ""
 	}
-	if !manager.IsPersisted() {
+	args := resumeArgs(manager, appName)
+	if args == nil {
 		return ""
+	}
+	for i, arg := range args {
+		args[i] = QuoteIfNeeded(arg)
+	}
+	return strings.Join(args, " ")
+}
+
+// resumeArgs is upstream's getResumeArgs (interactive-mode.ts:367): the
+// arguments that open the session in a new process, or nil while the session
+// has no file to open. Values are unquoted; FormatResumeCommand quotes them
+// for the shell and the OSC 7577 report carries them raw.
+func resumeArgs(manager *coding.SessionManager, appName string) []string {
+	if !manager.IsPersisted() {
+		return nil
 	}
 	sessionFile := manager.GetSessionFile()
 	if sessionFile == "" {
-		return ""
+		return nil
 	}
 	if _, err := os.Stat(sessionFile); err != nil {
-		return ""
+		return nil
 	}
 	if appName == "" {
 		appName = coding.AppName
@@ -171,10 +186,10 @@ func FormatResumeCommand(manager *coding.SessionManager, appName string, stdoutI
 	if !coding.UsesDefaultAgentDir() {
 		// getResumeArgs wraps the agent dir in resolvePath, so a relative
 		// PI_CODING_AGENT_DIR prints as an absolute path (D688).
-		args = append(args, "--agent-dir", QuoteIfNeeded(resolvedAgentDir()))
+		args = append(args, "--agent-dir", resolvedAgentDir())
 	}
 	if !manager.UsesDefaultSessionDir() {
-		args = append(args, "--session-dir", QuoteIfNeeded(manager.GetSessionDir()))
+		args = append(args, "--session-dir", manager.GetSessionDir())
 	}
 	// An ID only finds files in the session directory; a file opened from
 	// elsewhere is resumed by its path (pi v1.8.0 interactive-mode.ts:381-383).
@@ -184,8 +199,29 @@ func FormatResumeCommand(manager *coding.SessionManager, appName string, stdoutI
 	if file := manager.GetSessionFile(); file != "" && !coding.PathsEqual(filepath.Dir(file), manager.GetSessionDir()) {
 		target = file
 	}
-	args = append(args, "--session", QuoteIfNeeded(target))
-	return strings.Join(args, " ")
+	args = append(args, "--session", target)
+	return args
+}
+
+// GetProgramResumeCommand is upstream's getProgramResumeCommand
+// (interactive-mode.ts:399): the command a terminal runs to bring this
+// session back (OSC 7577): the printed resume args plus the restriction
+// flags pier was started with, run in the session's directory. It reports
+// false when there is no session file to open, or when flags were typed in
+// another directory than the session's: a relative path in them would point
+// elsewhere, and a session without its restrictions must not come back.
+// processCwd is the directory pier was started in.
+func GetProgramResumeCommand(manager *coding.SessionManager, appName string, resumeFlags []string, processCwd string) (tui.ProgramResumeCommand, bool) {
+	args := resumeArgs(manager, appName)
+	if args == nil {
+		return tui.ProgramResumeCommand{}, false
+	}
+	cwd := manager.GetCwd()
+	if len(resumeFlags) > 0 && !coding.PathsEqual(cwd, processCwd) {
+		return tui.ProgramResumeCommand{}, false
+	}
+	argv := append(append([]string{}, args...), resumeFlags...)
+	return tui.ProgramResumeCommand{Argv: argv, Cwd: &cwd}, true
 }
 
 // resolvedAgentDir is the agent directory as an absolute path, matching
