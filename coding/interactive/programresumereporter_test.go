@@ -49,7 +49,7 @@ func decodeProgramResumeReport(t *testing.T, sequence string) programResumeRepor
 		t.Fatalf("mac = %s for body %q", mac, naked)
 	}
 	pairs := map[string]string{}
-	for _, pair := range strings.Split(naked, ":") {
+	for pair := range strings.SplitSeq(naked, ":") {
 		key, value, _ := strings.Cut(pair, "=")
 		pairs[key] = value
 	}
@@ -67,7 +67,7 @@ func decodeProgramResumeReport(t *testing.T, sequence string) programResumeRepor
 		return string(decoded)
 	}
 	var argv []string
-	for _, part := range strings.Split(pairs["argv"], ",") {
+	for part := range strings.SplitSeq(pairs["argv"], ",") {
 		argv = append(argv, decodeText(part))
 	}
 	report := programResumeReport{kind: "resume", argv: argv}
