@@ -71,7 +71,11 @@ type Args struct {
 	UnknownFlags map[string]any
 	// UnknownFlagOrder retains their argv insertion order, matching JavaScript Map.
 	UnknownFlagOrder []string
-	Diagnostics      []CLIDiagnostic
+	// ResumeFlags are the restriction and resource flags as typed, with their
+	// values, in order (upstream args.ts resumeFlags). The OSC 7577 resume
+	// command repeats them so a resumed session keeps its restrictions.
+	ResumeFlags []string
+	Diagnostics []CLIDiagnostic
 }
 
 // CLIDiagnostic is one parse diagnostic.
@@ -90,11 +94,38 @@ func NormalizeSessionName(value string) *string {
 }
 
 // ParseArgs parses CLI arguments (upstream parseArgs).
+// resumeFlagSet is upstream's RESUME_FLAGS (cli/args.ts): the flags that
+// restrict tools or load resources, repeated in the OSC 7577 resume command.
+// Model, thinking, session pickers, secrets and cosmetic flags are excluded
+// because they live in the session or must never be stored by a terminal.
+var resumeFlagSet = map[string]bool{
+	"--tools": true, "-t": true,
+	"--exclude-tools": true, "-xt": true,
+	"--no-tools": true, "-nt": true,
+	"--no-builtin-tools": true, "-nbt": true,
+	"--extension": true, "-e": true,
+	"--no-extensions": true, "-ne": true,
+	"--no-mcp":    true,
+	"--skill":     true,
+	"--no-skills": true, "-ns": true,
+	"--prompt-template":     true,
+	"--no-prompt-templates": true, "-np": true,
+	"--theme":            true,
+	"--no-themes":        true,
+	"--no-context-files": true, "-nc": true,
+	"--system-prompt":        true,
+	"--append-system-prompt": true,
+	"--approve":              true, "-a": true,
+	"--no-approve": true, "-na": true,
+	"--models": true,
+}
+
 func ParseArgs(args []string) *Args {
 	result := &Args{UnknownFlags: map[string]any{}}
 
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
+		flagStart := i
 		// next consumes the following argument when present. It never moves the
 		// cursor on failure, so callers need no compensation.
 		next := func() (string, bool) {
@@ -371,6 +402,12 @@ func ParseArgs(args []string) *Args {
 			result.Diagnostics = append(result.Diagnostics, CLIDiagnostic{Type: "error", Message: "Unknown option: " + arg})
 		default:
 			result.Messages = append(result.Messages, arg)
+		}
+		// As typed, with the value the branch above consumed: a terminal
+		// compares the resume command with pier's command line, so `-t read`
+		// must stay `-t read` and `./ext.ts` must stay relative.
+		if resumeFlagSet[arg] {
+			result.ResumeFlags = append(result.ResumeFlags, args[flagStart:i+1]...)
 		}
 	}
 

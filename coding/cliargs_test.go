@@ -353,6 +353,53 @@ func TestParseArgsToolsAndMessages(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) cli/args.ts RESUME_FLAGS and the
+// resumeFlags push after each branch: restriction and resource flags are
+// recorded as typed, with the value the branch consumed, in order. Flags
+// kept in the session, session pickers, secrets, cosmetics, messages and
+// anything after `--` are left out. Pier dropped the field entirely, so an
+// OSC 7577 resume could not repeat the restrictions the run started with.
+func TestParseArgsResumeFlags(t *testing.T) {
+	result := ParseArgs([]string{
+		"-t", "read,grep",
+		"--no-extensions",
+		"-e", "./ext.ts",
+		"--extension", "/abs/other.ts",
+		"--skill", "./skills",
+		"--append-system-prompt", "Be terse",
+		"-na",
+	})
+	want := []string{
+		"-t", "read,grep",
+		"--no-extensions",
+		"-e", "./ext.ts",
+		"--extension", "/abs/other.ts",
+		"--skill", "./skills",
+		"--append-system-prompt", "Be terse",
+		"-na",
+	}
+	if !slices.Equal(result.ResumeFlags, want) {
+		t.Fatalf("resumeFlags = %v, want %v", result.ResumeFlags, want)
+	}
+
+	result = ParseArgs([]string{
+		"--model", "sonnet",
+		"--thinking", "high",
+		"--api-key", "secret",
+		"--session", "abc",
+		"-c",
+		"--offline",
+		"--tools", "read",
+		"@notes.md",
+		"hello",
+		"--",
+		"--no-tools",
+	})
+	if want := []string{"--tools", "read"}; !slices.Equal(result.ResumeFlags, want) {
+		t.Fatalf("resumeFlags = %v, want %v", result.ResumeFlags, want)
+	}
+}
+
 func TestPrintHelpContent(t *testing.T) {
 	help := PrintHelp()
 	for _, needle := range []string{
