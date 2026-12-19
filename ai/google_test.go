@@ -840,3 +840,27 @@ func TestGoogleSDKRequestTransformsNestedConfig(t *testing.T) {
 		t.Fatalf("vertex includeServerSide error = %v, want %s", err, wantErr)
 	}
 }
+
+// pi v1.10.0 23b38e60d @google/genai generateContentConfigToMldev wraps
+// systemInstruction through tContent/contentToMldev: a Content keeps its parts
+// and omits an absent role, a part object or array becomes a user Content.
+func TestGoogleSDKRequestNormalizesSystemInstruction(t *testing.T) {
+	base := `{"model":"gemini-3-pro","contents":[{"role":"user","parts":[{"text":"hi"}]}],"config":{"systemInstruction":`
+	cases := []struct{ name, raw, want string }{
+		{"content no role", `{"parts":[{"text":"hi"}]}`, `"systemInstruction":{"parts":[{"text":"hi"}]}`},
+		{"content empty role", `{"role":"","parts":[{"text":"hi"}]}`, `"systemInstruction":{"parts":[{"text":"hi"}],"role":""}`},
+		{"part object", `{"text":"hi"}`, `"systemInstruction":{"parts":[{"text":"hi"}],"role":"user"}`},
+		{"parts array", `[{"text":"hi"},"there"]`, `"systemInstruction":{"parts":[{"text":"hi"},{"text":"there"}],"role":"user"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, body, err := googleSDKRequest(json.RawMessage(base+tc.raw+`}}`), APIGoogleGenerativeAI)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(body), tc.want) {
+				t.Fatalf("body = %s, want %s", body, tc.want)
+			}
+		})
+	}
+}

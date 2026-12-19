@@ -182,6 +182,48 @@ func googleDeveloperImageConfig(raw json.RawMessage) (json.RawMessage, error) {
 
 // googleSDKRequest applies a hook's SDK-shaped replacement before the REST
 // serializer. Generation controls use the SDK's field order, not hook order.
+func googleSystemInstructionForSDK(raw json.RawMessage) (json.RawMessage, error) {
+	trimmed := strings.TrimSpace(string(raw))
+	if strings.HasPrefix(trimmed, `"`) {
+		var text string
+		if err := json.Unmarshal(raw, &text); err != nil {
+			return nil, err
+		}
+		return (GoogleContent{Role: "user", Parts: []GooglePart{{Text: text}}}).MarshalJSON()
+	}
+	if googleSDKIsContent(raw) {
+		content, err := googleSDKDecodeContent(raw)
+		if err != nil {
+			return nil, err
+		}
+		return content.MarshalJSON()
+	}
+	var parts []GooglePart
+	if strings.HasPrefix(trimmed, "[") {
+		var items []json.RawMessage
+		if err := json.Unmarshal(raw, &items); err != nil {
+			return nil, err
+		}
+		if len(items) == 0 {
+			return nil, errors.New("PartListUnion is required")
+		}
+		for _, item := range items {
+			part, err := googleSDKDecodePart(item)
+			if err != nil {
+				return nil, err
+			}
+			parts = append(parts, part)
+		}
+	} else {
+		part, err := googleSDKDecodePart(raw)
+		if err != nil {
+			return nil, err
+		}
+		parts = []GooglePart{part}
+	}
+	return (GoogleContent{Role: "user", Parts: parts}).MarshalJSON()
+}
+
 func googleSDKIsContent(raw json.RawMessage) bool {
 	trimmed := strings.TrimSpace(string(raw))
 	if !strings.HasPrefix(trimmed, "{") {
@@ -430,15 +472,7 @@ func googleSDKRequest(raw json.RawMessage, api Api) (string, []byte, error) {
 		body.set("serviceTier", value)
 	}
 	if system, ok := payload.Config["systemInstruction"]; ok && strings.TrimSpace(string(system)) != "null" {
-		var text string
-		if json.Unmarshal(system, &text) == nil {
-			system, err = MarshalJSON(GoogleSystemInstruction{Parts: []GooglePart{{Text: text}}, Role: "user"})
-		} else {
-			var content GoogleSystemInstruction
-			if err = json.Unmarshal(system, &content); err == nil {
-				system, err = MarshalJSON(content)
-			}
-		}
+		system, err = googleSystemInstructionForSDK(system)
 		if err != nil {
 			return "", nil, err
 		}
