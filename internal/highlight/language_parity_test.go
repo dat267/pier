@@ -432,6 +432,32 @@ func TestReasonMLTypingContentsIncludeModuleAccess(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) languages/reasonml.js:93,109 writes
+// `end: "\."` as a JavaScript string. The string escape consumes the
+// backslash, so the regex is `.` (any character), not a literal dot. The port
+// kept a literal dot end on both module modes, so they stayed open until a dot
+// or the parent terminator.
+func TestReasonMLModuleEndMatchesAnyCharacter(t *testing.T) {
+	for _, tc := range []struct{ code, want string }{
+		{
+			code: "M.(x)| A => 1",
+			want: `<span class="hljs-module-access"><span class="hljs-module"><span class="hljs-identifier">M</span>.</span>(x)| <span class="hljs-module"><span class="hljs-identifier">A</span> </span>=&gt; 1</span>`,
+		},
+		{
+			code: "M.(x)| B(x) => x",
+			want: `<span class="hljs-module-access"><span class="hljs-module"><span class="hljs-identifier">M</span>.</span>(x)| <span class="hljs-module"><span class="hljs-identifier">B</span>(</span>x)</span> =&gt; x`,
+		},
+	} {
+		result, err := Highlight(tc.code, "reasonml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want {
+			t.Errorf("ReasonML %q = %q, want %q", tc.code, got, tc.want)
+		}
+	}
+}
+
 // pi v1.5.0 (f9a26365) renders highlight.js 10.7.3, whose python grammar ends
 // the decorator mode at `end: /(?=#)|$/` (languages/python.js). The first
 // alternative is a zero-width end before `#`, so the meta span stops there and

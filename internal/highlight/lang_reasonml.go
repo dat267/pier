@@ -44,17 +44,19 @@ func ReasonML() *Language {
 			ClassName:   "module",
 			Begin:       `\b` + reModuleIdent,
 			ReturnBegin: true,
-			End:         `\.`,
+			End:         `.`,
 			Contains:    []*Mode{{ClassName: "identifier", Begin: reModuleIdent, HasRelevance: true, Relevance: 0}},
 		},
 	}
 
 	paramsContents := []*Mode{
 		{
-			ClassName:    "module",
-			Begin:        `\b` + reModuleIdent,
-			ReturnBegin:  true,
-			End:          `\.`,
+			ClassName:   "module",
+			Begin:       `\b` + reModuleIdent,
+			ReturnBegin: true,
+			// reasonml.js:109 spells the end as the JS string "\."; the parser
+			// consumes the backslash, leaving `.` (any character).
+			End:          `.`,
 			HasRelevance: true,
 			Relevance:    0,
 			Contains:     []*Mode{{ClassName: "identifier", Begin: reModuleIdent, HasRelevance: true, Relevance: 0}},
