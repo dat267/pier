@@ -2,7 +2,6 @@ package coding
 
 import (
 	"os"
-	"strings"
 
 	"github.com/dat267/pier/ai"
 )
@@ -62,7 +61,7 @@ func FormatHTTPIdleTimeoutMS(timeoutMS int64) string {
 // resolution to Go's http.ProxyFromEnvironment on the shared transport, so only
 // the process environment participates and no_proxy follows httpproxy.
 func ApplyHTTPProxySettings(httpProxy string) {
-	proxy := strings.TrimSpace(httpProxy)
+	proxy := ai.JSTrim(httpProxy)
 	if proxy == "" {
 		return
 	}

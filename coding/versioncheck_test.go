@@ -582,3 +582,28 @@ func TestDirtyTaggedBuildDoesNotOfferItsOwnRelease(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) core/http-dispatcher.ts
+// applyHttpProxySettings uses String.prototype.trim. Go's strings.TrimSpace
+// trims U+0085 and leaves U+FEFF, so it dropped a NEL-only proxy and kept a BOM
+// on a valid URL, which then failed as an invalid proxy.
+func TestApplyHTTPProxySettingsTrimsLikeJavaScript(t *testing.T) {
+	for _, tc := range []struct{ name, input, want string }{
+		{"bom", "\uFEFFhttp://proxy.example.com:8080", "http://proxy.example.com:8080"},
+		{"nel", "\u0085", "\u0085"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
+				t.Setenv(name, "")
+				_ = os.Unsetenv(name)
+			}
+			ApplyHTTPProxySettings(tc.input)
+			for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY"} {
+				value, present := os.LookupEnv(name)
+				if !present || value != tc.want {
+					t.Fatalf("%s = %q (present %v), want %q", name, value, present, tc.want)
+				}
+			}
+		})
+	}
+}
