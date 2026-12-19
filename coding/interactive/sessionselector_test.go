@@ -756,3 +756,35 @@ func TestSessionListCursorKeysKeepTheSelection(t *testing.T) {
 		t.Fatalf("after a cursor key: index = %d, want 1 (the query did not change)", got)
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/coding-agent/src/modes/interactive/components/session-selector.ts:523
+// calls truncateToWidth(line, width) with its default "..." ellipsis. The port
+// passed "" and lost the ellipsis when the metadata column forced the row over
+// the width.
+func TestSessionListOverflowingRowEndsWithDefaultEllipsis(t *testing.T) {
+	SetCustomThemesDir(t.TempDir())
+	SetRegisteredThemes(nil)
+	SetTrueColorSupport(true)
+	SetStyleColorsEnabled(true)
+	InitTheme("dark", false)
+
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	session := coding.SessionInfo{
+		Path:         "/sessions/a.jsonl",
+		ID:           "a",
+		Cwd:          "/" + strings.Repeat("c", 120),
+		Modified:     now,
+		MessageCount: 1,
+		FirstMessage: "message",
+	}
+	list := NewSessionList([]coding.SessionInfo{session}, true, SortRecent, NameFilterAll, nil, "")
+	list.now = func() time.Time { return now }
+	lines := list.Render(60)
+	if len(lines) < 3 {
+		t.Fatalf("render lines = %q", lines)
+	}
+	row := coding.StripAnsi(lines[2])
+	if tui.VisibleWidth(row) != 60 || !strings.HasSuffix(row, "...") {
+		t.Fatalf("overflowing row = %q (width %d), want width 60 ending in ...", row, tui.VisibleWidth(row))
+	}
+}

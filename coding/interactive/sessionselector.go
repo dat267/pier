@@ -887,7 +887,7 @@ func (l *SessionList) Render(width int) []string {
 		if isSelected {
 			line = theme.Bg("selectedBg", line)
 		}
-		lines = append(lines, tui.TruncateToWidth(line, width, "", false))
+		lines = append(lines, tui.TruncateToWidth(line, width, "...", false))
 	}
 
 	if startIndex > 0 || endIndex < len(l.filtered) {
