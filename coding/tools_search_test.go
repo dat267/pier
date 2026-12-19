@@ -369,6 +369,26 @@ func TestGrepToolErrors(t *testing.T) {
 // Upstream find.ts reports spawn failures as "Failed to run fd: ..." through
 // child.on("error"); the port must not dereference a process state the failed
 // spawn never produced.
+// pi v1.10.0 23b38e60d core/tools/find.ts checks the exit code against the
+// parsed result count, so a nonzero fd with only a CR line reports the fd error.
+func TestFindToolReportsNonzeroExitWithOnlyBlankOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX fd test stub")
+	}
+	stubDir := t.TempDir()
+	stub := filepath.Join(stubDir, "fd")
+	script := "#!/bin/sh\nprintf '\\r\\n'\nexit 2\n"
+	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", stubDir)
+	tool := CreateFindTool(t.TempDir())
+	_, err := tool.Execute(context.Background(), "c", json.RawMessage(`{"pattern":"*.txt"}`), nil)
+	if err == nil || err.Error() != "fd exited with code 2" {
+		t.Fatalf("find error = %v, want fd exited with code 2", err)
+	}
+}
+
 func TestFindToolReportsSpawnFailure(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a POSIX fd test stub")

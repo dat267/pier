@@ -286,25 +286,15 @@ func CreateFindTool(cwd string) agent.AgentTool {
 				return agent.AgentToolResult{}, errOperationAborted
 			}
 			output := strings.TrimRight(DecodeUTF8WithReplacement([]byte(stdout.String())), "\n")
+			var exitErr *exec.ExitError
 			if runErr != nil {
 				// A spawn failure is not an exit code (upstream find.ts's
 				// child.on("error")).
-				exitErr, exited := errors.AsType[*exec.ExitError](runErr)
+				var exited bool
+				exitErr, exited = errors.AsType[*exec.ExitError](runErr)
 				if !exited {
 					return agent.AgentToolResult{}, fmt.Errorf("Failed to run fd: %s", runErr.Error())
 				}
-				errorMsg := strings.TrimSpace(stderr.String())
-				if errorMsg == "" {
-					errorMsg = fmt.Sprintf("fd exited with code %d", exitErr.ExitCode())
-				}
-				if output == "" {
-					return agent.AgentToolResult{}, errors.New(errorMsg)
-				}
-			}
-			if output == "" {
-				return agent.AgentToolResult{
-					Content: []ai.Content{ai.TextContent{Text: "No files found matching pattern"}},
-				}, nil
 			}
 
 			var relativized []string
@@ -328,6 +318,20 @@ func CreateFindTool(cwd string) agent.AgentTool {
 					}
 				}
 				relativized = append(relativized, result)
+			}
+			// A nonzero exit only fails the call when no result was parsed; a
+			// spawn failure already returned above (upstream find.ts's close handler).
+			if runErr != nil && len(relativized) == 0 {
+				errorMsg := strings.TrimSpace(stderr.String())
+				if errorMsg == "" {
+					errorMsg = fmt.Sprintf("fd exited with code %d", exitErr.ExitCode())
+				}
+				return agent.AgentToolResult{}, errors.New(errorMsg)
+			}
+			if len(relativized) == 0 {
+				return agent.AgentToolResult{
+					Content: []ai.Content{ai.TextContent{Text: "No files found matching pattern"}},
+				}, nil
 			}
 			resultLimitReached := float64(len(relativized)) > effectiveLimit
 			// Compare as a number before converting: a limit above the int range
