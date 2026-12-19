@@ -798,3 +798,28 @@ func TestStdinBufferPreservesUnicodeEscapeCharacters(t *testing.T) {
 		})
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) stdin-buffer.ts clears the pending
+// timeout at the start of process(), so bracketed-paste branches never retain
+// an incomplete-sequence deadline from earlier input.
+func TestStdinBufferPasteClearsPendingDeadline(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		paste string
+	}{
+		{"paste starts", "\x1b[200~partial"},
+		{"paste completes", "\x1b[200~ok\x1b[201~"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			buffer := NewStdinBuffer(StdinBufferOptions{})
+			buffer.ProcessString("\x1b[")
+			if _, pending := buffer.PendingTimeout(); !pending {
+				t.Fatal("incomplete CSI left no pending deadline")
+			}
+			buffer.ProcessString(test.paste)
+			if deadline, pending := buffer.PendingTimeout(); pending {
+				t.Fatalf("paste retained stale deadline %v", deadline)
+			}
+		})
+	}
+}

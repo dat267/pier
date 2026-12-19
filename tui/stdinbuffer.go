@@ -330,6 +330,9 @@ func (b *StdinBuffer) ProcessString(data string) {
 }
 
 func (b *StdinBuffer) process(str string) {
+	// Like upstream's process(), every input resets the pending timeout before
+	// any branch: paste paths return without scheduling a new one.
+	b.pendingDeadline = time.Time{}
 	// D169: rejoin a timed-out head with its numeric tail, even when the
 	// same read contains more wheel reports or keys. Parse the whole read normally.
 	if b.flushedHead != "" {
