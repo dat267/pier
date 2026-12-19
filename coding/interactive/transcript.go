@@ -970,6 +970,7 @@ type cacheWarmingNotice struct {
 	component *ThemedText
 	total     float64
 	note      string
+	noteSet   bool
 }
 
 // AddCacheWarmingUsage renders a cache-warming usage entry. Back-to-back
@@ -984,17 +985,19 @@ func (r *TranscriptRenderer) AddCacheWarmingUsage(entry *coding.SessionEntry) {
 		total = entry.Usage.Cost.Total
 	}
 	note := ""
+	noteSet := entry.Note != nil
 	if entry.Note != nil {
 		note = *entry.Note
 	}
 	previous := r.cacheWarmingNotice
 	children := r.Chat.Children
-	if previous != nil && len(children) > 0 && children[len(children)-1] == tui.Component(previous.component) && previous.note == note {
+	if previous != nil && len(children) > 0 && children[len(children)-1] == tui.Component(previous.component) &&
+		previous.note == note && previous.noteSet == noteSet {
 		previous.total += total
 		previous.component.Invalidate()
 		return
 	}
-	notice := &cacheWarmingNotice{total: total, note: note}
+	notice := &cacheWarmingNotice{total: total, note: note, noteSet: noteSet}
 	notice.component = NewThemedText(func() string {
 		return ActiveTheme().Fg("dim", coding.FormatCacheWarmingUsage(notice.total, notice.note))
 	}, 1, 0)

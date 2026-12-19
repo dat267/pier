@@ -119,3 +119,27 @@ func TestCacheWarmingNoticeTotalsConsecutiveWarms(t *testing.T) {
 		t.Fatalf("warming lines = %q, want an unnotted line after the override total", lines)
 	}
 }
+
+// pi v1.10.0 23b38e60d interactive-mode.ts addCacheWarmingUsage compares the
+// note with strict equality, so an entry with no note (undefined) and one with
+// an explicit empty note are different notes and must not merge.
+func TestCacheWarmingNoticeKeepsAbsentAndEmptyNotesDistinct(t *testing.T) {
+	renderer, settings := newTranscriptTestRenderer(t, false)
+	setAllNotices(settings, true)
+	renderer.AddCacheWarmingUsage(&coding.SessionEntry{
+		Type: "usage", Kind: "cache_warm", Usage: &ai.Usage{Cost: ai.UsageCost{Total: 0.001}},
+	})
+	empty := ""
+	renderer.AddCacheWarmingUsage(&coding.SessionEntry{
+		Type: "usage", Kind: "cache_warm", Usage: &ai.Usage{Cost: ai.UsageCost{Total: 0.002}}, Note: &empty,
+	})
+	var lines []string
+	for _, line := range renderChat(t, renderer.Chat) {
+		if strings.Contains(coding.StripAnsi(line), "Cache warmed") {
+			lines = append(lines, strings.TrimSpace(coding.StripAnsi(line)))
+		}
+	}
+	if len(lines) != 2 {
+		t.Fatalf("warming lines = %q, want two lines for absent and empty notes", lines)
+	}
+}
