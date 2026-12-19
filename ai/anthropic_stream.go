@@ -201,7 +201,23 @@ type anthropicStreamUsage struct {
 		ThinkingTokens *int64 `json:"thinking_tokens"`
 	} `json:"output_tokens_details,omitempty"`
 	// OpenRouter adds its billing block to streamed usage at runtime.
-	OpenRouterUsageAccounting
+	OpenRouterUsageAccounting `json:"-"`
+}
+
+// UnmarshalJSON decodes the token fields and the OpenRouter billing block
+// independently, so a malformed unrelated billing member does not discard the
+// token counts or valid reported cost.
+func (u *anthropicStreamUsage) UnmarshalJSON(data []byte) error {
+	type usageAlias anthropicStreamUsage
+	var decoded usageAlias
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	if accounting, ok := parseOpenRouterUsageAccounting(data); ok {
+		decoded.OpenRouterUsageAccounting = accounting
+	}
+	*u = anthropicStreamUsage(decoded)
+	return nil
 }
 
 // IterateAnthropicEvents decodes the response body and hands each wire event to

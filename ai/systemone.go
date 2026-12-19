@@ -170,8 +170,7 @@ func classifySystemOne(transport systemOneTransport, model *Model, classifierCon
 	// OpenRouter reports what it billed, which replaces the catalog estimate
 	// (system-one-shared.ts: "if (isOpenRouterModel(model)) applyOpenRouterReportedCost").
 	if result.Usage != nil && IsOpenRouterModel(model) {
-		var accounting OpenRouterUsageAccounting
-		if json.Unmarshal(usageRaw, &accounting) == nil {
+		if accounting, ok := parseOpenRouterUsageAccounting(usageRaw); ok {
 			ApplyOpenRouterReportedCost(result.Usage, accounting)
 		}
 	}

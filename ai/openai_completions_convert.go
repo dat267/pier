@@ -565,8 +565,7 @@ func ParseChunkUsage(raw []byte, model *Model) Usage {
 	usage = UsageWithSplitsBeforeTotal(usage)
 	CalculateCost(model, &usage)
 	if IsOpenRouterModel(model) {
-		var accounting OpenRouterUsageAccounting
-		if json.Unmarshal(raw, &accounting) == nil {
+		if accounting, ok := parseOpenRouterUsageAccounting(raw); ok {
 			ApplyOpenRouterReportedCost(&usage, accounting)
 		}
 	}

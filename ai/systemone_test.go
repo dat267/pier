@@ -154,3 +154,48 @@ func TestSystemOneOnResponseRunsBeforeBodyParsing(t *testing.T) {
 		t.Fatalf("onResponse calls = %+v, want one report for the 200 response", reports)
 	}
 }
+
+// pi v1.10.0 23b38e60d system-one-shared.ts reads result.usage properties
+// lazily through applyOpenRouterReportedCost, so a malformed unrelated member
+// does not discard the valid OpenRouter billing fields.
+func TestSystemOneOpenRouterCostIgnoresMalformedSiblings(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want float64
+	}{
+		{
+			name: "non-object cost_details with is_byok false",
+			raw:  `{"input_tokens":10,"output_tokens":2,"cost":0.5,"is_byok":false,"cost_details":5}`,
+			want: 0.5,
+		},
+		{
+			name: "malformed sibling inside cost_details",
+			raw:  `{"input_tokens":10,"output_tokens":2,"cost":0.5,"is_byok":true,"cost_details":{"upstream_inference_cost":0.25,"upstream_inference_prompt_cost":"bad","server_tool_cost":"bad"}}`,
+			want: 0.75,
+		},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = io.WriteString(w, `{"answers":{"approved":{"type":"noul","noul":0.95}},"usage":`+test.raw+`}`)
+			}))
+			defer server.Close()
+			model := &Model{ID: "model", API: APITypeSafeSystemOne, Provider: "openrouter", BaseURL: server.URL, Type: "classifier", Input: []string{"text"}}
+			result := (TypeSafeSystemOne{}).Classify(model, ClassifierContext{
+				State: []byte(`{}`),
+				Questions: []ClassifierQuestion{{
+					Name: "approved", Type: "bool", Instructions: "Approve?",
+					BoolCriteria: ClassifierBoolCriteria{True: "yes", False: "no"},
+				}},
+			}, &ClassifierOptions{APIKey: "secret"})
+			if result.StopReason != ClassifierStopStop || result.Usage == nil {
+				t.Fatalf("result = %+v", result)
+			}
+			if result.Usage.Cost.Total != test.want || result.Usage.Cost.TotalFromProvider == nil || !*result.Usage.Cost.TotalFromProvider {
+				t.Fatalf("cost = %+v, want total %v from provider", result.Usage.Cost, test.want)
+			}
+		})
+	}
+}

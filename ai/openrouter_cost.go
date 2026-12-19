@@ -37,6 +37,10 @@ type OpenRouterCostDetails struct {
 	UpstreamInferenceCompletionsCost *float64 `json:"upstream_inference_completions_cost"`
 	// ServerToolCost is the metered server-tool cost already included in Cost.
 	ServerToolCost *float64 `json:"server_tool_cost"`
+	// UpstreamInferenceCostInvalid marks an explicit non-null value that is not
+	// a number: the reference reads it as a value and rejects it in isValidCost
+	// rather than falling back to the prompt and completion parts.
+	UpstreamInferenceCostInvalid bool `json:"-"`
 }
 
 func isValidCost(value *float64) bool {
@@ -71,6 +75,9 @@ func ApplyOpenRouterReportedCost(usage *Usage, reported OpenRouterUsageAccountin
 	if details == nil {
 		return
 	}
+	if details.UpstreamInferenceCostInvalid {
+		return
+	}
 	upstreamCost := details.UpstreamInferenceCost
 	if upstreamCost == nil {
 		// Only an explicit null falls back to the parts; an absent member is
@@ -97,20 +104,81 @@ func boolPtrTrue() *bool {
 	return &value
 }
 
+func decodeJSONNumberMember(raw json.RawMessage) (float64, bool) {
+	if isJSONNull(raw) {
+		return 0, false
+	}
+	var value float64
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return 0, false
+	}
+	return value, true
+}
+
+// parseOpenRouterUsageAccounting decodes each member independently, as the
+// reference reads individual properties of the parsed object: a malformed or
+// unrelated sibling does not discard valid accounting fields. It is a helper
+// rather than an UnmarshalJSON method because use sites embed the accounting
+// struct in larger usage shapes, and a promoted method would hide their fields.
+func parseOpenRouterUsageAccounting(data []byte) (OpenRouterUsageAccounting, bool) {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil || members == nil {
+		return OpenRouterUsageAccounting{}, false
+	}
+	var accounting OpenRouterUsageAccounting
+	if raw, ok := members["cost"]; ok {
+		if number, valid := decodeJSONNumberMember(raw); valid {
+			accounting.Cost = &number
+		}
+	}
+	if raw, ok := members["is_byok"]; ok && !isJSONNull(raw) {
+		var value bool
+		if json.Unmarshal(raw, &value) == nil {
+			accounting.IsBYOK = &value
+		}
+	}
+	if raw, ok := members["cost_details"]; ok && !isJSONNull(raw) {
+		var details OpenRouterCostDetails
+		if json.Unmarshal(raw, &details) == nil {
+			accounting.CostDetails = &details
+		}
+	}
+	return accounting, true
+}
+
 // UnmarshalJSON records whether the upstream total member is present, so the
 // absent and explicit-null cases stay distinct the way the reference's
-// `undefined` and `null` are.
+// `undefined` and `null` are. A malformed sibling field is ignored.
 func (d *OpenRouterCostDetails) UnmarshalJSON(data []byte) error {
-	type detailsAlias OpenRouterCostDetails
-	var decoded detailsAlias
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		return err
-	}
 	var members map[string]json.RawMessage
 	if err := json.Unmarshal(data, &members); err != nil {
 		return err
 	}
-	*d = OpenRouterCostDetails(decoded)
-	_, d.UpstreamInferenceCostPresent = members["upstream_inference_cost"]
+	*d = OpenRouterCostDetails{}
+	if raw, ok := members["upstream_inference_cost"]; ok {
+		d.UpstreamInferenceCostPresent = true
+		if !isJSONNull(raw) {
+			if number, valid := decodeJSONNumberMember(raw); valid {
+				d.UpstreamInferenceCost = &number
+			} else {
+				d.UpstreamInferenceCostInvalid = true
+			}
+		}
+	}
+	if raw, ok := members["upstream_inference_prompt_cost"]; ok {
+		if number, valid := decodeJSONNumberMember(raw); valid {
+			d.UpstreamInferencePromptCost = &number
+		}
+	}
+	if raw, ok := members["upstream_inference_completions_cost"]; ok {
+		if number, valid := decodeJSONNumberMember(raw); valid {
+			d.UpstreamInferenceCompletionsCost = &number
+		}
+	}
+	if raw, ok := members["server_tool_cost"]; ok {
+		if number, valid := decodeJSONNumberMember(raw); valid {
+			d.ServerToolCost = &number
+		}
+	}
 	return nil
 }
