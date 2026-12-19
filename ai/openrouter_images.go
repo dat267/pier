@@ -438,7 +438,8 @@ func parseOpenRouterChatImagesResponse(raw json.RawMessage, model *ImagesModel, 
 	return output
 }
 
-var openRouterDataURLPattern = regexp.MustCompile(`^data:([^;]+);base64,(.+)$`)
+// JavaScript's `.` excludes CR, LF, U+2028 and U+2029; Go's `.` excludes only LF.
+var openRouterDataURLPattern = regexp.MustCompile(`^data:([^;]+);base64,([^\n\r\x{2028}\x{2029}]+)$`)
 
 func parseOpenRouterDataURL(value string) (ImageContent, bool) {
 	matches := openRouterDataURLPattern.FindStringSubmatch(value)

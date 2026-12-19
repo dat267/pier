@@ -346,3 +346,29 @@ func TestOpenRouterImagesHTTPStatusRequires2xx(t *testing.T) {
 		})
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d api/openrouter-images-shared.ts parseDataUrl
+// matches /^data:([^;]+);base64,(.+)$/; JavaScript's `.` excludes CR, LF,
+// U+2028 and U+2029. Go's `.` excludes only LF, so CR and the Unicode line
+// separators were accepted inside image data instead of rejecting the URL.
+func TestParseOpenRouterDataURLFollowsJSDot(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		ok    bool
+		mime  string
+		data  string
+	}{
+		{"data:image/png;base64,QUJD", true, "image/png", "QUJD"},
+		{"data:image/png;base64,abc\rdef", false, "", ""},
+		{"data:image/png;base64,abc\u2028def", false, "", ""},
+		{"data:image/png;base64,abc\u2029def", false, "", ""},
+		{"data:image/png;base64,abc\n", false, "", ""},
+		{"data:image/png;base64,abc\r", false, "", ""},
+		{"data:image/png;base64,", false, "", ""},
+	} {
+		got, ok := parseOpenRouterDataURL(tc.value)
+		if ok != tc.ok || ok && (got.MimeType != tc.mime || got.Data != tc.data) {
+			t.Errorf("parseOpenRouterDataURL(%q) = %#v, %v; want %q %q %v", tc.value, got, ok, tc.mime, tc.data, tc.ok)
+		}
+	}
+}
