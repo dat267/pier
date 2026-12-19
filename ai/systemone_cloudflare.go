@@ -9,6 +9,12 @@ import (
 
 func parseSystemOneResponse(data []byte, transport systemOneTransport) (*orderedJSONFields, error) {
 	unexpected := func() error { return fmt.Errorf("%s returned an unexpected response", transport.label) }
+	if !json.Valid(data) {
+		var raw json.RawMessage
+		// D867: malformed JSON reports encoding/json's decoder error rather
+		// than V8's SyntaxError wording.
+		return nil, json.Unmarshal(data, &raw)
+	}
 	response, err := decodeOrderedJSONFields(data)
 	if err != nil {
 		return nil, unexpected()

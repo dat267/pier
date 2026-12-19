@@ -199,3 +199,19 @@ func TestSystemOneOpenRouterCostIgnoresMalformedSiblings(t *testing.T) {
 		})
 	}
 }
+
+// D867: upstream response.json() rejects with V8's SyntaxError wording; the
+// port reports encoding/json's decoder error for the same malformed body.
+func TestSystemOneMalformedJSONSurfacesDecoderError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`not json`))
+	}))
+	defer server.Close()
+	model := &Model{ID: "classifier", API: APITypeSafeSystemOne, Provider: "typesafe", BaseURL: server.URL, Type: "classifier"}
+	result := (TypeSafeSystemOne{}).Classify(model, ClassifierContext{State: []byte(`{}`)}, &ClassifierOptions{APIKey: "secret"})
+	if result.StopReason != ClassifierStopError || result.ErrorMessage == nil ||
+		!strings.Contains(*result.ErrorMessage, "invalid character") || strings.Contains(*result.ErrorMessage, "unexpected response") {
+		t.Fatalf("result = %+v", result)
+	}
+}

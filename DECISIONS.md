@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D866)
+# Deliberate divergences from pi (D1–D867)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -6917,3 +6917,16 @@ now accepts the bare code for the opendesign provider, leaving other providers o
 pi's classification.
 
 Test: `TestOpenDesignUpstreamErrorIsRetryable`
+
+### D867
+
+**Malformed classifier JSON carries the Go decoder message, not V8's.**
+
+`postJsonRequest` lets `response.json()` reject, so an unparseable classifier
+body reports the runtime `SyntaxError`; valid JSON that is not an object still
+reports `<label> returned an unexpected response`. Pier reports
+`encoding/json`'s message for the syntax failure instead (same class as D221 and
+D269).
+
+Tests: `TestOpenAIDecisionsMalformedJSONSurfacesDecoderError`,
+`TestSystemOneMalformedJSONSurfacesDecoderError`

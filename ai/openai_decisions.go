@@ -133,7 +133,13 @@ func (OpenAIDecisions) Classify(model *Model, classifierContext ClassifierContex
 		Usage   json.RawMessage `json:"usage"`
 	}
 	if err := json.Unmarshal(data, &body); err != nil {
-		return classifierFail(result, fmt.Errorf("%s returned an unexpected response", openAIDecisionsLabel), options)
+		if json.Valid(data) {
+			return classifierFail(result, fmt.Errorf("%s returned an unexpected response", openAIDecisionsLabel), options)
+		}
+		// D867: malformed JSON reports encoding/json's decoder error rather
+		// than V8's SyntaxError wording, unlike valid non-object JSON which is
+		// an unexpected response.
+		return classifierFail(result, err, options)
 	}
 	result.Usage = parseOpenAIDecisionsUsage(body.Usage, model)
 	answers, answerOrder, err := parseOpenAIDecisionsAnswers(body.Answers, classifierContext.Questions)
