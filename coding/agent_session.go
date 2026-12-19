@@ -1164,24 +1164,16 @@ func (s *AgentSession) runManualCompaction(ctx context.Context, customInstructio
 		return nil, errors.New("Nothing to compact (session too small)")
 	}
 
-	options := CompactionOptions{
-		Model: model, Ctx: ctx, CustomInstructions: customInstructions,
-		StreamFn: s.compactionStreamFn(), Retry: s.retrySettings(),
-		SessionID: s.Sessions.GetSessionID(), ThinkingLevel: s.ThinkingLevel(),
-		Prefix: s.replayPrefix(),
+	request, err := s.summarizationRequestAuth(ctx, model)
+	if err != nil {
+		return nil, err
 	}
-	if s.control.ModelRuntime != nil && !s.summariesResolveAuthInStream() {
-		resolution, err := s.control.ModelRuntime.GetAuthForModel(model, &ModelRuntimeAuthOverrides{Ctx: ctx})
-		if err == nil && resolution != nil {
-			options.APIKey = resolution.Auth.APIKey
-			options.Headers = headersToStrings(resolution.Auth.Headers)
-			options.Env = resolution.Env
-			if resolution.Auth.BaseURL != "" {
-				copied := *model
-				copied.BaseURL = resolution.Auth.BaseURL
-				options.Model = &copied
-			}
-		}
+	options := CompactionOptions{
+		Model: request.Model, Ctx: ctx, CustomInstructions: customInstructions,
+		StreamFn: s.compactionStreamFn(), Retry: s.retrySettings(),
+		SessionID: s.Sessions.GetSessionID(), ThinkingLevel: request.ThinkingLevel,
+		Prefix: s.replayPrefix(),
+		APIKey: request.APIKey, Headers: headersToStrings(request.Headers), Env: request.Env,
 	}
 
 	result, err := Compact(preparation, options)

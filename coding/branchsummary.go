@@ -555,23 +555,9 @@ func (s *AgentSession) NavigateTree(ctx context.Context, targetID string, option
 	var summaryDetails json.RawMessage
 	var summaryUsage *ai.Usage
 	if options.Summarize && len(collection.Entries) > 0 {
-		model := s.Model()
-		request := SummarizationRequestAuth{Model: model}
-		if s.control.ModelRuntime != nil && !s.summariesResolveAuthInStream() {
-			resolution, err := s.control.ModelRuntime.GetAuthForModel(model, &ModelRuntimeAuthOverrides{Ctx: summaryCtx})
-			if err != nil {
-				return nil, err
-			}
-			if resolution != nil {
-				request.Headers = resolution.Auth.Headers
-				request.Env = resolution.Env
-				request.APIKey = resolution.Auth.APIKey
-				if resolution.Auth.BaseURL != "" {
-					copied := *model
-					copied.BaseURL = resolution.Auth.BaseURL
-					request.Model = &copied
-				}
-			}
+		request, err := s.summarizationRequestAuth(summaryCtx, s.Model())
+		if err != nil {
+			return nil, err
 		}
 		reserveTokens := 16384
 		if s.control.Settings != nil {
@@ -581,7 +567,7 @@ func (s *AgentSession) NavigateTree(ctx context.Context, targetID string, option
 			Model: request.Model, APIKey: request.APIKey, Headers: request.Headers, Env: request.Env,
 			Ctx: summaryCtx, CustomInstructions: options.CustomInstructions,
 			ReplaceInstructions: options.ReplaceInstructions, ReserveTokens: &reserveTokens,
-			ThinkingLevel: s.ThinkingLevel(),
+			ThinkingLevel: request.ThinkingLevel,
 			StreamFn:      s.compactionStreamFn(),
 			// The collected entries come from GetBranch, which hands out
 			// index-only shells after a file load (D488).
@@ -666,10 +652,46 @@ func (s *AgentSession) moveLeafForNavigation(targetID, newLeafID, summaryText st
 
 // SummarizationRequestAuth is the resolved summarization request auth.
 type SummarizationRequestAuth struct {
-	Model   *ai.Model
-	APIKey  string
-	Headers ai.ProviderHeaders
-	Env     map[string]string
+	Model         *ai.Model
+	ThinkingLevel ai.ThinkingLevel
+	APIKey        string
+	Headers       ai.ProviderHeaders
+	Env           map[string]string
+}
+
+// summarizationRequestAuth resolves the model, thinking level and auth of a
+// summarization request (upstream _getSummarizationRequestAuth). A virtual
+// selection is routed with reason "direct" before auth resolution.
+func (s *AgentSession) summarizationRequestAuth(ctx context.Context, model *ai.Model) (SummarizationRequestAuth, error) {
+	level := s.ThinkingLevel()
+	routed, level, err := s.routeSummaryModel(ctx, model, level)
+	if err != nil {
+		return SummarizationRequestAuth{}, err
+	}
+	request := SummarizationRequestAuth{Model: routed, ThinkingLevel: level}
+	if s.control.ModelRuntime == nil || s.summariesResolveAuthInStream() {
+		return request, nil
+	}
+	resolution, err := s.control.ModelRuntime.GetAuthForModel(routed, &ModelRuntimeAuthOverrides{Ctx: ctx})
+	if err != nil {
+		// Upstream ignores auth resolution failures unless the request was
+		// aborted, letting the stream fall back to environment credentials.
+		if ctx.Err() != nil {
+			return SummarizationRequestAuth{}, err
+		}
+		return request, nil
+	}
+	if resolution != nil {
+		request.APIKey = resolution.Auth.APIKey
+		request.Headers = resolution.Auth.Headers
+		request.Env = resolution.Env
+		if resolution.Auth.BaseURL != "" {
+			copied := *routed
+			copied.BaseURL = resolution.Auth.BaseURL
+			request.Model = &copied
+		}
+	}
+	return request, nil
 }
 
 // summariesResolveAuthInStream reports whether summarization requests go through

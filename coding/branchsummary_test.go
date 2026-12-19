@@ -358,6 +358,47 @@ func TestBranchSummarySendsTheSessionThinkingLevel(t *testing.T) {
 	}
 }
 
+// Branch summarization resolves its request through
+// _getSummarizationRequestAuth too, so a virtual selection routes to a
+// physical model and carries the routed thinking level.
+func TestBranchSummaryRoutesVirtualSelection(t *testing.T) {
+	runtime, virtual, physical := virtualSummaryRuntime(t)
+	manager := sessionWithBranch(t)
+	root := manager.GetEntries()[0].ID
+	session, err := NewAgentSession(&SessionConfig{
+		Cwd: t.TempDir(), Sessions: manager, Model: virtual, StreamFn: stubStreamFn,
+		Control: &AgentSessionControl{ModelRuntime: runtime},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session.SetThinkingLevel(ai.ThinkLow)
+	var seenModel *ai.Model
+	var seenReasoning ai.ThinkingLevel
+	session.CompactionStreamFn = func(model *ai.Model, _ ai.TranscriptContext, options *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+		seenModel = model
+		seenReasoning = options.Reasoning
+		stream := ai.NewAssistantMessageEventStream()
+		go func() {
+			stream.Push(ai.AssistantMessageEvent{Type: ai.EventDone, Reason: ai.StopStop, Message: &ai.AssistantMessage{
+				API: ai.APIAnthropicMessages, Provider: model.Provider, Model: model.ID,
+				Content:    ai.ContentList{ai.TextContent{Text: "Summary of the branch"}},
+				StopReason: ai.StopStop,
+			}})
+		}()
+		return stream
+	}
+	if _, err := session.NavigateTree(ctxpkg.Background(), root, NavigateTreeOptions{Summarize: true}); err != nil {
+		t.Fatal(err)
+	}
+	if seenModel == nil || seenModel.Provider != physical.Provider || seenModel.ID != physical.ID || IsVirtualModel(seenModel) {
+		t.Fatalf("summary model = %+v, want physical %s/%s", seenModel, physical.Provider, physical.ID)
+	}
+	if seenReasoning != ai.ThinkHigh {
+		t.Fatalf("summary reasoning = %q, want %q", seenReasoning, ai.ThinkHigh)
+	}
+}
+
 func TestBranchSummarySendsNoOutputLimit(t *testing.T) {
 	entries := branchEntries()
 	var limit *int

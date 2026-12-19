@@ -396,6 +396,74 @@ func TestCheckCompactionResolvesPhysicalModelForVirtualSelection(t *testing.T) {
 	}
 }
 
+// virtualSummaryRuntime builds a runtime with one physical reasoning model and
+// a virtual "router" that routes every request to it at high thinking. Summary
+// requests must take both the physical model and the routed thinking level.
+func virtualSummaryRuntime(t *testing.T) (*ModelRuntime, *ai.Model, *ai.Model) {
+	t.Helper()
+	runtime := runtimeWithProviders(t, stubProvider("alpha"))
+	if err := runtime.SetRuntimeAPIKey(ctxpkg.Background(), "alpha", "synthetic-key"); err != nil {
+		t.Fatal(err)
+	}
+	physical := runtime.GetModel("alpha", "alpha-model")
+	if physical == nil {
+		t.Fatal("stub provider has no physical model")
+	}
+	physical.Reasoning = true
+	physical.ContextWindow = 100000
+	physical.MaxTokens = 8192
+	if err := runtime.RegisterVirtualModel(VirtualModelDefinition{
+		Provider: "alpha", ID: "router", Name: "Router",
+		Route: func(ModelRouteRequest) (ModelRoute, error) {
+			return ModelRoute{
+				Model:         &ai.Model{Provider: "alpha", ID: "alpha-model"},
+				ThinkingLevel: ai.ThinkHigh,
+			}, nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	physical = runtime.GetModel("alpha", "alpha-model")
+	if physical == nil || !physical.Reasoning {
+		t.Fatalf("physical model = %+v", physical)
+	}
+	virtual := &ai.Model{
+		ID: "router", Name: "Router", API: VirtualModelAPI, Provider: "alpha",
+		ContextWindow: 100000, MaxTokens: 8192, Reasoning: true,
+	}
+	return runtime, virtual, physical
+}
+
+// Manual compaction goes through the same summarization routing as automatic
+// compaction (agent-session.ts _getSummarizationRequestAuth): the summary is
+// routed from the virtual selection to a physical model and takes the routed
+// thinking level.
+func TestManualCompactionRoutesVirtualSelection(t *testing.T) {
+	var runs atomic.Int64
+	runtime, virtual, physical := virtualSummaryRuntime(t)
+	session := compactionTestSession(t, virtual, summarizingStreamFn(t, &runs, "summary text that is long enough to pass the usability check"), smallCompactionSettings())
+	session.control.ModelRuntime = runtime
+	session.SetThinkingLevel(ai.ThinkLow)
+	seedBranch(t, session)
+	stream := summarizingStreamFn(t, &runs, "summary text that is long enough to pass the usability check")
+	var seenModel *ai.Model
+	var seenReasoning ai.ThinkingLevel
+	session.CompactionStreamFn = func(model *ai.Model, ctx ai.TranscriptContext, options *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+		seenModel = model
+		seenReasoning = options.Reasoning
+		return stream(model, ctx, options)
+	}
+	if _, err := session.CompactSession(ctxpkg.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if seenModel == nil || seenModel.Provider != physical.Provider || seenModel.ID != physical.ID || IsVirtualModel(seenModel) {
+		t.Fatalf("summary model = %+v, want physical %s/%s", seenModel, physical.Provider, physical.ID)
+	}
+	if seenReasoning != ai.ThinkHigh {
+		t.Fatalf("summary reasoning = %q, want %q", seenReasoning, ai.ThinkHigh)
+	}
+}
+
 // pi v1.5.2 (b4afdddf) packages/coding-agent/src/core/agent-session.ts
 // _compactBeforeNextAssistantResponse skips the threshold check entirely for a
 // virtual model: `if (!model || isVirtualModel(model) || !this._exceedsCompactionThreshold(...))`.
