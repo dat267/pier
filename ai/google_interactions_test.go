@@ -598,3 +598,43 @@ func TestStreamGoogleInteractionsHTTPStatusRequires2xx(t *testing.T) {
 		})
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d api/google-interactions.ts checks
+// `if (!response.body) throw new Error(`${model.provider} response has no body`)`
+// after the fetch before pushing the start event. Go's HTTP body for 204/205
+// is an empty reader rather than nil, so the port pushed start and reported
+// "Google stream ended before interaction.completed".
+func TestStreamGoogleInteractionsNoBodyStatuses(t *testing.T) {
+	for _, status := range []int{204, 205} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(status)
+			}))
+			defer server.Close()
+			model := googleInteractionsTestModel()
+			model.BaseURL = server.URL
+			stream := StreamGoogleInteractions(model, NormalizeContext(Context{Messages: []Message{
+				&UserMessage{Content: StringOrBlocks{Text: "Hi"}, Timestamp: 0},
+			}}), &GoogleInteractionsOptions{Headers: googleInteractionsTestHeaders()})
+			message, err := stream.Result(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if message.StopReason != StopError || message.ErrorMessage == nil ||
+				*message.ErrorMessage != "google-ai-ultra response has no body" {
+				t.Fatalf("message = %+v", message)
+			}
+			var events []string
+			for {
+				event, ok := stream.Next(context.Background())
+				if !ok {
+					break
+				}
+				events = append(events, event.Type)
+			}
+			if len(events) != 1 || events[0] != EventError {
+				t.Fatalf("events = %v, want [error]", events)
+			}
+		})
+	}
+}

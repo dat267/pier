@@ -339,6 +339,13 @@ func StreamGoogleInteractions(model *Model, transcript TranscriptContext, option
 		}
 		defer func() { _ = response.Body.Close() }()
 		reportResponse(options.OnResponse, response, model)
+		// fetch returns a null body for the null-body statuses 204/205; Go's
+		// HTTP client gives an empty reader. Fail before pushing start, as the
+		// reference's `if (!response.body)` does.
+		if response.StatusCode == http.StatusNoContent || response.StatusCode == http.StatusResetContent {
+			fail(fmt.Errorf("%s response has no body", model.Provider))
+			return
+		}
 
 		stream.Push(AssistantMessageEvent{Type: EventStart, Partial: output})
 		converter := &googleInteractionsStepConverter{model: model, output: output, blocks: map[int]int{}, toolArguments: map[int]*ToolCallArgumentsStream{}, emit: func(event AssistantMessageEvent) { stream.Push(event) }}
