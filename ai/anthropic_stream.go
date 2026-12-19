@@ -94,9 +94,10 @@ type anthropicStreamEvent struct {
 	// content_block_delta
 	Delta *anthropicStreamDelta `json:"delta,omitempty"`
 	// message_delta
-	InputTransformations []anthropicInputTransformation `json:"input_transformations,omitempty"`
-	DeltaStop            *anthropicStreamStopDelta      `json:"-"`
-	Usage                *anthropicStreamUsage          `json:"usage,omitempty"`
+	// A pointer keeps an empty array distinct from an absent or null member.
+	InputTransformations *[]anthropicInputTransformation `json:"input_transformations,omitempty"`
+	DeltaStop            *anthropicStreamStopDelta       `json:"-"`
+	Usage                *anthropicStreamUsage           `json:"usage,omitempty"`
 }
 
 // UnmarshalJSON handles upstream's overlapping "delta" shapes: on
@@ -104,12 +105,12 @@ type anthropicStreamEvent struct {
 // stop_reason/stop_details.
 func (e *anthropicStreamEvent) UnmarshalJSON(data []byte) error {
 	type wireProbe struct {
-		Type                 string                         `json:"type"`
-		Message              *anthropicStreamMessageStart   `json:"message,omitempty"`
-		Index                int                            `json:"index"`
-		ContentBlock         *anthropicStreamContentBlock   `json:"content_block,omitempty"`
-		InputTransformations []anthropicInputTransformation `json:"input_transformations,omitempty"`
-		Usage                *anthropicStreamUsage          `json:"usage,omitempty"`
+		Type                 string                          `json:"type"`
+		Message              *anthropicStreamMessageStart    `json:"message,omitempty"`
+		Index                int                             `json:"index"`
+		ContentBlock         *anthropicStreamContentBlock    `json:"content_block,omitempty"`
+		InputTransformations *[]anthropicInputTransformation `json:"input_transformations,omitempty"`
+		Usage                *anthropicStreamUsage           `json:"usage,omitempty"`
 	}
 	var probe wireProbe
 	if err := json.Unmarshal(data, &probe); err != nil {
@@ -143,10 +144,10 @@ func (e *anthropicStreamEvent) UnmarshalJSON(data []byte) error {
 }
 
 type anthropicStreamMessageStart struct {
-	ID                   string                         `json:"id"`
-	Model                string                         `json:"model"`
-	InputTransformations []anthropicInputTransformation `json:"input_transformations,omitempty"`
-	Usage                anthropicStreamUsage           `json:"usage"`
+	ID                   string                          `json:"id"`
+	Model                string                          `json:"model"`
+	InputTransformations *[]anthropicInputTransformation `json:"input_transformations,omitempty"`
+	Usage                anthropicStreamUsage            `json:"usage"`
 }
 
 // anthropicInputTransformation mirrors one `input_transformations` entry. The
@@ -718,8 +719,8 @@ func StreamAnthropic(model *Model, context TranscriptContext, options *Anthropic
 			switch event.Type {
 			case "message_start":
 				output.ResponseID = &event.Message.ID
-				if len(event.Message.InputTransformations) > 0 {
-					inputTransformations = event.Message.InputTransformations
+				if event.Message.InputTransformations != nil {
+					inputTransformations = *event.Message.InputTransformations
 				}
 				responseModel := event.Message.Model
 				if responseModel != model.ID {
@@ -831,8 +832,8 @@ func StreamAnthropic(model *Model, context TranscriptContext, options *Anthropic
 					stream.Push(AssistantMessageEvent{Type: EventToolcallEnd, ContentIndex: idx, ToolCall: &b, Partial: output})
 				}
 			case "message_delta":
-				if len(event.InputTransformations) > 0 {
-					inputTransformations = event.InputTransformations
+				if event.InputTransformations != nil {
+					inputTransformations = *event.InputTransformations
 				}
 				if event.DeltaStop != nil && event.DeltaStop.StopReason != "" {
 					raw := event.DeltaStop.StopReason

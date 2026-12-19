@@ -511,6 +511,58 @@ func TestStreamAnthropicMessageStartUsageSetsOnlyStartFields(t *testing.T) {
 	})
 }
 
+// pi v1.10.0 23b38e60d, api/anthropic-messages.ts:853-855 and 996-998:
+// input_transformations replaces the pending list whenever Array.isArray is
+// true, so an empty array in message_delta clears what message_start reported.
+func TestStreamAnthropicInputTransformationsEmptyArrayClears(t *testing.T) {
+	start := func(transformations string) string {
+		if transformations == "" {
+			return "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"model\":\"claude-opus-4-5\",\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\n"
+		}
+		return "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"model\":\"claude-opus-4-5\",\"input_transformations\":" + transformations + ",\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\n"
+	}
+	delta := func(transformations string) string {
+		field := ""
+		if transformations != "" {
+			field = ",\"input_transformations\":" + transformations
+		}
+		return "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}" + field + "}\n\n"
+	}
+	stop := "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+	one := `[{"type":"t","path":"p","reason":"r"}]`
+	cases := []struct {
+		name     string
+		events   []string
+		wantDiag bool
+	}{
+		{"empty delta clears start entry", []string{start(one), delta("[]"), stop}, false},
+		{"absent delta keeps start entry", []string{start(one), delta(""), stop}, true},
+		{"null delta keeps start entry", []string{start(one), delta("null"), stop}, true},
+		{"entry delta replaces start entry", []string{start(one), delta(`[{"type":"u"}]`), stop}, true},
+		{"delta entry without start", []string{start(""), delta(one), stop}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := sseServer(t, tc.events, nil)
+			defer server.Close()
+			model := testAnthropicModel()
+			model.BaseURL = server.URL
+			result, err := StreamAnthropic(model, NormalizeContext(Context{
+				Messages: []Message{&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1}},
+			}), &AnthropicOptions{APIKey: "k"}).Result(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			hasDiag := slices.ContainsFunc(result.Diagnostics, func(d AssistantMessageDiagnostic) bool {
+				return d.Type == "anthropic_input_transformations"
+			})
+			if hasDiag != tc.wantDiag {
+				t.Fatalf("diagnostics = %+v, want anthropic_input_transformations present = %v", result.Diagnostics, tc.wantDiag)
+			}
+		})
+	}
+}
+
 // TestUsageWireOrderAppendsSplitsAfterCost pins where the optional usage splits
 // sit in the serialized message. In pi v1.7.0 (fb0fe823) every stream builds a
 // usage literal with exactly input, output, cacheRead, cacheWrite, totalTokens,
