@@ -136,3 +136,102 @@ func projectContent(message Message) []struct{ kind, text string } {
 	}
 	return out
 }
+
+// Reference: pi v1.10.0 23b38e60d api/transform-messages.ts and
+// core/api/transform-messages.ts inspect message content blocks by type; Go
+// callers can hold pointer blocks, including error tool results.
+func TestTransformMessagesAcceptsPointerBlocks(t *testing.T) {
+	user := &UserMessage{
+		Timestamp: 1,
+		Content: StringOrBlocks{Blocks: ContentList{
+			&TextContent{Text: "see"},
+			&ImageContent{Data: "abc", MimeType: "image/png"},
+			&ImageContent{Data: "def", MimeType: "image/png"},
+		}},
+	}
+	assistant := &AssistantMessage{
+		Provider: "p", API: APIAnthropicMessages, Model: "old", StopReason: StopToolUse,
+		Content: ContentList{
+			&ThinkingContent{Thinking: "reason"},
+			&TextContent{Text: "answer"},
+			&ToolCall{ID: "long", Name: "read", Arguments: json.RawMessage(`{}`), ThoughtSignature: new("sig")},
+		},
+	}
+	target := &Model{ID: "new", Provider: "p", API: APIAnthropicMessages, Input: []string{"text"}}
+	out := TransformMessages([]Message{user, assistant}, target, func(id string, _ *Model, _ *AssistantMessage) string {
+		return "norm-" + id
+	})
+	if len(out) != 3 {
+		t.Fatalf("transformed messages = %d, want user, assistant and synthetic result", len(out))
+	}
+	userBlocks := out[0].(*UserMessage).Content.Blocks
+	if len(userBlocks) != 2 {
+		t.Fatalf("user blocks = %#v, want pointer text and image placeholder", userBlocks)
+	}
+	if text, _ := blockText(userBlocks[0]); text != "see" {
+		t.Fatalf("user text = %q, want see", text)
+	}
+	if text, _ := blockText(userBlocks[1]); text != nonVisionUserImagePlaceholder {
+		t.Fatalf("user placeholder = %q, want %q", text, nonVisionUserImagePlaceholder)
+	}
+	blocks := out[1].(*AssistantMessage).Content
+	if len(blocks) != 2 {
+		t.Fatalf("assistant blocks = %#v, want text and normalized tool call", blocks)
+	}
+	if text, ok := blockText(blocks[0]); !ok || text != "answer" {
+		t.Fatalf("assistant text = %#v, want answer", blocks[0])
+	}
+	call, ok := toolCallOf(blocks[1])
+	if !ok || call.ID != "norm-long" || call.ThoughtSignature != nil {
+		t.Fatalf("assistant tool call = %#v, want normalized without signature", blocks[1])
+	}
+	synthetic, ok := out[2].(*ToolResultMessage)
+	if !ok || synthetic.ToolCallID != "norm-long" || synthetic.ToolName != "read" || !synthetic.IsError {
+		t.Fatalf("synthetic result = %#v", out[2])
+	}
+	if text, ok := blockText(synthetic.Content[0]); !ok || text != "No result provided" {
+		t.Fatalf("synthetic text = %#v", synthetic.Content[0])
+	}
+
+	errorResult := &ToolResultMessage{
+		ToolCallID: "c1", ToolName: "read", IsError: true, Timestamp: 2,
+		Content: UserContentList{
+			&TextContent{Text: "failed"},
+			&ImageContent{Data: "abc", MimeType: "image/png"},
+		},
+	}
+	split := SplitErrorToolResultImages(errorResult)
+	if split == nil || len(split.Images) != 1 || split.Images[0].Data != "abc" {
+		t.Fatalf("split error images = %#v, want one pointer image", split)
+	}
+	if len(split.Content) != 2 {
+		t.Fatalf("split content = %#v, want text and placeholder", split.Content)
+	}
+	if text, _ := blockText(split.Content[1]); text != errorToolImagePlaceholder {
+		t.Fatalf("split placeholder = %q, want %q", text, errorToolImagePlaceholder)
+	}
+}
+
+func blockText(block Content) (string, bool) {
+	switch b := block.(type) {
+	case TextContent:
+		return b.Text, true
+	case *TextContent:
+		if b != nil {
+			return b.Text, true
+		}
+	}
+	return "", false
+}
+
+func toolCallOf(block Content) (ToolCall, bool) {
+	switch b := block.(type) {
+	case ToolCall:
+		return b, true
+	case *ToolCall:
+		if b != nil {
+			return *b, true
+		}
+	}
+	return ToolCall{}, false
+}

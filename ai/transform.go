@@ -35,8 +35,13 @@ func SplitErrorToolResultImages(msg *ToolResultMessage) *SplitErrorToolResult {
 	content := userToContentList(msg.Content)
 	var images []ImageContent
 	for _, block := range content {
-		if image, ok := block.(ImageContent); ok {
+		switch image := block.(type) {
+		case ImageContent:
 			images = append(images, image)
+		case *ImageContent:
+			if image != nil {
+				images = append(images, *image)
+			}
 		}
 	}
 	if len(images) == 0 {
@@ -77,10 +82,33 @@ func replaceImagesWithPlaceholder(content ContentList, placeholder string) Conte
 			previousWasPlaceholder = true
 			continue
 		}
+		if image, ok := block.(*ImageContent); ok {
+			if image == nil {
+				continue
+			}
+			if !previousWasPlaceholder {
+				result = append(result, TextContent{Text: placeholder})
+			}
+			previousWasPlaceholder = true
+			continue
+		}
+		switch text := block.(type) {
+		case *TextContent:
+			if text == nil {
+				continue
+			}
+			block = TextContent{Text: text.Text}
+		case *OpaqueContent:
+			if text == nil {
+				continue
+			}
+			block = *text
+		}
 		result = append(result, block)
-		if text, ok := block.(TextContent); ok {
+		switch text := block.(type) {
+		case TextContent:
 			previousWasPlaceholder = text.Text == placeholder
-		} else {
+		default:
 			previousWasPlaceholder = false
 		}
 	}
@@ -172,14 +200,51 @@ func TransformMessages(messages []Message, model *Model, normalizeToolCallID Too
 						continue
 					}
 					transformedContent = append(transformedContent, b)
+				case *ThinkingContent:
+					if b == nil || !isSameModel {
+						continue
+					}
+					if b.Redacted || (b.ThinkingSignature != nil && *b.ThinkingSignature != "") {
+						transformedContent = append(transformedContent, block)
+						continue
+					}
+					if b.Thinking == "" || JSTrimIsEmpty(b.Thinking) {
+						continue
+					}
+					transformedContent = append(transformedContent, block)
 				case TextContent:
 					if isSameModel {
 						transformedContent = append(transformedContent, b)
 					} else {
 						transformedContent = append(transformedContent, TextContent{Text: b.Text})
 					}
+				case *TextContent:
+					if b == nil {
+						continue
+					}
+					if isSameModel {
+						transformedContent = append(transformedContent, block)
+					} else {
+						transformedContent = append(transformedContent, TextContent{Text: b.Text})
+					}
 				case ToolCall:
 					normalized := b
+					if !isSameModel && b.ThoughtSignature != nil && *b.ThoughtSignature != "" {
+						normalized.ThoughtSignature = nil
+					}
+					if !isSameModel && normalizeToolCallID != nil {
+						normalizedID := normalizeToolCallID(b.ID, model, m)
+						if normalizedID != b.ID {
+							toolCallIDMap[b.ID] = normalizedID
+							normalized.ID = normalizedID
+						}
+					}
+					transformedContent = append(transformedContent, normalized)
+				case *ToolCall:
+					if b == nil {
+						continue
+					}
+					normalized := *b
 					if !isSameModel && b.ThoughtSignature != nil && *b.ThoughtSignature != "" {
 						normalized.ThoughtSignature = nil
 					}
@@ -242,8 +307,13 @@ func TransformMessages(messages []Message, model *Model, normalizeToolCallID Too
 			}
 			var toolCalls []ToolCall
 			for _, block := range m.Content {
-				if tc, ok := block.(ToolCall); ok {
+				switch tc := block.(type) {
+				case ToolCall:
 					toolCalls = append(toolCalls, tc)
+				case *ToolCall:
+					if tc != nil {
+						toolCalls = append(toolCalls, *tc)
+					}
 				}
 			}
 			if len(toolCalls) > 0 {
