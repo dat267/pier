@@ -659,3 +659,42 @@ func TestOpenRouterExchangeToleratesOutOfRangeNumbers(t *testing.T) {
 		}
 	})
 }
+
+// A context that is cancelled between the server's entry check and its abort
+// hook registration (the last Err call's result) must settle the wait as
+// cancelled without a data race: the abort callback can run before the
+// registration returns, and the teardown it starts must still see the hook it
+// has to stop. Modelled with a first Err returning nil and Done closed, so the
+// hook fires during startup every time.
+type openRouterCancellingAtStartContext struct {
+	calls atomic.Int32
+	done  chan struct{}
+}
+
+func (c *openRouterCancellingAtStartContext) Deadline() (time.Time, bool) { return time.Time{}, false }
+func (c *openRouterCancellingAtStartContext) Done() <-chan struct{}       { return c.done }
+func (c *openRouterCancellingAtStartContext) Err() error {
+	if c.calls.Add(1) == 1 {
+		return nil
+	}
+	return context.Canceled
+}
+func (c *openRouterCancellingAtStartContext) Value(any) any { return nil }
+
+// Reference: pi v1.10.0 23b38e60d auth/oauth/openrouter.ts loginOpenRouter
+// cancels through the abort signal and settles the callback wait. Here the
+// abort callback runs from a goroutine while Start still registers it, so the
+// teardown fields it reads must be synchronized.
+func TestOpenRouterCallbackServerCancelDuringStartIsRaceFree(t *testing.T) {
+	done := make(chan struct{})
+	close(done)
+	ctx := &openRouterCancellingAtStartContext{done: done}
+	server, err := StartOpenRouterCallbackServer(ctx, "/oauth/callback/probe", "verifier")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	if _, waitErr := server.WaitForCredential(); !errors.Is(waitErr, errLoginCancelled) {
+		t.Fatalf("waitErr = %v, want errLoginCancelled", waitErr)
+	}
+}

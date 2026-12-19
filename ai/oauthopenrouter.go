@@ -290,8 +290,6 @@ func StartOpenRouterCallbackServer(ctx context.Context, callbackPath, verifier s
 		sendHTML(http.StatusOK, OAuthSuccessHTML("Signed in to OpenRouter. You may now close this page."))
 		finish(credential, nil)
 	})
-	callback.server = newOAuthCallbackHTTPServer(mux)
-
 	stop := func() {
 		if ctx == nil {
 			return
@@ -302,12 +300,19 @@ func StartOpenRouterCallbackServer(ctx context.Context, callbackPath, verifier s
 		default:
 		}
 	}
+	// The abort hook can fire before AfterFunc returns (cancellation racing
+	// startup), and the teardown it starts reads these fields. Publish them
+	// under the mutex the teardown reads them with, so a hook that runs early
+	// sees the registration it has to stop instead of racing the write.
+	callback.mu.Lock()
+	callback.server = newOAuthCallbackHTTPServer(mux)
 	callback.timeout = time.AfterFunc(openRouterLoginTimeout, func() {
 		finish(nil, errors.New("OpenRouter OAuth login timed out"))
 	})
 	if ctx != nil {
 		callback.stopAbort = context.AfterFunc(ctx, stop)
 	}
+	callback.mu.Unlock()
 	// Serve only once the timer and abort hook are set: a callback that settles
 	// the login stops them from its own goroutine.
 	go func() { _ = callback.server.Serve(listener) }()
@@ -357,13 +362,18 @@ func (s *OpenRouterCallbackServer) WaitForCredential() (*OAuthCredential, error)
 }
 
 func (s *OpenRouterCallbackServer) stopListening() {
-	if s.stopAbort != nil {
-		s.stopAbortOnce.Do(func() { _ = s.stopAbort() })
+	s.mu.Lock()
+	stopAbort := s.stopAbort
+	timeout := s.timeout
+	server := s.server
+	s.mu.Unlock()
+	if stopAbort != nil {
+		s.stopAbortOnce.Do(func() { _ = stopAbort() })
 	}
-	if s.timeout != nil {
-		s.timeout.Stop()
+	if timeout != nil {
+		timeout.Stop()
 	}
-	shutdownCallbackServer(s.server)
+	shutdownCallbackServer(server)
 }
 
 // Close releases the server and timers without settling a wait.
