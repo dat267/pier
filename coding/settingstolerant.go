@@ -52,6 +52,10 @@ func decodeSettingsTolerantWithRejects(encoded []byte, target any) []string {
 	eachSettingsMember(typ, members, func(index int, field reflect.StructField, name string, member json.RawMessage) {
 		path := []string{name}
 		if bytes.Equal(bytes.TrimSpace(member), []byte("null")) {
+			if isSettingsTimeoutField(name) {
+				value.Elem().Field(index).Set(reflect.ValueOf(settingsTimeoutNull{}))
+				return
+			}
 			rejected = append(rejected, encodeSettingsPath(path))
 			return
 		}

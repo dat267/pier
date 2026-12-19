@@ -101,6 +101,47 @@ func ParseHTTPIdleTimeoutMS(value any) (int64, bool) {
 	}
 }
 
+// settingsTimeoutNull and settingsTimeoutInfinity keep a parsed timeout setting
+// that JSON.parse admits but the typed field cannot hold as a JSON number:
+// explicit null and an out-of-range literal that became ±Infinity. Upstream's
+// parseTimeoutSetting rejects all of them with String(value), so the value must
+// stay present through scope merge, cloning and reload before the getter names
+// it. They marshal as JSON null (what JSON.stringify does for Infinity too).
+type settingsTimeoutNull struct{}
+
+func (settingsTimeoutNull) MarshalJSON() ([]byte, error) { return []byte("null"), nil }
+
+type settingsTimeoutInfinity struct{ negative bool }
+
+func (settingsTimeoutInfinity) MarshalJSON() ([]byte, error) { return []byte("null"), nil }
+
+func isSettingsTimeoutField(name string) bool {
+	return name == "httpIdleTimeoutMs" || name == "websocketConnectTimeoutMs"
+}
+
+func isSettingsTimeoutSentinel(value any) bool {
+	switch value.(type) {
+	case settingsTimeoutNull, settingsTimeoutInfinity:
+		return true
+	default:
+		return false
+	}
+}
+
+func settingsTimeoutValueText(value any) string {
+	switch typed := value.(type) {
+	case settingsTimeoutNull:
+		return "null"
+	case settingsTimeoutInfinity:
+		if typed.negative {
+			return "-Infinity"
+		}
+		return "Infinity"
+	default:
+		return ai.JSValueToString(value)
+	}
+}
+
 // SettingsCompactionOverride are per-model compaction token overrides.
 type SettingsCompactionOverride struct {
 	ReserveTokens        *int64 `json:"reserveTokens,omitempty"`
@@ -1177,7 +1218,30 @@ func migrateSettingsRawWithRejects(settings map[string]any) (*Settings, []string
 		return &Settings{}, nil
 	}
 	out := &Settings{}
-	return out, decodeSettingsTolerantWithRejects(encoded, out)
+	rejected := decodeSettingsTolerantWithRejects(encoded, out)
+	// Preserve present timeout values that the JSON encoder had to drop or turn
+	// into null: explicit null and ±Infinity become sentinels the getter names.
+	for _, name := range []string{"httpIdleTimeoutMs", "websocketConnectTimeoutMs"} {
+		value, present := settings[name]
+		if !present {
+			continue
+		}
+		field := &out.HTTPIdleTimeoutMS
+		if name == "websocketConnectTimeoutMs" {
+			field = &out.WebsocketConnectTimeoutMS
+		}
+		switch typed := value.(type) {
+		case settingsTimeoutNull, settingsTimeoutInfinity:
+			*field = typed
+		case nil:
+			*field = settingsTimeoutNull{}
+		case float64:
+			if math.IsInf(typed, 0) {
+				*field = settingsTimeoutInfinity{negative: typed < 0}
+			}
+		}
+	}
+	return out, rejected
 }
 
 // mergeSettingsWithRejects merges the scopes, then zeroes the members a project
@@ -1276,10 +1340,27 @@ func settingsToMap(settings *Settings) map[string]any {
 	if err := json.Unmarshal(encoded, &raw); err != nil {
 		return map[string]any{}
 	}
+	for _, timeout := range []struct {
+		key   string
+		value any
+	}{
+		{"httpIdleTimeoutMs", settings.HTTPIdleTimeoutMS},
+		{"websocketConnectTimeoutMs", settings.WebsocketConnectTimeoutMS},
+	} {
+		if isSettingsTimeoutSentinel(timeout.value) {
+			raw[timeout.key] = timeout.value
+			continue
+		}
+		if number, ok := timeout.value.(float64); ok && math.IsInf(number, 0) {
+			raw[timeout.key] = settingsTimeoutInfinity{negative: number < 0}
+		}
+	}
 	return raw
 }
 
 func mapToSettings(raw map[string]any) *Settings {
+	httpTimeout := raw["httpIdleTimeoutMs"]
+	wsTimeout := raw["websocketConnectTimeoutMs"]
 	encoded, err := ai.MarshalJSON(raw)
 	if err != nil {
 		return &Settings{}
@@ -1287,6 +1368,12 @@ func mapToSettings(raw map[string]any) *Settings {
 	var out Settings
 	if err := json.Unmarshal(encoded, &out); err != nil {
 		return &Settings{}
+	}
+	if isSettingsTimeoutSentinel(httpTimeout) {
+		out.HTTPIdleTimeoutMS = httpTimeout
+	}
+	if isSettingsTimeoutSentinel(wsTimeout) {
+		out.WebsocketConnectTimeoutMS = wsTimeout
 	}
 	return &out
 }
@@ -1430,7 +1517,15 @@ func (s *Settings) marshalOrdered() ([]byte, error) {
 	object := orderedObject{}
 	value := reflect.ValueOf(s).Elem()
 	for i, key := range settingsDeclarationOrder() {
-		object.setAny(key, value.Field(i).Interface())
+		raw := value.Field(i).Interface()
+		// JSON.stringify turns a non-finite number (allowed in a Go typed
+		// setting such as httpIdleTimeoutMs) into null instead of failing; a
+		// raw null keeps the member where setAny would otherwise omit it.
+		sanitized := sanitizeSettingsPersistValue(raw)
+		if sanitized == nil && raw != nil {
+			sanitized = json.RawMessage("null")
+		}
+		object.setAny(key, sanitized)
 	}
 	return object.marshal()
 }
@@ -2822,7 +2917,7 @@ func (m *SettingsManager) GetHTTPIdleTimeoutMS() (int64, error) {
 	}
 	if settings.HTTPIdleTimeoutMS != nil {
 		// Upstream names the value with String(value) (parseTimeoutSetting).
-		return 0, fmt.Errorf("Invalid httpIdleTimeoutMs setting: %s", ai.JSValueToString(settings.HTTPIdleTimeoutMS))
+		return 0, fmt.Errorf("Invalid httpIdleTimeoutMs setting: %s", settingsTimeoutValueText(settings.HTTPIdleTimeoutMS))
 	}
 	return DefaultHTTPIdleTimeoutMS, nil
 }
@@ -2872,7 +2967,7 @@ func (m *SettingsManager) GetWebSocketConnectTimeoutMS() (int64, bool, error) {
 		return value, true, nil
 	}
 	if settings.WebsocketConnectTimeoutMS != nil {
-		return 0, false, fmt.Errorf("Invalid websocketConnectTimeoutMs setting: %s", ai.JSValueToString(settings.WebsocketConnectTimeoutMS))
+		return 0, false, fmt.Errorf("Invalid websocketConnectTimeoutMs setting: %s", settingsTimeoutValueText(settings.WebsocketConnectTimeoutMS))
 	}
 	return 0, false, nil
 }

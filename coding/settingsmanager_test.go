@@ -2,6 +2,7 @@ package coding
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -335,6 +336,9 @@ func TestSettingsHTTPIdleTimeout(t *testing.T) {
 		{`{}`, "Invalid httpIdleTimeoutMs setting: [object Object]"},
 		{`[1,2]`, "Invalid httpIdleTimeoutMs setting: 1,2"},
 		{`[]`, "Invalid httpIdleTimeoutMs setting: "},
+		{`null`, "Invalid httpIdleTimeoutMs setting: null"},
+		{`1e400`, "Invalid httpIdleTimeoutMs setting: Infinity"},
+		{`-1e400`, "Invalid httpIdleTimeoutMs setting: -Infinity"},
 	} {
 		agentDir, projectDir = settingsDirs(t)
 		writeFileMkdir(t, filepath.Join(agentDir, "settings.json"), `{"httpIdleTimeoutMs":`+testCase.value+`}`)
@@ -351,6 +355,32 @@ func TestSettingsHTTPIdleTimeout(t *testing.T) {
 // `Invalid websocketConnectTimeoutMs setting: ${String(value)}` for a present
 // but unparseable value, exactly like getHttpIdleTimeoutMs above. Pier's
 // getter returned (0, false) for those, so the value silently vanished.
+// A project-scope null or out-of-range timeout overrides a valid global one
+// and stays invalid, like deepMergeSettings leaving the raw project value for
+// parseTimeoutSetting. The port's sentinel must survive the merge and clone.
+func TestSettingsTimeoutProjectNullShadowsGlobal(t *testing.T) {
+	agentDir, projectDir := settingsDirs(t)
+	writeFileMkdir(t, filepath.Join(agentDir, "settings.json"), `{"httpIdleTimeoutMs":5000,"websocketConnectTimeoutMs":5000}`)
+	writeFileMkdir(t, filepath.Join(projectDir, ConfigDirName, "settings.json"), `{"httpIdleTimeoutMs":null,"websocketConnectTimeoutMs":1e400}`)
+	manager := NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{})
+	if _, err := manager.GetHTTPIdleTimeoutMS(); err == nil || err.Error() != "Invalid httpIdleTimeoutMs setting: null" {
+		t.Fatalf("project null httpIdleTimeoutMs err = %v", err)
+	}
+	if _, _, err := manager.GetWebSocketConnectTimeoutMS(); err == nil || err.Error() != "Invalid websocketConnectTimeoutMs setting: Infinity" {
+		t.Fatalf("project Infinity websocketConnectTimeoutMs err = %v", err)
+	}
+	// Cloning the project scope through GetProjectSettings keeps the sentinel.
+	if restored := mapToSettings(settingsToMap(manager.GetProjectSettings())); restored.HTTPIdleTimeoutMS == nil {
+		t.Fatal("project timeout sentinel was lost in the map round-trip")
+	}
+	// An in-memory manager serializes through JSON.stringify, which turns
+	// Infinity into null before the reload reads it back.
+	inMemory := NewInMemorySettingsManager(&Settings{HTTPIdleTimeoutMS: math.Inf(1)}, SettingsManagerCreateOptions{})
+	if _, err := inMemory.GetHTTPIdleTimeoutMS(); err == nil || err.Error() != "Invalid httpIdleTimeoutMs setting: null" {
+		t.Fatalf("in-memory Infinity timeout err = %v", err)
+	}
+}
+
 func TestSettingsWebSocketConnectTimeoutThrowsOnInvalidValue(t *testing.T) {
 	// Absent stays absent, and a valid value resolves.
 	agentDir, projectDir := settingsDirs(t)
@@ -371,6 +401,9 @@ func TestSettingsWebSocketConnectTimeoutThrowsOnInvalidValue(t *testing.T) {
 		{`"5s"`, "Invalid websocketConnectTimeoutMs setting: 5s"},
 		{`{}`, "Invalid websocketConnectTimeoutMs setting: [object Object]"},
 		{`[1,2]`, "Invalid websocketConnectTimeoutMs setting: 1,2"},
+		{`null`, "Invalid websocketConnectTimeoutMs setting: null"},
+		{`1e400`, "Invalid websocketConnectTimeoutMs setting: Infinity"},
+		{`-1e400`, "Invalid websocketConnectTimeoutMs setting: -Infinity"},
 	} {
 		agentDir, projectDir = settingsDirs(t)
 		writeFileMkdir(t, filepath.Join(agentDir, "settings.json"), `{"websocketConnectTimeoutMs":`+testCase.value+`}`)
