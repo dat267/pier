@@ -33,6 +33,19 @@ func TestContentTextSupportsCustomSeparators(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) utils/text.ts contentText. Go callers may
+// hold content blocks as pointers; a pointer text block is still a text block.
+func TestContentTextAcceptsPointerBlocks(t *testing.T) {
+	content := ContentList{
+		&TextContent{Text: "first"},
+		&ThinkingContent{Thinking: "reasoning"},
+		&TextContent{Text: "second"},
+	}
+	if got := ContentText(StringOrBlocks{Blocks: content}, "\n"); got != "first\nsecond" {
+		t.Fatalf("pointer content text = %q; want %q", got, "first\nsecond")
+	}
+}
+
 func TestContentTextPassesStringThrough(t *testing.T) {
 	got := ContentText(StringOrBlocks{Text: "hello"}, "\n")
 	if got != "hello" {

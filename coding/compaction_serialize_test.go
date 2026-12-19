@@ -171,6 +171,87 @@ func TestSerializeConversationPreservesToolArgOrder(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) core/compaction/compaction.ts and
+// core/compaction/utils.ts. Upstream content blocks are plain objects; Go
+// callers may hold the concrete ai.Content types as pointers, and every switch
+// in the port must read both forms rather than silently dropping the block.
+func TestCompactionContentBlocksAcceptPointers(t *testing.T) {
+	values := &ai.AssistantMessage{Content: ai.ContentList{
+		ai.TextContent{Text: "hello"},
+		ai.ThinkingContent{Thinking: "plan"},
+		ai.ToolCall{ID: "c1", Name: "read", Arguments: json.RawMessage(`{"path":"a.txt"}`)},
+	}}
+	pointers := &ai.AssistantMessage{Content: ai.ContentList{
+		&ai.TextContent{Text: "hello"},
+		&ai.ThinkingContent{Thinking: "plan"},
+		&ai.ToolCall{ID: "c1", Name: "read", Arguments: json.RawMessage(`{"path":"a.txt"}`)},
+	}}
+	if got, want := EstimateAgentMessageTokens(pointers), EstimateAgentMessageTokens(values); got != want {
+		t.Fatalf("pointer assistant estimate = %d; want %d", got, want)
+	}
+	userValues := &ai.UserMessage{Content: ai.StringOrBlocks{Blocks: ai.ContentList{
+		ai.TextContent{Text: "look"}, ai.ImageContent{Data: "QQ==", MimeType: "image/png"},
+	}}}
+	userPointers := &ai.UserMessage{Content: ai.StringOrBlocks{Blocks: ai.ContentList{
+		&ai.TextContent{Text: "look"}, &ai.ImageContent{Data: "QQ==", MimeType: "image/png"},
+	}}}
+	if got, want := EstimateAgentMessageTokens(userPointers), EstimateAgentMessageTokens(userValues); got != want {
+		t.Fatalf("pointer user estimate = %d; want %d", got, want)
+	}
+	resultValues := &ai.ToolResultMessage{ToolCallID: "c1", ToolName: "read", Content: ai.UserContentList{
+		ai.TextContent{Text: "out"}, ai.ImageContent{Data: "QQ==", MimeType: "image/png"},
+	}}
+	resultPointers := &ai.ToolResultMessage{ToolCallID: "c1", ToolName: "read", Content: ai.UserContentList{
+		&ai.TextContent{Text: "out"}, &ai.ImageContent{Data: "QQ==", MimeType: "image/png"},
+	}}
+	if got, want := EstimateAgentMessageTokens(resultPointers), EstimateAgentMessageTokens(resultValues); got != want {
+		t.Fatalf("pointer tool result estimate = %d; want %d", got, want)
+	}
+
+	fileOps := CreateFileOps()
+	ExtractFileOpsFromMessage(&ai.AssistantMessage{Content: ai.ContentList{
+		&ai.ToolCall{ID: "r", Name: "read", Arguments: json.RawMessage(`{"path":"read.txt"}`)},
+		&ai.ToolCall{ID: "w", Name: "write", Arguments: json.RawMessage(`{"path":"write.txt"}`)},
+	}}, fileOps)
+	readFiles, modifiedFiles := ComputeFileLists(fileOps)
+	if len(readFiles) != 1 || readFiles[0] != "read.txt" || len(modifiedFiles) != 1 || modifiedFiles[0] != "write.txt" {
+		t.Fatalf("pointer tool calls = read %v modified %v", readFiles, modifiedFiles)
+	}
+
+	serialized := SerializeConversation([]ai.Message{
+		&ai.UserMessage{Content: ai.StringOrBlocks{Blocks: ai.ContentList{&ai.TextContent{Text: "ask"}}}},
+		&ai.AssistantMessage{Content: ai.ContentList{
+			&ai.ToolCall{ID: "c1", Name: "read", Arguments: json.RawMessage(`{"path":"a.txt"}`)},
+			&ai.TextContent{Text: "answer"},
+		}},
+		&ai.ToolResultMessage{ToolCallID: "c1", ToolName: "read",
+			Content: ai.UserContentList{&ai.TextContent{Text: "result"}}},
+	})
+	want := "[User]: ask\n\n[Assistant]: answer\n\n[Assistant tool calls]: read(path=\"a.txt\")\n\n[Tool result]: result"
+	if serialized != want {
+		t.Fatalf("serialized = %q; want %q", serialized, want)
+	}
+
+	outstanding := map[string]struct{}{}
+	summarizationTrackToolCalls(&ai.AssistantMessage{Content: ai.ContentList{
+		&ai.ToolCall{ID: "pending", Name: "read", Arguments: json.RawMessage(`{}`)},
+	}}, outstanding)
+	if _, ok := outstanding["pending"]; !ok {
+		t.Fatalf("pointer tool call not tracked: %v", outstanding)
+	}
+	summary, err := summarizationResult("Summarization", &ai.AssistantMessage{Content: ai.ContentList{
+		&ai.TextContent{Text: "checkpoint"},
+	}})
+	if err != nil || summary.text != "checkpoint" {
+		t.Fatalf("pointer summary = %+v, %v; want checkpoint", summary, err)
+	}
+	if _, err := summarizationResult("Summarization", &ai.AssistantMessage{Content: ai.ContentList{
+		&ai.ToolCall{ID: "t", Name: "read", Arguments: json.RawMessage(`{}`)},
+	}}); err == nil || err.Error() != "Summarization attempted to call a tool" {
+		t.Fatalf("pointer tool call error = %v", err)
+	}
+}
+
 // Upstream contentText joins assistant text blocks with newlines.
 func TestSerializeConversationJoinsAssistantTextWithNewlines(t *testing.T) {
 	assistant := &ai.AssistantMessage{

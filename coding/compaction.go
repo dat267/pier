@@ -114,11 +114,14 @@ func ExtractFileOpsFromMessage(message ai.Message, fileOps *FileOperations) {
 		return
 	case *ai.AssistantMessage:
 		for _, block := range m.Content {
-			call, ok := block.(ai.ToolCall)
-			if !ok {
-				continue
+			switch call := block.(type) {
+			case ai.ToolCall:
+				addFileOp(call.Name, call.Arguments, fileOps)
+			case *ai.ToolCall:
+				if call != nil {
+					addFileOp(call.Name, call.Arguments, fileOps)
+				}
 			}
-			addFileOp(call.Name, call.Arguments, fileOps)
 		}
 	}
 }
@@ -355,8 +358,16 @@ func EstimateAgentMessageTokens(message ai.Message) int {
 				switch b := block.(type) {
 				case ai.TextContent:
 					chars += ai.JSLength(b.Text)
+				case *ai.TextContent:
+					if b != nil {
+						chars += ai.JSLength(b.Text)
+					}
 				case ai.ImageContent:
 					chars += estimatedImageChars
+				case *ai.ImageContent:
+					if b != nil {
+						chars += estimatedImageChars
+					}
 				}
 			}
 		}
@@ -366,10 +377,22 @@ func EstimateAgentMessageTokens(message ai.Message) int {
 			switch b := block.(type) {
 			case ai.TextContent:
 				chars += ai.JSLength(b.Text)
+			case *ai.TextContent:
+				if b != nil {
+					chars += ai.JSLength(b.Text)
+				}
 			case ai.ThinkingContent:
 				chars += ai.JSLength(b.Thinking)
+			case *ai.ThinkingContent:
+				if b != nil {
+					chars += ai.JSLength(b.Thinking)
+				}
 			case ai.ToolCall:
 				chars += ai.JSLength(b.Name) + ai.JSLength(string(mustMarshalJSON(b.Arguments)))
+			case *ai.ToolCall:
+				if b != nil {
+					chars += ai.JSLength(b.Name) + ai.JSLength(string(mustMarshalJSON(b.Arguments)))
+				}
 			}
 		}
 		return tokensFromChars(chars)
@@ -378,8 +401,16 @@ func EstimateAgentMessageTokens(message ai.Message) int {
 			switch b := block.(type) {
 			case ai.TextContent:
 				chars += ai.JSLength(b.Text)
+			case *ai.TextContent:
+				if b != nil {
+					chars += ai.JSLength(b.Text)
+				}
 			case ai.ImageContent:
 				chars += estimatedImageChars
+			case *ai.ImageContent:
+				if b != nil {
+					chars += estimatedImageChars
+				}
 			}
 		}
 		return tokensFromChars(chars)
@@ -415,8 +446,16 @@ func estimateTextAndImageContentChars(content ai.StringOrBlocks) int {
 		switch b := block.(type) {
 		case ai.TextContent:
 			chars += ai.JSLength(b.Text)
+		case *ai.TextContent:
+			if b != nil {
+				chars += ai.JSLength(b.Text)
+			}
 		case ai.ImageContent:
 			chars += estimatedImageChars
+		case *ai.ImageContent:
+			if b != nil {
+				chars += estimatedImageChars
+			}
 		}
 	}
 	return chars
@@ -859,6 +898,18 @@ func conversationBlock(conversationText string) string {
 	return "<conversation>\n" + escapePromptDelimiters(conversationText) + "\n</conversation>"
 }
 
+// serializeToolCall renders one tool call with Object.entries argument order.
+func serializeToolCall(call ai.ToolCall) string {
+	keys, values, err := readJSONObjectOrdered(call.Arguments)
+	var argPairs []string
+	if err == nil {
+		for _, k := range keys {
+			argPairs = append(argPairs, fmt.Sprintf("%s=%s", k, marshalOrderedJSON(values[k])))
+		}
+	}
+	return fmt.Sprintf("%s(%s)", call.Name, strings.Join(argPairs, ", "))
+}
+
 // SerializeConversation renders LLM messages as text so the model summarizes
 // rather than continues (port of serializeConversation).
 func SerializeConversation(messages []ai.Message) string {
@@ -876,18 +927,17 @@ func SerializeConversation(messages []ai.Message) string {
 			for _, block := range m.Content {
 				switch b := block.(type) {
 				case ai.ToolCall:
-					// Upstream serializes Object.entries(args), preserving the
-					// model's key order at every level.
-					keys, values, err := readJSONObjectOrdered(b.Arguments)
-					var argPairs []string
-					if err == nil {
-						for _, k := range keys {
-							argPairs = append(argPairs, fmt.Sprintf("%s=%s", k, marshalOrderedJSON(values[k])))
-						}
+					toolCalls = append(toolCalls, serializeToolCall(b))
+				case *ai.ToolCall:
+					if b != nil {
+						toolCalls = append(toolCalls, serializeToolCall(*b))
 					}
-					toolCalls = append(toolCalls, fmt.Sprintf("%s(%s)", b.Name, strings.Join(argPairs, ", ")))
 				case ai.TextContent:
 					hasText = true
+				case *ai.TextContent:
+					if b != nil {
+						hasText = true
+					}
 				}
 			}
 			if hasText {
@@ -1798,8 +1848,15 @@ func summarizationTrackToolCalls(message ai.Message, outstanding map[string]stru
 	switch m := message.(type) {
 	case *ai.AssistantMessage:
 		for _, block := range m.Content {
-			if call, ok := block.(ai.ToolCall); ok && call.ID != "" {
-				outstanding[call.ID] = struct{}{}
+			switch call := block.(type) {
+			case ai.ToolCall:
+				if call.ID != "" {
+					outstanding[call.ID] = struct{}{}
+				}
+			case *ai.ToolCall:
+				if call != nil && call.ID != "" {
+					outstanding[call.ID] = struct{}{}
+				}
 			}
 		}
 	case *ai.ToolResultMessage:
@@ -1822,8 +1879,13 @@ func summarizationResult(label string, response *ai.AssistantMessage) (*summaryW
 		return nil, errors.New(failure)
 	}
 	for _, block := range response.Content {
-		if _, ok := block.(ai.ToolCall); ok {
+		switch b := block.(type) {
+		case ai.ToolCall:
 			return nil, fmt.Errorf("%s attempted to call a tool", label)
+		case *ai.ToolCall:
+			if b != nil {
+				return nil, fmt.Errorf("%s attempted to call a tool", label)
+			}
 		}
 	}
 	return &summaryWithUsage{text: contentTextOf(response.Content)}, nil
@@ -1871,8 +1933,13 @@ func requestSummarization(
 func contentTextOf(content ai.ContentList) string {
 	var texts []string
 	for _, block := range content {
-		if tc, ok := block.(ai.TextContent); ok {
+		switch tc := block.(type) {
+		case ai.TextContent:
 			texts = append(texts, tc.Text)
+		case *ai.TextContent:
+			if tc != nil {
+				texts = append(texts, tc.Text)
+			}
 		}
 	}
 	return strings.Join(texts, "\n")

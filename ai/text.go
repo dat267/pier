@@ -10,8 +10,13 @@ func ContentText(content StringOrBlocks, separator string) string {
 	}
 	var parts []string
 	for _, block := range content.Blocks {
-		if t, ok := block.(TextContent); ok {
+		switch t := block.(type) {
+		case TextContent:
 			parts = append(parts, t.Text)
+		case *TextContent:
+			if t != nil {
+				parts = append(parts, t.Text)
+			}
 		}
 	}
 	return strings.Join(parts, separator)
