@@ -682,12 +682,12 @@ func TestConvertOpenAICompletionsMessagesReplaysReasoningOpaque(t *testing.T) {
 	}
 }
 
-// Reference: pi v1.10.0 (23b38e60d) api/openai-completions.ts assigns the
-// routing preference only `if (Object.keys(compat.openRouterRouting).length > 0)`,
-// so an empty routing object (the resolved compat default) sends no `provider`
-// member. The port tested the pointer, so a model.compat.openRouterRouting of
-// `{}` in a user's models.json sent `"provider":{}`.
-func TestOpenAICompletionsOmitsEmptyProviderRouting(t *testing.T) {
+// Reference: pi v1.10.0 (23b38e60d) api/openai-completions.ts:906-908 assigns
+// `params.provider = model.compat.openRouterRouting` whenever the compat
+// property is truthy, so an explicit empty object sends `"provider":{}` while
+// an absent or null routing sends no provider member. The port skipped the
+// empty object because it compared its serialization to "{}".
+func TestOpenAICompletionsSendsConfiguredProviderRouting(t *testing.T) {
 	build := func(routing *OpenRouterRouting) map[string]json.RawMessage {
 		model := testOpenAIModel()
 		model.Compat = &ModelCompat{OpenAICompletions: &OpenAICompletionsCompat{OpenRouterRouting: routing}}
@@ -708,8 +708,11 @@ func TestOpenAICompletionsOmitsEmptyProviderRouting(t *testing.T) {
 		return members
 	}
 
-	if members := build(&OpenRouterRouting{}); members["provider"] != nil {
-		t.Fatalf("empty routing sent provider = %s", members["provider"])
+	if members := build(nil); members["provider"] != nil {
+		t.Fatalf("absent routing sent provider = %s", members["provider"])
+	}
+	if members := build(&OpenRouterRouting{}); string(members["provider"]) != `{}` {
+		t.Fatalf("empty routing provider = %s, want {}", members["provider"])
 	}
 	members := build(&OpenRouterRouting{RequireParameters: new(true)})
 	if string(members["provider"]) != `{"require_parameters":true}` {
