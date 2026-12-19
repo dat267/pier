@@ -239,8 +239,16 @@ func jsonAssistantEventValue(event *ai.AssistantMessageEvent) (jsonEventObject, 
 		if event.ContentIndex < 0 || event.ContentIndex >= len(event.Partial.Content) {
 			return nil, fmt.Errorf("toolcall_start content at index %d is not a tool call", event.ContentIndex)
 		}
-		call, ok := event.Partial.Content[event.ContentIndex].(ai.ToolCall)
-		if !ok {
+		var call ai.ToolCall
+		switch c := event.Partial.Content[event.ContentIndex].(type) {
+		case ai.ToolCall:
+			call = c
+		case *ai.ToolCall:
+			if c == nil {
+				return nil, fmt.Errorf("toolcall_start content at index %d is not a tool call", event.ContentIndex)
+			}
+			call = *c
+		default:
 			return nil, fmt.Errorf("toolcall_start content at index %d is not a tool call", event.ContentIndex)
 		}
 		value.add("id", call.ID)

@@ -62,6 +62,31 @@ func TestJSONAssistantEventsMatchUpstream(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) modes/json-event.ts toJsonAssistantMessageEvent.
+// Upstream checks toolCall?.type, so a pointer-backed ToolCall content block
+// still yields the tool-call id and name at toolcall_start.
+func TestJSONToolcallStartAcceptsPointerContentBlock(t *testing.T) {
+	goldens := jsonEventGoldens(t)
+	message := createAssistantMessageT("")
+	message.Timestamp = 1
+	message.Content = ai.ContentList{}
+	partial := *message
+	partial.Content = ai.ContentList{&ai.ToolCall{ID: "c", Name: "read", Arguments: json.RawMessage(`{"z":1,"a":2}`)}}
+	event := &SessionEvent{Type: SessionMessageUpdate, Agent: &agent.AgentEvent{
+		Message: message,
+		AssistantMessageEvent: &ai.AssistantMessageEvent{
+			Type: ai.EventToolcallStart, ContentIndex: 0, Partial: &partial,
+		},
+	}}
+	wire, err := MarshalJSONSessionEvent(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(wire) != goldens["toolcall_start"] {
+		t.Fatalf("wire = %s\nwant = %s", wire, goldens["toolcall_start"])
+	}
+}
+
 func TestJSONSessionEventsMatchUpstream(t *testing.T) {
 	goldens := jsonEventGoldens(t)
 	message := createAssistantMessageT("")
