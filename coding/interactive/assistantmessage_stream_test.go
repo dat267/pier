@@ -211,3 +211,36 @@ func TestAssistantMessageStopNotices(t *testing.T) {
 		t.Fatalf("a length stop must notice even with a tool call: %q", lines)
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d modes/interactive/components/assistant-message.ts
+// inspects content blocks by type; Go callers can pass *ai.TextContent,
+// *ai.ThinkingContent and *ai.ToolCall.
+func TestAssistantMessageRendersPointerContentBlocks(t *testing.T) {
+	newRendererTestTheme(t)
+	message := &ai.AssistantMessage{
+		API: ai.APIAnthropicMessages, Provider: "test", Model: "m", StopReason: ai.StopStop,
+		Content: ai.ContentList{
+			&ai.ThinkingContent{Thinking: "pointer thought"},
+			&ai.TextContent{Text: "pointer answer"},
+		},
+	}
+	component := NewAssistantMessageComponent(message, false, nil, "", 0, nil)
+	rendered := coding.StripAnsi(strings.Join(component.Render(80), "\n"))
+	if !strings.Contains(rendered, "pointer thought") || !strings.Contains(rendered, "pointer answer") {
+		t.Fatalf("pointer blocks render = %q", rendered)
+	}
+	withTool := &ai.AssistantMessage{
+		API: ai.APIAnthropicMessages, Provider: "test", Model: "m", StopReason: ai.StopError,
+		ErrorMessage: new("boom"),
+		Content: ai.ContentList{
+			&ai.ToolCall{ID: "c1", Name: "read", Arguments: json.RawMessage(`{}`)},
+		},
+	}
+	if !assistantHasToolCalls(withTool) {
+		t.Fatal("assistantHasToolCalls missed a pointer tool call")
+	}
+	rendered = coding.StripAnsi(strings.Join(NewAssistantMessageComponent(withTool, false, nil, "", 0, nil).Render(80), "\n"))
+	if strings.Contains(rendered, "Error:") {
+		t.Fatalf("pointer tool call message rendered the run end notice: %q", rendered)
+	}
+}

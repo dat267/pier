@@ -329,34 +329,17 @@ func (c *AssistantMessageComponent) UpdateContent(message *ai.AssistantMessage, 
 	c.spareBlockComponents = previous
 	thinkingRunIndex := 0
 	for i := 0; i < len(blocks); i++ {
-		switch content := blocks[i].(type) {
-		case ai.TextContent:
-			if !trimmedNonEmpty(content.Text) {
-				continue
-			}
-			key := assistantBlockKey{index: i, kind: "text"}
-			markdown, _ := previous[key].(*tui.Markdown)
-			if markdown == nil {
-				markdown = tui.NewMarkdown("", c.outputPad, 0, c.markdownTheme, nil, tui.MarkdownOptions{})
-			}
-			markdown.PaddingX = c.outputPad
-			markdown.Options = tui.MarkdownOptions{
-				Transform: c.markdownTransform("assistant"),
-			}
-			markdown.SetTextIfChanged(c.sanitizeBlock(i, "text", content.Text))
-			c.blockComponents[key] = markdown
-			addVisibleChild(markdown)
-		case ai.ThinkingContent:
+		if _, ok := assistantBlockThinking(blocks[i]); ok {
 			runStart := i
 			var thinkingBlocks []string
 			for ; i < len(blocks); i++ {
-				if thinking, ok := blocks[i].(ai.ThinkingContent); ok {
-					if trimmedNonEmpty(thinking.Thinking) {
-						thinkingBlocks = append(thinkingBlocks, c.sanitizeBlock(i, "thinking", thinking.Thinking))
-					}
-					continue
+				thinking, ok := assistantBlockThinking(blocks[i])
+				if !ok {
+					break
 				}
-				break
+				if trimmedNonEmpty(thinking) {
+					thinkingBlocks = append(thinkingBlocks, c.sanitizeBlock(i, "thinking", thinking))
+				}
 			}
 			i--
 			timing := c.timeThinkingRun(runStart, i+1 < len(blocks), isStreaming, now)
@@ -414,9 +397,25 @@ func (c *AssistantMessageComponent) UpdateContent(message *ai.AssistantMessage, 
 			// A visible run re-arms the spacer, which the next visible child
 			// takes; nothing follows it only when it is the last block.
 			needsSpacer = true
+			continue
 		}
+		text, ok := assistantBlockText(blocks[i])
+		if !ok || !trimmedNonEmpty(text) {
+			continue
+		}
+		key := assistantBlockKey{index: i, kind: "text"}
+		markdown, _ := previous[key].(*tui.Markdown)
+		if markdown == nil {
+			markdown = tui.NewMarkdown("", c.outputPad, 0, c.markdownTheme, nil, tui.MarkdownOptions{})
+		}
+		markdown.PaddingX = c.outputPad
+		markdown.Options = tui.MarkdownOptions{
+			Transform: c.markdownTransform("assistant"),
+		}
+		markdown.SetTextIfChanged(c.sanitizeBlock(i, "text", text))
+		c.blockComponents[key] = markdown
+		addVisibleChild(markdown)
 	}
-
 	hasToolCalls := assistantHasToolCalls(message)
 	c.hasToolCalls = hasToolCalls
 
@@ -441,9 +440,38 @@ func (c *AssistantMessageComponent) UpdateContent(message *ai.AssistantMessage, 
 // what decides where a failed run's notice goes (D572).
 func assistantHasToolCalls(message *ai.AssistantMessage) bool {
 	return slices.ContainsFunc(message.Content, func(block ai.Content) bool {
-		_, ok := block.(ai.ToolCall)
-		return ok
+		switch block.(type) {
+		case ai.ToolCall:
+			return true
+		case *ai.ToolCall:
+			return block != nil
+		}
+		return false
 	})
+}
+
+func assistantBlockText(block ai.Content) (string, bool) {
+	switch content := block.(type) {
+	case ai.TextContent:
+		return content.Text, true
+	case *ai.TextContent:
+		if content != nil {
+			return content.Text, true
+		}
+	}
+	return "", false
+}
+
+func assistantBlockThinking(block ai.Content) (string, bool) {
+	switch content := block.(type) {
+	case ai.ThinkingContent:
+		return content.Thinking, true
+	case *ai.ThinkingContent:
+		if content != nil {
+			return content.Thinking, true
+		}
+	}
+	return "", false
 }
 
 // runEndNotice is the line a run that was aborted or failed shows, and the empty
