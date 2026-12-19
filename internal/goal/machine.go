@@ -409,11 +409,15 @@ func (m *GoalMachine) commit(operation GoalOperation, next *GoalSnapshot, cleare
 		data = GoalChangeEntry{Operation: operation, Cleared: cleared, Timestamp: m.now().UnixMilli()}
 	} else {
 		var clean *GoalSnapshot
+		timestamp := m.now().UnixMilli()
 		if next != nil {
 			snapshot := ToSnapshot(*next)
 			clean = &snapshot
+			// The mutation's time is the one stamped into the snapshot so the
+			// durable entry and the goal's updatedAt cannot disagree (D223).
+			timestamp = snapshot.UpdatedAt
 		}
-		data = GoalChangeEntry{Operation: operation, Goal: clean, Timestamp: m.now().UnixMilli()}
+		data = GoalChangeEntry{Operation: operation, Goal: clean, Timestamp: timestamp}
 	}
 	var current *GoalSnapshot
 	if m.view != nil {

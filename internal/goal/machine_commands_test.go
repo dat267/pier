@@ -297,6 +297,38 @@ func TestGoalUpdateBlockedAfterThreeRounds(t *testing.T) {
 	}
 }
 
+// D223 reference: installed goal/machine.ts stops a goal with one event time,
+// so the durable change entry and the goal snapshot share it. commit recorded
+// the machine clock while settlePause stamped the event's Now, allowing the
+// snapshot's updatedAt to regress behind the goal it replaced.
+func TestSettlePausePersistsTheEventTime(t *testing.T) {
+	m, _ := testMachine()
+	m.Dispatch(SessionStartEvent{})
+	m.Dispatch(GoalCreateEvent{Objective: "ship it"})
+	settleTime := t0 + 5000
+	result := m.Dispatch(AgentBeforeSettleEvent{Outcome: "aborted", Now: settleTime, HasNow: true})
+	entry := findAppend(result, GoalCustomType)
+	if entry == nil {
+		t.Fatalf("expected pause entry: %+v", result.Effects)
+	}
+	change := entry.Data.(GoalChangeEntry)
+	if change.Timestamp != settleTime || change.Goal.UpdatedAt != settleTime {
+		t.Fatalf("entry timestamp=%d, snapshot updatedAt=%d, want %d", change.Timestamp, change.Goal.UpdatedAt, settleTime)
+	}
+
+	stale, staleClock := testMachine()
+	stale.Dispatch(SessionStartEvent{})
+	stale.Dispatch(GoalCreateEvent{Objective: "ship it"})
+	staleClock.ms = t0 + 10_000
+	result = stale.Dispatch(AgentBeforeSettleEvent{Outcome: "aborted", Now: t0 - 1, HasNow: true})
+	if findAppend(result, GoalCustomType) != nil {
+		t.Fatalf("stale event time regressed updatedAt: %+v", result.Effects)
+	}
+	if got := stale.Snapshot().Goal.UpdatedAt; got != t0 {
+		t.Fatalf("updatedAt=%d, want %d", got, t0)
+	}
+}
+
 func TestGoalPauseCommand(t *testing.T) {
 	m := armedMachine(t)
 	result := m.Dispatch(GoalPauseEvent{})
