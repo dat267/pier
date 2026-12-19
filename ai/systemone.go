@@ -105,7 +105,7 @@ func classifySystemOne(transport systemOneTransport, model *Model, classifierCon
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	endpoint, err := systemOneURL(model.BaseURL, transport.path)
+	endpoint, err := relativeEndpointURL(model.BaseURL, transport.path)
 	if err != nil {
 		return classifierFail(result, err, options)
 	}
@@ -189,7 +189,7 @@ func classifySystemOne(transport systemOneTransport, model *Model, classifierCon
 	return result
 }
 
-func systemOneURL(base, path string) (string, error) {
+func relativeEndpointURL(base, path string) (string, error) {
 	parsed, err := url.Parse(strings.TrimRight(base, "/") + "/")
 	if err != nil {
 		return "", err

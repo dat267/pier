@@ -45,6 +45,10 @@ func (OpenAIDecisions) Classify(model *Model, classifierContext ClassifierContex
 			result = classifierFail(result, JSRecoveredError(recovered), options)
 		}
 	}()
+	endpoint, err := relativeEndpointURL(model.BaseURL, "decisions")
+	if err != nil {
+		return classifierFail(result, err, options)
+	}
 	payload, err := buildOpenAIDecisionsPayload(model, classifierContext)
 	if err != nil {
 		return classifierFail(result, err, options)
@@ -74,7 +78,7 @@ func (OpenAIDecisions) Classify(model *Model, classifierContext ClassifierContex
 	}
 	response, err := RetryProviderRequest(ctx, func() (*http.Response, error) {
 		request, err := http.NewRequestWithContext(ctx, http.MethodPost,
-			strings.TrimRight(model.BaseURL, "/")+"/decisions", bytes.NewReader(payloadBytes))
+			endpoint, bytes.NewReader(payloadBytes))
 		if err != nil {
 			return nil, err
 		}

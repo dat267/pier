@@ -618,3 +618,34 @@ func TestOpenAIDecisionsOnResponseRunsBeforeBodyParsing(t *testing.T) {
 		t.Fatalf("onResponse calls = %+v, want one report for the 200 response", reports)
 	}
 }
+
+// pi v1.10.0 23b38e60d openai-decisions.ts builds the endpoint with
+// new URL("decisions", `${baseUrl.replace(/\/+$/u, "")}/`); a query or
+// fragment in baseUrl does not become part of the request path.
+func TestOpenAIDecisionsEndpointMatchesJSURLResolution(t *testing.T) {
+	cases := []struct {
+		suffix, wantPath string
+	}{
+		{"/v1?ignored=1", "/decisions"},
+		{"/v1/?ignored=1", "/v1/decisions"},
+		{"/v1#frag", "/decisions"},
+	}
+	for _, test := range cases {
+		t.Run(test.suffix, func(t *testing.T) {
+			var gotPath, gotQuery string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotPath, gotQuery = r.URL.Path, r.URL.RawQuery
+				_, _ = w.Write([]byte(`{"answers":[]}`))
+			}))
+			defer server.Close()
+			model := &Model{ID: "classifier", API: APIOpenAIDecisions, Provider: "openai", BaseURL: server.URL + test.suffix, Type: "classifier", Input: []string{"text"}}
+			result := (OpenAIDecisions{}).Classify(model, ClassifierContext{State: json.RawMessage(`{}`)}, &ClassifierOptions{APIKey: "secret"})
+			if result.StopReason != ClassifierStopStop {
+				t.Fatalf("result = %+v", result)
+			}
+			if gotPath != test.wantPath || gotQuery != "" {
+				t.Fatalf("request = %q?%s, want %q with no query", gotPath, gotQuery, test.wantPath)
+			}
+		})
+	}
+}
