@@ -101,9 +101,13 @@ func updateWriteHighlightCacheIncremental(cache *writeHighlightCache, rawPath st
 
 func formatWriteCall(args map[string]any, options ToolRenderResultOptions, theme *Theme,
 	cache *writeHighlightCache, cwd string) string {
-	rawPath, _ := argString(args, "file_path", "path")
+	rawPath, hasRawPath := argString(args, "file_path", "path")
 	fileContent, hasContent := argString(args, "content")
-	pathDisplay := RenderToolPath(&rawPath, theme, cwd, "")
+	var pathArg *string
+	if hasRawPath {
+		pathArg = &rawPath
+	}
+	pathDisplay := RenderToolPath(pathArg, theme, cwd, "")
 	text := theme.Fg("toolTitle", theme.Bold("write")) + " " + pathDisplay
 	if !hasContent {
 		text += "\n\n" + theme.Fg("error", "[invalid content arg - expected string]")
