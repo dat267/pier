@@ -278,7 +278,7 @@ func StartRadiusCallbackServer(ctx context.Context, expectedState string, comple
 			// The shared handler's denial page names the provider and puts the
 			// description in the details block (callback-server.ts).
 			sendPage(http.StatusBadRequest, OAuthErrorHTML("Radius authorization failed.", description))
-			callback.finish("")
+			callback.settle("", nil, errors.New("Radius authorization failed: "+description))
 			return
 		}
 		code := query.Get("code")

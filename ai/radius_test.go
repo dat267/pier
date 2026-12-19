@@ -787,3 +787,28 @@ func TestRadiusOAuthErrorParsingNonObjectAndOverflowJSON(t *testing.T) {
 		})
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) auth/oauth/callback-server.ts finish on the
+// error query rejects wait with `${providerName} authorization failed: ${description}`,
+// and radius.ts loginWithBrowser propagates that rejection. Settling with no
+// error turned a provider denial into "OAuth callback did not complete.".
+func TestRadiusCallbackServerDenialRejectsWait(t *testing.T) {
+	useFreeOAuthCallbackPort(t)
+	server := StartRadiusCallbackServer(context.Background(), "state", nil)
+	defer server.Close()
+	if server.unavailable {
+		t.Skip("the callback port could not be bound")
+	}
+	response, err := http.Get(radiusRedirectURI() + "?error=access_denied&error_description=User%20refused&state=state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", response.StatusCode)
+	}
+	_, waitErr := server.Wait()
+	if waitErr == nil || waitErr.Error() != "Radius authorization failed: User refused" {
+		t.Fatalf("Wait error = %v, want Radius authorization failed: User refused", waitErr)
+	}
+}
