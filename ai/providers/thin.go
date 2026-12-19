@@ -718,6 +718,12 @@ func copilotCredentialModelIDs(credential *ai.Credential, key string) map[string
 	if err := jsonUnmarshalLenient(raw, &members); err != nil {
 		return nil
 	}
+	// A JSON null decodes into a nil slice without error. Upstream's
+	// Array.isArray rejects it, so an explicit null must not become an empty
+	// filter that hides every model.
+	if members == nil {
+		return nil
+	}
 	ids := make([]string, 0, len(members))
 	for _, member := range members {
 		var id string

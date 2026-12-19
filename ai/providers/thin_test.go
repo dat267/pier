@@ -369,6 +369,16 @@ func TestGitHubCopilotModelFiltering(t *testing.T) {
 	if got := ai.ApplyProviderModelFilter(provider, models, bad); len(got) != len(models) {
 		t.Fatalf("malformed filtered = %d", len(got))
 	}
+	// A JSON null is not an array either. Upstream accountModelIds checks
+	// Array.isArray(credential[key]) before reading the list (pi v1.10.0
+	// 23b38e60d providers/github-copilot.ts); decoding null into a nil Go slice
+	// used to produce an empty set and hide every model.
+	nullList := &ai.Credential{Type: ai.CredentialOAuth, OAuth: &ai.OAuthCredential{
+		Extra: map[string]json.RawMessage{"availableModelIds": json.RawMessage(`null`)},
+	}}
+	if got := ai.ApplyProviderModelFilter(provider, models, nullList); len(got) != len(models) {
+		t.Fatalf("null list filtered = %d, want %d", len(got), len(models))
+	}
 }
 
 func TestBuiltinModelsRegistration(t *testing.T) {
