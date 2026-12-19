@@ -466,6 +466,14 @@ func (m *ImagesModels) GenerateImages(model *ImagesModel, context ImagesContext,
 		return provider.GenerateImages(model, context, options)
 	}
 	auth := resolution.Auth
+	if len(model.Headers) > 0 {
+		clonedResult := *resolution
+		clonedAuth := auth
+		clonedAuth.Headers = MergeHeaders(auth.Headers, headersOf(model.Headers))
+		clonedResult.Auth = clonedAuth
+		resolution = &clonedResult
+		auth = clonedAuth
+	}
 	requestModel := model
 	if auth.BaseURL != "" {
 		cloned := *model
@@ -477,12 +485,23 @@ func (m *ImagesModels) GenerateImages(model *ImagesModel, context ImagesContext,
 	if !options.APIKeySet && apiKey == "" {
 		apiKey = auth.APIKey
 	}
-	headers := aiMergeProviderHeaders(auth.Headers, options.Headers)
+	var sessionHeaders ProviderHeaders
+	if session := OpenCodeSessionHeaders(&Model{Provider: requestModel.Provider, BaseURL: requestModel.BaseURL}, options.SessionID); len(session) > 0 {
+		sessionHeaders = make(ProviderHeaders, len(session))
+		for name, value := range session {
+			sessionHeaders[name] = &value
+		}
+	}
+	headers := MergeHeaders(MergeHeaders(sessionHeaders, auth.Headers), options.Headers)
+	if options.TransformHeaders != nil {
+		headers = options.TransformHeaders(headers)
+	}
 	env := aiMergeProviderEnv(resolution.Env, options.Env)
 	merged := *options
 	merged.APIKey = apiKey
 	merged.Headers = headers
 	merged.Env = env
+	merged.TransformHeaders = nil
 	return provider.GenerateImages(requestModel, context, &merged)
 }
 
@@ -497,16 +516,6 @@ func imagesError(model *ImagesModel, message string, options *ImagesOptions) *As
 		ErrorMessage: &message, Timestamp: time.Now().UnixMilli(),
 		errorMessageFirst: true,
 	}
-}
-
-func aiMergeProviderHeaders(base, overrides ProviderHeaders) ProviderHeaders {
-	if len(base) == 0 && len(overrides) == 0 {
-		return nil
-	}
-	merged := ProviderHeaders{}
-	maps.Copy(merged, base)
-	maps.Copy(merged, overrides)
-	return merged
 }
 
 func aiMergeProviderEnv(base, overrides ProviderEnv) ProviderEnv {

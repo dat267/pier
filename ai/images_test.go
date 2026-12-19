@@ -22,6 +22,18 @@ func (capture *captureImagesOptions) GenerateImages(_ *ImagesModel, _ ImagesCont
 	return &AssistantImages{}
 }
 
+type captureImagesRequest struct {
+	model   *ImagesModel
+	options *ImagesOptions
+}
+
+func (capture *captureImagesRequest) GenerateImages(model *ImagesModel, _ ImagesContext, options *ImagesOptions) *AssistantImages {
+	capture.model = model
+	copied := *options
+	capture.options = &copied
+	return &AssistantImages{}
+}
+
 func TestImagesModelsPreservesExplicitEmptyAPIKey(t *testing.T) {
 	model := &ImagesModel{ID: "image", Provider: "provider", API: KnownImagesApiOpenRouter}
 	capture := &captureImagesOptions{}
@@ -564,5 +576,67 @@ func TestImagesModelsReportsAProviderWithoutAnImplementation(t *testing.T) {
 	if result.StopReason != ImagesStopError || result.ErrorMessage == nil ||
 		*result.ErrorMessage != "Provider openrouter does not support image generation" {
 		t.Fatalf("result = %+v", result)
+	}
+}
+
+// pi v1.10.0 23b38e60d models.ts generateImages routes through applyAuth:
+// it merges session, auth, model and request headers case-insensitively, runs
+// transformHeaders once over the merged set, and drops transformHeaders before
+// the provider. Pier merged headers without model/session fields and ignored
+// transformHeaders.
+func TestImagesModelsAppliesAuthHeadersSessionAndTransform(t *testing.T) {
+	model := &ImagesModel{
+		ID: "m", Provider: "opencode-go", API: KnownImagesApiOpenRouter,
+		BaseURL: "https://images.example.invalid", Headers: map[string]string{"x-model": "from-model"},
+	}
+	capture := &captureImagesRequest{}
+	registry := CreateImagesModels(nil)
+	registry.SetProvider(CreateImagesProvider(ImageProviderOptions{
+		ID: "opencode-go",
+		Auth: ProviderAuth{APIKey: &ApiKeyAuth{
+			Name: "key",
+			Resolve: func(AuthResolveInput) (*AuthResult, error) {
+				return &AuthResult{Auth: ModelAuth{
+					APIKey: "key", Headers: ProviderHeaders{"x-auth": new("from-auth"), "x-removed": new("base")},
+				}}, nil
+			},
+		}},
+		Models: []*ImagesModel{model},
+		API:    capture,
+	}))
+	var transformedInput ProviderHeaders
+	result := registry.GenerateImages(model, ImagesContext{}, &ImagesOptions{
+		StreamOptions: StreamOptions{
+			SessionID: "sess-1",
+			Headers:   ProviderHeaders{"x-request": new("from-request"), "x-model": new("from-request"), "X-ReMoVeD": nil},
+			TransformHeaders: func(headers ProviderHeaders) ProviderHeaders {
+				transformedInput = headers
+				return MergeHeaders(headers, ProviderHeaders{"x-transformed": new("done")})
+			},
+		},
+	})
+	if result.StopReason == ImagesStopError {
+		t.Fatalf("generate error: %v", result.ErrorMessage)
+	}
+	if capture.options == nil {
+		t.Fatal("provider GenerateImages was not called")
+	}
+	for name, want := range map[string]string{
+		"x-opencode-session": "sess-1", "x-auth": "from-auth", "x-model": "from-request",
+		"x-request": "from-request", "x-transformed": "done",
+	} {
+		if got := capture.options.Headers[name]; got == nil || *got != want {
+			t.Fatalf("captured header %s = %v, want %q (headers=%v)", name, got, want, capture.options.Headers)
+		}
+	}
+	if _, present := capture.options.Headers["x-removed"]; present {
+		t.Fatalf("deleted x-removed leaked: %v", capture.options.Headers)
+	}
+	if transformedInput["x-opencode-session"] == nil || transformedInput["x-auth"] == nil ||
+		transformedInput["x-model"] == nil || transformedInput["x-removed"] != nil {
+		t.Fatalf("transform input = %v, want merged session/auth/model/request headers with x-removed deleted", transformedInput)
+	}
+	if capture.options.TransformHeaders != nil {
+		t.Fatal("transformHeaders must not reach the provider")
 	}
 }
