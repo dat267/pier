@@ -1,4 +1,4 @@
-package tui
+package textwidth
 
 // RGI emoji classification. Upstream uses `\p{RGI_Emoji}` for the single code
 // points that render double width; Go has no Emoji property, so the code

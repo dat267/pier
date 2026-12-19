@@ -918,6 +918,10 @@ internal/offloop/offloop_test.go
 internal/offloop/optional_test.go
 internal/offloop/panic_report_test.go
 internal/offloop/retention_test.go
+internal/textwidth/width_bench_test.go
+internal/textwidth/width_fuzz_test.go
+internal/textwidth/width_grapheme_groups_test.go
+internal/textwidth/width_test.go
 internal/uiblock/analysis_test.go
 internal/uiblock/uiblock_test.go
 internal/whatwgurl/whatwgurl_test.go
@@ -1092,10 +1096,6 @@ tui/versionstaleness_test.go
 tui/viewport_capture_test.go
 tui/warmframeversions_test.go
 tui/wheelscroll_test.go
-tui/width_bench_test.go
-tui/width_fuzz_test.go
-tui/width_grapheme_groups_test.go
-tui/width_test.go
 tui/wordbreak_test.go
 tui/wrap_cjk_test.go
 tui/wrap_test.go

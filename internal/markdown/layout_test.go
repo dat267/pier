@@ -190,3 +190,25 @@ func TestWideEmojiWrapAtTheirRealWidth(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+// TestVisibleWidthMatchesGraphemeClusters pins the shared width engine behind
+// the standalone renderer's PlainTerminal against pi v1.10.0 (23b38e60d)
+// packages/tui/src/utils.ts visibleWidth: combining marks, default-ignorables,
+// emoji presentation sequences and ZWJ families measure as one cluster.
+func TestVisibleWidthMatchesGraphemeClusters(t *testing.T) {
+	for input, want := range map[string]int{
+		"a\u1dc0b":               2,
+		"a\u200bb":               2,
+		"a\ufe20b":               2,
+		"a\ufe0fb":               2,
+		"a\U0001F3FBb":           2,
+		"👨\u200d👩\u200d👧\u200d👦": 2,
+		"🇺🇸":                     2,
+		"1\ufe0f\u20e3":          2,
+		"a\tb":                   5,
+	} {
+		if got := visibleWidth(input); got != want {
+			t.Errorf("visibleWidth(%q) = %d, want %d", input, got, want)
+		}
+	}
+}

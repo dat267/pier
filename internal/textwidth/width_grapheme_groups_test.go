@@ -1,4 +1,4 @@
-package tui
+package textwidth
 
 import (
 	"crypto/sha256"

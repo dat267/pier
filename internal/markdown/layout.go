@@ -1,9 +1,10 @@
 package markdown
 
 import (
-	"golang.org/x/text/width"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/dat267/pier/internal/textwidth"
 )
 
 // This file is the layout layer: the standalone RenderSource/Render entry
@@ -232,9 +233,9 @@ func wrapPlain(line string, width int) []string {
 			if col > 0 {
 				flushCurrent(i)
 			}
-			for j := i; j < tokenEnd; {
-				rr, ss := utf8.DecodeRuneInString(line[j:])
-				rw := runeWidth(rr)
+			j := i
+			textwidth.ScanGraphemes(line[j:tokenEnd], func(segment string) bool {
+				rw := textwidth.GraphemeWidth(segment)
 				// breakLongWord pushes the line it is about to leave even when
 				// that line is still empty, so a grapheme wider than the column
 				// is preceded by a blank line in the reference's output too.
@@ -242,8 +243,9 @@ func wrapPlain(line string, width int) []string {
 					flushCurrent(j)
 				}
 				col += rw
-				j += ss
-			}
+				j += len(segment)
+				return true
+			})
 			i = tokenEnd
 			continue
 		}
@@ -313,54 +315,14 @@ func mergeSGR(active, code string) string {
 	return active + code
 }
 
-// visibleWidth is the display width of a styled line.
-func visibleWidth(s string) int {
-	width := 0
-	for i := 0; i < len(s); {
-		if s[i] == '\x1b' {
-			_, n := extractANSI(s[i:])
-			i += n
-			continue
-		}
-		r, size := utf8.DecodeRuneInString(s[i:])
-		width += runeWidth(r)
-		i += size
-	}
-	return width
-}
+// visibleWidth is the display width of a styled line. It shares the TUI
+// terminal's grapheme-cluster width engine so the standalone renderer measures
+// emoji sequences, combining marks and tabs exactly as the transcript does.
+func visibleWidth(s string) int { return textwidth.VisibleWidth(s) }
 
-// runeWidth reports a rune's terminal cell width. It is x/text/width, the table
-// tui/width.go already uses for the transcript: a compact hand-written range list
-// called U+2705 (white heavy check mark), U+2B50 (white medium star), U+231A (watch)
-// and 8865 other East Asian Wide/Fullwidth code points NARROW, so a line of them
-// wrapped at 20 cells actually occupied 40 and overflowed the row.
-func runeWidth(r rune) int {
-	if kind := width.LookupRune(r).Kind(); kind == width.EastAsianWide || kind == width.EastAsianFullwidth {
-		return 2
-	}
-	if isMarkdownZeroWidth(r) {
-		return 0
-	}
-	return 1
-}
-
-// isMarkdownZeroWidth covers the zero-width forms the layout must not count: control
-// bytes, combining marks and variation selectors, all of which occupy no cell.
-func isMarkdownZeroWidth(r rune) bool {
-	switch {
-	case r == 0 || r < 0x20:
-		return true
-	case r >= 0x0300 && r <= 0x036f:
-		return true
-	case r >= 0x1ab0 && r <= 0x1aff:
-		return true
-	case r >= 0x20d0 && r <= 0x20ff:
-		return true
-	case r >= 0xfe00 && r <= 0xfe0f:
-		return true
-	}
-	return false
-}
+// runeWidth reports a single rune's terminal cell width through the shared
+// grapheme engine.
+func runeWidth(r rune) int { return textwidth.GraphemeWidth(string(r)) }
 
 // breakStyledToken splits a self-contained styled token (prefix, body, reset)
 // into parts no wider than width, re-applying the prefix and a reset around each
@@ -375,26 +337,30 @@ func breakStyledToken(token string, width int) []string {
 		prefix.WriteString(token[i : i+n])
 		i += n
 	}
-	var parts []string
-	var cur strings.Builder
-	col := 0
+	var body strings.Builder
 	for j := i; j < len(token); {
 		if token[j] == 0x1b {
 			_, n := extractANSI(token[j:])
 			j += n
 			continue
 		}
-		r, size := utf8.DecodeRuneInString(token[j:])
-		w := runeWidth(r)
+		body.WriteByte(token[j])
+		j++
+	}
+	var parts []string
+	var cur strings.Builder
+	col := 0
+	textwidth.ScanGraphemes(body.String(), func(segment string) bool {
+		w := textwidth.GraphemeWidth(segment)
 		if col > 0 && col+w > width {
 			parts = append(parts, prefix.String()+cur.String()+"\x1b[0m")
 			cur.Reset()
 			col = 0
 		}
-		cur.WriteString(token[j : j+size])
+		cur.WriteString(segment)
 		col += w
-		j += size
-	}
+		return true
+	})
 	if cur.Len() > 0 {
 		parts = append(parts, prefix.String()+cur.String()+"\x1b[0m")
 	}

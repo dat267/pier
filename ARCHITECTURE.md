@@ -580,7 +580,7 @@ retained locks above (UI-state handoff plus the package-global caches):
 | `globalKeybindingsState.mu` | `tui/keybindings.go` | stage 4 |
 | `kittyProtocolState.mu` | `tui/keys.go` | stage 4 |
 | `lastEventTypeState.mu` | `tui/keys.go` | stage 4 |
-| `widthCacheMu` | `tui/width.go` | stage 4 |
+| `widthCacheMu` | `internal/textwidth/width.go` | stage 4 |
 | `ModelSelectorComponent.mu` | `coding/interactive/modelselector.go` | stage 4 |
 | `ScopedModelsSelectorComponent.mu` | `coding/interactive/scopedmodelsselector.go` | stage 4 |
 | `SessionSelectorComponent.mu` | `coding/interactive/sessionselector.go` | stage 4 |
