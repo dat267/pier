@@ -347,11 +347,14 @@ type AuthEvent struct {
 	// Auth URL events.
 	URL          string
 	Instructions string
-	// Device code events.
-	UserCode        string
-	VerificationURI string
-	IntervalSeconds float64
-	ExpiresSeconds  int
+	// Device code events. Nil confirmation options default to true, matching
+	// upstream AuthEvent openBrowserOnConfirm/copyCodeOnConfirm.
+	UserCode             string
+	VerificationURI      string
+	OpenBrowserOnConfirm *bool
+	CopyCodeOnConfirm    *bool
+	IntervalSeconds      float64
+	ExpiresSeconds       int
 }
 
 // AuthInteraction serves both api-key and OAuth login flows. Prompt returns

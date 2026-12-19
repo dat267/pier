@@ -327,3 +327,72 @@ func TestLoginDialogAbortedDeviceCodeHasNoAction(t *testing.T) {
 		t.Fatal("aborted dialog installed a device-code action")
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) modes/interactive/components/login-dialog.ts
+// showDeviceCode honours the provider opt-out flags for the device-code
+// confirm action and labels the pending action accordingly.
+func TestLoginDialogDeviceCodeConfirmFlags(t *testing.T) {
+	InitTheme("dark", false)
+	yes, no := true, false
+	cases := []struct {
+		name        string
+		openBrowser *bool
+		copyCode    *bool
+		wantHint    string
+		wantOpens   int
+		wantCopies  int
+		wantStatus  string
+	}{
+		{name: "copy only", openBrowser: &no, copyCode: &yes, wantHint: "to copy code", wantCopies: 1, wantStatus: "Code copied to clipboard"},
+		{name: "open only", openBrowser: &yes, copyCode: &no, wantHint: "to open browser", wantOpens: 1, wantStatus: "Browser open requested"},
+		{name: "both off", openBrowser: &no, copyCode: &no},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			previous := BrowserOpener()
+			t.Cleanup(func() { SetBrowserOpener(previous) })
+			opens := 0
+			SetBrowserOpener(func(string) { opens++ })
+			copies := 0
+			dialog := newLoginDialogForTest(t)
+			dialog.SetFocused(true)
+			dialog.copyClipboard = func(_ string, done func(error)) {
+				copies++
+				done(nil)
+			}
+			(&AuthWiring{}).NotifyAuthDialog(dialog, regDeviceCodeEvent("https://example.com/device", "ABCD", tc.openBrowser, tc.copyCode))
+			lines := strings.Join(dialog.ContentLines(120), "\n")
+			if tc.wantHint == "" {
+				for _, absent := range []string{"to copy code", "to open browser", "to open browser and copy code"} {
+					if strings.Contains(lines, absent) {
+						t.Fatalf("unexpected device-code hint %q: %q", absent, lines)
+					}
+				}
+				if dialog.deviceCode != nil {
+					t.Fatal("both flags off still installed an action")
+				}
+				return
+			}
+			if !strings.Contains(lines, tc.wantHint) {
+				t.Fatalf("hint %q missing: %q", tc.wantHint, lines)
+			}
+			dialog.HandleInput("\r")
+			if opens != tc.wantOpens || copies != tc.wantCopies {
+				t.Fatalf("opens=%d copies=%d, want %d/%d", opens, copies, tc.wantOpens, tc.wantCopies)
+			}
+			if tc.wantStatus != "" && !strings.Contains(strings.Join(dialog.ContentLines(120), "\n"), tc.wantStatus) {
+				t.Fatalf("status %q missing: %q", tc.wantStatus, dialog.ContentLines(120))
+			}
+		})
+	}
+}
+
+func regDeviceCodeEvent(uri, code string, openBrowser, copyCode *bool) ai.AuthEvent {
+	return ai.AuthEvent{
+		Type:                 ai.AuthEventDeviceCode,
+		VerificationURI:      uri,
+		UserCode:             code,
+		OpenBrowserOnConfirm: openBrowser,
+		CopyCodeOnConfirm:    copyCode,
+	}
+}

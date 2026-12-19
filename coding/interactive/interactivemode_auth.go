@@ -543,7 +543,9 @@ func (w *AuthWiring) NotifyAuthDialog(dialog *LoginDialogComponent, event ai.Aut
 	case ai.AuthEventAuthURL:
 		dialog.ShowAuth(event.URL, event.Instructions)
 	case ai.AuthEventDeviceCode:
-		dialog.ShowDeviceCode(event.VerificationURI, event.UserCode)
+		dialog.showDeviceCode(event.VerificationURI, event.UserCode,
+			deviceCodeConfirmFlag(event.OpenBrowserOnConfirm),
+			deviceCodeConfirmFlag(event.CopyCodeOnConfirm))
 		dialog.ShowWaiting("Waiting for authentication...")
 	case ai.AuthEventInfo:
 		dialog.ShowInfo(event.Message, event.Links, false)

@@ -83,9 +83,11 @@ type LoginDialogComponent struct {
 }
 
 type deviceCodeAction struct {
-	verificationURI string
-	userCode        string
-	hint            *tui.TruncatedText
+	verificationURI      string
+	userCode             string
+	hint                 *tui.TruncatedText
+	openBrowserOnConfirm bool
+	copyCodeOnConfirm    bool
 }
 
 // clearDeviceCodeAction drops the pending action and the hint row it belonged
@@ -235,6 +237,12 @@ func (c *LoginDialogComponent) ShowAuth(url string, instructions string) {
 
 // ShowDeviceCode shows the device-code verification URL and user code.
 func (c *LoginDialogComponent) ShowDeviceCode(verificationURI string, userCode string) {
+	c.showDeviceCode(verificationURI, userCode, true, true)
+}
+
+// showDeviceCode defaults omitted provider flags to true, matching upstream
+// showDeviceCode's `?? true`.
+func (c *LoginDialogComponent) showDeviceCode(verificationURI string, userCode string, openBrowserOnConfirm bool, copyCodeOnConfirm bool) {
 	c.runOnUI(func() {
 		theme := ActiveTheme()
 		c.clearDeviceCodeAction()
@@ -251,13 +259,32 @@ func (c *LoginDialogComponent) ShowDeviceCode(verificationURI string, userCode s
 		c.contentContainer.AddChild(tui.NewText(theme.Fg("dim", webLink(clickHint, verificationURI)), 1, 0, nil))
 		c.contentContainer.AddChild(tui.NewSpacer(1))
 		c.contentContainer.AddChild(tui.NewText(theme.Fg("warning", "Enter code: "+tui.SanitizeUntrustedText(userCode)), 1, 0, nil))
-		if !c.isAborted() {
-			hint := tui.NewTruncatedText("("+KeyHint("tui.select.confirm", "to open browser and copy code")+")", 1, 0)
+		if !c.isAborted() && (openBrowserOnConfirm || copyCodeOnConfirm) {
+			actionLabel := "to copy code"
+			if openBrowserOnConfirm {
+				if copyCodeOnConfirm {
+					actionLabel = "to open browser and copy code"
+				} else {
+					actionLabel = "to open browser"
+				}
+			}
+			hint := tui.NewTruncatedText("("+KeyHint("tui.select.confirm", actionLabel)+")", 1, 0)
 			c.contentContainer.AddChild(hint)
-			c.deviceCode = &deviceCodeAction{verificationURI: verificationURI, userCode: userCode, hint: hint}
+			c.deviceCode = &deviceCodeAction{
+				verificationURI:      verificationURI,
+				userCode:             userCode,
+				hint:                 hint,
+				openBrowserOnConfirm: openBrowserOnConfirm,
+				copyCodeOnConfirm:    copyCodeOnConfirm,
+			}
 		}
 		c.requestRender()
 	})
+}
+
+// deviceCodeConfirmFlag resolves an optional upstream flag that defaults to true.
+func deviceCodeConfirmFlag(flag *bool) bool {
+	return flag == nil || *flag
 }
 
 // activateDeviceCode performs the device-code confirm action: copy the code,
@@ -267,25 +294,32 @@ func (c *LoginDialogComponent) activateDeviceCode(action *deviceCodeAction) {
 	if action == nil {
 		return
 	}
-	c.setDeviceCodeStatus(action.hint, "Copying code...")
-	copyClipboard := c.copyClipboard
-	if copyClipboard == nil {
-		copyClipboard = authURLCopier
-	}
-	copyClipboard(action.userCode, func(err error) {
-		apply := func() {
-			if err != nil {
-				c.setDeviceCodeStatus(action.hint, "Copy code manually")
+	if action.copyCodeOnConfirm {
+		c.setDeviceCodeStatus(action.hint, "Copying code...")
+		copyClipboard := c.copyClipboard
+		if copyClipboard == nil {
+			copyClipboard = authURLCopier
+		}
+		copyClipboard(action.userCode, func(err error) {
+			apply := func() {
+				if err != nil {
+					c.setDeviceCodeStatus(action.hint, "Copy code manually")
+					return
+				}
+				c.setDeviceCodeStatus(action.hint, "Code copied to clipboard")
+			}
+			if c.post != nil {
+				c.post(apply)
 				return
 			}
-			c.setDeviceCodeStatus(action.hint, "Code copied to clipboard")
-		}
-		if c.post != nil {
-			c.post(apply)
-			return
-		}
-		apply()
-	})
+			apply()
+		})
+	} else {
+		c.setDeviceCodeStatus(action.hint, "Browser open requested")
+	}
+	if !action.openBrowserOnConfirm {
+		return
+	}
 	target, ok := coding.WebURL(action.verificationURI)
 	if !ok {
 		return
