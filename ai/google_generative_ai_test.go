@@ -228,6 +228,30 @@ func TestConvertGoogleMessagesCrossModelThinking(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d api/google-shared.ts resolveGoogleThinkingLevel
+// interpolates String(mapped) in the unsupported-level error: an absent map
+// entry reads "undefined" and an explicit null reads "null".
+func TestResolveGoogleThinkingLevelErrorNamesMissingAndNullMapping(t *testing.T) {
+	cases := []struct {
+		name     string
+		mapValue ThinkingLevelMap
+		want     string
+	}{
+		{name: "missing", want: "Unsupported Google thinking level mapping for p/m: off -> undefined"},
+		{name: "null", mapValue: ThinkingLevelMap{ThinkOff: nil}, want: "Unsupported Google thinking level mapping for p/m: off -> null"},
+		{name: "mapped", mapValue: ThinkingLevelMap{ThinkOff: new("turbo")}, want: "Unsupported Google thinking level mapping for p/m: off -> turbo"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			model := &Model{ID: "m", Provider: "p", ThinkingLevelMap: tc.mapValue}
+			_, err := ResolveGoogleThinkingLevel(model, ThinkOff)
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestBuildGoogleParams(t *testing.T) {
 	model := testGoogleModel()
 	tool := Tool{Name: "read_file", Description: "Reads", Parameters: json.RawMessage(`{"type":"object","properties":{}}`)}

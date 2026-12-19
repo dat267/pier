@@ -43,8 +43,16 @@ func ResolveGoogleThinkingLevel(model *Model, level ThinkingLevel) (ResolvedGoog
 	case "minimal", "low", "medium", "high", "xhigh":
 		return resolved, nil
 	default:
-		return "", fmt.Errorf("Unsupported Google thinking level mapping for %s/%s: %s -> %v",
-			model.Provider, model.ID, level, deref(mapped))
+		mappedText := "undefined"
+		if has {
+			if mapped == nil {
+				mappedText = "null"
+			} else {
+				mappedText = *mapped
+			}
+		}
+		return "", fmt.Errorf("Unsupported Google thinking level mapping for %s/%s: %s -> %s",
+			model.Provider, model.ID, level, mappedText)
 	}
 }
 
