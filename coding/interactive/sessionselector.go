@@ -1328,8 +1328,7 @@ func (c *SessionSelectorComponent) confirmRename(value string) {
 			c.exitRenameMode()
 			return
 		}
-		c.refreshSessionsAfterMutation()
-		c.exitRenameMode()
+		c.refreshSessionsAfterMutationThen(func() { c.exitRenameMode() })
 	})
 }
 
@@ -1376,11 +1375,18 @@ func filterOutSession(sessions []coding.SessionInfo, sessionPath string) []codin
 }
 
 func (c *SessionSelectorComponent) loadScope(scope SessionScope) {
+	c.loadScopeThen(scope, nil)
+}
+
+func (c *SessionSelectorComponent) loadScopeThen(scope SessionScope, onSettled func()) {
 	alreadyLoading := c.currentLoad != nil
 	if scope == SessionScopeAll {
 		alreadyLoading = c.allLoad != nil
 	}
 	if alreadyLoading {
+		if onSettled != nil {
+			onSettled()
+		}
 		return
 	}
 	showCwd := scope == SessionScopeAll
@@ -1439,6 +1445,9 @@ func (c *SessionSelectorComponent) loadScope(scope SessionScope) {
 		}
 		sessions, err := loader(ctx, onProgress)
 		if ctx.Err() != nil {
+			if onSettled != nil {
+				c.postApply(onSettled)
+			}
 			return
 		}
 
@@ -1470,6 +1479,9 @@ func (c *SessionSelectorComponent) loadScope(scope SessionScope) {
 			}
 			c.requestRenderNow()
 		})
+		if onSettled != nil {
+			c.postApply(onSettled)
+		}
 	})
 }
 
@@ -1511,11 +1523,15 @@ func (c *SessionSelectorComponent) toggleNameFilter() {
 }
 
 func (c *SessionSelectorComponent) refreshSessionsAfterMutation() {
+	c.refreshSessionsAfterMutationThen(nil)
+}
+
+func (c *SessionSelectorComponent) refreshSessionsAfterMutationThen(onSettled func()) {
 	c.cancelLoads()
 	c.currentSessions = nil
 	c.allSessions = nil
 	scope := c.scope
-	c.loadScope(scope)
+	c.loadScopeThen(scope, onSettled)
 }
 
 func (c *SessionSelectorComponent) toggleScope() {

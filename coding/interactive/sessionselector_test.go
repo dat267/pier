@@ -810,3 +810,56 @@ func TestSessionSelectorExplicitRenameHintFalseIsPreserved(t *testing.T) {
 		t.Fatal("omitted ShowRenameHint did not default to canRename")
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/coding-agent/src/modes/interactive/components/session-selector.ts
+// confirmRename awaits refreshSessionsAfterMutation before the finally exits
+// rename mode. The port left rename mode as soon as the rename callback
+// reported, while the mutation reload was still running.
+func TestSessionSelectorRenameWaitsForMutationRefresh(t *testing.T) {
+	InitTheme("dark", false)
+	queue := &postQueue{t: t}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var calls atomic.Int32
+	var closeStarted sync.Once
+	loader := func(ctx context.Context, _ SessionListProgress) ([]coding.SessionInfo, error) {
+		sessions := []coding.SessionInfo{{Path: "/s/a.jsonl", ID: "a", FirstMessage: "a"}}
+		if calls.Add(1) == 1 {
+			return sessions, nil
+		}
+		closeStarted.Do(func() { close(started) })
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return sessions, nil
+	}
+	component := NewSessionSelectorComponent(loader, loader, nil, nil, nil, nil,
+		SessionSelectorOptions{
+			RenameSession: func(_ string, _ string, onDone func(error)) { onDone(nil) },
+			ScheduleTimer: func(int, func()) {},
+			Post:          queue.Post,
+		})
+	component.WaitForPendingLoads()
+	queue.drain()
+
+	component.enterRenameMode("/s/a.jsonl", "")
+	component.confirmRename("renamed")
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("mutation reload did not start")
+	}
+	if callIndex := calls.Load(); callIndex < 2 {
+		t.Fatalf("only %d loader call(s), want a mutation reload", callIndex)
+	}
+	if component.Mode() != "rename" {
+		t.Fatal("picker left rename mode before the mutation reload finished")
+	}
+	close(release)
+	component.WaitForPendingLoads()
+	queue.drain()
+	if component.Mode() == "rename" {
+		t.Fatal("picker stayed in rename mode after the mutation reload finished")
+	}
+}

@@ -199,8 +199,10 @@ func TestPickerRenameWaitsForItsReport(t *testing.T) {
 		t.Fatal("the picker left rename mode before the rename reported")
 	}
 	queue.drain()
+	component.WaitForPendingLoads()
+	queue.drain()
 	if component.mode == "rename" {
-		t.Fatal("the picker stayed in rename mode after the rename reported")
+		t.Fatal("the picker stayed in rename mode after the reload finished")
 	}
 }
 
