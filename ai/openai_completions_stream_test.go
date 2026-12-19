@@ -614,6 +614,70 @@ func TestStreamOpenAICompletionsOpenRouterNativeFinishReason(t *testing.T) {
 // "s", while JavaScript's toLowerCase leaves it alone, so pier flagged
 // "malformed_re\u017Fponse" as OpenRouter's transient failure and retried a stop
 // the reference keeps.
+// pi v1.10.0 (23b38e60d) api/openai-completions.ts:439-443 calls
+// onProviderStreamEvent before its `if (!chunk || typeof chunk !== "object")
+// continue` guard, and the OpenAI SDK yields every parsed JSON value except a
+// chunk carrying a truthy error (which throws before yielding). The port
+// skipped primitive and array chunks before invoking the hook.
+func TestStreamOpenAICompletionsReportsEveryYieldedChunkToProviderHook(t *testing.T) {
+	t.Run("non-object JSON values reach the hook", func(t *testing.T) {
+		server := sseServer(t, []string{
+			"data: 42\n\n",
+			"data: null\n\n",
+			"data: true\n\n",
+			"data: false\n\n",
+			"data: 0\n\n",
+			"data: \"\"\n\n",
+			"data: [1,2]\n\n",
+			"data: \"hi\"\n\n",
+			"data: {\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"x\"},\"finish_reason\":\"stop\"}]}\n\n",
+			"data: [DONE]\n\n",
+		}, nil)
+		defer server.Close()
+		var seen []string
+		model := testOpenAIModel()
+		model.BaseURL = server.URL + "/v1"
+		message, err := StreamOpenAICompletions(model, NormalizeContext(Context{}), &OpenAICompletionsOptions{
+			APIKey: "k",
+			OnProviderStreamEvent: func(data json.RawMessage, eventModel *Model) {
+				if eventModel != model {
+					t.Errorf("hook model = %p, want %p", eventModel, model)
+				}
+				seen = append(seen, string(data))
+			},
+		}).Result(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if message.StopReason != StopStop {
+			t.Fatalf("stopReason = %s", message.StopReason)
+		}
+		want := []string{"42", "null", "true", "false", "0", `""`, "[1,2]", `"hi"`,
+			`{"id":"1","choices":[{"index":0,"delta":{"content":"x"},"finish_reason":"stop"}]}`}
+		if strings.Join(seen, "|") != strings.Join(want, "|") {
+			t.Fatalf("hook saw %q, want %q", seen, want)
+		}
+	})
+
+	t.Run("error chunk throws before the hook", func(t *testing.T) {
+		server := sseServer(t, []string{"data: {\"error\":{\"message\":\"boom\"}}\n\n"}, nil)
+		defer server.Close()
+		calls := 0
+		model := testOpenAIModel()
+		model.BaseURL = server.URL + "/v1"
+		message, err := StreamOpenAICompletions(model, NormalizeContext(Context{}), &OpenAICompletionsOptions{
+			APIKey:                "k",
+			OnProviderStreamEvent: func(json.RawMessage, *Model) { calls++ },
+		}).Result(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if calls != 0 || message.StopReason != StopError {
+			t.Fatalf("calls=%d stopReason=%s", calls, message.StopReason)
+		}
+	})
+}
+
 // pi v1.10.0 (23b38e60d) openai/core/error.js APIError.makeMessage builds the
 // streamed error text (error.message when truthy, else JSON.stringify(error)),
 // and api/openai-completions.ts:637-643 appends

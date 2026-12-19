@@ -619,6 +619,11 @@ func StreamOpenAICompletions(model *Model, context TranscriptContext, options *O
 				// harmless. Decoding into the typed struct failed the whole chunk
 				// and lost its delta content, so keep the members that fit.
 				if !decodeMembersTolerant(raw, &chunk) {
+					// The parser still yields non-object JSON values to the provider
+					// hook before the stream skips them (openai-completions.ts:439).
+					if options.OnProviderStreamEvent != nil {
+						options.OnProviderStreamEvent(raw, model)
+					}
 					return
 				}
 			}
