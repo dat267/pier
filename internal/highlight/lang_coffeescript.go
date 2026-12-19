@@ -21,7 +21,7 @@ func coffeeScriptRegexpEnd(s string, pos int) (int, bool) {
 		}
 		if r != '\\' && i+width < len(s) && s[i+width] == '/' {
 			j := i + width + 1
-			for j < len(s) && (s[j] == 'g' || s[j] == 'i' || s[j] == 'm') {
+			for n := 0; j < len(s) && n < 3 && (s[j] == 'g' || s[j] == 'i' || s[j] == 'm'); n++ {
 				j++
 			}
 			if j < len(s) && !isWordByte(s[j]) {

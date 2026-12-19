@@ -1305,3 +1305,28 @@ func TestPHPVariableBacktracksForLookahead(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d languages/coffeescript.js regexp literals end with
+// `\/[gim]{0,3}(?=\W)`: at most three flags are allowed and a fourth flag is a
+// word character, so the lookahead fails. The manual scan consumed any number
+// of flags and matched `/a/gggg ` where the reference leaves it plain.
+func TestCoffeeScriptRegexpFlagsCapAtThree(t *testing.T) {
+	for _, tc := range []struct {
+		code      string
+		want      string
+		relevance int
+	}{
+		{"/a/gggg ", "/a/gggg ", 0},
+		{"/a/gggg", "/a/gggg", 0},
+		{"/a/ggg ", `<span class="hljs-regexp">/a/ggg</span> `, 1},
+		{"/a/gim ", `<span class="hljs-regexp">/a/gim</span> `, 1},
+	} {
+		result, err := Highlight(tc.code, "coffeescript")
+		if err != nil {
+			t.Fatalf("%q: %v", tc.code, err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want || result.Relevance != tc.relevance {
+			t.Errorf("CoffeeScript %q: relevance %d HTML %q; want %d %q", tc.code, result.Relevance, got, tc.relevance, tc.want)
+		}
+	}
+}
