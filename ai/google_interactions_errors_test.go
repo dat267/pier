@@ -283,3 +283,25 @@ func TestGoogleInteractionsFormatDurationKeepsFloatMath(t *testing.T) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
+
+// pi v1.10.0 23b38e60d api/google-interactions-errors.ts parseErrorBody uses
+// details.find for ErrorInfo and QuotaFailure, so the first detail of each type
+// decides even when its reason is missing or its violations list is empty.
+func TestGoogleInteractionsErrorDetailsUseFirstMatchingDetail(t *testing.T) {
+	scope := `{"error":{"message":"x","details":[` +
+		`{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":null},` +
+		`{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"ACCESS_TOKEN_SCOPE_INSUFFICIENT"}]}}`
+	planHint := "Your Google account does not have an eligible Google AI Ultra plan. Upgrade at " +
+		googleInteractionsUpgradeURL + ", or use a Gemini API key."
+	if got, want := classifyGoogleUltra(403, scope, nil, ""),
+		(GoogleInteractionsError{Message: "403 x " + planHint, Final: false}); got != want {
+		t.Errorf("first ErrorInfo = %+v, want %+v", got, want)
+	}
+	quota := `{"error":{"message":"x","details":[` +
+		`{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[]},` +
+		`{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"PerDay","quotaValue":"0"}]}]}}`
+	if got, want := classifyGoogleUltra(429, quota, nil, ""),
+		(GoogleInteractionsError{Message: "429 x", Final: false}); got != want {
+		t.Errorf("first QuotaFailure = %+v, want %+v", got, want)
+	}
+}

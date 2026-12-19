@@ -271,18 +271,22 @@ func parseGoogleInteractionsErrorBody(body string) googleInteractionsErrorBody {
 	details, _ := errorObject["details"].([]any)
 	var violation any
 	foundViolation := false
+	reasonSeen := false
+	quotaFailureSeen := false
 	for _, raw := range details {
 		detail, ok := raw.(map[string]any)
 		if !ok {
 			continue
 		}
 		kind := fmt.Sprint(detail["@type"])
-		if !result.hasReason && strings.HasSuffix(kind, "google.rpc.ErrorInfo") {
+		if !reasonSeen && strings.HasSuffix(kind, "google.rpc.ErrorInfo") {
+			reasonSeen = true
 			if reason, ok := detail["reason"].(string); ok {
 				result.reason, result.hasReason = reason, true
 			}
 		}
-		if !foundViolation && strings.HasSuffix(kind, "google.rpc.QuotaFailure") {
+		if !quotaFailureSeen && strings.HasSuffix(kind, "google.rpc.QuotaFailure") {
+			quotaFailureSeen = true
 			violations, _ := detail["violations"].([]any)
 			if len(violations) > 0 {
 				violation, foundViolation = violations[0], true
