@@ -175,9 +175,9 @@ func ExchangeFederationToken(ctx context.Context, config FederationConfig) (Fede
 	if err != nil {
 		return FederationToken{}, err
 	}
-	if len(assertion) > MaxIdentityTokenBytes {
+	if length := JSLength(assertion); length > MaxIdentityTokenBytes {
 		return FederationToken{}, &WorkloadIdentityError{Message: fmt.Sprintf(
-			"Identity token is %d KiB, exceeds the 16 KiB assertion limit", (len(assertion)+1023)/1024)}
+			"Identity token is %d KiB, exceeds the 16 KiB assertion limit", (length+1023)/1024)}
 	}
 	body := map[string]string{
 		"grant_type": GrantTypeJWTBearer, "assertion": assertion,
@@ -342,7 +342,7 @@ func readIdentityToken(path string) (string, error) {
 	if err != nil {
 		return "", &WorkloadIdentityError{Message: fmt.Sprintf("Failed to read identity token file at %s: %v", path, err)}
 	}
-	token := strings.TrimSpace(string(content))
+	token := JSTrim(string(content))
 	if token == "" {
 		return "", &WorkloadIdentityError{Message: fmt.Sprintf("Identity token file at %s is empty", path)}
 	}

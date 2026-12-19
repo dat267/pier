@@ -504,3 +504,41 @@ func TestFederationTokenCacheCoalescesConcurrentRefresh(t *testing.T) {
 		t.Fatalf("exchanges = %d, want 1 coalesced exchange", got)
 	}
 }
+
+// Reference: the pinned SDK's identity-token.ts calls `content.trim()` (JS
+// whitespace includes U+FEFF) and oidc-federation.ts checks `jwt.length` and
+// `Math.ceil(jwt.length / 1024)`, which count UTF-16 code units. The port used
+// strings.TrimSpace and counted bytes, so a BOM survived and a 6000-character
+// CJK token under the 16 KiB JS limit failed as 18 KiB.
+func TestExchangeFederationTokenUsesJSWhitespaceAndUTF16Length(t *testing.T) {
+	assertions := make(chan string, 3)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		assertions <- body["assertion"]
+		_, _ = w.Write([]byte(`{"access_token":"tok","expires_in":3600}`))
+	}))
+	defer server.Close()
+	config := func(path string) FederationConfig {
+		return FederationConfig{IdentityTokenFile: path, FederationRuleID: "r", OrganizationID: "o", BaseURL: server.URL}
+	}
+	if _, err := ExchangeFederationToken(context.Background(), config(writeIdentityToken(t, "\uFEFFjwt\uFEFF"))); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-assertions; got != "jwt" {
+		t.Fatalf("trimmed assertion = %q, want %q", got, "jwt")
+	}
+
+	cjk := strings.Repeat("\u4e2d", 6000)
+	if _, err := ExchangeFederationToken(context.Background(), config(writeIdentityToken(t, cjk))); err != nil {
+		t.Fatalf("6000-character CJK assertion rejected: %v", err)
+	}
+	if got := <-assertions; got != cjk {
+		t.Fatalf("CJK assertion altered (length %d)", JSLength(got))
+	}
+
+	_, err := ExchangeFederationToken(context.Background(), config(writeIdentityToken(t, strings.Repeat("\u4e2d", 20000))))
+	if err == nil || err.Error() != "Identity token is 20 KiB, exceeds the 16 KiB assertion limit" {
+		t.Fatalf("oversize CJK error = %v", err)
+	}
+}
