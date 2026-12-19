@@ -362,6 +362,9 @@ func (m *GoalMachine) goalUpdate(goalID string, rawRevision any, rawAction, bloc
 	if m.view.Phase == PhaseComplete {
 		return DispatchResult{Reply: new("Goal is already complete. Set an objective to start a new goal."), IsError: true}
 	}
+	if m.view.Phase == PhaseBlocked {
+		return DispatchResult{Reply: new("Goal is already blocked. Set an objective to start a new goal."), IsError: true}
+	}
 	if m.view.TurnsStarted < BlockedAfterTurns {
 		return DispatchResult{Reply: new(fmt.Sprintf("Cannot block before %d consecutive goal rounds (current: %d). Keep working or try a different approach.", BlockedAfterTurns, m.view.TurnsStarted)), IsError: true}
 	}

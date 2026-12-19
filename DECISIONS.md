@@ -2617,14 +2617,16 @@ Tests: `TestCompactSummarizesFromTheCapturedPrefix`,
 
 ### D420
 
-**A status call on a finished goal says so.**
+**A status call on a finished or blocked goal says so.**
 
 The extension answered `illegal transition complete -> complete`. Pier replies
 `Goal is already complete. Set an objective to start a new goal.` for complete,
-blocked and `/goal resume`.
+blocked and `/goal resume`, and `Goal is already blocked. Set an objective to
+start a new goal.` for a second blocked call.
 
 Tests: `TestSetGoalCompleteOnAFinishedGoal`,
-`TestSetGoalBlockedOnAFinishedGoal`, `TestGoalResumeOnAFinishedGoal`.
+`TestSetGoalBlockedOnAFinishedGoal`, `TestGoalResumeOnAFinishedGoal`,
+`TestSetGoalBlockedOnABlockedGoal`.
 
 ### D421
 

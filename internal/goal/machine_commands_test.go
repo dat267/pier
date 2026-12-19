@@ -539,6 +539,42 @@ func TestSetGoalCompleteOnAFinishedGoal(t *testing.T) {
 	}
 }
 
+// D420: a second blocked call hit the phase graph's "illegal transition
+// blocked -> blocked" wording. A blocked goal is already ended for the model;
+// the reply names that state and how to start another goal.
+func TestSetGoalBlockedOnABlockedGoal(t *testing.T) {
+	m := NewGoalMachine()
+	m.Dispatch(SessionStartEvent{})
+	m.Dispatch(GoalSetEvent{Objective: "ship it"})
+	for range 3 {
+		m.Dispatch(AgentEndEvent{})
+		m.Dispatch(AgentBeforeSettleEvent{Outcome: "completed"})
+	}
+	m.Dispatch(AgentEndEvent{})
+	view := m.Snapshot().Goal
+	if result := m.Dispatch(GoalUpdateEvent{GoalID: view.ID, Revision: view.Revision, Action: "blocked", BlockedReason: "stuck"}); result.IsError {
+		t.Fatalf("first blocked rejected: %s", replyOf(result))
+	}
+
+	view = m.Snapshot().Goal
+	second := m.Dispatch(GoalUpdateEvent{GoalID: view.ID, Revision: view.Revision, Action: "blocked", BlockedReason: "still stuck"})
+	if !second.IsError {
+		t.Fatal("blocking a blocked goal must be reported, not silently accepted")
+	}
+	reply := replyOf(second)
+	if strings.Contains(reply, "illegal transition") {
+		t.Fatalf("reply leaks the phase graph: %q", reply)
+	}
+	for _, want := range []string{"already blocked", "objective"} {
+		if !strings.Contains(reply, want) {
+			t.Fatalf("reply %q does not mention %q", reply, want)
+		}
+	}
+	if findAppend(second, "") != nil {
+		t.Fatal("a refused block must not append an entry")
+	}
+}
+
 // /goal resume on a finished goal reached the state validator and reported
 // "illegal transition complete -> active", the phase graph's wording (D420).
 // A finished goal is not a stopped goal, so the guard above says so instead.
