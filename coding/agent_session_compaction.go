@@ -391,14 +391,6 @@ func (s *AgentSession) RunAutoCompaction(ctx context.Context, reason CompactionR
 	if !s.HasModel() || model == nil {
 		return false, nil
 	}
-	// A virtual selection is routed for the summary too: the summary sizes its
-	// input and output from the physical model it gets (upstream
-	// _getSummarizationRequestAuth, reason "direct").
-	summaryLevel := s.ThinkingLevel()
-	model, summaryLevel, err := s.routeSummaryModel(ctx, model, summaryLevel)
-	if err != nil {
-		return false, err
-	}
 	settings, _ := s.compactionSettings()
 	preparation := s.Sessions.PrepareCompaction(settings)
 	if preparation == nil {
@@ -419,39 +411,9 @@ func (s *AgentSession) RunAutoCompaction(ctx context.Context, reason CompactionR
 	// Upstream installs the controller before publishing compaction_start, so
 	// listeners can cancel the operation immediately.
 	s.emit(&SessionEvent{Type: SessionCompactionStart, Reason: reason})
-	if compactionCtx.Err() != nil {
-		s.emit(&SessionEvent{Type: SessionCompactionEnd, Reason: reason, Aborted: true})
-		return false, compactionCtx.Err()
-	}
-
-	options := CompactionOptions{
-		Model: model, Ctx: compactionCtx, StreamFn: s.compactionStreamFn(),
-		Retry: s.retrySettings(), SessionID: s.Sessions.GetSessionID(),
-		ThinkingLevel: summaryLevel,
-		Callbacks:     s.summarizationRetryCallbacksForCompaction(reason),
-		Prefix:        s.replayPrefix(),
-	}
-	if s.control.ModelRuntime != nil && !s.summariesResolveAuthInStream() {
-		resolution, err := s.control.ModelRuntime.GetAuthForModel(model, &ModelRuntimeAuthOverrides{Ctx: compactionCtx})
-		if err == nil && resolution != nil {
-			options.APIKey = resolution.Auth.APIKey
-			options.Headers = headersToStrings(resolution.Auth.Headers)
-			options.Env = resolution.Env
-			if resolution.Auth.BaseURL != "" {
-				copied := *model
-				copied.BaseURL = resolution.Auth.BaseURL
-				options.Model = &copied
-			}
-		}
-	}
-
-	result, err := Compact(preparation, options)
-	// The replay is spent either way, and the captured transcript is the
-	// pre-compaction history once a summary replaces it (D419).
-	s.requestPrefix.clear()
-	if err != nil {
-		// Upstream _runAutoCompaction names the failed operation and reports no
-		// message for an aborted one.
+	// Every failure after compaction_start is reported through compaction_end
+	// and does not fail the run (upstream _runAutoCompaction catches them).
+	handleFailure := func(err error) (bool, error) {
 		aborted := compactionCtx.Err() != nil
 		errorMessage := ""
 		if !aborted {
@@ -465,11 +427,39 @@ func (s *AgentSession) RunAutoCompaction(ctx context.Context, reason CompactionR
 			Type: SessionCompactionEnd, Reason: reason, Aborted: aborted,
 			ErrorMessage: errorMessage,
 		})
-		return false, err
+		return false, nil
 	}
 	if compactionCtx.Err() != nil {
-		s.emit(&SessionEvent{Type: SessionCompactionEnd, Reason: reason, Aborted: true})
-		return false, compactionCtx.Err()
+		return handleFailure(compactionCtx.Err())
+	}
+
+	// A virtual selection is routed for the summary too: the summary sizes its
+	// input and output from the physical model it gets (upstream
+	// _getSummarizationRequestAuth, reason "direct").
+	request, err := s.summarizationRequestAuth(compactionCtx, model)
+	if err != nil {
+		return handleFailure(err)
+	}
+	options := CompactionOptions{
+		Model: request.Model, Ctx: compactionCtx, StreamFn: s.compactionStreamFn(),
+		Retry: s.retrySettings(), SessionID: s.Sessions.GetSessionID(),
+		ThinkingLevel: request.ThinkingLevel,
+		Callbacks:     s.summarizationRetryCallbacksForCompaction(reason),
+		Prefix:        s.replayPrefix(),
+		APIKey:        request.APIKey,
+		Headers:       headersToStrings(request.Headers),
+		Env:           request.Env,
+	}
+
+	result, err := Compact(preparation, options)
+	// The replay is spent either way, and the captured transcript is the
+	// pre-compaction history once a summary replaces it (D419).
+	s.requestPrefix.clear()
+	if err != nil {
+		return handleFailure(err)
+	}
+	if compactionCtx.Err() != nil {
+		return handleFailure(compactionCtx.Err())
 	}
 
 	s.Sessions.AppendCompaction(result.Summary, result.FirstKeptEntryID, result.TokensBefore, result.Details, false, result.Usage)

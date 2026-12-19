@@ -126,9 +126,13 @@ func TestCompactionFailureKeepsLiveContextProjected(t *testing.T) {
 	// The summarizer fails on every attempt, including the replayed-prefix one
 	// (D419) that precedes the stock path, so the compaction still fails.
 	session.CompactionStreamFn = erroringStreamFn(1<<30, "summarizer unavailable")
-	err := session.PromptText(context.Background(), "continue the task")
-	if err == nil || !strings.Contains(err.Error(), "summarizer unavailable") {
-		t.Fatalf("expected the summary failure, got %v", err)
+	drain := collectCompactionEvents(session)
+	if err := session.PromptText(context.Background(), "continue the task"); err != nil {
+		t.Fatalf("automatic compaction failure failed the run: %v", err)
+	}
+	_, _, end := drain()
+	if end == nil || end.Aborted || !strings.Contains(end.ErrorMessage, "summarizer unavailable") {
+		t.Fatalf("compaction end = %+v, want the summary failure", end)
 	}
 	for _, message := range session.Sessions.Projection().Messages {
 		if assistant, ok := message.(*ai.AssistantMessage); ok && assistant.StopReason == ai.StopError {
@@ -249,8 +253,13 @@ func TestCompactionAuthReceivesRequestContext(t *testing.T) {
 			} else {
 				_, err = session.RunAutoCompaction(ctx, CompactionThreshold, false)
 			}
-			if err == nil {
-				t.Fatal("cancelled compaction did not report cancellation")
+			if manual && err == nil {
+				t.Fatal("manual compaction did not report cancellation")
+			}
+			if !manual && err != nil {
+				// _runAutoCompaction catches the failure and reports it through
+				// compaction_end; only manual compact() rethrows.
+				t.Fatalf("automatic compaction returned error: %v", err)
 			}
 			if !cancelReachedAuth {
 				t.Fatal("cancelling compaction did not cancel its auth resolution context")

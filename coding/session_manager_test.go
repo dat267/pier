@@ -497,8 +497,13 @@ func TestDisposeCancelsActiveCompaction(t *testing.T) {
 			} else {
 				_, err = session.RunAutoCompaction(context.Background(), CompactionThreshold, false)
 			}
-			if err == nil {
-				t.Fatal("disposed session completed compaction instead of canceling it")
+			// Manual compact() reports cancellation as an error; automatic
+			// compaction catches it into compaction_end.
+			if manual && err == nil {
+				t.Fatal("disposed session completed manual compaction instead of canceling it")
+			}
+			if !manual && err != nil {
+				t.Fatalf("disposed automatic compaction returned error: %v", err)
 			}
 			for _, entry := range session.Sessions.GetEntries() {
 				if entry.Type == "compaction" {

@@ -123,6 +123,59 @@ func unreachableStreamFn(*ai.Model, ai.TranscriptContext, *ai.SimpleStreamOption
 	panic("streamFn must not be called on this path")
 }
 
+// Upstream _runAutoCompaction prepares compaction before its try block and
+// resolves summarization routing only after compaction_start, catching route
+// failures into compaction_end. A session with nothing to compact must not
+// call the router, and a prepared session must report a route failure through
+// the compaction events without failing the run.
+func TestAutoCompactionPreparesBeforeRoutingAndReportsRouteFailure(t *testing.T) {
+	routeCalls := 0
+	runtime := runtimeWithProviders(t, stubProvider("alpha"))
+	if err := runtime.SetRuntimeAPIKey(ctxpkg.Background(), "alpha", "synthetic-key"); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.RegisterVirtualModel(VirtualModelDefinition{
+		Provider: "alpha", ID: "router", Name: "Router",
+		Route: func(ModelRouteRequest) (ModelRoute, error) {
+			routeCalls++
+			return ModelRoute{}, fmt.Errorf("route boom")
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	virtual := &ai.Model{ID: "router", Name: "Router", API: VirtualModelAPI, Provider: "alpha", ContextWindow: 100000, MaxTokens: 8192}
+
+	session := compactionTestSession(t, virtual, unreachableStreamFn, smallCompactionSettings())
+	session.control.ModelRuntime = runtime
+	compacted, err := session.RunAutoCompaction(ctxpkg.Background(), CompactionThreshold, false)
+	if err != nil || compacted || routeCalls != 0 {
+		t.Fatalf("empty compaction = %v, %v, route calls %d; want no routing", compacted, err, routeCalls)
+	}
+
+	seedBranch(t, session)
+	events := []*SessionEvent{}
+	session.Subscribe(func(event *SessionEvent) { events = append(events, event) })
+	compacted, err = session.RunAutoCompaction(ctxpkg.Background(), CompactionThreshold, false)
+	if err != nil || compacted {
+		t.Fatalf("route failure = %v, %v; want handled failure", compacted, err)
+	}
+	if routeCalls != 1 {
+		t.Fatalf("route calls = %d, want 1", routeCalls)
+	}
+	var start, end *SessionEvent
+	for _, event := range events {
+		switch event.Type {
+		case SessionCompactionStart:
+			start = event
+		case SessionCompactionEnd:
+			end = event
+		}
+	}
+	if start == nil || end == nil || end.Aborted || !strings.Contains(end.ErrorMessage, "Auto-compaction failed: route boom") {
+		t.Fatalf("events = %+v", events)
+	}
+}
+
 // collectCompactionEvents subscribes and returns a function that drains the
 // start/end events seen so far.
 func collectCompactionEvents(session *AgentSession) func() (starts, ends int, lastEnd *SessionEvent) {
@@ -375,7 +428,10 @@ func TestAutoCompactionFailureNamesTheCompaction(t *testing.T) {
 		seedBranch(t, session)
 		events := []*SessionEvent{}
 		session.Subscribe(func(event *SessionEvent) { events = append(events, event) })
-		_, _ = session.RunAutoCompaction(ctxpkg.Background(), tc.reason, false)
+		compacted, err := session.RunAutoCompaction(ctxpkg.Background(), tc.reason, false)
+		if err != nil || compacted {
+			t.Fatalf("%s RunAutoCompaction = %v, %v; want handled failure", tc.reason, compacted, err)
+		}
 		var end *SessionEvent
 		for _, event := range events {
 			if event.Type == SessionCompactionEnd {
@@ -400,7 +456,10 @@ func TestAutoCompactionFailureNamesTheCompaction(t *testing.T) {
 			cancel()
 		}
 	})
-	_, _ = session.RunAutoCompaction(ctx, CompactionThreshold, false)
+	compacted, err := session.RunAutoCompaction(ctx, CompactionThreshold, false)
+	if err != nil || compacted {
+		t.Fatalf("aborted RunAutoCompaction = %v, %v; want handled cancellation", compacted, err)
+	}
 	if !cancelled {
 		t.Fatal("compaction never started, so cancellation was not exercised")
 	}

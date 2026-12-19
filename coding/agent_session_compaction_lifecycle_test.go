@@ -41,8 +41,13 @@ func TestCompactionStartCanBeAborted(t *testing.T) {
 			} else {
 				_, err = s.RunAutoCompaction(context.Background(), CompactionThreshold, false)
 			}
-			if err == nil {
-				t.Fatal("cancelled compaction completed successfully")
+			// Manual compact() throws on cancellation; _runAutoCompaction
+			// catches it and reports the abort through compaction_end.
+			if manual && err == nil {
+				t.Fatal("cancelled manual compaction did not report cancellation")
+			}
+			if !manual && err != nil {
+				t.Fatalf("cancelled automatic compaction returned error: %v", err)
 			}
 			if end == nil || !end.Aborted || end.Result != nil {
 				t.Fatalf("end = %+v", end)
@@ -125,8 +130,12 @@ func TestCompactionCompletionReleasesIdleWaiters(t *testing.T) {
 					go func() { idle <- s.WaitForIdle(ctx) }()
 					synctest.Wait()
 					close(release)
-					if err := <-done; (err != nil) != fail {
-						t.Fatalf("compaction error = %v, failure = %v", err, fail)
+					// Automatic compaction catches its summary failure and
+					// returns false; manual compaction rethrows.
+					if err := <-done; manual && ((err != nil) != fail) {
+						t.Fatalf("manual compaction error = %v, failure = %v", err, fail)
+					} else if !manual && err != nil {
+						t.Fatalf("automatic compaction returned error %v", err)
 					}
 					synctest.Wait()
 					select {
