@@ -120,8 +120,13 @@ func endsWithToolCall(message ai.Message) bool {
 		return false
 	}
 	for _, block := range assistant.Content {
-		if _, isCall := block.(ai.ToolCall); isCall {
+		switch call := block.(type) {
+		case ai.ToolCall:
 			return true
+		case *ai.ToolCall:
+			if call != nil {
+				return true
+			}
 		}
 	}
 	return false

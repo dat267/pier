@@ -86,3 +86,21 @@ func TestEndsWithToolCall(t *testing.T) {
 		t.Fatal("a user message was treated as a tool call")
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d core/compaction/compaction.ts / prefix
+// replay checks block.type === "toolCall"; a Go caller can hold *ai.ToolCall.
+func TestEndsWithToolCallAcceptsPointerToolCall(t *testing.T) {
+	pointer := ai.ToolCall{ID: "1", Name: "read"}
+	assistant := &ai.AssistantMessage{Content: ai.ContentList{
+		ai.TextContent{Text: "running"},
+		&pointer,
+	}}
+	if !endsWithToolCall(assistant) {
+		t.Fatal("an assistant message with a pointer tool call must be rejected")
+	}
+	nilCall := (*ai.ToolCall)(nil)
+	textOnly := &ai.AssistantMessage{Content: ai.ContentList{nilCall}}
+	if endsWithToolCall(textOnly) {
+		t.Fatal("a nil pointer tool call was treated as a tool call")
+	}
+}
