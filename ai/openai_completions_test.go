@@ -719,3 +719,54 @@ func TestOpenAICompletionsSendsConfiguredProviderRouting(t *testing.T) {
 		t.Fatalf("provider = %s", members["provider"])
 	}
 }
+
+// pi v1.10.0 (23b38e60d) packages/ai/src/api/openai-completions.ts:912-925:
+// a JSON array is truthy in JavaScript, so vercelGatewayRouting only/order
+// set to [] sends providerOptions.gateway with that empty array, while absent
+// or null members send no providerOptions at all.
+func TestOpenAICompletionsVercelGatewayRoutingKeepsEmptyArrays(t *testing.T) {
+	build := func(routing *VercelGatewayRouting) json.RawMessage {
+		t.Helper()
+		model := testOpenAIModel()
+		model.Compat = &ModelCompat{OpenAICompletions: &OpenAICompletionsCompat{VercelGatewayRouting: routing}}
+		params, err := BuildOpenAICompletionsParams(model, TranscriptContext{Messages: []Message{
+			&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+		}}, nil, nil, CacheRetentionNone, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := MarshalJSON(params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var members map[string]json.RawMessage
+		if err := json.Unmarshal(encoded, &members); err != nil {
+			t.Fatal(err)
+		}
+		return members["providerOptions"]
+	}
+	for _, tc := range []struct {
+		name    string
+		routing *VercelGatewayRouting
+		want    string
+	}{
+		{"only empty", &VercelGatewayRouting{Only: []string{}}, `{"gateway":{"only":[]}}`},
+		{"order empty", &VercelGatewayRouting{Order: []string{}}, `{"gateway":{"order":[]}}`},
+		{"both empty", &VercelGatewayRouting{Only: []string{}, Order: []string{}}, `{"gateway":{"only":[],"order":[]}}`},
+		{"nil members", &VercelGatewayRouting{}, ""},
+		{"absent pointer", nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := string(build(tc.routing))
+			if tc.want == "" {
+				if got != "" && got != "null" {
+					t.Fatalf("providerOptions = %s, want absent", got)
+				}
+				return
+			}
+			if got != tc.want {
+				t.Fatalf("providerOptions = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}

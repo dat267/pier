@@ -798,15 +798,17 @@ func BuildOpenAICompletionsParams(model *Model, context TranscriptContext, optio
 	if model.Compat != nil && model.Compat.OpenAICompletions != nil && model.Compat.OpenAICompletions.OpenRouterRouting != nil {
 		params.ProviderRouting = mustMarshalJSON(model.Compat.OpenAICompletions.OpenRouterRouting)
 	}
-	// Vercel AI Gateway routing preferences.
+	// Vercel AI Gateway routing preferences: a JSON array is truthy in
+	// JavaScript, so an explicit empty array is sent while an absent or null
+	// member (nil slice) is not.
 	if model.Compat != nil && model.Compat.OpenAICompletions != nil && model.Compat.OpenAICompletions.VercelGatewayRouting != nil {
 		routing := model.Compat.OpenAICompletions.VercelGatewayRouting
-		if len(routing.Only) > 0 || len(routing.Order) > 0 {
+		if routing.Only != nil || routing.Order != nil {
 			gateway := map[string][]string{}
-			if len(routing.Only) > 0 {
+			if routing.Only != nil {
 				gateway["only"] = routing.Only
 			}
-			if len(routing.Order) > 0 {
+			if routing.Order != nil {
 				gateway["order"] = routing.Order
 			}
 			params.ProviderOptions = mustMarshalJSON(map[string]any{"gateway": gateway})
