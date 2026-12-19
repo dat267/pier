@@ -686,7 +686,8 @@ func (e *Editor) handleInputLocked(data string) {
 				result := e.autocompleteProvider.ApplyCompletion(
 					e.state.lines, e.state.cursorLine, e.state.cursorCol, autocompleteItemFromSelect(selected), e.autocompletePrefix)
 				e.applyCompletionResultLocked(result)
-				if isConfirm && !isTab && e.isInSlashCommandNameContext(beforeCursor) {
+				if isConfirm && !isTab && strings.HasPrefix(e.autocompletePrefix, "/") &&
+					e.isInSlashCommandNameContext(beforeCursor) {
 					e.cancelAutocompleteLocked()
 					// Fall through to submit.
 				} else {

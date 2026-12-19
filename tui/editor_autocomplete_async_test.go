@@ -435,4 +435,15 @@ func TestEditorEnterCompletesAPathMenuInsteadOfSubmitting(t *testing.T) {
 	if *commandSubmitted == "" {
 		t.Fatal("a slash command menu did not submit on Enter")
 	}
+
+	// Enter submits only when the menu prefix itself starts with "/" as well:
+	// editor.ts confirmAutocomplete checks both autocompletePrefix and context.
+	nonSlashEditor, nonSlashSubmitted := open("x", []AutocompleteItem{{Value: "bar", Label: "bar"}}, "/foo")
+	nonSlashEditor.HandleInput("\r")
+	if *nonSlashSubmitted != "" {
+		t.Fatalf("a non-slash prefix in slash context submitted on Enter: %q", *nonSlashSubmitted)
+	}
+	if text := nonSlashEditor.GetText(); text != "/fobar" {
+		t.Fatalf("text = %q, want completion applied without submit", text)
+	}
 }
