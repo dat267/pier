@@ -765,7 +765,7 @@ func StreamAnthropic(model *Model, context TranscriptContext, options *Anthropic
 						name = fromClaudeCodeName(name, currentTools)
 					}
 					input := cb.Input
-					if len(input) == 0 {
+					if len(input) == 0 || bytes.Equal(bytes.TrimSpace(input), []byte("null")) {
 						input = json.RawMessage("{}")
 					}
 					call := ToolCall{ID: cb.ID, Name: name, Arguments: input}
