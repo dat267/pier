@@ -351,7 +351,7 @@ func (c *InteractiveThemeController) SetThemeInstance(themeInstance *Theme) Them
 
 // Preview applies a theme without persisting the setting.
 func (c *InteractiveThemeController) Preview(themeSettingOrName string) {
-	themeName, ok := ResolveThemeSetting(&themeSettingOrName, c.terminalTheme)
+	themeName, ok := ResolveThemeSetting(&themeSettingOrName, getTerminalTheme())
 	if !ok {
 		themeName = c.activeThemeName
 	}

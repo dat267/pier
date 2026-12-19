@@ -611,3 +611,39 @@ func TestGetTerminalThemeFollowsTheTerminalReport(t *testing.T) {
 		t.Fatalf("GetTerminalTheme() = %q, want light", got)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) theme-controller.ts preview() resolves an
+// automatic theme against the module-level getTerminalTheme(), so a preview
+// after an OSC 11 reply that bypasses the controller picks the reported
+// appearance, not the controller's construction-time theme.
+func TestThemePreviewAutoFollowsCurrentTerminalReport(t *testing.T) {
+	SetSystemTerminalColors(tui.TerminalColors{})
+	SetSystemTerminalColorScheme(nil)
+	t.Cleanup(func() {
+		SetSystemTerminalColors(tui.TerminalColors{})
+		MarkSystemTerminalColorsPending()
+		SetSystemTerminalColorScheme(nil)
+		InitTheme("dark", false)
+	})
+	SetCustomThemesDir(t.TempDir())
+	SetRegisteredThemes(nil)
+	MarkSystemTerminalColorsPending()
+
+	ui := &fakeThemeUI{terminalColors: tui.TerminalColors{}}
+	controller := NewInteractiveThemeController(ThemeControllerOptions{
+		UI: ui, InitialThemeSetting: new("light/dark"), Env: func(string) string { return "" },
+	})
+	defer controller.Dispose()
+	if got := CurrentThemeName(); got != "dark" {
+		t.Fatalf("initial theme = %q, want dark", got)
+	}
+
+	SetSystemTerminalBackgroundColor(tui.RgbColor{R: 250, G: 250, B: 250})
+	if got := controller.GetTerminalTheme(); got != TerminalThemeLight {
+		t.Fatalf("GetTerminalTheme() = %q, want light", got)
+	}
+	controller.Preview("light/dark")
+	if got := CurrentThemeName(); got != "light" {
+		t.Fatalf("preview theme = %q, want light", got)
+	}
+}
