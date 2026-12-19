@@ -653,6 +653,51 @@ func TestSettingsCompactionModelOverridesKeepFileOrder(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 23b38e60d core/settings-manager.ts persistScopedSettings.
+// JSON.parse keeps every nested object's property order and JSON.stringify
+// writes it back; a save may only replace the modified members. The port
+// ordered top-level keys, one nested level and array elements, then
+// alphabetised deeper objects (modelOverrides, retry.provider, package values).
+func TestSettingsSavePreservesNestedKeyOrder(t *testing.T) {
+	agentDir, projectDir := settingsDirs(t)
+	globalPath := filepath.Join(agentDir, "settings.json")
+	input := `{"theme":"dark","compaction":{"modelOverrides":{"zeta":{},"alpha":{}}},"retry":{"provider":{"timeoutMs":100,"maxRetries":1.5}},"packages":[{"zeta":1,"alpha":{"b":2,"a":1}}]}`
+	writeFileMkdir(t, globalPath, input)
+	manager := NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{})
+	manager.SetTheme("light")
+	manager.FlushPersists()
+	if errors := manager.DrainErrors(); len(errors) != 0 {
+		t.Fatalf("save errors = %+v, want none", errors)
+	}
+	want := `{
+  "theme": "light",
+  "compaction": {
+    "modelOverrides": {
+      "zeta": {},
+      "alpha": {}
+    }
+  },
+  "retry": {
+    "provider": {
+      "timeoutMs": 100,
+      "maxRetries": 1.5
+    }
+  },
+  "packages": [
+    {
+      "zeta": 1,
+      "alpha": {
+        "b": 2,
+        "a": 1
+      }
+    }
+  ]
+}`
+	if got := string(readFileBytes(t, globalPath)); got != want {
+		t.Fatalf("saved settings =\n%s\nwant =\n%s", got, want)
+	}
+}
+
 func TestSettingsCompactionTokenResolution(t *testing.T) {
 	manager := NewInMemorySettingsManager(nil, SettingsManagerCreateOptions{})
 	reserve, err := manager.GetCompactionReserveTokens(nil)

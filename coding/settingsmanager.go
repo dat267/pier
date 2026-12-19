@@ -1504,14 +1504,116 @@ func marshalSettingsIndent(settings *Settings) string {
 	return string(indented)
 }
 
+// settingsOrderNode is one JSON value's property order from the file being
+// rewritten: keys already in place in JavaScript enumeration order, object
+// members by name, and array elements by index.
+type settingsOrderNode struct {
+	keys     []string
+	members  map[string]*settingsOrderNode
+	elements []*settingsOrderNode
+}
+
+func (node *settingsOrderNode) member(key string) *settingsOrderNode {
+	if node == nil || node.members == nil {
+		return nil
+	}
+	return node.members[key]
+}
+
+func (node *settingsOrderNode) element(index int) *settingsOrderNode {
+	if node == nil || index >= len(node.elements) {
+		return nil
+	}
+	return node.elements[index]
+}
+
+// parseSettingsOrderNode reads the file's key order at every depth, so a save
+// keeps nested objects in JSON.stringify's order instead of Go's sorted map.
+func parseSettingsOrderNode(raw []byte) *settingsOrderNode {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return nil
+	}
+	switch trimmed[0] {
+	case '{':
+		keys, values, err := readJSONObjectOrdered(trimmed)
+		if err != nil {
+			return nil
+		}
+		node := &settingsOrderNode{keys: jsnum.ObjectKeyOrder(keys), members: map[string]*settingsOrderNode{}}
+		for _, key := range node.keys {
+			node.members[key] = parseSettingsOrderNode(values[key])
+		}
+		return node
+	case '[':
+		var elements []json.RawMessage
+		if json.Unmarshal(trimmed, &elements) != nil {
+			return nil
+		}
+		node := &settingsOrderNode{elements: make([]*settingsOrderNode, len(elements))}
+		for index, element := range elements {
+			node.elements[index] = parseSettingsOrderNode(element)
+		}
+		return node
+	default:
+		return &settingsOrderNode{}
+	}
+}
+
+// orderSettingsValue wraps nested objects and arrays in file order at every
+// depth, delegating to the recorded order node when the file had the value.
+func orderSettingsValue(value any, node *settingsOrderNode) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		ordered := orderedObject{}
+		seen := map[string]bool{}
+		add := func(key string) {
+			if seen[key] {
+				return
+			}
+			if _, present := typed[key]; !present {
+				return
+			}
+			seen[key] = true
+			ordered.set(key, orderSettingsValue(typed[key], node.member(key)))
+		}
+		if node != nil {
+			for _, key := range node.keys {
+				add(key)
+			}
+		}
+		remaining := make([]string, 0, len(typed)-len(ordered.keys))
+		for key := range typed {
+			if !seen[key] {
+				remaining = append(remaining, key)
+			}
+		}
+		slices.Sort(remaining)
+		for _, key := range remaining {
+			add(key)
+		}
+		return &ordered
+	case []any:
+		out := make([]any, len(typed))
+		for index, element := range typed {
+			out[index] = orderSettingsValue(element, node.element(index))
+		}
+		return out
+	default:
+		return value
+	}
+}
+
 // orderArrayElements keeps each object element's keys in the order the file had
-// them, then any remaining key sorted; non-object elements pass through.
-func orderArrayElements(elements []any, orders [][]string) []any {
+// them, then any remaining key sorted; non-object elements pass through with
+// nested objects ordered recursively.
+func orderArrayElements(elements []any, orders [][]string, node *settingsOrderNode) []any {
 	out := make([]any, 0, len(elements))
 	for index, element := range elements {
+		elementNode := node.element(index)
 		object, ok := element.(map[string]any)
 		if !ok {
-			out = append(out, element)
+			out = append(out, orderSettingsValue(element, elementNode))
 			continue
 		}
 		keys := make([]string, 0, len(object))
@@ -1543,7 +1645,7 @@ func orderArrayElements(elements []any, orders [][]string) []any {
 		}
 		ordered := orderedObject{}
 		for _, key := range keys {
-			ordered.set(key, object[key])
+			ordered.set(key, orderSettingsValue(object[key], elementNode.member(key)))
 		}
 		out = append(out, &ordered)
 	}
@@ -1746,7 +1848,7 @@ func settingsDeclarationOrder() []string {
 // JSON.stringify(value, null, 2). The file's keys keep their positions, then
 // the remaining known fields follow in declaration order, then any other key
 // (a value the typed settings cannot represent, kept verbatim).
-func marshalSettingsMapIndent(fileKeys []string, merged map[string]any, nestedOrders map[string][]string, arrayOrders map[string][][]string) string {
+func marshalSettingsMapIndent(fileKeys []string, merged map[string]any, nestedOrders map[string][]string, arrayOrders map[string][][]string, tree *settingsOrderNode) string {
 	ordered := orderedObject{}
 	seen := map[string]bool{}
 	add := func(key string) {
@@ -1758,11 +1860,12 @@ func marshalSettingsMapIndent(fileKeys []string, merged map[string]any, nestedOr
 			return
 		}
 		seen[key] = true
+		fieldNode := tree.member(key)
 		if order, isObject := nestedOrders[key]; isObject {
 			if object, ok := value.(map[string]any); ok {
 				nested := orderedObject{}
 				for _, nestedKey := range order {
-					nested.set(nestedKey, object[nestedKey])
+					nested.set(nestedKey, orderSettingsValue(object[nestedKey], fieldNode.member(nestedKey)))
 				}
 				ordered.set(key, &nested)
 				return
@@ -1770,11 +1873,11 @@ func marshalSettingsMapIndent(fileKeys []string, merged map[string]any, nestedOr
 		}
 		if orders, isArray := arrayOrders[key]; isArray {
 			if elements, ok := value.([]any); ok {
-				ordered.set(key, orderArrayElements(elements, orders))
+				ordered.set(key, orderArrayElements(elements, orders, fieldNode))
 				return
 			}
 		}
-		ordered.set(key, value)
+		ordered.set(key, orderSettingsValue(value, fieldNode))
 	}
 	for _, key := range fileKeys {
 		add(key)
@@ -2170,7 +2273,8 @@ func (m *SettingsManager) persistScopedSettings(
 		// out-of-range literal) as null rather than failing the document.
 		merged = sanitizeSettingsPersistValue(merged).(map[string]any)
 		content := marshalSettingsMapIndent(fileKeys, merged,
-			nestedKeyOrder(text, merged, setOrder), arrayFieldOrders(text, merged))
+			nestedKeyOrder(text, merged, setOrder), arrayFieldOrders(text, merged),
+			parseSettingsOrderNode([]byte(text)))
 		return &content
 	})
 	return errors.Join(err, parseErr)

@@ -26,6 +26,6 @@ func FuzzSettingsRawOrders(f *testing.F) {
 		_ = nestedKeyOrder(text, merged, map[string][]string{"terminal": {"showImages"}})
 		_ = arrayFieldOrders(text, merged)
 		_ = marshalSettingsMapIndent([]string{"terminal"}, merged,
-			nestedKeyOrder(text, merged, nil), arrayFieldOrders(text, merged))
+			nestedKeyOrder(text, merged, nil), arrayFieldOrders(text, merged), parseSettingsOrderNode([]byte(text)))
 	})
 }
