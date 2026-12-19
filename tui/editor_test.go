@@ -826,3 +826,26 @@ func TestEditorAddToHistoryMovesAnExistingPrompt(t *testing.T) {
 		t.Fatalf("history = %v, want %v", editor.history, want)
 	}
 }
+
+// pi v1.10.0 (23b38e60d) packages/tui/src/components/editor.ts jumpToChar:
+// JavaScript String.lastIndexOf clamps a negative position to 0, so a backward
+// jump from column 0 of a line that starts with the target finds that match at
+// column 0 instead of skipping to an earlier line. It also limits the match
+// start, not its end: position 0 finds "ab" at the start of "abc" from column 1.
+func TestEditorJumpBackwardUsesJSLastIndexOfSemantics(t *testing.T) {
+	editor := NewEditor(&editorHost{}, editorTestTheme(), EditorOptions{})
+	editor.SetText("za\nab")
+	editor.state.cursorLine = 1
+	editor.state.cursorCol = 0
+	editor.jumpToChar("a", "backward")
+	if line, col := editor.Cursor(); line != 1 || col != 0 {
+		t.Fatalf("backward jump at line start = %d,%d, want 1,0", line, col)
+	}
+
+	editor.SetText("abc")
+	editor.state.cursorCol = 1
+	editor.jumpToChar("ab", "backward")
+	if line, col := editor.Cursor(); line != 0 || col != 0 {
+		t.Fatalf("backward multi-unit jump = %d,%d, want 0,0", line, col)
+	}
+}

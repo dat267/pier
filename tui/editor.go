@@ -2056,19 +2056,22 @@ func (e *Editor) jumpToChar(char string, direction string) {
 	for lineIndex := e.state.cursorLine; lineIndex >= 0; lineIndex-- {
 		line := lines[lineIndex]
 		if lineIndex == e.state.cursorLine {
-			searchFrom := e.state.cursorCol - 1
-			if searchFrom >= 0 && searchFrom < len(line) {
-				offset, ok := lastIndexOfRuneBefore(line, char, searchFrom+1)
-				if ok {
-					e.state.cursorLine = lineIndex
-					e.setCursorCol(offset)
-					return
-				}
+			// JavaScript lastIndexOf takes the largest start position <=
+			// position, clamping a negative position to 0; position is UTF-16.
+			searchFromUnits := 0
+			if e.state.cursorCol > 0 {
+				cursorByte := min(e.state.cursorCol, len(line))
+				searchFromUnits = max(0, ai.JSLength(line[:cursorByte])-1)
+			}
+			offset, ok := lastIndexOfRuneAtPosition(line, char, searchFromUnits)
+			if ok {
+				e.state.cursorLine = lineIndex
+				e.setCursorCol(offset)
+				return
 			}
 			continue
 		}
-		offset, ok := lastIndexOfRuneBefore(line, char, len(line))
-		if ok {
+		if offset := strings.LastIndex(line, char); offset >= 0 {
 			e.state.cursorLine = lineIndex
 			e.setCursorCol(offset)
 			return
@@ -2087,13 +2090,19 @@ func indexOfRuneFrom(text string, target string, from int) (int, bool) {
 	return from + index, true
 }
 
-func lastIndexOfRuneBefore(text string, target string, before int) (int, bool) {
-	before = min(before, len(text))
-	index := strings.LastIndex(text[:before], target)
-	if index < 0 {
-		return 0, false
+func lastIndexOfRuneAtPosition(text string, target string, positionUnits int) (int, bool) {
+	searchEnd := len(text)
+	for searchEnd > 0 {
+		index := strings.LastIndex(text[:searchEnd], target)
+		if index < 0 {
+			return 0, false
+		}
+		if ai.JSLength(text[:index]) <= positionUnits {
+			return index, true
+		}
+		searchEnd = index + len(target) - 1
 	}
-	return index, true
+	return 0, false
 }
 
 // ---- Autocomplete integration ----
