@@ -235,3 +235,37 @@ func toolCallOf(block Content) (ToolCall, bool) {
 	}
 	return ToolCall{}, false
 }
+
+// The provider converters switch on value content blocks; TransformMessages
+// must normalize pointer blocks in user and tool-result content even when the
+// model supports images (pi v1.10.0 23b38e60d api/transform-messages.ts
+// passes plain content objects downstream).
+func TestTransformMessagesNormalizesPointerBlocksForProviders(t *testing.T) {
+	model := &Model{ID: "m", Provider: "p", API: APIAnthropicMessages, Input: []string{"text", "image"}}
+	user := &UserMessage{
+		Timestamp: 1,
+		Content: StringOrBlocks{Blocks: ContentList{
+			&TextContent{Text: "see"},
+			&ImageContent{Data: "abc", MimeType: "image/png"},
+		}},
+	}
+	tool := &ToolResultMessage{
+		ToolCallID: "c1", ToolName: "read", Timestamp: 2,
+		Content: UserContentList{&TextContent{Text: "done"}, &ImageContent{Data: "def", MimeType: "image/png"}},
+	}
+	out := TransformMessages([]Message{user, tool}, model, nil)
+	for i, block := range out[0].(*UserMessage).Content.Blocks {
+		if _, ok := block.(TextContent); !ok {
+			if _, ok := block.(ImageContent); !ok {
+				t.Fatalf("user block %d = %T, want value block", i, block)
+			}
+		}
+	}
+	for i, block := range out[1].(*ToolResultMessage).Content {
+		if _, ok := block.(TextContent); !ok {
+			if _, ok := block.(ImageContent); !ok {
+				t.Fatalf("tool block %d = %T, want value block", i, block)
+			}
+		}
+	}
+}

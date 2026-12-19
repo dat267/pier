@@ -153,6 +153,139 @@ func downgradeUnsupportedImages(messages []Message, model *Model) []Message {
 	return out
 }
 
+func normalizeContentBlock(block Content) (Content, bool) {
+	switch b := block.(type) {
+	case *TextContent:
+		if b == nil {
+			return nil, true
+		}
+		return *b, true
+	case *ThinkingContent:
+		if b == nil {
+			return nil, true
+		}
+		return *b, true
+	case *ImageContent:
+		if b == nil {
+			return nil, true
+		}
+		return *b, true
+	case *ToolCall:
+		if b == nil {
+			return nil, true
+		}
+		return *b, true
+	case *OpaqueContent:
+		if b == nil {
+			return nil, true
+		}
+		return *b, true
+	}
+	return block, false
+}
+
+func normalizeContentBlocks(blocks ContentList) (ContentList, bool) {
+	changed := false
+	var out ContentList
+	for i, block := range blocks {
+		normalized, pointer := normalizeContentBlock(block)
+		if pointer {
+			if !changed {
+				out = make(ContentList, 0, len(blocks))
+				out = append(out, blocks[:i]...)
+				changed = true
+			}
+			if normalized != nil {
+				out = append(out, normalized)
+			}
+			continue
+		}
+		if changed {
+			out = append(out, normalized)
+		}
+	}
+	if !changed {
+		return blocks, false
+	}
+	return out, true
+}
+
+func normalizeUserContentBlocks(blocks UserContentList) (UserContentList, bool) {
+	changed := false
+	var out UserContentList
+	for i, block := range blocks {
+		normalized, pointer := normalizeContentBlock(block)
+		if pointer {
+			if !changed {
+				out = make(UserContentList, 0, len(blocks))
+				out = append(out, blocks[:i]...)
+				changed = true
+			}
+			if normalized != nil {
+				if user, ok := normalized.(UserContent); ok {
+					out = append(out, user)
+				}
+			}
+			continue
+		}
+		if changed {
+			if user, ok := normalized.(UserContent); ok {
+				out = append(out, user)
+			}
+		}
+	}
+	if !changed {
+		return blocks, false
+	}
+	return out, true
+}
+
+// normalizePointerContent replaces pointer content blocks with values so the
+// value switches downstream see every block (upstream blocks are plain
+// objects). It clones only messages that carry a pointer block.
+func normalizePointerContent(messages []Message) []Message {
+	var out []Message
+	replace := func(index int, message Message) {
+		if out == nil {
+			out = make([]Message, len(messages))
+			copy(out, messages)
+		}
+		out[index] = message
+	}
+	for i, message := range messages {
+		switch m := message.(type) {
+		case *SystemMessage:
+			if blocks, changed := normalizeContentBlocks(m.Content.Blocks); changed {
+				copied := *m
+				copied.Content.Blocks = blocks
+				replace(i, &copied)
+			}
+		case *UserMessage:
+			if blocks, changed := normalizeContentBlocks(m.Content.Blocks); changed {
+				copied := *m
+				copied.Content.Blocks = blocks
+				replace(i, &copied)
+			}
+		case *AssistantMessage:
+			if blocks, changed := normalizeContentBlocks(m.Content); changed {
+				copied := *m
+				copied.Content = blocks
+				replace(i, &copied)
+			}
+		case *ToolResultMessage:
+			if blocks, changed := normalizeUserContentBlocks(m.Content); changed {
+				copied := *m
+				copied.Content = blocks
+				replace(i, &copied)
+			}
+		}
+	}
+	if out == nil {
+		return messages
+	}
+	return out
+}
+
 // ToolCallIDNormalizer normalizes tool call IDs for cross-provider
 // compatibility (upstream's normalizeToolCallId argument).
 type ToolCallIDNormalizer func(id string, model *Model, source *AssistantMessage) string
@@ -162,6 +295,10 @@ type ToolCallIDNormalizer func(id string, model *Model, source *AssistantMessage
 // normalizes tool call IDs, and synthesizes tool results for orphaned calls.
 func TransformMessages(messages []Message, model *Model, normalizeToolCallID ToolCallIDNormalizer) []Message {
 	toolCallIDMap := map[string]string{}
+
+	// Go callers may pass pointer content blocks; the reference objects have
+	// no pointer distinction and the provider converters switch on values.
+	messages = normalizePointerContent(messages)
 
 	// First pass: per-message transformation.
 	imageAware := downgradeUnsupportedImages(messages, model)
@@ -200,51 +337,14 @@ func TransformMessages(messages []Message, model *Model, normalizeToolCallID Too
 						continue
 					}
 					transformedContent = append(transformedContent, b)
-				case *ThinkingContent:
-					if b == nil || !isSameModel {
-						continue
-					}
-					if b.Redacted || (b.ThinkingSignature != nil && *b.ThinkingSignature != "") {
-						transformedContent = append(transformedContent, block)
-						continue
-					}
-					if b.Thinking == "" || JSTrimIsEmpty(b.Thinking) {
-						continue
-					}
-					transformedContent = append(transformedContent, block)
 				case TextContent:
 					if isSameModel {
 						transformedContent = append(transformedContent, b)
 					} else {
 						transformedContent = append(transformedContent, TextContent{Text: b.Text})
 					}
-				case *TextContent:
-					if b == nil {
-						continue
-					}
-					if isSameModel {
-						transformedContent = append(transformedContent, block)
-					} else {
-						transformedContent = append(transformedContent, TextContent{Text: b.Text})
-					}
 				case ToolCall:
 					normalized := b
-					if !isSameModel && b.ThoughtSignature != nil && *b.ThoughtSignature != "" {
-						normalized.ThoughtSignature = nil
-					}
-					if !isSameModel && normalizeToolCallID != nil {
-						normalizedID := normalizeToolCallID(b.ID, model, m)
-						if normalizedID != b.ID {
-							toolCallIDMap[b.ID] = normalizedID
-							normalized.ID = normalizedID
-						}
-					}
-					transformedContent = append(transformedContent, normalized)
-				case *ToolCall:
-					if b == nil {
-						continue
-					}
-					normalized := *b
 					if !isSameModel && b.ThoughtSignature != nil && *b.ThoughtSignature != "" {
 						normalized.ThoughtSignature = nil
 					}
@@ -307,13 +407,8 @@ func TransformMessages(messages []Message, model *Model, normalizeToolCallID Too
 			}
 			var toolCalls []ToolCall
 			for _, block := range m.Content {
-				switch tc := block.(type) {
-				case ToolCall:
+				if tc, ok := block.(ToolCall); ok {
 					toolCalls = append(toolCalls, tc)
-				case *ToolCall:
-					if tc != nil {
-						toolCalls = append(toolCalls, *tc)
-					}
 				}
 			}
 			if len(toolCalls) > 0 {
