@@ -380,8 +380,18 @@ func refreshedToolCallDelta(event *AssistantMessageEvent) (AssistantMessageEvent
 	if index < 0 || index >= len(event.Partial.Content) {
 		return AssistantMessageEvent{}, false
 	}
-	call, ok := event.Partial.Content[index].(ToolCall)
-	if !ok {
+	var call ToolCall
+	pointer := false
+	switch typed := event.Partial.Content[index].(type) {
+	case ToolCall:
+		call = typed
+	case *ToolCall:
+		if typed == nil {
+			return AssistantMessageEvent{}, false
+		}
+		call = *typed
+		pointer = true
+	default:
 		return AssistantMessageEvent{}, false
 	}
 	refresh := event.argumentsRefresh
@@ -395,7 +405,12 @@ func refreshedToolCallDelta(event *AssistantMessageEvent) (AssistantMessageEvent
 	partial := *event.Partial
 	partial.Content = slices.Clone(event.Partial.Content)
 	call.Arguments = arguments
-	partial.Content[index] = call
+	if pointer {
+		copied := call
+		partial.Content[index] = &copied
+	} else {
+		partial.Content[index] = call
+	}
 	return AssistantMessageEvent{Type: EventToolcallDelta, ContentIndex: index, Partial: &partial}, true
 }
 

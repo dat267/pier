@@ -115,3 +115,35 @@ func TestEventStreamNextWithinNeverLosesAnEvent(t *testing.T) {
 		t.Fatalf("empty stream: ok=%v timedOut=%v", ok, timedOut)
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d utils/event-stream.ts and
+// utils/tool-call-arguments-stream.ts refresh a paused tool-call preview; Go
+// callers can hold *ai.ToolCall in the partial content.
+func TestStreamingArgumentsPauseRefreshSupportsPointerToolCall(t *testing.T) {
+	fakeStreamingJSONClock(t, 0)
+	stream := NewAssistantMessageEventStream()
+	output := &AssistantMessage{Content: ContentList{&ToolCall{ID: "t", Name: "write", Arguments: []byte(`{}`)}}}
+	args := &streamingArguments{}
+	text := `{"path":"a.txt","content":"` + strings.Repeat("x", 4096)
+	for i := 0; i < len(text); i += 16 {
+		delta := text[i:min(i+16, len(text))]
+		call := output.Content[0].(*ToolCall)
+		call.Arguments = args.Append(delta)
+		stream.Push(AssistantMessageEvent{Type: EventToolcallDelta, ContentIndex: 0, Delta: delta, Partial: output}.withArguments(args))
+	}
+	deltas := (len(text) + 15) / 16
+	drainDeltas(t, stream, deltas)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	refresh, ok := stream.NextSnapshot(ctx)
+	if !ok || refresh.Type != EventToolcallDelta || refresh.Delta != "" {
+		t.Fatalf("pointer pause refresh = %+v ok=%v", refresh, ok)
+	}
+	call, ok := refresh.Partial.Content[0].(*ToolCall)
+	if !ok {
+		t.Fatalf("refreshed block = %T, want *ToolCall", refresh.Partial.Content[0])
+	}
+	if got, want := string(call.Arguments), text+`"}`; got != want {
+		t.Fatalf("pointer refreshed preview has %d bytes, want %d", len(got), len(want))
+	}
+}
