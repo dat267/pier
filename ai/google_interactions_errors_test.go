@@ -268,3 +268,18 @@ func TestGoogleInteractionsRetryAfterCombinesRepeatedHeaders(t *testing.T) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
+
+// pi v1.10.0 23b38e60d api/google-interactions-errors.ts formatDuration keeps
+// Math.ceil/floor in doubles, so a huge Retry-After still formats through the
+// JavaScript number string rather than overflowing an integer conversion.
+func TestGoogleInteractionsFormatDurationKeepsFloatMath(t *testing.T) {
+	seconds := "1e21"
+	got := classifyGoogleUltra(429, "", http.Header{"Retry-After": {seconds}}, "")
+	want := GoogleInteractionsError{
+		Message: "429 Monthly Google AI Ultra allowance reached (resets in 11574074074074074d 14h). Use a Gemini API key until then. " + googleUltraLearnMore,
+		Final:   true,
+	}
+	if got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}

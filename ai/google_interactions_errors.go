@@ -192,17 +192,17 @@ func googleInteractionsNotOnPlanHint(modelID string) string {
 // googleInteractionsFormatDuration renders "12d 4h", "5h 18m" or "7m",
 // rounded up to whole minutes.
 func googleInteractionsFormatDuration(seconds float64) string {
-	totalMinutes := int64(math.Ceil(seconds / 60))
-	days := totalMinutes / 1440
-	hours := (totalMinutes % 1440) / 60
-	minutes := totalMinutes % 60
+	totalMinutes := math.Ceil(seconds / 60)
+	days := math.Floor(totalMinutes / 1440)
+	hours := math.Floor(math.Mod(totalMinutes, 1440) / 60)
+	minutes := math.Mod(totalMinutes, 60)
 	if days > 0 {
-		return fmt.Sprintf("%dd %dh", days, hours)
+		return JSNumberToString(days) + "d " + JSNumberToString(hours) + "h"
 	}
 	if hours > 0 {
-		return fmt.Sprintf("%dh %dm", hours, minutes)
+		return JSNumberToString(hours) + "h " + JSNumberToString(minutes) + "m"
 	}
-	return fmt.Sprintf("%dm", minutes)
+	return JSNumberToString(minutes) + "m"
 }
 
 // googleInteractionsRetryAfter reads Retry-After the way Number() does; a
