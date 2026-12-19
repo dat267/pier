@@ -19,6 +19,8 @@ func compileOverflowPattern(pattern string) *regexp.Regexp {
 			i++
 			if pattern[i] == 's' {
 				out.WriteString(`[\t\n\v\f\r \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]`)
+			} else if pattern[i] == 'S' {
+				out.WriteString(`[^\t\n\v\f\r \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]`)
 			} else {
 				out.WriteByte(c)
 				out.WriteByte(pattern[i])

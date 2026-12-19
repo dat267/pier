@@ -148,6 +148,30 @@ func TestClassifyGoogleInteractionsError(t *testing.T) {
 	})
 }
 
+// pi v1.10.0 23b38e60d api/google-interactions-errors.ts uses JavaScript
+// regexes without /u: /i folds ASCII only, `.` stops at CR/U+2028/U+2029, and
+// `\S` excludes the JavaScript whitespace class (including NBSP).
+func TestGoogleInteractionsErrorRegexesFollowJavaScript(t *testing.T) {
+	planHint := "Your Google account does not have an eligible Google AI Ultra plan. Upgrade at " +
+		googleInteractionsUpgradeURL + ", or use a Gemini API key."
+	scope := classifyGoogleUltra(403, `{"error":{"message":"inſufficient authentication scopes"}}`, nil, "")
+	if scope.Message != "403 inſufficient authentication scopes "+planHint {
+		t.Fatalf("long-s scope = %q", scope.Message)
+	}
+	sanitized := `{"error":{"message":"rate limit exceeded (limit: 0 requeſts per day)"}}`
+	if got := classifyGoogleUltra(429, sanitized, nil, ""); got.Final || strings.Contains(got.Message, "not available") {
+		t.Fatalf("long-s sanitized = %+v, want per-minute", got)
+	}
+	dot := `{"error":{"message":"reached your monthly x\rallowance"}}`
+	if got := classifyGoogleUltra(429, dot, nil, ""); got.Final {
+		t.Fatalf("CR allowance = %+v, want per-minute", got)
+	}
+	nbsp := `{"error":{"message":"rate limit exceeded for model foo\u00a0bar (limit: 0 requests per day)"}}`
+	if got := classifyGoogleUltra(429, nbsp, nil, ""); got.Final {
+		t.Fatalf("NBSP model = %+v, want per-minute", got)
+	}
+}
+
 // pi v1.10.0 e456b5e5d (api/google-interactions-errors.ts classifyGoogleInteractionsError):
 // the message joins status, body text and hint, dropping empty parts, so an
 // empty body and an empty hint leave no double or trailing space.

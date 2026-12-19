@@ -39,11 +39,11 @@ const (
 var (
 	// Google's allowance text, e.g. "You've reached your monthly Google AI
 	// Ultra allowance in third-party apps. ...".
-	googleInteractionsAllowanceMessage = regexp.MustCompile(`(?i)reached (?:your monthly|today's) .*?(?:allowance|limit)`)
-	googleInteractionsSanitizedLimit   = regexp.MustCompile(`(?i)rate limit exceeded(?: for model \S+)? \((?:limit: (\d+) )?(?:tokens|requests|usage|allowance) per (?:month|day)\)`)
-	googleInteractionsNotOnPlan400     = regexp.MustCompile(`(?i)not supported for per-user quota|(?:isn't|aren't) supported for this request`)
-	googleInteractionsScope403         = regexp.MustCompile(`(?i)insufficient authentication scopes`)
-	googleInteractionsKillSwitch403    = regexp.MustCompile(`(?i)oauth client is not authorized`)
+	googleInteractionsAllowanceMessage = compileOverflowPattern(`(?i)reached (?:your monthly|today's) .*?(?:allowance|limit)`)
+	googleInteractionsSanitizedLimit   = compileOverflowPattern(`(?i)rate limit exceeded(?: for model \S+)? \((?:limit: (\d+) )?(?:tokens|requests|usage|allowance) per (?:month|day)\)`)
+	googleInteractionsNotOnPlan400     = compileOverflowPattern(`(?i)not supported for per-user quota|(?:isn't|aren't) supported for this request`)
+	googleInteractionsScope403         = compileOverflowPattern(`(?i)insufficient authentication scopes`)
+	googleInteractionsKillSwitch403    = compileOverflowPattern(`(?i)oauth client is not authorized`)
 	googleInteractionsAllowanceQuotaID = regexp.MustCompile(`Month|Per30Days|Week|PerDay`)
 )
 
