@@ -1330,3 +1330,24 @@ func TestCoffeeScriptRegexpFlagsCapAtThree(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d languages/php.js builds __halt_compiler with
+// hljs.COMMENT('__halt_compiler.+?;', false, {endsWithParent: true, ...}),
+// which gives the mode className comment and the COMMENT phrasal/doctag
+// contains. The mode stays open to the end of the input, so everything after
+// the directive is inside the comment span.
+func TestPHPHaltCompilerIsCommentMode(t *testing.T) {
+	for _, tc := range []struct{ code, want string }{
+		{"__halt_compiler();", `<span class="hljs-comment"><span class="hljs-keyword">__halt_compiler</span>();</span>`},
+		{"__halt_compiler(); TODO: x", `<span class="hljs-comment"><span class="hljs-keyword">__halt_compiler</span>(); <span class="hljs-doctag">TODO:</span> x</span>`},
+		{"x __halt_compiler(); y;", `x <span class="hljs-comment"><span class="hljs-keyword">__halt_compiler</span>(); y;</span>`},
+	} {
+		result, err := Highlight(tc.code, "php")
+		if err != nil {
+			t.Fatalf("%q: %v", tc.code, err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want {
+			t.Errorf("PHP %q: got %q, want %q", tc.code, got, tc.want)
+		}
+	}
+}

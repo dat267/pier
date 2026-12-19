@@ -130,9 +130,14 @@ func PHP() *Language {
 	blockComment.Contains = append([]*Mode{{ClassName: "doctag", Begin: `@[A-Za-z]+`}}, PhrasalWordsMode, Zero(Mode{ClassName: "doctag", Begin: `(?:TODO|FIXME|NOTE|BUG|OPTIMIZE|HACK|XXX):`}))
 
 	haltComment := &Mode{
+		ClassName:      "comment",
 		Begin:          `__halt_compiler.+?;`,
 		EndsWithParent: true,
 		Keywords:       Keywords{"keyword": "__halt_compiler"},
+		Contains: []*Mode{
+			PhrasalWordsMode,
+			Zero(Mode{ClassName: "doctag", Begin: `(?:TODO|FIXME|NOTE|BUG|OPTIMIZE|HACK|XXX):`}),
+		},
 	}
 
 	functionMode := Zero(Mode{
