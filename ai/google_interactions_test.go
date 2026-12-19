@@ -542,3 +542,59 @@ func TestStreamGoogleInteractionsErrorMessageMatchesClassifier(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d api/google-interactions.ts checks
+// `if (!res.ok)` (2xx only) before returning the SSE response. The port checked
+// only status >= 400, so 300 parsed the body as a stream and 304 ended as an
+// interrupted stream instead of the classified HTTP error.
+func TestStreamGoogleInteractionsHTTPStatusRequires2xx(t *testing.T) {
+	const completed = `data: {"event_type":"interaction.completed","interaction":{"status":"completed"}}` + "\n\n"
+	for _, tc := range []struct {
+		status int
+		body   string
+		want   string
+		reason string
+	}{
+		{300, completed, `300 data: {"event_type":"interaction.completed","interaction":{"status":"completed"}}`, StopError},
+		{304, "", "304", StopError},
+		{201, completed, "", StopStop},
+	} {
+		t.Run(http.StatusText(tc.status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("content-type", "text/event-stream")
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+			model := googleInteractionsTestModel()
+			model.BaseURL = server.URL
+			var statuses []int
+			message, err := StreamGoogleInteractions(model, NormalizeContext(Context{Messages: []Message{
+				&UserMessage{Content: StringOrBlocks{Text: "Hi"}, Timestamp: 0},
+			}}), &GoogleInteractionsOptions{
+				Headers: googleInteractionsTestHeaders(),
+				OnResponse: func(response ProviderResponse, _ *Model) {
+					statuses = append(statuses, response.Status)
+				},
+			}).Result(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if message.StopReason != tc.reason {
+				t.Fatalf("stopReason = %q, want %q; error=%v", message.StopReason, tc.reason, message.ErrorMessage)
+			}
+			if tc.want != "" {
+				if message.ErrorMessage == nil || *message.ErrorMessage != tc.want {
+					got := "<nil>"
+					if message.ErrorMessage != nil {
+						got = *message.ErrorMessage
+					}
+					t.Fatalf("errorMessage = %q, want %q", got, tc.want)
+				}
+			}
+			if len(statuses) != 1 || statuses[0] != tc.status {
+				t.Fatalf("onResponse statuses = %v, want [%d]", statuses, tc.status)
+			}
+		})
+	}
+}

@@ -447,7 +447,7 @@ func requestGoogleInteractionsStream(ctx context.Context, model *Model, payload 
 			}
 			return nil, err
 		}
-		if response.StatusCode >= 400 {
+		if response.StatusCode < 200 || response.StatusCode >= 300 {
 			body, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
 			_ = response.Body.Close()
 			classified := ClassifyGoogleInteractionsError(response.StatusCode, response.Header, string(body), model.ID)
