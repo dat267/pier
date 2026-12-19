@@ -439,3 +439,31 @@ func TestParseURIListUsesThePackageFileURLRules(t *testing.T) {
 		t.Fatalf("mixed payload = %v", got)
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d utils/clipboard-image.ts baseMimeType trims
+// with JavaScript String.trim and lowercases with String.toLowerCase. Go's
+// strings.TrimSpace and strings.ToLower disagree on BOM, NEL and U+0130.
+func TestClipboardImageMimeNormalizationMatchesJavaScript(t *testing.T) {
+	for _, testCase := range []struct {
+		name  string
+		value string
+		want  string
+	}{
+		{"BOM is trimmed", "\ufeffimage/png", "png"},
+		{"NEL is not trimmed", "\u0085image/png", ""},
+		{"dotted capital I does not lowercase to i", "\u0130mage/png", ""},
+		{"ASCII case folds", "IMAGE/JPEG; charset=binary", "jpg"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			if got := ExtensionForImageMimeType(testCase.value); got != testCase.want {
+				t.Fatalf("ExtensionForImageMimeType(%q) = %q, want %q", testCase.value, got, testCase.want)
+			}
+		})
+	}
+	if got := selectPreferredImageMimeType([]string{"\ufeffimage/png"}); got != "image/png" {
+		t.Fatalf("BOM-prefixed type selected %q, want image/png", got)
+	}
+	if got := selectPreferredImageMimeType([]string{"\u0085image/png", "image/jpeg"}); got != "image/jpeg" {
+		t.Fatalf("NEL-prefixed type selected %q, want image/jpeg", got)
+	}
+}

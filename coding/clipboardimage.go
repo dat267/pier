@@ -17,6 +17,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/dat267/pier/ai"
 )
 
 // ClipboardImage is image bytes read from the clipboard.
@@ -34,7 +36,7 @@ var supportedImageMimeTypes = []string{"image/png", "image/jpeg", "image/webp", 
 
 func baseImageMimeType(mimeType string) string {
 	base, _, _ := strings.Cut(mimeType, ";")
-	return strings.ToLower(strings.TrimSpace(base))
+	return ai.JSLower(ai.JSTrim(base))
 }
 
 // ExtensionForImageMimeType returns the file extension for a supported image
@@ -67,7 +69,7 @@ func selectPreferredImageMimeType(mimeTypes []string) string {
 	}
 	var candidates []candidate
 	for _, mimeType := range mimeTypes {
-		trimmed := strings.TrimSpace(mimeType)
+		trimmed := ai.JSTrim(mimeType)
 		if trimmed == "" {
 			continue
 		}
