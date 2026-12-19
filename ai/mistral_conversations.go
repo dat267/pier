@@ -1139,12 +1139,25 @@ func toMistralChatMessages(messages []Message, supportsImages bool) []mistralCha
 				switch inner := block.(type) {
 				case TextContent:
 					content = append(content, mistralContentChunk{Type: "text", Text: inner.Text})
+				case *TextContent:
+					if inner != nil {
+						content = append(content, mistralContentChunk{Type: "text", Text: inner.Text})
+					}
 				case ImageContent:
 					hadImages = true
 					if supportsImages {
 						content = append(content, mistralContentChunk{
 							Type: "image_url", ImageURL: "data:" + inner.MimeType + ";base64," + inner.Data,
 						})
+					}
+				case *ImageContent:
+					if inner != nil {
+						hadImages = true
+						if supportsImages {
+							content = append(content, mistralContentChunk{
+								Type: "image_url", ImageURL: "data:" + inner.MimeType + ";base64," + inner.Data,
+							})
+						}
 					}
 				}
 			}
@@ -1166,8 +1179,19 @@ func toMistralChatMessages(messages []Message, supportsImages bool) []mistralCha
 					if JSTrim(inner.Text) != "" {
 						contentParts = append(contentParts, mistralContentChunk{Type: "text", Text: inner.Text})
 					}
+				case *TextContent:
+					if inner != nil && JSTrim(inner.Text) != "" {
+						contentParts = append(contentParts, mistralContentChunk{Type: "text", Text: inner.Text})
+					}
 				case ThinkingContent:
 					if JSTrim(inner.Thinking) != "" {
+						contentParts = append(contentParts, mistralContentChunk{
+							Type:     "thinking",
+							Thinking: []mistralTextChunk{{Type: "text", Text: inner.Thinking}},
+						})
+					}
+				case *ThinkingContent:
+					if inner != nil && JSTrim(inner.Thinking) != "" {
 						contentParts = append(contentParts, mistralContentChunk{
 							Type:     "thinking",
 							Thinking: []mistralTextChunk{{Type: "text", Text: inner.Thinking}},
@@ -1178,6 +1202,13 @@ func toMistralChatMessages(messages []Message, supportsImages bool) []mistralCha
 					call.Function.Name = inner.Name
 					call.Function.Arguments = string(parseStreamingArgs(inner.Arguments))
 					toolCalls = append(toolCalls, call)
+				case *ToolCall:
+					if inner != nil {
+						call := mistralRequestToolCall{ID: inner.ID, Type: "function"}
+						call.Function.Name = inner.Name
+						call.Function.Arguments = string(parseStreamingArgs(inner.Arguments))
+						toolCalls = append(toolCalls, call)
+					}
 				}
 			}
 			prefix := false
@@ -1198,18 +1229,33 @@ func toMistralChatMessages(messages []Message, supportsImages bool) []mistralCha
 				switch inner := block.(type) {
 				case TextContent:
 					textParts = append(textParts, inner.Text)
+				case *TextContent:
+					if inner != nil {
+						textParts = append(textParts, inner.Text)
+					}
 				case ImageContent:
 					hasImages = true
+				case *ImageContent:
+					if inner != nil {
+						hasImages = true
+					}
 				}
 			}
 			toolText := buildMistralToolResultText(strings.Join(textParts, "\n"), hasImages, supportsImages, typed.IsError)
 			content := []mistralContentChunk{{Type: "text", Text: toolText}}
 			if supportsImages {
 				for _, block := range typed.Content {
-					if image, ok := block.(ImageContent); ok {
+					switch image := block.(type) {
+					case ImageContent:
 						content = append(content, mistralContentChunk{
 							Type: "image_url", ImageURL: "data:" + image.MimeType + ";base64," + image.Data,
 						})
+					case *ImageContent:
+						if image != nil {
+							content = append(content, mistralContentChunk{
+								Type: "image_url", ImageURL: "data:" + image.MimeType + ";base64," + image.Data,
+							})
+						}
 					}
 				}
 			}

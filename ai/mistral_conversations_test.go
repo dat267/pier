@@ -185,6 +185,43 @@ func TestMistralMessageConversion(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) packages/ai/src/api/mistral-conversations.ts
+// toChatMessages iterates content blocks by their runtime `type` field, so a
+// user/assistant/tool-result content block held as a pointer in Go must convert
+// the same way as the value block.
+func TestMistralMessageConversionAcceptsPointerBlocks(t *testing.T) {
+	image := &ImageContent{Data: "abc", MimeType: "image/png"}
+	messages := toMistralChatMessages([]Message{
+		&UserMessage{Content: StringOrBlocks{Blocks: ContentList{&TextContent{Text: "look"}, image}}, Timestamp: 1},
+		&AssistantMessage{Content: ContentList{
+			&TextContent{Text: "answer"},
+			&ThinkingContent{Thinking: "reasoning"},
+			&ToolCall{ID: "call1", Name: "read", Arguments: json.RawMessage(`{"path":"a"}`)},
+		}},
+		&ToolResultMessage{ToolCallID: "call1", ToolName: "read", Content: UserContentList{
+			&TextContent{Text: "out"}, &ImageContent{Data: "abc", MimeType: "image/png"},
+		}},
+	}, true)
+	if len(messages) != 3 {
+		t.Fatalf("messages = %+v, want 3", messages)
+	}
+	userContent, ok := messages[0].Content.([]mistralContentChunk)
+	if !ok || len(userContent) != 2 || userContent[0].Text != "look" ||
+		userContent[1].ImageURL != "data:image/png;base64,abc" {
+		t.Fatalf("user content = %#v", messages[0].Content)
+	}
+	assistantContent, ok := messages[1].Content.([]mistralContentChunk)
+	if !ok || len(assistantContent) != 2 || len(messages[1].ToolCalls) != 1 ||
+		messages[1].ToolCalls[0].Function.Name != "read" || messages[1].ToolCalls[0].Function.Arguments != `{"path":"a"}` {
+		t.Fatalf("assistant message = %+v", messages[1])
+	}
+	toolContent, ok := messages[2].Content.([]mistralContentChunk)
+	if !ok || len(toolContent) != 2 || toolContent[0].Text != "out" ||
+		toolContent[1].ImageURL != "data:image/png;base64,abc" {
+		t.Fatalf("tool content = %#v", messages[2].Content)
+	}
+}
+
 // aiImageContent builds an ImageContent block.
 type aiImageContent struct {
 	data     string
