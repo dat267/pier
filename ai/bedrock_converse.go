@@ -888,12 +888,10 @@ func parseJSIntPrefix(value string) (float64, bool) {
 	base := 10
 	digits := trimmed
 	if len(trimmed) >= 2 && trimmed[0] == '0' && (trimmed[1] == 'x' || trimmed[1] == 'X') {
-		if len(trimmed) > 2 && isBedrockHexDigit(trimmed[2]) {
-			base = 16
-			digits = trimmed[2:]
-		} else {
-			digits = trimmed[:1]
-		}
+		// A 0x/0X prefix selects base 16 even when no hex digit follows;
+		// Number.parseInt then yields NaN, not 0.
+		base = 16
+		digits = trimmed[2:]
 	}
 	end := 0
 	for end < len(digits) && isBedrockParseIntDigit(digits[end], base) {

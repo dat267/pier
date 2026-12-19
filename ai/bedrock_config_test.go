@@ -301,6 +301,8 @@ func TestBedrockRetryConfigResolution(t *testing.T) {
 		{name: "env max attempts", env: ProviderEnv{"AWS_MAX_ATTEMPTS": "4"}, wantAttempts: 4},
 		{name: "env fractional truncates", env: ProviderEnv{"AWS_MAX_ATTEMPTS": "2.5"}, wantAttempts: 2},
 		{name: "env hex parses", env: ProviderEnv{"AWS_MAX_ATTEMPTS": "0x10"}, wantAttempts: 16},
+		{name: "env hex prefix without digits falls back", env: ProviderEnv{"AWS_MAX_ATTEMPTS": "0x"}, wantAttempts: 3},
+		{name: "env signed hex prefix without digits falls back", env: ProviderEnv{"AWS_MAX_ATTEMPTS": "+0x"}, wantAttempts: 3},
 		{name: "env invalid falls back", env: ProviderEnv{"AWS_MAX_ATTEMPTS": "abc"}, wantAttempts: 3},
 		{name: "env negative keeps value", env: ProviderEnv{"AWS_MAX_ATTEMPTS": "-1"}, wantAttempts: -1},
 		{name: "env empty falls back", env: ProviderEnv{"AWS_MAX_ATTEMPTS": ""}, wantAttempts: 3},
@@ -329,6 +331,10 @@ func TestBedrockRetryConfigResolution(t *testing.T) {
 		{
 			name: "invalid config falls back", profile: "work",
 			config: "[profile work]\nmax_attempts = abc\n", wantAttempts: 3,
+		},
+		{
+			name: "config hex prefix without digits falls back", profile: "work",
+			config: "[profile work]\nmax_attempts = 0x\n", wantAttempts: 3,
 		},
 		{
 			name: "invalid env falls through to config", profile: "work",
