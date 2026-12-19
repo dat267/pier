@@ -64,3 +64,23 @@ func TestWebURLEncodesTheQueryLikeWHATWG(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) utils/web-url.ts webUrl returns
+// new URL(value).href for http(s) URLs. For special schemes that lowercases the
+// scheme and host, drops the default port, treats backslash as a path separator
+// before any query or fragment, and resolves dot segments. Go's url.Parse kept
+// all of those as written, so login links opened a different path than the
+// reference showed.
+func TestWebURLCanonicalizesSpecialSchemeLikeWHATWG(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{`https://x.y/a\b?x=1\2`, `https://x.y/a/b?x=1\2`},
+		{"https://x.y/a/./b/../c", "https://x.y/a/c"},
+		{"HTTPS://X.Y:443/a b?q=a b#f g", "https://x.y/a%20b?q=a%20b#f%20g"},
+		{"https://x.y/a%2Fb/../c", "https://x.y/c"},
+		{"https://x.y/%7e", "https://x.y/%7e"},
+	} {
+		if got, ok := WebURL(tc.in); !ok || got != tc.want {
+			t.Errorf("WebURL(%q) = %q, %v; want %q, true", tc.in, got, ok, tc.want)
+		}
+	}
+}

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+
+	"github.com/dat267/pier/internal/whatwgurl"
 )
 
 // WebURL reports the http(s) URL value names, normalized for display and for a
@@ -11,31 +13,46 @@ import (
 // the same helper locally). The empty path becomes "/", so the displayed and
 // linked forms match.
 //
-// This is a display normalizer, not a WHATWG URL parser: a value with no host
-// is rejected (`http:example.com` links in the reference), and the host keeps
-// its case and its Unicode spelling where the reference lowercases it and
-// converts it to punycode. Every accepted value is a real http(s) URL, so a
-// link still reaches the same site; only its bytes can differ from the
-// reference's `href`.
+// This is a display normalizer, not a complete WHATWG URL parser: a value with
+// no host is rejected (`http:example.com` links in the reference), a Unicode
+// host keeps its spelling rather than being converted to punycode, and a
+// malformed percent escape is rejected. Every accepted value is a real http(s)
+// URL, so a link still reaches the same site; only those bytes can differ from
+// the reference's `href`.
 //
 // The WHATWG parser's input preprocessing is ported, because Go rejects any
 // ASCII control character: leading and trailing C0 controls and spaces are
 // trimmed, tabs and newlines are removed, and the remaining controls are
-// percent-encoded, so `https://x.y/\n` still names the site.
+// percent-encoded, so `https://x.y/\n` still names the site. For special
+// http(s) URLs a backslash before the query or fragment is a path separator,
+// and whatwgurl.Serialize applies the parser's scheme/host lowercase, default
+// port, root path and dot-segment rules.
 func WebURL(value string) (string, bool) {
-	parsed, err := url.Parse(whatwgPreprocess(value))
+	preprocessed := replaceSpecialSchemeBackslashes(whatwgPreprocess(value))
+	parsed, err := url.Parse(preprocessed)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
 		return "", false
 	}
 	normalized := *parsed
 	normalized.Opaque = ""
-	if normalized.Path == "" {
-		normalized.Path = "/"
-	}
 	// WHATWG's query encoder percent-encodes a space, a non-ASCII rune and
-	// `"`/`<`/`>`/`` ` `` in the query; Go keeps the raw bytes (D685).
+	// `"`/`<`/`>` and `'` in the query; Go keeps the raw bytes (D685).
 	normalized.RawQuery = whatwgEncodeQuery(normalized.RawQuery)
-	return normalized.String(), true
+	return whatwgurl.Serialize(&normalized), true
+}
+
+// replaceSpecialSchemeBackslashes turns backslashes into slashes in an http(s)
+// URL's scheme, authority and path, as the WHATWG parser does for special
+// schemes. A query or fragment keeps its backslashes.
+func replaceSpecialSchemeBackslashes(value string) string {
+	end := strings.IndexAny(value, "?#")
+	if end == -1 {
+		end = len(value)
+	}
+	if !strings.Contains(value[:end], "\\") {
+		return value
+	}
+	return strings.ReplaceAll(value[:end], "\\", "/") + value[end:]
 }
 
 // whatwgEncodeQuery applies the WHATWG query percent-encode set. Go's url.Parse

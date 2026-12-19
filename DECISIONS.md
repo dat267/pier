@@ -5145,13 +5145,18 @@ Test: `TestProcessSignalNameUsesNodeNamesOnLinux` (linux/android-tagged).
 
 ### D685
 
-**A web URL's query is percent-encoded with WHATWG's set, not left raw.**
+**`WebURL` serializes a web URL with WHATWG special-scheme normalization.**
 
-`whatwgEncodeQuery` encodes `RawQuery` with the WHATWG query set (space, `"`,
-`<`, `>`, non-ASCII) and never double-encodes. The documented strictness gaps in
-`WebURL` remain and fail closed.
+`WebURL` preprocesses input whitespace, treats backslashes before a query or
+fragment as path separators, and serializes through `whatwgurl.Serialize`, so
+the scheme and host are lowercased, the default port is dropped, and dot
+segments are resolved on the escaped path. Its query is percent-encoded with
+the WHATWG special-query set. A missing host and a malformed percent escape are
+still rejected, and a Unicode host keeps its spelling instead of being
+converted to punycode.
 
-Test: `TestWebURLEncodesTheQueryLikeWHATWG`.
+Tests: `TestWebURLEncodesTheQueryLikeWHATWG`,
+`TestWebURLCanonicalizesSpecialSchemeLikeWHATWG`.
 
 ### D686
 
