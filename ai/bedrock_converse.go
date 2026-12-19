@@ -411,7 +411,7 @@ func ConvertBedrockMessages(context TranscriptContext, model *Model, cacheRetent
 					}
 					// Encrypted reasoning replays as redactedContent.
 					if inner.Redacted {
-						if redacted := decodeBedrockRedactedContent(inner.ThinkingSignature); redacted != nil {
+						if redacted := decodeBedrockRedactedContent(inner.ThinkingSignature); len(redacted) > 0 {
 							contentBlocks = append(contentBlocks, map[string]any{
 								"reasoningContent": map[string]any{"redactedContent": redacted},
 							})

@@ -976,3 +976,28 @@ func TestBedrockClaudeBranchWinsOverGPTSubstring(t *testing.T) {
 		t.Fatalf("fields = %#v; got OpenAI reasoning fields for a Claude model", fields)
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/ai/src/api/bedrock-converse-stream.ts
+// convertMessages checks `redactedContent?.length` before replaying a
+// redacted thinking block. atob accepts a whitespace-only signature and
+// returns an empty byte array, so the block is omitted rather than sent with
+// an empty redactedContent payload.
+func TestBedrockRedactedReplayRequiresDecodedBytes(t *testing.T) {
+	model := bedrockTestModel("http://localhost")
+	signature := " "
+	messages, err := ConvertBedrockMessages(TranscriptContext{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+		&AssistantMessage{
+			Provider: model.Provider, API: model.API, Model: model.ID,
+			Content: ContentList{ThinkingContent{
+				Thinking: "[Reasoning redacted]", Redacted: true, ThinkingSignature: &signature,
+			}},
+		},
+	}}, model, CacheRetentionNone, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(messages) != 1 {
+		t.Fatalf("messages = %#v, want only the user message", messages)
+	}
+}
