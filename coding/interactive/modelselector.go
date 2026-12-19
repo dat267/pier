@@ -228,12 +228,18 @@ func (c *ModelSelectorComponent) applyRefreshResult(err error, timedOut bool, re
 	c.refreshStatusMessage = ""
 	switch {
 	case err != nil:
-		c.refreshStatusMessage = ""
 		if timedOut {
 			c.errorMessage = "Model refresh timed out; showing cached models."
 		} else {
 			c.errorMessage = "Could not refresh model catalogs: " + err.Error()
 		}
+		// Upstream's catch path sets the diagnostic and calls updateList only;
+		// it does not reload the snapshot or refilter.
+		c.updateList()
+		if c.host != nil {
+			c.host.RequestRender(false)
+		}
+		return
 	case result.Aborted && timedOut:
 		c.errorMessage = "Model refresh timed out; showing cached models."
 	case len(result.Errors) == 1:

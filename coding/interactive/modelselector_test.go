@@ -391,6 +391,30 @@ func TestModelSelectorRefreshKeepsTheSelectedModel(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d packages/coding-agent/src/modes/interactive/components/model-selector.ts
+// refreshModels catches a rejected refresh, sets the diagnostic and calls
+// updateList without reloading or refiltering the model snapshot.
+func TestModelSelectorRefreshErrorKeepsModels(t *testing.T) {
+	SetCustomThemesDir(t.TempDir())
+	SetRegisteredThemes(nil)
+	SetTrueColorSupport(true)
+	SetStyleColorsEnabled(true)
+	InitTheme("dark", false)
+
+	runtime := &fakeModelRuntime{models: testModels()}
+	component := NewModelSelectorComponent(nil, nil, runtime.models[0], runtime, nil,
+		func(*ai.Model) {}, func() {}, "", nil, nil)
+	defer component.Dispose()
+	runtime.models = []*ai.Model{{Provider: "p", ID: "fresh", Name: "Fresh"}}
+
+	component.applyRefreshResult(errors.New("catalog offline"), false, ai.ModelsRefreshResult{})
+	for _, item := range component.filteredModels {
+		if item.id == "fresh" {
+			t.Fatal("a failed refresh reloaded the model snapshot")
+		}
+	}
+}
+
 // UpdateModels keeps the previous selection by id and applies a new enabled set:
 // a refresh must not reset the highlight to the first row or drop the user's
 // scope.
