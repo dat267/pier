@@ -114,7 +114,10 @@ func ConvertOpenAICompletionsMessages(
 			}
 			systemIndex++
 			if len(addedTools) > 0 {
-				tools, _ := ConvertOpenAICompletionsTools(addedTools, compat)
+				tools, err := ConvertOpenAICompletionsTools(addedTools, compat)
+				if err != nil {
+					panic(err)
+				}
 				// Kimi tool system message: role + tools, no content key.
 				params = append(params, OpenAIMessage{Role: "system", Tools: tools})
 			}

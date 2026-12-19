@@ -795,3 +795,31 @@ func TestOpenAICompletionsRequiresToolsWithPointerToolHistory(t *testing.T) {
 		t.Fatalf("tools not sent with pointer tool history: %s", encoded)
 	}
 }
+
+// pi v1.10.0 (23b38e60d) packages/ai/src/api/openai-completions.ts:1173-1177:
+// convertMessages calls convertTools for a system message's added tools without
+// catching, so an invalid grammar tool throws out of message conversion. The
+// port discarded that error and sent a system message with no tools.
+func TestOpenAICompletionsRejectsInvalidAddedTool(t *testing.T) {
+	model := testOpenAIModel()
+	model.Compat = &ModelCompat{OpenAICompletions: &OpenAICompletionsCompat{
+		SupportsOpenAIGrammarTools:     new(true),
+		SupportsMidConvoSystemMessages: new(true),
+		SupportsMidConvoToolAdditions:  new(true),
+	}}
+	bad := Tool{
+		Name: "bad", Description: "bad grammar tool", Parameters: json.RawMessage(`{"type":"object"}`),
+		ConstrainedSampling: ConstrainedSamplingValue{Set: true, Config: &ConstrainedSamplingConfig{
+			Type: "grammar", Variants: map[string]string{"openai_lark": ""},
+		}},
+	}
+	context := TranscriptContext{Messages: []Message{
+		&SystemMessage{Content: StringOrBlocks{Text: "sys"}, Timestamp: 1},
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 2},
+		&SystemMessage{Content: StringOrBlocks{Text: "more tools"}, ToolsAdded: []Tool{bad}, Timestamp: 3},
+	}}
+	_, err := BuildOpenAICompletionsParams(model, context, nil, nil, CacheRetentionNone, nil)
+	if err == nil || !strings.Contains(err.Error(), "no supported grammar variant") {
+		t.Fatalf("err = %v, want the invalid grammar tool error", err)
+	}
+}
