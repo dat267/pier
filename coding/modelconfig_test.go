@@ -401,6 +401,19 @@ func TestModelConfigAcceptsThinkingBudgetChatTemplateVar(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d core/model-config.ts ModelsConfigSchema declares
+// $schema as an optional string; a wrong type is a schema error.
+func TestModelConfigValidatesTopLevelSchemaProperty(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "models.json")
+	if err := os.WriteFile(path, []byte(`{"$schema":123,"providers":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := LoadModelConfig(path).GetError(); !strings.Contains(got, "- $schema: Expected string") {
+		t.Fatalf("error = %q", got)
+	}
+}
+
 func TestModelConfigPathOrderAndComments(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "models.json")

@@ -459,16 +459,22 @@ func validateModelsConfig(parsed any) []validationError {
 	if !ok {
 		return []validationError{{path: "root", message: expectedMessage("object")}}
 	}
+	var errors []validationError
+	if schema, ok := root["$schema"]; ok {
+		if _, ok := schema.(string); !ok {
+			errors = append(errors, validationError{path: "$schema", message: expectedMessage("string")})
+		}
+	}
 	providers, ok := root["providers"]
 	if !ok {
-		return []validationError{{path: "providers", message: "Expected required property"}}
+		errors = append(errors, validationError{path: "providers", message: "Expected required property"})
+		return errors
 	}
 	providersObject, ok := providers.(map[string]any)
 	if !ok {
-		return []validationError{{path: "providers", message: expectedMessage("object")}}
+		errors = append(errors, validationError{path: "providers", message: expectedMessage("object")})
+		return errors
 	}
-
-	var errors []validationError
 	for _, providerID := range slices.Sorted(maps.Keys(providersObject)) {
 		validateProvider(providersObject[providerID], "providers."+providerID, &errors)
 	}
