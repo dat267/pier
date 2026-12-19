@@ -56,13 +56,24 @@ func (b *Box) SetPaddingX(paddingX int) {
 	}
 	b.paddingX = paddingX
 	b.cache = nil
+	b.invalidateMouseLayout()
 	bumpContentRevision()
+}
+
+// invalidateMouseLayout drops the cached child rows after a layout change;
+// upstream invalidates childLines on the same mutations, so the next mouse
+// event recomputes child heights.
+func (b *Box) invalidateMouseLayout() {
+	clear(b.mouseLayout)
+	b.mouseLayout = b.mouseLayout[:0]
+	b.mouseLayoutWidth = 0
 }
 
 // AddChild appends a child.
 func (b *Box) AddChild(component Component) {
 	b.Children = append(b.Children, component)
 	b.cache = nil
+	b.invalidateMouseLayout()
 	bumpContentRevision()
 	// The renderer caches the mounted animator list by tree revision; a Box that
 	// mounted an animator without bumping it was not discovered until the walk
@@ -122,6 +133,7 @@ func (b *Box) childComponents() []Component { return b.Children }
 // Invalidate drops the cache and invalidates the children.
 func (b *Box) Invalidate() {
 	b.cache = nil
+	b.invalidateMouseLayout()
 	bumpContentRevision()
 	for _, child := range b.Children {
 		child.Invalidate()

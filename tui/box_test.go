@@ -201,3 +201,68 @@ type sliceBackedLines []string
 
 func (s sliceBackedLines) Render(int) []string { return []string(s) }
 func (s sliceBackedLines) Invalidate()         {}
+
+// pi v1.10.0 23b38e60d packages/tui/src/components/box.ts: addChild,
+// setPaddingX and invalidate all clear childLines through invalidateCache, so
+// the next handleMouse recomputes the child layout. Go caches the mouse layout
+// separately and must drop it on the same changes.
+func TestBoxMouseLayoutFollowsChildChanges(t *testing.T) {
+	press := func(y int) TuiMouseEvent {
+		return TuiMouseEvent{Type: MousePress, Button: MouseButtonLeft, X: 0, Y: y, Width: 20, Height: 10}
+	}
+	t.Run("add child", func(t *testing.T) {
+		first := &mouseProbeComponent{lines: []string{"first"}}
+		second := &mouseProbeComponent{lines: []string{"second"}}
+		box := NewBox(0, 0, nil)
+		box.AddChild(first)
+		box.Render(20)
+		if box.HandleMouse(press(0)) == nil {
+			t.Fatal("first child did not handle the press")
+		}
+		box.AddChild(second)
+		if box.HandleMouse(press(1)) == nil {
+			t.Fatal("added child was not part of the mouse layout")
+		}
+	})
+	t.Run("invalidate", func(t *testing.T) {
+		child := &mouseProbeComponent{lines: []string{"one"}}
+		box := NewBox(0, 0, nil)
+		box.AddChild(child)
+		box.Render(20)
+		if box.HandleMouse(press(0)) == nil {
+			t.Fatal("child did not handle the press")
+		}
+		child.lines = []string{"one", "two"}
+		box.Invalidate()
+		if box.HandleMouse(press(1)) == nil {
+			t.Fatal("invalidated child height did not reach the mouse layout")
+		}
+	})
+	t.Run("padding", func(t *testing.T) {
+		child := &mouseProbeComponent{lines: []string{"one"}}
+		box := NewBox(1, 0, nil)
+		box.AddChild(child)
+		box.Render(20)
+		start := press(0)
+		start.X = 1
+		if box.HandleMouse(start) == nil {
+			t.Fatal("child did not handle the press")
+		}
+		child.lines = []string{"one", "two"}
+		box.SetPaddingX(2)
+		event := press(1)
+		event.X = 2
+		event.Width = 22 // contentWidth stays 18, so only invalidation refreshes the layout
+		if box.HandleMouse(event) == nil {
+			t.Fatal("padding change kept the stale mouse layout")
+		}
+	})
+}
+
+type mouseProbeComponent struct{ lines []string }
+
+func (c *mouseProbeComponent) Render(int) []string { return c.lines }
+func (c *mouseProbeComponent) Invalidate()         {}
+func (c *mouseProbeComponent) HandleMouse(TuiMouseEvent) *TuiMouseDispatchResult {
+	return &TuiMouseDispatchResult{Handled: true}
+}
