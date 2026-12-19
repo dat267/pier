@@ -550,6 +550,7 @@ func TestStreamOpenAICompletionsOpenRouterNativeFinishReason(t *testing.T) {
 		server := sseServer(t, events, nil)
 		defer server.Close()
 		model := testOpenAIModel()
+		model.Provider = "openrouter"
 		model.BaseURL = server.URL + "/v1"
 		stream := StreamOpenAICompletions(model, NormalizeContext(Context{
 			Messages: []Message{&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1}},
@@ -613,6 +614,64 @@ func TestStreamOpenAICompletionsOpenRouterNativeFinishReason(t *testing.T) {
 // "s", while JavaScript's toLowerCase leaves it alone, so pier flagged
 // "malformed_re\u017Fponse" as OpenRouter's transient failure and retried a stop
 // the reference keeps.
+// pi v1.10.0 (23b38e60d) api/openai-completions.ts reads native_finish_reason
+// only when isOpenRouterModel(model), keeps the last value across chunks, and
+// passes that stored value (not just the finishing chunk's) to
+// applyOpenRouterNativeFinishReason (lines 465-480, 488-499). The port read the
+// field for every provider and applied only a value on the finish_reason chunk.
+func TestStreamOpenAICompletionsNativeFinishReasonOnlyForOpenRouter(t *testing.T) {
+	run := func(provider string, events []string) *AssistantMessage {
+		t.Helper()
+		server := sseServer(t, events, nil)
+		defer server.Close()
+		model := testOpenAIModel()
+		model.Provider = provider
+		model.BaseURL = server.URL + "/v1"
+		stream := StreamOpenAICompletions(model, NormalizeContext(Context{
+			Messages: []Message{&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1}},
+		}), &OpenAICompletionsOptions{APIKey: "k"})
+		for {
+			if _, ok := stream.Next(context.Background()); !ok {
+				break
+			}
+		}
+		message, err := stream.Result(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return message
+	}
+
+	t.Run("non-OpenRouter ignores native_finish_reason", func(t *testing.T) {
+		message := run("openai", []string{
+			"data: {\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning\":\"think\"}}]}\n\n",
+			"data: {\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\",\"native_finish_reason\":\"MALFORMED_RESPONSE\"}]}\n\n",
+			"data: [DONE]\n\n",
+		})
+		if message.StopReason != StopStop || message.ErrorMessage != nil {
+			t.Fatalf("stopReason=%s error=%v, want stop and no error", message.StopReason, message.ErrorMessage)
+		}
+		if message.RawStopReason == nil || *message.RawStopReason != "stop" {
+			t.Fatalf("rawStopReason=%v, want stop", message.RawStopReason)
+		}
+	})
+
+	t.Run("OpenRouter carries an earlier native_finish_reason to finish_reason", func(t *testing.T) {
+		message := run("openrouter", []string{
+			"data: {\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning\":\"think\"},\"native_finish_reason\":\"MALFORMED_RESPONSE\"}]}\n\n",
+			"data: {\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+			"data: [DONE]\n\n",
+		})
+		if message.StopReason != StopError || message.ErrorMessage == nil ||
+			*message.ErrorMessage != "OpenRouter returned an empty response (native_finish_reason: MALFORMED_RESPONSE)" {
+			t.Fatalf("stopReason=%s error=%v", message.StopReason, message.ErrorMessage)
+		}
+		if message.RawStopReason == nil || *message.RawStopReason != "stop.MALFORMED_RESPONSE" {
+			t.Fatalf("rawStopReason=%v, want stop.MALFORMED_RESPONSE", message.RawStopReason)
+		}
+	})
+}
+
 func TestFlagOpenRouterEmptyStopLowercasesLikeJS(t *testing.T) {
 	message := func() *AssistantMessage {
 		return &AssistantMessage{StopReason: StopStop, Content: ContentList{}}

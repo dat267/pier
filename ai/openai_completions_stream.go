@@ -653,8 +653,10 @@ func StreamOpenAICompletions(model *Model, context TranscriptContext, options *O
 				output.Usage = ParseChunkUsage(choice.Usage, model)
 			}
 
-			if native := choice.NativeFinishReason; native != "" {
-				nativeFinishReason = native
+			if IsOpenRouterModel(model) {
+				if native := choice.NativeFinishReason; native != "" {
+					nativeFinishReason = native
+				}
 			}
 			if choice.FinishReason != "" && choice.FinishReason != "null" {
 				raw := choice.FinishReason
@@ -667,8 +669,8 @@ func StreamOpenAICompletions(model *Model, context TranscriptContext, options *O
 				if errMsg != "" {
 					output.ErrorMessage = &errMsg
 				}
-				if native := choice.NativeFinishReason; native != "" {
-					applyOpenRouterNativeFinishReason(output, raw, native)
+				if nativeFinishReason != "" {
+					applyOpenRouterNativeFinishReason(output, raw, nativeFinishReason)
 				}
 				hasFinishReason = true
 			}
