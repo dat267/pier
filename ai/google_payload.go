@@ -309,6 +309,88 @@ func googleSDKContentsFromJSON(raw json.RawMessage) ([]GoogleContent, error) {
 	return result, nil
 }
 
+func googleDeveloperSafetySettings(raw json.RawMessage) (json.RawMessage, error) {
+	trimmed := strings.TrimSpace(string(raw))
+	if !strings.HasPrefix(trimmed, "[") {
+		return raw, nil
+	}
+	var items []json.RawMessage
+	if json.Unmarshal(raw, &items) != nil {
+		return raw, nil
+	}
+	transformed := make([]json.RawMessage, len(items))
+	for index, item := range items {
+		source, err := decodeOrderedJSONFields(item)
+		if err != nil {
+			transformed[index] = json.RawMessage(`{}`)
+			continue
+		}
+		var setting orderedJSONFields
+		if value, ok := source.raw("category"); ok && !googleIsNullRaw(value) {
+			setting.set("category", value)
+		}
+		if _, ok := source.raw("method"); ok {
+			return nil, errors.New("method parameter is only supported in Gemini Enterprise Agent Platform mode, not in Gemini Developer API mode.")
+		}
+		if value, ok := source.raw("threshold"); ok && !googleIsNullRaw(value) {
+			setting.set("threshold", value)
+		}
+		encoded, err := setting.marshal()
+		if err != nil {
+			return nil, err
+		}
+		transformed[index] = encoded
+	}
+	return MarshalJSON(transformed)
+}
+
+func googleDeveloperFunctionCallingConfig(raw json.RawMessage) (json.RawMessage, error) {
+	source, err := decodeOrderedJSONFields(raw)
+	if err != nil {
+		return []byte("{}"), nil
+	}
+	var config orderedJSONFields
+	if value, ok := source.raw("allowedFunctionNames"); ok && !googleIsNullRaw(value) {
+		config.set("allowedFunctionNames", value)
+	}
+	if value, ok := source.raw("mode"); ok && !googleIsNullRaw(value) {
+		config.set("mode", value)
+	}
+	if _, ok := source.raw("streamFunctionCallArguments"); ok {
+		return nil, errors.New("streamFunctionCallArguments parameter is only supported in Gemini Enterprise Agent Platform mode, not in Gemini Developer API mode.")
+	}
+	return config.marshal()
+}
+
+func googleToolConfigForSDK(raw json.RawMessage, api Api) (json.RawMessage, error) {
+	source, err := decodeOrderedJSONFields(raw)
+	if err != nil {
+		return []byte("{}"), nil
+	}
+	var config orderedJSONFields
+	if value, ok := source.raw("functionCallingConfig"); ok && !googleIsNullRaw(value) {
+		if api == APIGoogleGenerativeAI {
+			value, err = googleDeveloperFunctionCallingConfig(value)
+			if err != nil {
+				return nil, err
+			}
+		}
+		config.set("functionCallingConfig", value)
+	}
+	if value, ok := source.raw("retrievalConfig"); ok && !googleIsNullRaw(value) {
+		config.set("retrievalConfig", value)
+	}
+	if values, ok := source.raw("includeServerSideToolInvocations"); ok {
+		if api == APIGoogleVertex {
+			return nil, errors.New("includeServerSideToolInvocations parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.")
+		}
+		if !googleIsNullRaw(values) {
+			config.set("includeServerSideToolInvocations", values)
+		}
+	}
+	return config.marshal()
+}
+
 func googleSDKRequest(raw json.RawMessage, api Api) (string, []byte, error) {
 	var payload struct {
 		Model    string                     `json:"model"`
@@ -363,9 +445,20 @@ func googleSDKRequest(raw json.RawMessage, api Api) (string, []byte, error) {
 		body.set("systemInstruction", system)
 	}
 	for _, key := range []string{"safetySettings", "tools", "toolConfig", "labels", "cachedContent"} {
-		if value, ok := payload.Config[key]; ok && strings.TrimSpace(string(value)) != "null" {
-			body.set(key, value)
+		value, ok := payload.Config[key]
+		if !ok || strings.TrimSpace(string(value)) == "null" {
+			continue
 		}
+		switch {
+		case key == "safetySettings" && api == APIGoogleGenerativeAI:
+			value, err = googleDeveloperSafetySettings(value)
+		case key == "toolConfig":
+			value, err = googleToolConfigForSDK(value, api)
+		}
+		if err != nil {
+			return "", nil, err
+		}
+		body.set(key, value)
 	}
 	if api == APIGoogleVertex {
 		if value, ok := payload.Config[googleModelArmorReplacement]; ok && strings.TrimSpace(string(value)) != "null" {

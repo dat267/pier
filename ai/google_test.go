@@ -799,3 +799,44 @@ func TestGoogleSDKRequestNormalizesContents(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d @google/genai safetySettingToMldev rebuilds each
+// Developer setting as category then threshold and rejects method;
+// toolConfigToMldev orders allowedFunctionNames then mode and rejects
+// streamFunctionCallArguments, while Vertex rejects
+// includeServerSideToolInvocations.
+func TestGoogleSDKRequestTransformsNestedConfig(t *testing.T) {
+	base := `{"model":"gemini-3-pro","contents":[{"role":"user","parts":[{"text":"hi"}]}],"config":`
+	_, _, err := googleSDKRequest(json.RawMessage(base+`{"safetySettings":[{"category":"HARM_CATEGORY_HATE_SPEECH","method":"PROHIBIT"}]}}`), APIGoogleGenerativeAI)
+	wantErr := "method parameter is only supported in Gemini Enterprise Agent Platform mode, not in Gemini Developer API mode."
+	if err == nil || err.Error() != wantErr {
+		t.Fatalf("developer method error = %v, want %s", err, wantErr)
+	}
+	_, body, err := googleSDKRequest(json.RawMessage(base+`{"safetySettings":[{"threshold":"BLOCK_NONE","extra":1,"category":"HARM_CATEGORY_HATE_SPEECH"}]}}`), APIGoogleGenerativeAI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `"safetySettings":[{"category":"HARM_CATEGORY_HATE_SPEECH","threshold":"BLOCK_NONE"}]`
+	if !strings.Contains(string(body), want) {
+		t.Fatalf("safetySettings body = %s, want %s", body, want)
+	}
+
+	_, _, err = googleSDKRequest(json.RawMessage(base+`{"toolConfig":{"functionCallingConfig":{"mode":"AUTO","streamFunctionCallArguments":true}}}}`), APIGoogleGenerativeAI)
+	wantErr = "streamFunctionCallArguments parameter is only supported in Gemini Enterprise Agent Platform mode, not in Gemini Developer API mode."
+	if err == nil || err.Error() != wantErr {
+		t.Fatalf("streamFunctionCallArguments error = %v, want %s", err, wantErr)
+	}
+	_, body, err = googleSDKRequest(json.RawMessage(base+`{"toolConfig":{"functionCallingConfig":{"mode":"AUTO","allowedFunctionNames":["f"]}}}}`), APIGoogleGenerativeAI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = `"toolConfig":{"functionCallingConfig":{"allowedFunctionNames":["f"],"mode":"AUTO"}}`
+	if !strings.Contains(string(body), want) {
+		t.Fatalf("developer toolConfig body = %s, want %s", body, want)
+	}
+	_, _, err = googleSDKRequest(json.RawMessage(base+`{"toolConfig":{"includeServerSideToolInvocations":true}}}`), APIGoogleVertex)
+	wantErr = "includeServerSideToolInvocations parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode."
+	if err == nil || err.Error() != wantErr {
+		t.Fatalf("vertex includeServerSide error = %v, want %s", err, wantErr)
+	}
+}
