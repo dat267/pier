@@ -701,6 +701,32 @@ func TestFlagOpenRouterEmptyStopLowercasesLikeJS(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) utils/openrouter-finish-reason.ts:45 checks visible
+// output with `block.text.trim().length > 0`. Go's strings.TrimSpace uses
+// Unicode White_Space, which keeps U+FEFF and strips U+0085, while JavaScript's
+// trim does the opposite (D814 uses the same JS whitespace set for other fields).
+func TestFlagOpenRouterEmptyStopTrimsLikeJS(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+		want StopReason
+	}{
+		{"BOM only", "\uFEFF", StopError},
+		{"NEL only", "\u0085", StopStop},
+		{"NBSP only", "\u00A0", StopError},
+		{"visible between BOMs", "\uFEFFok\uFEFF", StopStop},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			msg := &AssistantMessage{StopReason: StopStop, Content: ContentList{TextContent{Text: tc.text}}}
+			flagOpenRouterEmptyStop(msg, "MALFORMED_RESPONSE")
+			if msg.StopReason != tc.want {
+				t.Fatalf("stopReason = %v, want %v", msg.StopReason, tc.want)
+			}
+		})
+	}
+}
+
 // Reference: pi v1.10.0 (23b38e60d) api/openai-completions.ts keeps the latest
 // `reasoning_opaque` delta in memory and, when the thinking block is finalized,
 // stores it next to the reasoning field in the block's signature as

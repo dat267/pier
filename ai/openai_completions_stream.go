@@ -169,7 +169,7 @@ func flagOpenRouterEmptyStop(message *AssistantMessage, nativeReason string) {
 		case ToolCall:
 			hasVisibleOutput = true
 		case TextContent:
-			if strings.TrimSpace(typed.Text) != "" {
+			if JSTrim(typed.Text) != "" {
 				hasVisibleOutput = true
 			}
 		}
