@@ -1499,3 +1499,28 @@ func TestSchemeLambdaParamsInheritWrapperFlags(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d languages/dts.js:66-71 builds the preprocessor include
+// string mode with inherit(STRINGS, { className: 'meta-string' }). STRINGS is
+// compiled earlier in the root contains list, so its cachedVariants already
+// carry className string and the override never reaches them. The port's
+// Variant clone applied meta-string to the string variants.
+func TestDTSIncludeQuotedStringStaysStringClass(t *testing.T) {
+	for _, tc := range []struct {
+		code      string
+		want      string
+		relevance int
+	}{
+		{`#include "x.h"`, `<span class="hljs-meta">#<span class="hljs-meta-keyword">include</span> <span class="hljs-string">&quot;x.h&quot;</span></span>`, 3},
+		{`#include <x.h>`, `<span class="hljs-meta">#<span class="hljs-meta-keyword">include</span> <span class="hljs-meta-string">&lt;x.h&gt;</span></span>`, 3},
+		{`#define X "y"`, `<span class="hljs-meta">#<span class="hljs-meta-keyword">define</span> X <span class="hljs-string">&quot;y&quot;</span></span>`, 3},
+	} {
+		result, err := Highlight(tc.code, "dts")
+		if err != nil {
+			t.Fatalf("%q: %v", tc.code, err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want || result.Relevance != tc.relevance {
+			t.Errorf("DTS %q: relevance %d HTML %q; want %d %q", tc.code, result.Relevance, got, tc.relevance, tc.want)
+		}
+	}
+}

@@ -38,7 +38,11 @@ func DTS() *Language {
 				End:           `$`,
 				Keywords:      Keywords{"meta-keyword": "include"},
 				Contains: []*Mode{
-					Variant(stringsMode, func(m *Mode) { m.ClassName = "meta-string" }),
+					// dts.js:66 inherits STRINGS with className: 'meta-string',
+					// but the root contains list compiled STRINGS first, so its
+					// cached variants already carry className string and the
+					// override never reaches them.
+					stringsMode,
 					{ClassName: "meta-string", Begin: `<`, End: `>`, Illegal: `\n`},
 				},
 			},
