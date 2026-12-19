@@ -17,6 +17,9 @@ func rustRawStringBegin(s string, pos int) (int, bool) {
 	}
 	hashes := i - (pos + 1)
 	for i++; i < len(s); i++ {
+		if s[i] == '\r' || s[i] == 0xE2 && i+2 < len(s) && s[i+1] == 0x80 && (s[i+2] == 0xA8 || s[i+2] == 0xA9) {
+			return 0, false
+		}
 		if s[i] != '"' {
 			continue
 		}

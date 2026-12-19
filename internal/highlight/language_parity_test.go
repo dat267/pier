@@ -1256,3 +1256,24 @@ func TestSwiftBuiltInLookaheadBacktracksToLongerName(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d languages/rust.js raw strings begin with
+// `r(#*)"(.|\n)*?"\1(?!#)`. JavaScript's dot excludes CR and U+2028/U+2029, so
+// only LF may cross the body; the manual scan accepted those terminators and
+// swallowed the whole literal instead of letting the quote string rule match.
+func TestRustRawStringRejectsNonLFTerminators(t *testing.T) {
+	for _, tc := range []struct{ code, want string }{
+		{"r\"a\rb\"", "r<span class=\"hljs-string\">&quot;a\rb&quot;</span>"},
+		{"r\"a\u2028b\"", "r<span class=\"hljs-string\">&quot;a\u2028b&quot;</span>"},
+		{"r#\"a\u2029b\"#", "r#<span class=\"hljs-string\">&quot;a\u2029b&quot;</span>#"},
+		{"r\"a\nb\"", "<span class=\"hljs-string\">r&quot;a\nb&quot;</span>"},
+	} {
+		result, err := Highlight(tc.code, "rust")
+		if err != nil {
+			t.Fatalf("%q: %v", tc.code, err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want {
+			t.Errorf("Rust %q: got %q, want %q", tc.code, got, tc.want)
+		}
+	}
+}
