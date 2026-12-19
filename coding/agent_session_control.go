@@ -243,6 +243,7 @@ func (s *AgentSession) ClearQueue() (steering []string, followUp []string) {
 	s.Agent.ClearAllQueues()
 	s.steeringMessages = nil
 	s.followUpMessages = nil
+	s.queuedMessagesWithImages = nil
 	s.mu.Unlock()
 	s.emitQueueUpdate()
 	return steering, followUp

@@ -292,6 +292,44 @@ func queuedUserMessage(text string, images []ai.ImageContent) *ai.UserMessage {
 	return &ai.UserMessage{Content: ai.StringOrBlocks{Blocks: content}, Timestamp: time.Now().UnixMilli()}
 }
 
+// normalizeQueuedMessageImages replaces a queued user message's images in place
+// with normalized ones, appending hints to its text (upstream
+// _normalizeQueuedMessageImages).
+func (s *AgentSession) normalizeQueuedMessageImages(message *ai.UserMessage) {
+	if message.Content.Blocks == nil {
+		return
+	}
+	blocks := message.Content.Blocks
+	if len(blocks) == 0 {
+		return
+	}
+	first, ok := blocks[0].(ai.TextContent)
+	if !ok {
+		return
+	}
+	images := make([]ai.ImageContent, 0)
+	rest := make(ai.ContentList, 0, len(blocks)-1)
+	for _, block := range blocks[1:] {
+		if image, ok := block.(ai.ImageContent); ok {
+			images = append(images, image)
+		} else {
+			rest = append(rest, block)
+		}
+	}
+	normalized, hints := s.normalizePromptImages(images)
+	text := first.Text
+	if len(hints) > 0 {
+		text = text + "\n\n" + strings.Join(hints, "\n")
+	}
+	content := make(ai.ContentList, 0, 1+len(rest)+len(normalized))
+	content = append(content, ai.TextContent{Text: text})
+	content = append(content, rest...)
+	for _, image := range normalized {
+		content = append(content, image)
+	}
+	message.Content = ai.StringOrBlocks{Blocks: content}
+}
+
 // validateModelAuth checks that the selected model's provider has usable auth.
 func (s *AgentSession) validateModelAuth(ctx context.Context) error {
 	if s.control.ModelRuntime == nil {

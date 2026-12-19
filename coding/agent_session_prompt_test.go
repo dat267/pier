@@ -599,6 +599,40 @@ func TestPromptResizeProfileUsesThePhysicalModelForAVirtualSelection(t *testing.
 	}
 }
 
+// pi v1.10.0 23b38e60d core/agent-session.ts queues messages with images in
+// _queuedMessagesWithImages and normalizes them at delivery (message_start)
+// with _normalizeQueuedMessageImages, adding the resize hints to the text and
+// replacing the images in place before listeners and persistence see them.
+func TestQueuedUserImagesNormalizeAtDelivery(t *testing.T) {
+	model := &ai.Model{
+		ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 100000, MaxTokens: 8192,
+		InputLimits: &ai.ModelInputLimits{Images: &ai.ModelImageLimits{
+			Resize: &ai.ModelImageResize{MaxWidth: 20, MaxHeight: 20},
+		}},
+	}
+	session := newPromptSession(t, model, stubStreamFn)
+	original := base64.StdEncoding.EncodeToString(solidPNG(t, 200, 200))
+	message := queuedUserMessage("look", []ai.ImageContent{{Data: original, MimeType: "image/png"}})
+	session.Steer(message)
+	session.handleAgentEvent(&agent.AgentEvent{Type: agent.MessageStart, Message: message})
+	if steering := session.GetSteeringMessages(); len(steering) != 0 {
+		t.Fatalf("steering queue = %v, want delivered message removed", steering)
+	}
+	user := message
+	if len(user.Content.Blocks) != 2 {
+		t.Fatalf("content blocks = %+v, want text and normalized image", user.Content.Blocks)
+	}
+	text, ok := user.Content.Blocks[0].(ai.TextContent)
+	if !ok || !strings.HasPrefix(text.Text, "look\n\n[Image: original 200x200, displayed at 20x20") {
+		t.Fatalf("queued text = %#v, want resize hint appended", user.Content.Blocks[0])
+	}
+	image, ok := user.Content.Blocks[1].(ai.ImageContent)
+	if !ok || image.Data == original {
+		t.Fatalf("queued image was not normalized: %#v", user.Content.Blocks[1])
+	}
+	session.Agent.ClearAllQueues()
+}
+
 // firstUserMessage returns the first user message in a transcript.
 func firstUserMessage(messages []ai.Message) *ai.UserMessage {
 	for _, message := range messages {

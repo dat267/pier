@@ -286,10 +286,14 @@ type AgentSession struct {
 	// post-run recovery can persist a context_edit omission for it (upstream
 	// _entryIdsByMessage / _findPersistedMessageEntryId).
 	entryIDsByMessage map[ai.Message]string
-	retryAttempt      int
-	retryCancel       context.CancelFunc
-	retryActive       bool
-	willRetry         bool
+	// queuedMessagesWithImages tracks queued user messages whose images must
+	// be normalized when the run delivers them (upstream
+	// _queuedMessagesWithImages).
+	queuedMessagesWithImages map[*ai.UserMessage]struct{}
+	retryAttempt             int
+	retryCancel              context.CancelFunc
+	retryActive              bool
+	willRetry                bool
 
 	compactionCancel context.CancelFunc
 	overflowRecovery overflowRecoveryState
@@ -769,8 +773,13 @@ func (s *AgentSession) handleAgentEvent(event *agent.AgentEvent) {
 		if user, ok := event.Message.(*ai.UserMessage); ok {
 			messageText := contentTextJoinedNoSep(user.Content)
 			changed := false
+			normalizeImages := false
 			s.mu.Lock()
 			s.overflowRecovery.attempted = false
+			if _, ok := s.queuedMessagesWithImages[user]; ok {
+				delete(s.queuedMessagesWithImages, user)
+				normalizeImages = true
+			}
 			if idx := indexOf(s.steeringMessages, messageText); idx != -1 {
 				last := len(s.steeringMessages) - 1
 				copy(s.steeringMessages[idx:], s.steeringMessages[idx+1:])
@@ -787,6 +796,9 @@ func (s *AgentSession) handleAgentEvent(event *agent.AgentEvent) {
 			s.mu.Unlock()
 			if changed {
 				s.emitQueueUpdate()
+			}
+			if normalizeImages {
+				s.normalizeQueuedMessageImages(user)
 			}
 		}
 	}
@@ -938,6 +950,15 @@ func (s *AgentSession) requeueFollowUpsWhileRunActive(messages []ai.Message) boo
 
 func indexOf(list []string, want string) int { return slices.Index(list, want) }
 
+func userContentHasImages(content ai.StringOrBlocks) bool {
+	for _, block := range content.Blocks {
+		if _, ok := block.(ai.ImageContent); ok {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *AgentSession) emitQueueUpdate() {
 	s.mu.Lock()
 	event := &SessionEvent{
@@ -1015,6 +1036,12 @@ func (s *AgentSession) enqueue(message ai.Message, followUp bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	user, isUser := message.(*ai.UserMessage)
+	if isUser && userContentHasImages(user.Content) {
+		if s.queuedMessagesWithImages == nil {
+			s.queuedMessagesWithImages = map[*ai.UserMessage]struct{}{}
+		}
+		s.queuedMessagesWithImages[user] = struct{}{}
+	}
 	if followUp {
 		s.Agent.FollowUp(message)
 		if isUser {
