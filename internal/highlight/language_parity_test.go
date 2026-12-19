@@ -337,6 +337,13 @@ func TestStylusSelectorLookaheadMatchesUpstream(t *testing.T) {
 		{".card\u2028", `<span class="hljs-selector-class">.card</span>` + "\u2028"},
 		{".card\uFEFF", `<span class="hljs-selector-class">.card</span>` + "\uFEFF"},
 		{".card\u0085", ".card\u0085"},
+		// The reference alternation is followed by a lookahead, so a shorter
+		// prefix such as b/body or first/first-child backtracks to the longer
+		// alternative when the lookahead fails after the prefix.
+		{"body ", `<span class="hljs-selector-tag">body</span> `},
+		{"body\u2028", `<span class="hljs-selector-tag">body</span>` + "\u2028"},
+		{"&:first-child ", `<span class="hljs-selector-pseudo">&amp;:first-child</span> `},
+		{"::cue-region ", `<span class="hljs-selector-pseudo">::cue-region</span> `},
 	} {
 		result, err := Highlight(c.input, "stylus")
 		if err != nil {

@@ -1,5 +1,10 @@
 package highlight
 
+import (
+	"sort"
+	"strings"
+)
+
 func init() { RegisterLanguage("stylus", Stylus()) }
 
 // stylusSelector preserves the reference's trailing `(?=[.\s\n[:,(])`
@@ -10,6 +15,15 @@ func stylusSelector(className, begin string) *Mode {
 		Begin:           begin,
 		BeginFollowedBy: "[.\\[:,(\t\n\v\f\r \u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]",
 	}
+}
+
+// stylusAlternation orders literal alternatives longest first, as JavaScript's
+// backtracking lookahead retries a longer alternative after a shorter prefix
+// fails the trailing selector guard.
+func stylusAlternation(alts ...string) string {
+	sorted := append([]string(nil), alts...)
+	sort.SliceStable(sorted, func(i, j int) bool { return len(sorted[i]) > len(sorted[j]) })
+	return strings.Join(sorted, "|")
 }
 
 // Stylus returns the Stylus language definition (a port of languages/stylus.js).
@@ -71,9 +85,9 @@ func Stylus() *Language {
 			},
 			stylusSelector("selector-class", "\\.[a-zA-Z][a-zA-Z0-9_-]*"),
 			stylusSelector("selector-id", "#[a-zA-Z][a-zA-Z0-9_-]*"),
-			stylusSelector("selector-tag", "\\b(a|abbr|address|article|aside|audio|b|blockquote|body|button|canvas|caption|cite|code|dd|del|details|dfn|div|dl|dt|em|fieldset|figcaption|figure|footer|form|h1|h2|h3|h4|h5|h6|header|hgroup|html|i|iframe|img|input|ins|kbd|label|legend|li|main|mark|menu|nav|object|ol|p|q|quote|samp|section|span|strong|summary|sup|table|tbody|td|textarea|tfoot|th|thead|time|tr|ul|var|video)"),
-			stylusSelector("selector-pseudo", "&?:(active|any-link|blank|checked|current|default|defined|dir|disabled|drop|empty|enabled|first|first-child|first-of-type|fullscreen|future|focus|focus-visible|focus-within|has|host|host-context|hover|indeterminate|in-range|invalid|is|lang|last-child|last-of-type|left|link|local-link|not|nth-child|nth-col|nth-last-child|nth-last-col|nth-last-of-type|nth-of-type|only-child|only-of-type|optional|out-of-range|past|placeholder-shown|read-only|read-write|required|right|root|scope|target|target-within|user-invalid|valid|visited|where)"),
-			stylusSelector("selector-pseudo", "&?::(after|backdrop|before|cue|cue-region|first-letter|first-line|grammar-error|marker|part|placeholder|selection|slotted|spelling-error)"),
+			stylusSelector("selector-tag", `\b(`+stylusAlternation("a", "abbr", "address", "article", "aside", "audio", "b", "blockquote", "body", "button", "canvas", "caption", "cite", "code", "dd", "del", "details", "dfn", "div", "dl", "dt", "em", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "html", "i", "iframe", "img", "input", "ins", "kbd", "label", "legend", "li", "main", "mark", "menu", "nav", "object", "ol", "p", "q", "quote", "samp", "section", "span", "strong", "summary", "sup", "table", "tbody", "td", "textarea", "tfoot", "th", "thead", "time", "tr", "ul", "var", "video")+`)`),
+			stylusSelector("selector-pseudo", `&?:(`+stylusAlternation("active", "any-link", "blank", "checked", "current", "default", "defined", "dir", "disabled", "drop", "empty", "enabled", "first", "first-child", "first-of-type", "fullscreen", "future", "focus", "focus-visible", "focus-within", "has", "host", "host-context", "hover", "indeterminate", "in-range", "invalid", "is", "lang", "last-child", "last-of-type", "left", "link", "local-link", "not", "nth-child", "nth-col", "nth-last-child", "nth-last-col", "nth-last-of-type", "nth-of-type", "only-child", "only-of-type", "optional", "out-of-range", "past", "placeholder-shown", "read-only", "read-write", "required", "right", "root", "scope", "target", "target-within", "user-invalid", "valid", "visited", "where")+`)`),
+			stylusSelector("selector-pseudo", `&?::(`+stylusAlternation("after", "backdrop", "before", "cue", "cue-region", "first-letter", "first-line", "grammar-error", "marker", "part", "placeholder", "selection", "slotted", "spelling-error")+`)`),
 			{
 				ClassName: "selector-attr",
 				Begin:     "\\[",
