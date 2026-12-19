@@ -635,7 +635,13 @@ func (s *InteractiveUIState) RebindExtensionTerminalInputListeners() {
 	if s.UI == nil {
 		return
 	}
-	for id, subscription := range s.inputSubscriptions {
+	ids := make([]int, 0, len(s.inputSubscriptions))
+	for id := range s.inputSubscriptions {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		subscription := s.inputSubscriptions[id]
 		subscription.unsubscribe()
 		s.inputSubscriptions[id] = inputSubscription{
 			handler:     subscription.handler,

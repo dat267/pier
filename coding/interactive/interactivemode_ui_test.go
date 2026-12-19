@@ -306,6 +306,40 @@ func TestUIStateRebindInputListenersRebindsOnTheNewRenderer(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) interactive-mode.ts
+// addExtensionTerminalInputListener stores each listener in a Set and
+// rebindExtensionTerminalInputListeners re-registers them in insertion order.
+// The port stored them in a Go map and rebound in randomized map order, so a
+// renderer swap changed listener precedence for consuming handlers.
+func TestUIStateRebindPreservesInputListenerOrder(t *testing.T) {
+	SetCustomThemesDir(t.TempDir())
+	SetRegisteredThemes(nil)
+	SetTrueColorSupport(true)
+	SetStyleColorsEnabled(true)
+	InitTheme("dark", false)
+
+	state := NewInteractiveUIState(tui.NewMainScreen(&fakeRendererTerminal{width: 80, height: 24}, false, ""))
+	const count = 64
+	var order []int
+	for id := range count {
+		id := id
+		state.AddExtensionTerminalInputListener(func(string) tui.TuiInputListenerResult {
+			order = append(order, id)
+			return tui.TuiInputListenerResult{}
+		})
+	}
+	state.UI = tui.NewMainScreen(&fakeRendererTerminal{width: 80, height: 24}, false, "")
+	state.RebindExtensionTerminalInputListeners()
+	state.UI.HandleTerminalInput("x")
+	want := make([]int, count)
+	for i := range want {
+		want[i] = i
+	}
+	if !slices.Equal(order, want) {
+		t.Fatalf("listener order after rebind = %v, want %v", order[:8], want[:8])
+	}
+}
+
 // TestUIStateReset covers the reset surface.
 func TestUIStateReset(t *testing.T) {
 	state, _ := newUIStateTestState(t, true)
