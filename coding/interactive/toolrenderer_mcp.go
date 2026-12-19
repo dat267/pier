@@ -162,6 +162,20 @@ func mcpArgumentEntries(args any) []mcpArgumentEntry {
 	if !ok {
 		return nil
 	}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "null" {
+		// formatToolCallWithArgs returns the bare header for null/undefined.
+		return nil
+	}
+	if !strings.HasPrefix(trimmed, "{") {
+		// Non-object arguments become one `args` entry, as formatToolCallWithArgs
+		// wraps arrays and primitives in Object.entries's fallback pair.
+		encoded, ok := ai.ParseJavaScriptJSONValue([]byte(raw))
+		if !ok {
+			return nil
+		}
+		return []mcpArgumentEntry{{key: "args", value: string(encoded)}}
+	}
 	decoder := json.NewDecoder(strings.NewReader(raw))
 	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
 		return nil

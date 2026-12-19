@@ -574,3 +574,25 @@ func TestMcpJSONStringifyMatchesJSONStringify(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) core/tools/render-utils.ts
+// formatToolCallWithArgs wraps non-object arguments as the single `args`
+// entry and returns just the header for null.
+func TestMcpCallNonObjectArgumentsMatchFormatToolCallWithArgs(t *testing.T) {
+	theme := newRendererTestTheme(t)
+	cases := []struct {
+		args string
+		want string
+	}{
+		{`[1,2]`, `docs/search args=[1,2]`},
+		{`"hello"`, `docs/search args="hello"`},
+		{`3`, `docs/search args=3`},
+		{`true`, `docs/search args=true`},
+		{`null`, `docs/search`},
+	}
+	for _, tc := range cases {
+		if got := renderMcpCall(t, json.RawMessage(tc.args), theme); got != tc.want {
+			t.Errorf("header for %s = %q, want %q", tc.args, got, tc.want)
+		}
+	}
+}
