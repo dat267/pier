@@ -988,8 +988,9 @@ func (s *AgentSession) preparePromptAndToolLoadout() *ai.SystemMessage {
 	s.Agent.SetTools(tools)
 
 	previous := map[string]string{}
-	if current := ai.GetCurrentSystemMessage(s.Agent.State().Messages); current != nil {
-		for name, value := range current.Sections {
+	previousMessage := ai.GetCurrentSystemMessage(s.Agent.State().Messages)
+	if previousMessage != nil {
+		for name, value := range previousMessage.Sections {
 			if value != nil {
 				previous[name] = *value
 			}
@@ -1009,14 +1010,26 @@ func (s *AgentSession) preparePromptAndToolLoadout() *ai.SystemMessage {
 			message.SetSection(name, value)
 		}
 	}
-	var removed []string
+	removed := map[string]bool{}
 	for name := range patch {
 		if _, ok := built[name]; !ok {
-			removed = append(removed, name)
+			removed[name] = true
 		}
 	}
-	sortNames(removed)
-	for _, name := range removed {
+	if previousMessage != nil {
+		for _, name := range previousMessage.SectionOrder() {
+			if removed[name] {
+				message.SetSection(name, nil)
+				delete(removed, name)
+			}
+		}
+	}
+	var remaining []string
+	for name := range removed {
+		remaining = append(remaining, name)
+	}
+	sortNames(remaining)
+	for _, name := range remaining {
 		message.SetSection(name, nil)
 	}
 	return message

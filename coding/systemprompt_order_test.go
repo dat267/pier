@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dat267/pier/ai"
 )
 
 // pi v1.4.0 system-prompt.ts renders custom sections via Object.entries in insertion order.
@@ -19,6 +21,30 @@ func TestPreparePromptAndToolLoadoutPreservesCustomSectionOrder(t *testing.T) {
 	order := message.SectionOrder()
 	if slices.Index(order, "zeta") < 0 || slices.Index(order, "zeta") > slices.Index(order, "alpha") {
 		t.Fatalf("custom sections not in supplied patch order: %v", order)
+	}
+}
+
+// Reference: pi v1.10.0 (23b38e60d) core/system-prompt.ts diffSystemPromptSections.
+// Removed sections keep the previous system message's section order, not a
+// sorted Go map order, so the wire patch matches JS Object.keys(previous).
+func TestPromptRemovesSectionsInPreviousOrder(t *testing.T) {
+	session := newControlSession(t, nil, nil)
+	session.SystemPromptOptions.Sections = map[string]string{"zeta": "Z", "alpha": "A"}
+	session.SystemPromptOptions.CustomSectionOrder = []string{"zeta", "alpha"}
+	first := session.preparePromptAndToolLoadout()
+	if first == nil {
+		t.Fatal("expected a first system-message patch")
+	}
+	session.Agent.SetMessages([]ai.Message{first})
+
+	session.SystemPromptOptions.Sections = map[string]string{}
+	session.SystemPromptOptions.CustomSectionOrder = nil
+	second := session.preparePromptAndToolLoadout()
+	if second == nil {
+		t.Fatal("expected a removal system-message patch")
+	}
+	if got := second.SectionOrder(); !slices.Equal(got, []string{"zeta", "alpha"}) {
+		t.Fatalf("removed section order = %v; want previous order [zeta alpha]", got)
 	}
 }
 
