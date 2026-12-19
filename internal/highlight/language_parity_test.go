@@ -1442,3 +1442,33 @@ func TestCrystalFloatLookaheadBacktracks(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d languages/kotlin.js:85 raw string variant ends with
+// `"""(?=[^"])`. The lookahead rejects a closing triple followed by `"` or EOF,
+// so the matcher advances one code unit and can still find an overlapping
+// closing triple; each rejected candidate stays in the string body. The port
+// dropped the lookahead from the end pattern.
+func TestKotlinRawStringEndLookahead(t *testing.T) {
+	for _, tc := range []struct {
+		code      string
+		want      string
+		relevance int
+	}{
+		{`"""a"""`, `<span class="hljs-string">&quot;&quot;&quot;a&quot;&quot;&quot;</span>`, 0},
+		{`"""a""""`, `<span class="hljs-string">&quot;&quot;&quot;a&quot;&quot;&quot;&quot;</span>`, 0},
+		{`"""a""""b"""`, `<span class="hljs-string">&quot;&quot;&quot;a&quot;&quot;&quot;&quot;</span>b<span class="hljs-string">&quot;&quot;&quot;</span>`, 1},
+		{`"""a""" + """b"""`, `<span class="hljs-string">&quot;&quot;&quot;a&quot;&quot;&quot;</span> + <span class="hljs-string">&quot;&quot;&quot;b&quot;&quot;&quot;</span>`, 1},
+		{`"""a $x"""`, `<span class="hljs-string">&quot;&quot;&quot;a <span class="hljs-variable">$x</span>&quot;&quot;&quot;</span>`, 1},
+		{`"""raw "string" ${1 + 2} $x"""`, `<span class="hljs-string">&quot;&quot;&quot;raw &quot;string&quot; <span class="hljs-subst">${<span class="hljs-number">1</span> + <span class="hljs-number">2</span>}</span> <span class="hljs-variable">$x</span>&quot;&quot;&quot;</span>`, 2},
+		{`"""a"b"""x`, `<span class="hljs-string">&quot;&quot;&quot;a&quot;b&quot;&quot;&quot;</span>x`, 1},
+		{`"""a""" `, `<span class="hljs-string">&quot;&quot;&quot;a&quot;&quot;&quot;</span> `, 1},
+	} {
+		result, err := Highlight(tc.code, "kotlin")
+		if err != nil {
+			t.Fatalf("%q: %v", tc.code, err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want || result.Relevance != tc.relevance {
+			t.Errorf("Kotlin %q: relevance %d HTML %q; want %d %q", tc.code, result.Relevance, got, tc.relevance, tc.want)
+		}
+	}
+}

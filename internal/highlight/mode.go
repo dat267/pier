@@ -43,6 +43,12 @@ type Mode struct {
 
 	OnBegin func(m *match, resp *Response)
 	OnEnd   func(m *match, resp *Response)
+	// EndRetryOnIgnore makes an ignored end match advance one code unit instead
+	// of the whole lexeme. It models a trailing lookahead in the reference's end
+	// pattern: the reference matcher rejects that position and retries at the
+	// next code unit, so an overlapping end can still match. Other OnEnd guards
+	// (endSameAsBegin) skip the whole lexeme.
+	EndRetryOnIgnore bool
 
 	// BeginNotFollowedBy and BeginFollowedBy lift a trailing `(?!...)` or
 	// `(?=...)` lookahead (which RE2 cannot express) into a guard on the text
@@ -157,9 +163,10 @@ type compiledMode struct {
 	illegalBatch  *ignoredIllegalBatch
 	subLanguage   []string
 
-	beforeBegin func(m *match, resp *Response)
-	onBegin     func(m *match, resp *Response)
-	onEnd       func(m *match, resp *Response)
+	beforeBegin      func(m *match, resp *Response)
+	onBegin          func(m *match, resp *Response)
+	onEnd            func(m *match, resp *Response)
+	endRetryOnIgnore bool
 
 	manualBegin     func(s string, pos int) (end int, ok bool)
 	manualFirst     string
@@ -248,20 +255,21 @@ func (c *compiler) compileMode(mode *Mode, parent *compiledMode) (*compiledMode,
 		}
 	}
 	cmode := &compiledMode{
-		className:      mode.ClassName,
-		skip:           mode.Skip,
-		excludeBegin:   mode.ExcludeBegin,
-		excludeEnd:     mode.ExcludeEnd,
-		returnBegin:    mode.ReturnBegin,
-		returnEnd:      mode.ReturnEnd,
-		endSameAsBegin: mode.EndSameAsBegin,
-		endsParent:     mode.EndsParent,
-		endsWithParent: mode.EndsWithParent,
-		beforeBegin:    mode.beforeBegin,
-		onBegin:        mode.OnBegin,
-		onEnd:          mode.OnEnd,
-		subLanguage:    mode.SubLanguage,
-		keepGroups:     mode.OnBegin != nil || mode.OnEnd != nil,
+		className:        mode.ClassName,
+		skip:             mode.Skip,
+		excludeBegin:     mode.ExcludeBegin,
+		excludeEnd:       mode.ExcludeEnd,
+		returnBegin:      mode.ReturnBegin,
+		returnEnd:        mode.ReturnEnd,
+		endSameAsBegin:   mode.EndSameAsBegin,
+		endsParent:       mode.EndsParent,
+		endsWithParent:   mode.EndsWithParent,
+		beforeBegin:      mode.beforeBegin,
+		onBegin:          mode.OnBegin,
+		onEnd:            mode.OnEnd,
+		endRetryOnIgnore: mode.EndRetryOnIgnore,
+		subLanguage:      mode.SubLanguage,
+		keepGroups:       mode.OnBegin != nil || mode.OnEnd != nil,
 	}
 	c.compiled[mode] = cmode
 

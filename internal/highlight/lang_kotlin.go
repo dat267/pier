@@ -25,10 +25,18 @@ func Kotlin() *Language {
 
 	subst := &Mode{ClassName: "subst", Begin: `\$\{`, End: `\}`, Contains: []*Mode{CNumberMode}}
 	variable := &Mode{ClassName: "variable", Begin: `\$` + UnderscoreIdentRe}
+	// kotlin.js:85 ends the raw string with `"""(?=[^"])`, so a closing triple
+	// followed by `"` or EOF is rejected and retried one code unit later.
+	rawStringEnd := func(m *match, resp *Response) {
+		next := m.index + len(m.lexeme)
+		if next >= len(m.input) || m.input[next] == '"' {
+			resp.IgnoreMatch()
+		}
+	}
 	stringMode := &Mode{
 		ClassName: "string",
 		Variants: []*Mode{
-			{ClassName: "string", Begin: `"""`, End: `"""`, Contains: []*Mode{variable, subst}},
+			{ClassName: "string", Begin: `"""`, End: `"""`, EndRetryOnIgnore: true, OnEnd: rawStringEnd, Contains: []*Mode{variable, subst}},
 			{ClassName: "string", Begin: `'`, End: `'`, Illegal: `\n`, Contains: []*Mode{BackslashEscape}},
 			{ClassName: "string", Begin: `"`, End: `"`, Illegal: `\n`, Contains: []*Mode{BackslashEscape, variable, subst}},
 		},

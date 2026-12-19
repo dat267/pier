@@ -580,6 +580,14 @@ func (h *highlighter) processLexeme(textBefore string, m *match) int {
 		if processed := h.doEndMatch(m); processed != noMatch {
 			return processed
 		}
+		if h.top.mode.endRetryOnIgnore && lexeme != "" {
+			_, width := utf8.DecodeRuneInString(lexeme)
+			if width <= 0 {
+				width = 1
+			}
+			h.appendBuffer(lexeme[:width])
+			return width
+		}
 		if lexeme == "" {
 			// The end matched but its callback ignored it (for example a zero-width
 			// `^` end guarded by a condition). Returning 0 would re-find the same
