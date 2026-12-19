@@ -193,6 +193,19 @@ func TestClientSignalExitUsesNodeSignalName(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 modes/rpc/rpc-client.ts handleLine reads data.type inside its
+// try/catch, so the JSON literal null throws and is ignored instead of
+// reaching event listeners.
+func TestClientIgnoresNullJSONLine(t *testing.T) {
+	client := New(Options{})
+	seen := 0
+	client.OnEvent(func(Event) { seen++ })
+	client.handleLine("null")
+	if seen != 0 {
+		t.Fatalf("null line dispatched %d events, want 0", seen)
+	}
+}
+
 func TestClientSubprocessRoundTrip(t *testing.T) {
 	client := startFakeClient(t, nil)
 	var events []Event

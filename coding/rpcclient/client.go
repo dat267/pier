@@ -510,6 +510,9 @@ func (c *RpcClient) handleLine(line string) {
 	if err := json.Unmarshal([]byte(line), &decoded); err != nil {
 		return // Ignore non-JSON lines.
 	}
+	if decoded == nil {
+		return // The JSON literal null is not a record.
+	}
 	if decoded["type"] == "response" {
 		id, _ := decoded["id"].(string)
 		if id != "" && c.resolve(id, line) {
