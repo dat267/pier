@@ -180,8 +180,13 @@ func ConvertToLlm(messages []ai.Message) []ai.Message {
 			clear(pendingToolCalls)
 			flushHeld()
 			for _, block := range msg.Content {
-				if call, ok := block.(ai.ToolCall); ok {
+				switch call := block.(type) {
+				case ai.ToolCall:
 					pendingToolCalls[call.ID] = true
+				case *ai.ToolCall:
+					if call != nil {
+						pendingToolCalls[call.ID] = true
+					}
 				}
 			}
 			out = append(out, m)

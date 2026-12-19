@@ -35,6 +35,45 @@ func TestConvertToLlmDefersCustomMessageBetweenToolCallAndResult(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) core/messages.ts convertToLlm and D248.
+// An assistant content block stored as a pointer is still a tool call; the
+// note after it must wait for the result as it does for a value block.
+func TestConvertToLlmDefersCustomMessageBehindPointerToolCall(t *testing.T) {
+	call := &ai.AssistantMessage{
+		Content:    ai.ContentList{&ai.ToolCall{ID: "c1", Name: "set_goal", Arguments: json.RawMessage(`{}`)}},
+		StopReason: ai.StopToolUse,
+	}
+	note := &ai.CustomMessage{Role: RoleCustom, Timestamp: 1,
+		Content: json.RawMessage(`{"customType":"note","content":"note text"}`)}
+	result := &ai.ToolResultMessage{ToolCallID: "c1", ToolName: "set_goal",
+		Content: ai.UserContentList{ai.TextContent{Text: "ok"}}}
+
+	converted := ConvertToLlm([]ai.Message{call, note, result})
+	var order []string
+	for _, m := range converted {
+		switch v := m.(type) {
+		case *ai.ToolResultMessage:
+			order = append(order, "result")
+		case *ai.UserMessage:
+			text := v.Content.Text
+			for _, block := range v.Content.Blocks {
+				if tb, ok := block.(ai.TextContent); ok {
+					text += tb.Text
+				}
+			}
+			if text == "note text" {
+				order = append(order, "note")
+			}
+		case *ai.AssistantMessage:
+			order = append(order, "assistant")
+		}
+	}
+	want := []string{"assistant", "result", "note"}
+	if len(order) != len(want) || order[0] != want[0] || order[1] != want[1] || order[2] != want[2] {
+		t.Fatalf("order = %v, want %v", order, want)
+	}
+}
+
 // The note is held only to clear the ONE gap it landed in. A later turn that never
 // answers the call must not carry the note forward: pendingToolCalls is cleared by
 // the next assistant message, so a note still held at that point was being flushed
