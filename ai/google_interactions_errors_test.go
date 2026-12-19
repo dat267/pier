@@ -218,3 +218,31 @@ func TestClassifyGoogleInteractionsErrorJoinsNonEmptyParts(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d api/google-interactions-errors.ts trims with
+// String.prototype.trim(), which removes U+FEFF and keeps U+0085, and checks a
+// quota string with value.trim().
+func TestGoogleInteractionsErrorUsesJavaScriptTrim(t *testing.T) {
+	if got, want := classifyGoogleUltra(500, "\uFEFFboom", nil, ""),
+		(GoogleInteractionsError{Message: "500 boom", Final: false}); got != want {
+		t.Errorf("BOM body = %+v, want %+v", got, want)
+	}
+	if got, want := classifyGoogleUltra(500, "boom\u0085", nil, ""),
+		(GoogleInteractionsError{Message: "500 boom\u0085", Final: false}); got != want {
+		t.Errorf("NEL body = %+v, want %+v", got, want)
+	}
+	quota := classifyGoogleUltra(429, googleUltraQuotaBody("PerDay", "\uFEFF0"), nil, "")
+	hint := "gemini-4-hydrogen is not available on the Google AI Ultra plan. Choose another model."
+	if want := (GoogleInteractionsError{Message: "429 Resource exhausted. " + hint, Final: true}); quota != want {
+		t.Errorf("quota BOM zero = %+v, want %+v", quota, want)
+	}
+	if got, want := classifyGoogleUltra(429, googleUltraQuotaBody("GenerateRequestsPerMinute", "\uFEFF"), nil, ""),
+		(GoogleInteractionsError{Message: "429 Resource exhausted.", Final: false}); got != want {
+		t.Errorf("quota only BOM = %+v, want %+v", got, want)
+	}
+	body := "event: error\ndata:\uFEFF{\"error\":{\"message\":\"trimmed\"}}\n\n"
+	if got, want := classifyGoogleUltra(400, body, nil, ""),
+		(GoogleInteractionsError{Message: "400 trimmed", Final: false}); got != want {
+		t.Errorf("BOM data line = %+v, want %+v", got, want)
+	}
+}

@@ -235,13 +235,13 @@ func googleInteractionsJSNumber(text string) float64 {
 // array of google.rpc.Status objects, and an SSE "event: error" frame. It falls
 // back to the raw text.
 func parseGoogleInteractionsErrorBody(body string) googleInteractionsErrorBody {
-	trimmed := strings.TrimSpace(body)
+	trimmed := JSTrim(body)
 	jsonText := trimmed
 	if !strings.HasPrefix(trimmed, "{") && !strings.HasPrefix(trimmed, "[") {
 		jsonText = ""
 		for line := range strings.SplitSeq(trimmed, "\n") {
 			if strings.HasPrefix(line, "data:") {
-				jsonText = strings.TrimSpace(line[len("data:"):])
+				jsonText = JSTrim(line[len("data:"):])
 				break
 			}
 		}
@@ -325,7 +325,7 @@ func googleInteractionsQuotaLimit(value any) (float64, bool) {
 		}
 		return typed, true
 	case string:
-		if strings.TrimSpace(typed) == "" {
+		if JSTrim(typed) == "" {
 			return 0, false
 		}
 		limit := googleInteractionsJSNumber(typed)
