@@ -648,3 +648,59 @@ func TestListSessionsBreaksModifiedTiesByFilenameDescending(t *testing.T) {
 		}
 	}
 }
+
+func writeListedSession(t *testing.T, dir, name, cwd, id, messageText string, activity int64) string {
+	t.Helper()
+	header := marshalSessionFixture(t, map[string]any{
+		"type": "session", "version": 3, "id": id,
+		"timestamp": "2026-01-01T00:00:00.000Z", "cwd": cwd,
+	})
+	msg := marshalSessionFixture(t, map[string]any{
+		"type": "message", "id": "m" + id, "parentId": nil,
+		"timestamp": "2026-01-01T00:00:01.000Z",
+		"message":   map[string]any{"role": "user", "content": messageText, "timestamp": activity},
+	})
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, append(append(header, '\n'), msg...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// pi v1.10.0 (23b38e60d) core/session-manager.ts SessionManager.list wraps
+// onProgress in includeSession, so partial rows for a custom session dir are
+// filtered by cwd just like the final list.
+
+func TestListSessionsProgressFiltersByCwd(t *testing.T) {
+	root := t.TempDir()
+	sessions := filepath.Join(root, "sessions")
+	if err := os.MkdirAll(sessions, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	project := filepath.Join(root, "project")
+	other := filepath.Join(root, "other")
+	writeListedSession(t, sessions, "a.jsonl", project, "mine", "hi", 1000)
+	writeListedSession(t, sessions, "b.jsonl", other, "foreign", "hi", 1000)
+	writeListedSession(t, sessions, "c.jsonl", "", "empty", "hi", 1000)
+
+	var foreignInPartial []string
+	list, err := ListSessionsWithProgress(context.Background(), project, sessions, func(loaded, total int, partial []SessionInfo) {
+		for _, info := range partial {
+			if info.ID != "mine" {
+				foreignInPartial = append(foreignInPartial, fmt.Sprintf("loaded=%d id=%s", loaded, info.ID))
+			}
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].ID != "mine" {
+		t.Fatalf("list = %+v, want only mine", list)
+	}
+	if len(foreignInPartial) != 0 {
+		t.Fatalf("progress published sessions outside cwd: %v", foreignInPartial)
+	}
+}
+
+// pi v1.10.0 (23b38e60d) core/session-manager.ts sessionCwdMatches rejects an
+// empty header cwd; list() and partial progress must both exclude it.

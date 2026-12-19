@@ -1528,13 +1528,33 @@ func ListSessionsWithProgress(ctx context.Context, cwd string, sessionDir string
 	}
 	filterCwd := sessionDir != "" && !PathsEqual(dir, DefaultSessionDir(cwd, ""))
 	resolvedCwd := ResolvePath(cwd, "", PathInputOptions{})
-	scanned, err := scanSessionDirWithProgress(ctx, dir, onProgress)
+	includeSession := func(info SessionInfo) bool {
+		return !filterCwd || PathsEqual(ResolvePath(info.Cwd, "", PathInputOptions{}), resolvedCwd)
+	}
+	progress := onProgress
+	if onProgress != nil {
+		// Upstream wraps onProgress in includeSession so published partials
+		// carry only sessions for the requested cwd, like the final list.
+		progress = func(loaded, total int, partial []SessionInfo) {
+			if partial != nil {
+				filtered := make([]SessionInfo, 0, len(partial))
+				for _, info := range partial {
+					if includeSession(info) {
+						filtered = append(filtered, info)
+					}
+				}
+				partial = filtered
+			}
+			onProgress(loaded, total, partial)
+		}
+	}
+	scanned, err := scanSessionDirWithProgress(ctx, dir, progress)
 	if err != nil {
 		return nil, err
 	}
 	var sessions []SessionInfo
 	for _, info := range scanned {
-		if filterCwd && !PathsEqual(ResolvePath(info.Cwd, "", PathInputOptions{}), resolvedCwd) {
+		if !includeSession(info) {
 			continue
 		}
 		sessions = append(sessions, info)
