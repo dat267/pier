@@ -1674,6 +1674,7 @@ func sessionFilePathsNewestFirst(sessionsDir string) ([]string, error) {
 const (
 	maxConcurrentSessionInfoLoads     = 10
 	currentSessionListPublishInterval = 10
+	allSessionListPublishInterval     = 100
 )
 
 // scanSessionDirWithProgress builds listing info for every session file in dir,
@@ -1763,14 +1764,19 @@ func buildSessionInfosWithProgress(ctx context.Context, paths []string, onProgre
 		if onProgress != nil {
 			// pi v1.10.0 (23b38e60d) core/session-manager.ts calls progress on
 			// every completed file, passing undefined partials between publish
-			// points. listAll additionally waits for candidate index 0 (the
+			// points: every 10 files for a single directory and every 100 for
+			// listAll, which additionally waits for candidate index 0 (the
 			// newest file) before publishing the first partial rows.
-			publish := loaded == 1 || loaded%currentSessionListPublishInterval == 0 || loaded == total
+			interval := currentSessionListPublishInterval
+			if allCandidates {
+				interval = allSessionListPublishInterval
+			}
+			publish := loaded == 1 || loaded%interval == 0 || loaded == total
 			if allCandidates {
 				if item.index == 0 {
 					firstCandidateLoaded = true
 				}
-				publish = firstCandidateLoaded && (item.index == 0 || loaded%currentSessionListPublishInterval == 0 || loaded == total)
+				publish = firstCandidateLoaded && (item.index == 0 || loaded%interval == 0 || loaded == total)
 			}
 			var published []SessionInfo
 			if publish {

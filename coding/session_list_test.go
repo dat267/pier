@@ -716,3 +716,58 @@ func TestListSessionsExcludesEmptyCwd(t *testing.T) {
 
 // pi v1.10.0 (23b38e60d) core/session-manager.ts listAll publishes partials
 // only when the first candidate completed, every 100 files, or at the end.
+
+func TestListAllSessionsPublishesPartialEveryHundredFiles(t *testing.T) {
+	home := t.TempDir()
+	setHomeDir(t, home)
+	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(home, ".pi", "agent"))
+	sessionsDir := DefaultSessionsDir()
+	projectDir := filepath.Join(sessionsDir, "project")
+	if err := os.MkdirAll(projectDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for index := range 12 {
+		text := strings.Repeat("x", 256*1024)
+		if index == 0 {
+			text = "x"
+		}
+		name := fmt.Sprintf("%02d.jsonl", index)
+		path := writeListedSession(t, projectDir, name, "/work", fmt.Sprintf("s%d", index), text, 1000)
+		stamp := base.Add(-time.Duration(index) * time.Second)
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var publishedAt []int
+	list, err := ListAllSessionsWithProgress(context.Background(), "", func(loaded, total int, partial []SessionInfo) {
+		if partial != nil {
+			publishedAt = append(publishedAt, loaded)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 12 {
+		t.Fatalf("list = %d, want 12", len(list))
+	}
+	nonTotal := 0
+	for _, loaded := range publishedAt {
+		if loaded == 10 {
+			t.Fatalf("published partial at loaded=%d (want first, every 100, and last; got %v)", loaded, publishedAt)
+		}
+		if loaded != 12 {
+			nonTotal++
+		}
+	}
+	if nonTotal > 1 {
+		t.Fatalf("published %d partials before the last file, want only the first candidate (got %v)", nonTotal, publishedAt)
+	}
+	if !slices.Contains(publishedAt, 12) {
+		t.Fatalf("no partial at the last file: %v", publishedAt)
+	}
+}
+
+// pi v1.10.0 (23b38e60d) core/session-manager.ts listSessionsFromDir and
+// listAll order equal modified times by descending root collation and keep that
+// order through their stable sortSessionInfos.
