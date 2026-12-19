@@ -364,9 +364,13 @@ func replaceScrollbarCell(
 			case currentCol < start:
 				pendingAnsi += code
 				preStartCodes += code
-				allPreEnd += code
+				if !strings.HasPrefix(code, "\x1b_") {
+					allPreEnd += code
+				}
 			case currentCol < end:
-				allPreEnd += code
+				if !strings.HasPrefix(code, "\x1b_") {
+					allPreEnd += code
+				}
 				if currentCol == start {
 					targetCodes += code
 				}

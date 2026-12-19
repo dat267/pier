@@ -36,6 +36,9 @@ func TestReplaceScrollbarCellGolden(t *testing.T) {
 		{"bg not preserved", "\x1b[44ma\x1b[0mb", 0, 2, "Z", false, reset + "Z\x1b[44m\x1b[0mb"},
 		{"tab", "a\tb", 1, 3, "X", true, "a" + reset + "X  "},
 		{"hyperlink", "\x1b]8;;http://x\x07link\x1b]8;;\x07", 1, 4, "X", true, "\x1b]8;;http://x\x07l" + reset + "X\x1b]8;;http://x\x07nk"},
+		// pi v1.10.0 23b38e60d utils.ts sliceWithWidth: APC codes before the
+		// slice start are not carried into the after slice's pendingAnsi.
+		{"apc before target", "a\x1b_pi:c\x07bc", 1, 3, "X", true, "a" + reset + "Xc"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
