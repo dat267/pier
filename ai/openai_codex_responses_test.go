@@ -774,6 +774,17 @@ func TestCodexClampsMaxOutputTokens(t *testing.T) {
 	if body["max_output_tokens"] != 16 {
 		t.Fatalf("max_output_tokens = %#v, want the 16 floor", body["max_output_tokens"])
 	}
+	// The reference tests `options?.maxTokens && ...`, so an explicit zero is
+	// falsy and omits the field instead of becoming the 16 floor.
+	body, err = BuildCodexRequestBody(model, context, &OpenAICodexResponsesOptions{
+		MaxTokens: new(0),
+	}, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value, present := body["max_output_tokens"]; present {
+		t.Fatalf("zero maxTokens produced max_output_tokens = %#v, want omitted", value)
+	}
 }
 
 // Reference: pi v1.6.0 api/openai-codex-responses.ts getRetryAfterDelayMs parses

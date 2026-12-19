@@ -401,7 +401,7 @@ func BuildCodexRequestBody(model *Model, context TranscriptContext, options *Ope
 	// The Responses API rejects max_output_tokens below 16
 	// (openai-codex-responses.ts, v1.6.0, #6265).
 	const minOutputTokens = 16
-	if options.MaxTokens != nil && compat.SupportsMaxOutputTokens {
+	if options.MaxTokens != nil && *options.MaxTokens != 0 && compat.SupportsMaxOutputTokens {
 		body["max_output_tokens"] = max(*options.MaxTokens, minOutputTokens)
 	}
 	if cacheSessionID != "" {
