@@ -300,8 +300,15 @@ func (s *AgentSession) omitRecoveryAttempt(assistant *ai.AssistantMessage) error
 func (s *AgentSession) omissionToolResults(assistant *ai.AssistantMessage) []ai.Message {
 	callIDs := map[string]struct{}{}
 	for _, block := range assistant.Content {
-		if call, ok := block.(ai.ToolCall); ok && call.ID != "" {
-			callIDs[call.ID] = struct{}{}
+		switch call := block.(type) {
+		case ai.ToolCall:
+			if call.ID != "" {
+				callIDs[call.ID] = struct{}{}
+			}
+		case *ai.ToolCall:
+			if call != nil && call.ID != "" {
+				callIDs[call.ID] = struct{}{}
+			}
 		}
 	}
 	if len(callIDs) == 0 {

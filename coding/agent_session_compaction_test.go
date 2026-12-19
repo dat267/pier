@@ -490,3 +490,18 @@ func TestMaybeAutoCompactSkipsAVirtualModel(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d core/agent-session.ts
+// _omitRecoveryAttempt collects tool call ids from blocks with
+// type === "toolCall"; Go callers can hold *ai.ToolCall.
+func TestOmissionToolResultsMatchesPointerToolCalls(t *testing.T) {
+	model := &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 100000, MaxTokens: 8192}
+	session := newPromptSession(t, model, stubStreamFn)
+	assistant := &ai.AssistantMessage{Content: ai.ContentList{&ai.ToolCall{ID: "c1", Name: "read", Arguments: json.RawMessage(`{}`)}}}
+	result := &ai.ToolResultMessage{ToolCallID: "c1", Content: ai.UserContentList{ai.TextContent{Text: "ok"}}}
+	session.Agent.SetMessages([]ai.Message{assistant, result})
+	got := session.omissionToolResults(assistant)
+	if len(got) != 1 || got[0] != result {
+		t.Fatalf("omissionToolResults = %#v, want the matching tool result", got)
+	}
+}
