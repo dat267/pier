@@ -196,33 +196,40 @@ func compressIPv6(host string) string {
 // Go's url.Parse refuses any escape in the authority, so a legal host such as
 // `ex%41mple` could not be parsed without this step.
 func DecodeHostEscapes(value string) (string, bool) {
-	separator := strings.Index(value, "://")
-	if separator < 0 {
+	schemeEnd := strings.IndexByte(value, ':')
+	if schemeEnd <= 0 || !validScheme(value[:schemeEnd]) || !strings.HasPrefix(value[schemeEnd:], "://") {
 		return value, true
 	}
-	start := separator + 3
+	scheme := strings.ToLower(value[:schemeEnd])
+	start := schemeEnd + 3
 	end := len(value)
 	for index := start; index < len(value); index++ {
-		if value[index] == '/' || value[index] == '?' || value[index] == '#' {
+		if value[index] == '/' || value[index] == '?' || value[index] == '#' ||
+			(value[index] == '\\' && isSpecialScheme(scheme)) {
 			end = index
 			break
 		}
 	}
-	authority := value[start:end]
-	if !strings.Contains(authority, "%") {
+	// Userinfo precedes the host and keeps its escapes verbatim; only the host
+	// is percent-decoded before the parser checks forbidden host code points.
+	hostStart := start
+	if at := strings.LastIndexByte(value[start:end], '@'); at >= 0 {
+		hostStart = start + at + 1
+	}
+	if !strings.Contains(value[hostStart:end], "%") {
 		return value, true
 	}
 	var builder strings.Builder
-	builder.Grow(len(authority))
-	for index := 0; index < len(authority); index++ {
-		if authority[index] != '%' {
-			builder.WriteByte(authority[index])
+	builder.Grow(end - hostStart)
+	for index := hostStart; index < end; index++ {
+		if value[index] != '%' {
+			builder.WriteByte(value[index])
 			continue
 		}
-		if index+2 >= len(authority) {
+		if index+2 >= end {
 			return "", false
 		}
-		high, low := unhex(authority[index+1]), unhex(authority[index+2])
+		high, low := unhex(value[index+1]), unhex(value[index+2])
 		if high < 0 || low < 0 {
 			return "", false
 		}
@@ -240,7 +247,36 @@ func DecodeHostEscapes(value string) (string, bool) {
 	if !utf8.ValidString(host) {
 		return "", false
 	}
-	return value[:start] + host + value[end:], true
+	return value[:hostStart] + host + value[end:], true
+}
+
+// validScheme reports whether value matches the URL scheme grammar before its
+// colon, so a colon-slash-slash later in a path or query is not the authority.
+func validScheme(value string) bool {
+	if value == "" {
+		return false
+	}
+	for index := 0; index < len(value); index++ {
+		c := value[index]
+		if c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' {
+			continue
+		}
+		if index > 0 && (c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// isSpecialScheme reports whether the WHATWG parser treats a backslash as an
+// authority delimiter for scheme.
+func isSpecialScheme(scheme string) bool {
+	switch scheme {
+	case "http", "https", "ws", "wss", "ftp", "file":
+		return true
+	}
+	return false
 }
 
 // hostByteAllowed reports whether a decoded byte may appear in a host. The

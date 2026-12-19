@@ -135,3 +135,27 @@ func TestOriginDropsASpecialSchemesDefaultPort(t *testing.T) {
 		}
 	}
 }
+
+// WHATWG percent-decodes only the host component: userinfo keeps its escapes
+// verbatim, path/query escapes are not host input, and a colon-slash-slash
+// inside a query is not the authority marker (Node's `new URL` accepts all
+// these forms).
+func TestDecodeHostEscapesOnlyDecodesTheHost(t *testing.T) {
+	for _, tc := range []struct {
+		in, want string
+		ok       bool
+	}{
+		{"http://us%65r@example.com/", "http://us%65r@example.com/", true},
+		{"http://user%20name@example.com/", "http://user%20name@example.com/", true},
+		{"http://us%65r@ex%41mple.com/", "http://us%65r@example.com/", true},
+		{"http://example.com\\path%41?x", "http://example.com\\path%41?x", true},
+		{"http:example.com/foo?u=https://a%20b", "http:example.com/foo?u=https://a%20b", true},
+		{"https://ex%41mple.com/", "https://example.com/", true},
+		{"https://ex%20ample.com/", "", false},
+	} {
+		got, ok := DecodeHostEscapes(tc.in)
+		if ok != tc.ok || got != tc.want {
+			t.Errorf("DecodeHostEscapes(%q) = (%q, %v), want (%q, %v)", tc.in, got, ok, tc.want, tc.ok)
+		}
+	}
+}
