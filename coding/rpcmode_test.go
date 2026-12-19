@@ -3,6 +3,7 @@ package coding
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -282,8 +283,12 @@ func TestRPCStateWithoutSelectedModel(t *testing.T) {
 	}
 }
 
-// pi v1.4.0 agent-session.ts _queueSteer/_queueFollowUp preserve image
-// blocks and stamp the queued user message before it enters the transcript.
+// pi v1.10.0 23b38e60d agent-session.ts _queueSteer/_queueFollowUp preserve
+// image blocks and stamp the queued user message, and
+// _normalizeQueuedMessageImages runs processImage at delivery: a small valid
+// PNG passes through unchanged, so the block still reaches the transcript.
+// The old "YQ==" fixture is not a decodable PNG and was replaced with the
+// resize-failure notice upstream, which no longer preserves the block.
 func TestRPCQueuedImagesReachTranscript(t *testing.T) {
 	for _, kind := range []string{"steer", "follow_up"} {
 		t.Run(kind, func(t *testing.T) {
@@ -291,8 +296,9 @@ func TestRPCQueuedImagesReachTranscript(t *testing.T) {
 			session.Agent.SetModel(&ai.Model{ID: "m", Provider: "test", API: ai.APIAnthropicMessages, ContextWindow: 100000})
 			var prompts atomic.Int64
 			session.Agent.StreamFunction = recordingStreamFn(t, &prompts)
+			imageData := base64.StdEncoding.EncodeToString(solidPNG(t, 20, 20))
 			client := startRPCTest(t, session)
-			client.send(t, fmt.Sprintf(`{"id":"queue","type":"%s","message":"look","images":[{"type":"image","data":"YQ==","mimeType":"image/png"}]}`, kind))
+			client.send(t, fmt.Sprintf(`{"id":"queue","type":"%s","message":"look","images":[{"type":"image","data":"%s","mimeType":"image/png"}]}`, kind, imageData))
 			client.until(t, func(record map[string]any) bool { return record["id"] == "queue" })
 			client.send(t, `{"id":"start","type":"prompt","message":"go"}`)
 			client.until(t, func(record map[string]any) bool { return record["type"] == "agent_settled" })
@@ -313,7 +319,7 @@ func TestRPCQueuedImagesReachTranscript(t *testing.T) {
 					t.Fatal("queued message has no creation timestamp")
 				}
 				image := blocks[1].(map[string]any)
-				if image["type"] != "image" || image["data"] != "YQ==" || image["mimeType"] != "image/png" {
+				if image["type"] != "image" || image["data"] != imageData || image["mimeType"] != "image/png" {
 					t.Fatal(image)
 				}
 			}
