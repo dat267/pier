@@ -181,14 +181,24 @@ func HasCopilotVisionInput(messages []Message) bool {
 		switch m := msg.(type) {
 		case *UserMessage:
 			for _, block := range m.Content.Blocks {
-				if _, ok := block.(ImageContent); ok {
+				switch image := block.(type) {
+				case ImageContent:
 					return true
+				case *ImageContent:
+					if image != nil {
+						return true
+					}
 				}
 			}
 		case *ToolResultMessage:
 			for _, block := range m.Content {
-				if _, ok := block.(ImageContent); ok {
+				switch image := block.(type) {
+				case ImageContent:
 					return true
+				case *ImageContent:
+					if image != nil {
+						return true
+					}
 				}
 			}
 		}
