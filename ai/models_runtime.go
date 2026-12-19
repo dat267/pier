@@ -1269,6 +1269,9 @@ func ApplyResolvedAuth(model *Model, auth ModelAuth, resolutionEnv ProviderEnv, 
 	}
 	headers := MergeHeaders(MergeHeaders(sessionHeaders, auth.Headers), options.Headers)
 	if options.TransformHeaders != nil {
+		if headers == nil {
+			headers = ProviderHeaders{}
+		}
 		headers = options.TransformHeaders(headers)
 	}
 	var env ProviderEnv

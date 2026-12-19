@@ -573,3 +573,26 @@ func TestModelsChatEntryPointsRejectNonChatModels(t *testing.T) {
 		t.Fatalf("provider chat implementation was called %d times for a non-chat model", called)
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/ai/src/models.ts applyAuth calls
+// transformHeaders(headers ?? {}), so a transform with no auth, session or
+// request headers receives an empty mutable map rather than undefined.
+func TestApplyResolvedAuthTransformReceivesEmptyHeadersMap(t *testing.T) {
+	gotNil := false
+	_, options := ApplyResolvedAuth(&Model{Provider: "p"}, ModelAuth{}, nil, StreamOptions{
+		TransformHeaders: func(headers ProviderHeaders) ProviderHeaders {
+			if headers == nil {
+				gotNil = true
+				headers = ProviderHeaders{}
+			}
+			headers["X-Transform"] = new("1")
+			return headers
+		},
+	})
+	if gotNil {
+		t.Fatal("TransformHeaders received a nil map; upstream passes {}")
+	}
+	if value := options.Headers["X-Transform"]; value == nil || *value != "1" {
+		t.Fatalf("X-Transform = %v, want 1", options.Headers["X-Transform"])
+	}
+}

@@ -494,6 +494,9 @@ func (m *ImagesModels) GenerateImages(model *ImagesModel, context ImagesContext,
 	}
 	headers := MergeHeaders(MergeHeaders(sessionHeaders, auth.Headers), options.Headers)
 	if options.TransformHeaders != nil {
+		if headers == nil {
+			headers = ProviderHeaders{}
+		}
 		headers = options.TransformHeaders(headers)
 	}
 	env := aiMergeProviderEnv(resolution.Env, options.Env)
