@@ -506,3 +506,39 @@ func TestGoogleInteractionsRequestKeepsEmptyContentFields(t *testing.T) {
 		t.Fatalf("request = %s\nwant      %s", encoded, want)
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d api/google-interactions.ts throws
+// GoogleInteractionsResponseError, which deliberately has no `body` field
+// ("so normalizeProviderError keeps the readable message"). The port gave
+// ProviderError the raw response body, so formatProviderError replaced the
+// classified message with "<status>: <raw JSON>".
+func TestStreamGoogleInteractionsErrorMessageMatchesClassifier(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		body   string
+		want   string
+	}{
+		{400, `{"error":{"message":"bad input","code":"invalid_request"}}`, "400 bad input"},
+		{500, `{"error":{"message":"boom"}}`, "500 boom"},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("content-type", "application/json")
+			w.WriteHeader(tc.status)
+			_, _ = io.WriteString(w, tc.body)
+		}))
+		model := googleInteractionsTestModel()
+		model.BaseURL = server.URL
+		maxRetries := 0
+		message, err := StreamGoogleInteractions(model, NormalizeContext(Context{Messages: []Message{
+			&UserMessage{Content: StringOrBlocks{Text: "Hi"}, Timestamp: 0},
+		}}), &GoogleInteractionsOptions{Headers: googleInteractionsTestHeaders(), MaxRetries: &maxRetries}).
+			Result(context.Background())
+		server.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if message.StopReason != StopError || message.ErrorMessage == nil || *message.ErrorMessage != tc.want {
+			t.Fatalf("status %d: message = %+v, want %q", tc.status, message, tc.want)
+		}
+	}
+}

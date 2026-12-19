@@ -454,9 +454,11 @@ func requestGoogleInteractionsStream(ctx context.Context, model *Model, payload 
 			if classified.Final {
 				return nil, errors.New(classified.Message)
 			}
+			// GoogleInteractionsResponseError has no body field upstream, so
+			// normalizeProviderError keeps the classified text intact.
 			return nil, &ProviderError{
 				Status: response.StatusCode, Headers: response.Header,
-				Message: classified.Message, Body: string(body),
+				Message: classified.Message,
 			}
 		}
 		return response, nil
