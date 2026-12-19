@@ -175,6 +175,13 @@ func TestCodexRetryClassification(t *testing.T) {
 	if delay, ok := GetCodexRetryAfterDelayMS(headers); !ok || delay != 0 {
 		t.Fatalf("empty retry-after-ms: delay = %v ok = %v, want 0 and true", delay, ok)
 	}
+	// retry-after uses `if (!retryAfter) return undefined`, unlike retry-after-ms's
+	// `!== null` check, so an empty retry-after is absent, not a zero delay.
+	headers = http.Header{}
+	headers.Set("retry-after", "")
+	if _, ok := GetCodexRetryAfterDelayMS(headers); ok {
+		t.Fatal("empty retry-after produced a delay, want absent")
+	}
 	headers = http.Header{}
 	headers.Set("retry-after", "2")
 	if delay, ok := GetCodexRetryAfterDelayMS(headers); !ok || delay != 2*time.Second {

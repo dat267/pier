@@ -128,7 +128,9 @@ func GetCodexRetryAfterDelayMS(headers http.Header) (time.Duration, bool) {
 		}
 	}
 	retryAfter, present := headerValue(headers, "retry-after")
-	if !present {
+	if !present || retryAfter == "" {
+		// Unlike retry-after-ms, the reference tests `!retryAfter`, so an empty
+		// retry-after is absent instead of Number("") == 0.
 		return 0, false
 	}
 	if seconds, ok := jsnum.Number(retryAfter); ok {
