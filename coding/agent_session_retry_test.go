@@ -225,6 +225,11 @@ func TestAbortRetry(t *testing.T) {
 	if session.RetryAttempt() != 0 || session.IsRetrying() {
 		t.Fatalf("attempt = %d retrying = %v", session.RetryAttempt(), session.IsRetrying())
 	}
+	// agent-session.ts sets _failedResponse only after _prepareRetry returns
+	// true, so an aborted backoff leaves no retry failure for the next request.
+	if failure := session.takeRouteFailure(); failure != nil {
+		t.Fatalf("route failure = %+v, want none after canceled backoff", failure)
+	}
 }
 
 func TestRetrySettingsToggle(t *testing.T) {
