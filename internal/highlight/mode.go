@@ -550,6 +550,72 @@ func expandOrCloneMode(mode *Mode) []*Mode {
 					inherited.ClassName = mode.ClassName
 					changed = true
 				}
+				// inherit(mode, { variants: null }, variant) copies every wrapper
+				// field the variant does not set; flags such as endsParent or skip
+				// and the other rules (for example scheme's lambda parameter
+				// endsParent, python's excluded params) must reach the variant.
+				for _, pair := range []struct {
+					wrapper, variant *bool
+				}{
+					{&mode.EndSameAsBegin, &inherited.EndSameAsBegin},
+					{&mode.EndsParent, &inherited.EndsParent},
+					{&mode.EndsWithParent, &inherited.EndsWithParent},
+					{&mode.ExcludeBegin, &inherited.ExcludeBegin},
+					{&mode.ExcludeEnd, &inherited.ExcludeEnd},
+					{&mode.ReturnBegin, &inherited.ReturnBegin},
+					{&mode.ReturnEnd, &inherited.ReturnEnd},
+					{&mode.Skip, &inherited.Skip},
+					{&mode.ManualLineStart, &inherited.ManualLineStart},
+				} {
+					if *pair.wrapper && !*pair.variant {
+						*pair.variant = true
+						changed = true
+					}
+				}
+				for _, pair := range []struct {
+					wrapper string
+					variant *string
+				}{
+					{mode.Begin, &inherited.Begin},
+					{mode.End, &inherited.End},
+					{mode.BeginKeywords, &inherited.BeginKeywords},
+					{mode.BeginFollowedBy, &inherited.BeginFollowedBy},
+					{mode.BeginNotFollowedBy, &inherited.BeginNotFollowedBy},
+					{mode.Illegal, &inherited.Illegal},
+					{mode.Match, &inherited.Match},
+					{mode.Lexemes, &inherited.Lexemes},
+					{mode.ManualFirst, &inherited.ManualFirst},
+					{mode.ManualIllegalFirst, &inherited.ManualIllegalFirst},
+				} {
+					if pair.wrapper != "" && *pair.variant == "" {
+						*pair.variant = pair.wrapper
+						changed = true
+					}
+				}
+				for _, pair := range []struct {
+					wrapper, variant *func(*match, *Response)
+				}{
+					{&mode.OnBegin, &inherited.OnBegin},
+					{&mode.OnEnd, &inherited.OnEnd},
+					{&mode.beforeBegin, &inherited.beforeBegin},
+				} {
+					if *pair.wrapper != nil && *pair.variant == nil {
+						*pair.variant = *pair.wrapper
+						changed = true
+					}
+				}
+				if inherited.ManualBegin == nil && mode.ManualBegin != nil {
+					inherited.ManualBegin = mode.ManualBegin
+					changed = true
+				}
+				if inherited.ManualIllegal == nil && mode.ManualIllegal != nil {
+					inherited.ManualIllegal = mode.ManualIllegal
+					changed = true
+				}
+				if inherited.Starts == nil && mode.Starts != nil {
+					inherited.Starts = cloneMode(mode.Starts)
+					changed = true
+				}
 				if inherited.Contains == nil && mode.Contains != nil {
 					inherited.Contains = mode.Contains
 					changed = true

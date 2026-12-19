@@ -1472,3 +1472,30 @@ func TestKotlinRawStringEndLookahead(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d languages/scheme.js:117-133 wraps the lambda
+// parameter delimiters in a variant whose wrapper sets endsParent: true and
+// contains: [IDENT]. core.js expandOrCloneMode builds each variant with
+// inherit(mode, { variants: null }, variant), so both flags reach every
+// variant; the port's variant expansion dropped endsParent, leaving lambda
+// open through the following expression.
+func TestSchemeLambdaParamsInheritWrapperFlags(t *testing.T) {
+	for _, tc := range []struct {
+		code      string
+		want      string
+		relevance int
+	}{
+		{"(lambda (x) x)", `(<span class="hljs-name"><span class="hljs-builtin-name">lambda</span></span> (x) x)`, 4},
+		{"(lambda (x) (x))", `(<span class="hljs-name"><span class="hljs-builtin-name">lambda</span></span> (x) (<span class="hljs-name">x</span>))`, 5},
+		{"(define (f x) x)", `(<span class="hljs-name"><span class="hljs-builtin-name">define</span></span> (<span class="hljs-name">f</span> x) x)`, 3},
+		{"(lambda x)", `(<span class="hljs-name"><span class="hljs-builtin-name">lambda</span></span> <span class="hljs-name">x</span>)`, 3},
+	} {
+		result, err := Highlight(tc.code, "scheme")
+		if err != nil {
+			t.Fatalf("%q: %v", tc.code, err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want || result.Relevance != tc.relevance {
+			t.Errorf("Scheme %q: relevance %d HTML %q; want %d %q", tc.code, result.Relevance, got, tc.relevance, tc.want)
+		}
+	}
+}
