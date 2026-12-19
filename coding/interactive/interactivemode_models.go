@@ -333,11 +333,25 @@ func (w *ModelWiring) ShowModelsSelector(ctx context.Context) {
 			if disposed.Load() {
 				return
 			}
-			snapshot := w.Session.ModelRuntime().GetAvailableSnapshot()
+			var snapshot []*ai.Model
+			if err == nil {
+				snapshot = w.Session.ModelRuntime().GetAvailableSnapshot()
+			}
 			// Mutations of the selector and the captured state are marshaled
 			// onto the UI side: serialized with renders and input.
 			w.UI.Post(func() {
 				if disposed.Load() {
+					return
+				}
+				if err != nil {
+					// Upstream's catch handler only reports the warning; it does
+					// not reload models or re-scope the session.
+					message := "Could not refresh model catalogs: " + err.Error()
+					if timedOut.Load() {
+						message = "Model refresh timed out; showing cached models."
+					}
+					selector.SetRefreshStatus(message, "warning")
+					w.requestRender()
 					return
 				}
 				availableModels = snapshot
@@ -355,12 +369,6 @@ func (w *ModelWiring) ShowModelsSelector(ctx context.Context) {
 					updateSessionModels(currentEnabledIds)
 				}
 				switch {
-				case err != nil:
-					message := "Could not refresh model catalogs: " + err.Error()
-					if timedOut.Load() {
-						message = "Model refresh timed out; showing cached models."
-					}
-					selector.SetRefreshStatus(message, "warning")
 				case result.Aborted && timedOut.Load():
 					selector.SetRefreshStatus("Model refresh timed out; showing cached models.", "warning")
 				case len(result.Errors) > 0:

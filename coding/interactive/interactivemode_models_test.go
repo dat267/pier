@@ -217,6 +217,31 @@ func TestScopedModelsWiring(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) interactive-mode.ts showModelsSelector's
+// refresh promise `.catch` only sets the warning status and requests a render;
+// it does not take a new snapshot, update the selector's models, or call
+// updateSessionModels. The port handled an error in the success path and
+// re-scoped the session even though the refresh failed.
+func TestScopedModelsRefreshErrorLeavesSessionUnchanged(t *testing.T) {
+	models := []*ai.Model{{ID: "a", Provider: "p"}, {ID: "b", Provider: "p"}}
+	runtime := &modelTestRuntime{models: models, refresh: func() (ai.ModelsRefreshResult, error) {
+		return ai.ModelsRefreshResult{}, errors.New("offline")
+	}}
+	wiring, session, settings := newModelTestWiring(t, runtime)
+	settings.SetEnabledModels([]string{"p/a"})
+	wiring.ScheduleTimer = func(int, func()) func() { return func() {} }
+
+	wiring.ShowModelsSelector(context.Background())
+	selector := wiring.Slot.ActiveSelectorComponent().(*ScopedModelsSelectorComponent)
+	waitForCondition(t, func() bool {
+		wiring.UI.(*tui.MainScreen).RenderNow(true)
+		return selector.RefreshStatus() == "Could not refresh model catalogs: offline"
+	})
+	if len(session.scoped) != 0 {
+		t.Fatalf("failed refresh changed the scoped models: %+v", session.scoped)
+	}
+}
+
 // TestSessionSelectorWiring covers the resume selector.
 func TestSessionSelectorWiring(t *testing.T) {
 	SetCustomThemesDir(t.TempDir())
