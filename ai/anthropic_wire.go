@@ -769,6 +769,7 @@ func legacyInputSchema(parameters json.RawMessage) (json.RawMessage, error) {
 		Properties           json.RawMessage            `json:"properties"`
 		Required             []string                   `json:"required"`
 		AdditionalProperties json.RawMessage            `json:"additionalProperties"`
+		Schema               json.RawMessage            `json:"$schema"`
 		Defs                 json.RawMessage            `json:"$defs"`
 		Definitions          json.RawMessage            `json:"definitions"`
 		Extra                map[string]json.RawMessage `json:"-"`
@@ -793,10 +794,11 @@ func legacyInputSchema(parameters json.RawMessage) (json.RawMessage, error) {
 		value json.RawMessage
 	}{
 		{"additionalProperties", schema.AdditionalProperties},
+		{"$schema", schema.Schema},
 		{"$defs", schema.Defs},
 		{"definitions", schema.Definitions},
 	} {
-		if len(member.value) == 0 || string(member.value) == "null" {
+		if len(member.value) == 0 {
 			continue
 		}
 		out.set(member.name, member.value)

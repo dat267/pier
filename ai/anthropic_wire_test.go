@@ -647,6 +647,28 @@ func TestAnthropicNonStrictSchemaKeepsRootMembers(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d, api/anthropic-messages.ts:1834-1842: the non-strict
+// legacy schema copies $schema between additionalProperties and $defs, and
+// copies each optional member whenever it is not undefined, so an explicit
+// null survives.
+func TestAnthropicLegacyToolSchemaKeepsSchemaAndNullMembers(t *testing.T) {
+	tools, err := ConvertAnthropicTools([]Tool{{
+		Name: "x", Description: "d",
+		Parameters: json.RawMessage(`{"type":"object","properties":{"a":{"type":"string"}},"required":["a"],"additionalProperties":null,"$schema":"http://json-schema.org/draft-07/schema#","$defs":null,"definitions":{"D":{"type":"string"}}}`),
+	}}, false, false, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := MarshalJSON(tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"name":"x","description":"d","input_schema":{"type":"object","properties":{"a":{"type":"string"}},"required":["a"],"additionalProperties":null,"$schema":"http://json-schema.org/draft-07/schema#","$defs":null,"definitions":{"D":{"type":"string"}}}}]`
+	if string(encoded) != want {
+		t.Fatalf("tools = %s\nwant    %s", encoded, want)
+	}
+}
+
 // Message threads are decided by the endpoint, not the provider id: a custom
 // provider pointing at api.anthropic.com supports them, and the Anthropic
 // provider pointed elsewhere does not (anthropic-messages.ts, v1.6.0, #12091).
