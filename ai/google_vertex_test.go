@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // Tests keyed to packages/ai/test/google-vertex-api-key-resolution.test.ts and
@@ -622,5 +623,40 @@ func TestVertexRequestURLFollowsSDKModelPath(t *testing.T) {
 		if _, err := VertexRequestURL(model, "p", "l"); err == nil {
 			t.Errorf("%q accepted, want an invalid model error", id)
 		}
+	}
+}
+
+// pi v1.10.0 23b38e60d google-auth-library OAuth2Client uses the default
+// eagerRefreshThresholdMillis of 5 minutes: a token is reused only while more
+// than 5 minutes remain, so a 300s token refreshes on every call.
+func TestVertexTokenEagerRefreshThresholdIsFiveMinutes(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		requests.Add(1)
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"access_token":"short-token","expires_in":300}`))
+	}))
+	defer server.Close()
+	vertexTokenCache.mu.Lock()
+	previous := vertexTokenCache.entries
+	vertexTokenCache.entries = map[string]cachedVertexToken{}
+	vertexTokenCache.mu.Unlock()
+	t.Cleanup(func() {
+		vertexTokenCache.mu.Lock()
+		vertexTokenCache.entries = previous
+		vertexTokenCache.mu.Unlock()
+	})
+	env := ProviderEnv{"GCE_METADATA_HOST": strings.TrimPrefix(server.URL, "http://")}
+	for i := range 2 {
+		token, err := metadataAccessToken(ctxpkg.Background(), env)
+		if err != nil || token != "short-token" {
+			t.Fatalf("request %d: token=%q err=%v", i+1, token, err)
+		}
+	}
+	if got := requests.Load(); got != 2 {
+		t.Fatalf("metadata requests = %d, want 2 with a 300s token", got)
+	}
+	if remaining := time.Until(vertexTokenExpiry(3600)); remaining < 3290*time.Second || remaining > 3310*time.Second {
+		t.Fatalf("3600s token cached for %v, want about 55m", remaining)
 	}
 }

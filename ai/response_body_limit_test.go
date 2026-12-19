@@ -108,21 +108,18 @@ func TestVertexMetadataTokenRejectsOversizedResponseBody(t *testing.T) {
 	}
 }
 
-// TestVertexTokenExpiryKeepsShortLifetimesUsable pins the refresh margin. The
-// cache gate reuses a token only while `now` is before its expiry, so a
-// one-minute margin applied to a lifetime of a minute or less put the expiry in
-// the past and every request refreshed. Google ADC reports 3599 seconds, so the
-// short case needs a proxy or a malformed document, but the failure mode is a
-// refresh per request rather than a slow token.
-func TestVertexTokenExpiryKeepsShortLifetimesUsable(t *testing.T) {
-	for _, expiresIn := range []int64{1, 30, 59, 60, 61, 119, 120, 121} {
-		if expiry := vertexTokenExpiry(expiresIn); !time.Now().Before(expiry) {
-			t.Errorf("expires_in %d produced an already-expired token", expiresIn)
+// pi v1.10.0 23b38e60d google-auth-library OAuth2Client uses the default
+// five-minute eager refresh threshold. A token with five minutes or less left
+// is already expiring, so the cache entry must not be reusable.
+func TestVertexTokenExpiryUsesFiveMinuteEagerThreshold(t *testing.T) {
+	for _, expiresIn := range []int64{1, 30, 59, 60, 61, 119, 120, 121, 299, 300} {
+		if expiry := vertexTokenExpiry(expiresIn); time.Now().Before(expiry) {
+			t.Errorf("expires_in %d produced a reusable expiry, want already expiring", expiresIn)
 		}
 	}
-	// A normal lifetime keeps the full one-minute margin.
-	if remaining := time.Until(vertexTokenExpiry(3599)); remaining > 59*time.Minute || remaining < 58*time.Minute {
-		t.Fatalf("3599-second lifetime left %v, want the full minute of margin", remaining)
+	// A normal lifetime keeps the five-minute eager threshold.
+	if remaining := time.Until(vertexTokenExpiry(3599)); remaining > 55*time.Minute || remaining < 54*time.Minute+55*time.Second {
+		t.Fatalf("3599-second lifetime left %v, want about 3299 seconds", remaining)
 	}
 	// A very large lifetime stays inside the time.Duration range.
 	if expiry := vertexTokenExpiry(1 << 61); expiry.IsZero() {
