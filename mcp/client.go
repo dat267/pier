@@ -925,8 +925,10 @@ func integralRequestID(id protocol.JsonRpcId) (int64, bool) {
 func progressTokenNumber(value any) (int64, bool) {
 	switch v := value.(type) {
 	case string:
-		n, err := strconv.ParseInt(v, 10, 64)
-		return n, err == nil
+		// normalizeOwnRequestId converts only canonical decimal strings
+		// (^(0|[1-9]\d*)$); "07" or "+7" stay string ids and match no
+		// numeric request id.
+		return integralRequestID(protocol.NormalizeOwnRequestID(protocol.StringId(v)))
 	}
 	return jsonRpcIdNumber(value)
 }

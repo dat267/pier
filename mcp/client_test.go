@@ -516,6 +516,10 @@ func TestProgressTokenAcceptsAStringToken(t *testing.T) {
 
 	client.handleProgress(json.RawMessage(`{"progressToken":7,"progress":10}`))
 	client.handleProgress(json.RawMessage(`{"progressToken":"7","progress":50}`))
+	// normalizeOwnRequestId only converts canonical decimal strings
+	// (^(0|[1-9]\d*)$): "07" and "+7" stay strings and match no pending id.
+	client.handleProgress(json.RawMessage(`{"progressToken":"07","progress":60}`))
+	client.handleProgress(json.RawMessage(`{"progressToken":"+7","progress":70}`))
 
 	if len(got) != 2 {
 		t.Fatalf("onProgress ran %d times (%v), want the numeric and the string token", len(got), got)
