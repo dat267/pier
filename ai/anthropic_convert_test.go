@@ -28,6 +28,88 @@ func build(t *testing.T, model *Model, messages []Message, options *AnthropicOpt
 	return params
 }
 
+// Go callers may hold content blocks as pointers while upstream switches on
+// plain objects; the Anthropic converters must accept both forms.
+func TestAnthropicConversionAcceptsPointerContentBlocks(t *testing.T) {
+	t.Run("content blocks", func(t *testing.T) {
+		valueOnlyText := StringOrBlocks{Blocks: ContentList{TextContent{Text: "hello"}, TextContent{Text: "world"}}}
+		pointerOnlyText := StringOrBlocks{Blocks: ContentList{&TextContent{Text: "hello"}, &TextContent{Text: "world"}}}
+		if got, want := string(ConvertAnthropicContentBlocks(pointerOnlyText)), string(ConvertAnthropicContentBlocks(valueOnlyText)); got != want {
+			t.Fatalf("text-only pointer blocks = %s, want %s", got, want)
+		}
+		valueMixed := StringOrBlocks{Blocks: ContentList{
+			TextContent{Text: "look"},
+			ImageContent{MimeType: "image/png", Data: "AA=="},
+		}}
+		pointerMixed := StringOrBlocks{Blocks: ContentList{
+			&TextContent{Text: "look"},
+			&ImageContent{MimeType: "image/png", Data: "AA=="},
+		}}
+		if got, want := string(ConvertAnthropicContentBlocks(pointerMixed)), string(ConvertAnthropicContentBlocks(valueMixed)); got != want {
+			t.Fatalf("mixed pointer blocks = %s, want %s", got, want)
+		}
+		valueImage := StringOrBlocks{Blocks: ContentList{ImageContent{MimeType: "image/png", Data: "AA=="}}}
+		pointerImage := StringOrBlocks{Blocks: ContentList{&ImageContent{MimeType: "image/png", Data: "AA=="}}}
+		if got, want := string(ConvertAnthropicContentBlocks(pointerImage)), string(ConvertAnthropicContentBlocks(valueImage)); got != want {
+			t.Fatalf("image-only pointer blocks = %s, want %s", got, want)
+		}
+	})
+	t.Run("messages", func(t *testing.T) {
+		sig := "sig"
+		build := func(pointer bool) []Message {
+			userText := func(s string) UserContent {
+				if pointer {
+					return &TextContent{Text: s}
+				}
+				return TextContent{Text: s}
+			}
+			userImage := func() UserContent {
+				if pointer {
+					return &ImageContent{MimeType: "image/png", Data: "AA=="}
+				}
+				return ImageContent{MimeType: "image/png", Data: "AA=="}
+			}
+			text := func(s string) Content {
+				if pointer {
+					return &TextContent{Text: s}
+				}
+				return TextContent{Text: s}
+			}
+			thinking := func() Content {
+				if pointer {
+					return &ThinkingContent{Thinking: "plan", ThinkingSignature: &sig}
+				}
+				return ThinkingContent{Thinking: "plan", ThinkingSignature: &sig}
+			}
+			call := func() Content {
+				if pointer {
+					return &ToolCall{ID: "call_1", Name: "lookup", Arguments: json.RawMessage(`{"q":"x"}`)}
+				}
+				return ToolCall{ID: "call_1", Name: "lookup", Arguments: json.RawMessage(`{"q":"x"}`)}
+			}
+			return []Message{
+				&UserMessage{Content: StringOrBlocks{Blocks: ContentList{userText("hi"), userImage()}}},
+				&AssistantMessage{Content: ContentList{thinking(), text("answer"), call()}},
+				&ToolResultMessage{ToolCallID: "call_1", ToolName: "lookup", Content: UserContentList{userText("found")}},
+			}
+		}
+		convert := func(pointer bool) string {
+			converted, err := ConvertAnthropicMessages(build(pointer), false, nil, false, "", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			encoded, err := MarshalJSON(converted.Messages)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(encoded)
+		}
+		if got, want := convert(true), convert(false); got != want {
+			t.Fatalf("pointer messages = %s\nwant value %s", got, want)
+		}
+	})
+}
+
 func TestConvertAnthropicMessagesThinkingReplay(t *testing.T) {
 	sig := "encrypted-signature"
 	emptySig := ""

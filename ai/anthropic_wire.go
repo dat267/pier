@@ -369,14 +369,26 @@ func ConvertAnthropicContentBlocks(content StringOrBlocks) json.RawMessage {
 	}
 	hasImages := false
 	for _, block := range content.Blocks {
-		if _, ok := block.(ImageContent); ok {
+		switch b := block.(type) {
+		case ImageContent:
 			hasImages = true
+		case *ImageContent:
+			if b != nil {
+				hasImages = true
+			}
 		}
 	}
 	if !hasImages {
 		var texts []string
 		for _, block := range content.Blocks {
-			texts = append(texts, block.(TextContent).Text)
+			switch b := block.(type) {
+			case TextContent:
+				texts = append(texts, b.Text)
+			case *TextContent:
+				if b != nil {
+					texts = append(texts, b.Text)
+				}
+			}
 		}
 		return mustMarshalJSON(strings.Join(texts, "\n"))
 	}
@@ -387,11 +399,23 @@ func ConvertAnthropicContentBlocks(content StringOrBlocks) json.RawMessage {
 		case TextContent:
 			hasText = true
 			blocks = append(blocks, AnthropicContentBlock{Type: "text", Text: b.Text})
+		case *TextContent:
+			if b != nil {
+				hasText = true
+				blocks = append(blocks, AnthropicContentBlock{Type: "text", Text: b.Text})
+			}
 		case ImageContent:
 			blocks = append(blocks, AnthropicContentBlock{
 				Type:   "image",
 				Source: &AnthropicImageSource{Type: "base64", MimeType: b.MimeType, Data: b.Data},
 			})
+		case *ImageContent:
+			if b != nil {
+				blocks = append(blocks, AnthropicContentBlock{
+					Type:   "image",
+					Source: &AnthropicImageSource{Type: "base64", MimeType: b.MimeType, Data: b.Data},
+				})
+			}
 		}
 	}
 	if !hasText {
@@ -529,11 +553,22 @@ func ConvertAnthropicMessages(
 				switch b := item.(type) {
 				case TextContent:
 					blocks = append(blocks, AnthropicContentBlock{Type: "text", Text: b.Text})
+				case *TextContent:
+					if b != nil {
+						blocks = append(blocks, AnthropicContentBlock{Type: "text", Text: b.Text})
+					}
 				case ImageContent:
 					blocks = append(blocks, AnthropicContentBlock{
 						Type:   "image",
 						Source: &AnthropicImageSource{Type: "base64", MimeType: b.MimeType, Data: b.Data},
 					})
+				case *ImageContent:
+					if b != nil {
+						blocks = append(blocks, AnthropicContentBlock{
+							Type:   "image",
+							Source: &AnthropicImageSource{Type: "base64", MimeType: b.MimeType, Data: b.Data},
+						})
+					}
 				}
 			}
 			var filtered []AnthropicContentBlock
@@ -550,6 +585,20 @@ func ConvertAnthropicMessages(
 		case *AssistantMessage:
 			var blocks []AnthropicContentBlock
 			for _, block := range m.Content {
+				switch b := block.(type) {
+				case *TextContent:
+					if b != nil {
+						block = *b
+					}
+				case *ThinkingContent:
+					if b != nil {
+						block = *b
+					}
+				case *ToolCall:
+					if b != nil {
+						block = *b
+					}
+				}
 				switch b := block.(type) {
 				case TextContent:
 					if JSTrimIsEmpty(b.Text) {
