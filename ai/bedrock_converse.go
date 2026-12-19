@@ -1686,7 +1686,7 @@ func bedrockHTTPError(status int, headers http.Header, raw []byte) error {
 	}
 	message := "UnknownError"
 	for _, key := range []string{"message", "Message"} {
-		if value, ok := bedrockErrorMessageText(fields[key]); ok && value != "" {
+		if value, ok := bedrockErrorMessageText(fields[key]); ok {
 			message = value
 			break
 		}
@@ -2032,48 +2032,85 @@ func bedrockExceptionClassName(member string) string {
 }
 
 // bedrockErrorMessageText renders an error body's message field the way the
-// AWS SDK does on the reference, where JavaScript stringifies whatever the body
-// held: 123 reports "123", true reports "true", an object reports
-// "[object Object]" and an array joins its items with commas. A null value is
-// absent, so the caller keeps its placeholder.
+// AWS SDK does on the reference. The SDK keeps the raw JSON value when it is
+// truthy (an empty array or object counts) and falls back to "UnknownError"
+// when it is falsy; formatBedrockError later stringifies it with JavaScript
+// String(): numbers print as numbers, objects as "[object Object]", and arrays
+// join their elements with null and falsy items as empty fields.
 func bedrockErrorMessageText(raw json.RawMessage) (string, bool) {
 	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || string(trimmed) == "null" {
+	if len(trimmed) == 0 {
 		return "", false
 	}
 	switch trimmed[0] {
+	case 'n', 'f':
+		return "", false
+	case 't':
+		return "true", true
 	case '"':
 		var text string
-		if json.Unmarshal(trimmed, &text) != nil {
+		if json.Unmarshal(trimmed, &text) != nil || text == "" {
 			return "", false
 		}
 		return text, true
-	case 't':
-		return "true", true
-	case 'f':
-		return "false", true
 	case '{':
 		return "[object Object]", true
 	case '[':
-		var items []json.RawMessage
-		if json.Unmarshal(trimmed, &items) != nil {
-			return "", false
-		}
-		parts := make([]string, 0, len(items))
-		for _, item := range items {
-			text, ok := bedrockErrorMessageText(item)
-			if !ok {
-				text = "null"
-			}
-			parts = append(parts, text)
-		}
-		return strings.Join(parts, ","), true
+		return bedrockJSONStringValue(trimmed), true
 	}
-	var number float64
-	if json.Unmarshal(trimmed, &number) != nil {
+	number, ok := bedrockJSONNumber(trimmed)
+	if !ok || number == 0 {
 		return "", false
 	}
 	return JSNumberToString(number), true
+}
+
+// bedrockJSONStringValue returns JavaScript String(value) for a valid JSON
+// value embedded in an array. A null element joins as an empty field.
+func bedrockJSONStringValue(raw json.RawMessage) string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return ""
+	}
+	switch trimmed[0] {
+	case 'n':
+		return ""
+	case 'f':
+		return "false"
+	case 't':
+		return "true"
+	case '"':
+		var text string
+		if json.Unmarshal(trimmed, &text) != nil {
+			return ""
+		}
+		return text
+	case '{':
+		return "[object Object]"
+	case '[':
+		var items []json.RawMessage
+		if json.Unmarshal(trimmed, &items) != nil {
+			return ""
+		}
+		parts := make([]string, 0, len(items))
+		for _, item := range items {
+			parts = append(parts, bedrockJSONStringValue(item))
+		}
+		return strings.Join(parts, ",")
+	}
+	number, ok := bedrockJSONNumber(trimmed)
+	if !ok {
+		return ""
+	}
+	return JSNumberToString(number)
+}
+
+func bedrockJSONNumber(raw []byte) (float64, bool) {
+	number, err := strconv.ParseFloat(string(raw), 64)
+	if err != nil && !errors.Is(err, strconv.ErrRange) {
+		return 0, false
+	}
+	return number, true
 }
 
 // bedrockExceptionCode carries the AWS modeled exception name.

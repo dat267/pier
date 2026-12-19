@@ -1001,3 +1001,37 @@ func TestBedrockRedactedReplayRequiresDecodedBytes(t *testing.T) {
 		t.Fatalf("messages = %#v, want only the user message", messages)
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/ai/src/api/bedrock-converse-stream.ts and
+// @aws-sdk/client-bedrock-runtime: the REST-JSON error deserializer keeps a
+// truthy JSON message value as it is, and formatBedrockError's template string
+// coerces it with JavaScript String(). A falsy top-level message falls back to
+// "UnknownError", while an array is truthy and joins its elements (null becomes
+// an empty field) and an object coerces to "[object Object]".
+func TestBedrockHTTPErrorMessageStringification(t *testing.T) {
+	headers := http.Header{"X-Amzn-Errortype": []string{"ValidationException"}}
+	for _, testCase := range []struct {
+		body, want string
+	}{
+		{`{"message":[null,1]}`, ",1"},
+		{`{"message":[1,null]}`, "1,"},
+		{`{"message":[null]}`, ""},
+		{`{"message":[]}`, ""},
+		{`{"message":[false,0,"",[null],{"a":1}]}`, "false,0,,,[object Object]"},
+		{`{"message":[1,[2,null],{"a":1},true,"x"]}`, "1,2,,[object Object],true,x"},
+		{`{"message":{}}`, "[object Object]"},
+		{`{"message":""}`, "UnknownError"},
+		{`{"message":0}`, "UnknownError"},
+		{`{"message":false}`, "UnknownError"},
+		{`{"message":null}`, "UnknownError"},
+	} {
+		err := bedrockHTTPError(http.StatusBadRequest, headers, []byte(testCase.body))
+		providerErr, ok := err.(*ProviderError)
+		if !ok {
+			t.Fatalf("%s: error = %T, want *ProviderError", testCase.body, err)
+		}
+		if providerErr.Message != testCase.want {
+			t.Errorf("%s: message = %q, want %q", testCase.body, providerErr.Message, testCase.want)
+		}
+	}
+}
