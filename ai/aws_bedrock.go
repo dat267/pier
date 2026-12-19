@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // Port of the AWS resolution and error handling in
@@ -320,30 +321,117 @@ func IsGovCloudBedrockTarget(model *Model, options *BedrockOptions) bool {
 }
 
 // ResolveAWSProfileRegion loads the region for a named profile from the shared
-// AWS config file (upstream delegates to the SDK's default region chain).
+// AWS config and credentials files (upstream delegates to the SDK's default
+// region chain, where the credentials file overrides the config file).
 func ResolveAWSProfileRegion(profile string, env ProviderEnv) string {
 	if profile == "" {
 		return ""
 	}
-	configPath := GetProviderEnvValueOr("AWS_CONFIG_FILE", env)
-	if configPath == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return ""
+	return awsSharedProfileSetting(profile, "region", true, env)
+}
+
+// awsSharedConfigPaths returns the credentials and config files, each with its
+// own environment override.
+func awsSharedConfigPaths(env ProviderEnv) (credentials, config string) {
+	credentials = GetProviderEnvValueOr("AWS_SHARED_CREDENTIALS_FILE", env)
+	config = GetProviderEnvValueOr("AWS_CONFIG_FILE", env)
+	if home, err := os.UserHomeDir(); err == nil {
+		if credentials == "" {
+			credentials = filepath.Join(home, ".aws", "credentials")
 		}
-		configPath = filepath.Join(home, ".aws", "config")
+		if config == "" {
+			config = filepath.Join(home, ".aws", "config")
+		}
 	}
-	raw, err := os.ReadFile(configPath)
+	return credentials, config
+}
+
+// awsConfigProfileSection normalizes a config-file section name the way
+// Smithy getConfigData does: [default] and [profile <name>] name profiles,
+// other sections (including a bare [name]) are ignored.
+func awsConfigProfileSection(section string) (string, bool) {
+	if section == "default" {
+		return "default", true
+	}
+	const prefix = "profile"
+	if len(section) <= len(prefix) || !strings.HasPrefix(section, prefix) {
+		return "", false
+	}
+	rest := section[len(prefix):]
+	space, size := utf8.DecodeRuneInString(rest)
+	if !IsJSSpace(space) {
+		return "", false
+	}
+	name := rest[size:]
+	if len(name) >= 2 && (name[0] == '"' || name[0] == '\'') && name[len(name)-1] == name[0] {
+		name = name[1 : len(name)-1]
+	}
+	if name == "" {
+		return "", false
+	}
+	for _, char := range name {
+		if !(char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9' ||
+			char == '_' || char == '-' || char == '@' || char == '+' || char == '.' || char == '%' || char == ':' || char == '/') {
+			return "", false
+		}
+	}
+	return name, true
+}
+
+// readAWSSharedProfiles parses one shared config file into profiles keyed by
+// profile name. Credentials files use bare [name] sections; config files use
+// [profile name] and [default], with Smithy's prefix normalization.
+func readAWSSharedProfiles(path string, configFile bool) map[string]map[string]string {
+	profiles := map[string]map[string]string{}
+	if path == "" {
+		return profiles
+	}
+	raw, err := os.ReadFile(path)
 	if err != nil {
-		return ""
+		return profiles
 	}
-	sections := parseAWSINI(string(raw))
-	for _, name := range []string{"profile " + profile, profile} {
-		if values, ok := sections[name]; ok && values["region"] != "" {
-			return values["region"]
+	for section, values := range parseAWSINI(string(raw)) {
+		name := section
+		if configFile {
+			normalized, ok := awsConfigProfileSection(section)
+			if !ok {
+				continue
+			}
+			name = normalized
+		}
+		if existing := profiles[name]; existing != nil {
+			for key, value := range values {
+				existing[key] = value
+			}
+		} else {
+			copied := make(map[string]string, len(values))
+			for key, value := range values {
+				copied[key] = value
+			}
+			profiles[name] = copied
 		}
 	}
-	return ""
+	return profiles
+}
+
+// awsSharedProfileSetting reads a setting for a profile. Region resolves
+// through fromSharedConfigFiles with preferredFile "credentials" (credentials
+// overrides config); max_attempts and retry_mode load with the default config
+// preference (config overrides credentials).
+func awsSharedProfileSetting(profile, key string, credentialsOverride bool, env ProviderEnv) string {
+	credentialsPath, configPath := awsSharedConfigPaths(env)
+	configValue := readAWSSharedProfiles(configPath, true)[profile][key]
+	credentialsValue := readAWSSharedProfiles(credentialsPath, false)[profile][key]
+	if credentialsOverride {
+		if credentialsValue != "" {
+			return credentialsValue
+		}
+		return configValue
+	}
+	if configValue != "" {
+		return configValue
+	}
+	return credentialsValue
 }
 
 // resolveAWSSharedConfigSetting reads a shared config setting for a profile,
@@ -351,123 +439,35 @@ func ResolveAWSProfileRegion(profile string, env ProviderEnv) string {
 // loadSharedConfigFiles and fromSharedConfigFiles). Profile selection and the
 // max_attempts/retry_mode fallback chains live at the call site.
 func resolveAWSSharedConfigSetting(profile, key string, env ProviderEnv) (string, bool) {
-	credentialsPath := GetProviderEnvValueOr("AWS_SHARED_CREDENTIALS_FILE", env)
-	configPath := GetProviderEnvValueOr("AWS_CONFIG_FILE", env)
-	if home, err := os.UserHomeDir(); err == nil {
-		if credentialsPath == "" {
-			credentialsPath = filepath.Join(home, ".aws", "credentials")
-		}
-		if configPath == "" {
-			configPath = filepath.Join(home, ".aws", "config")
-		}
-	}
-	if configValue, ok := readAWSINISetting(configPath, profile, key); ok {
-		return configValue, true
-	}
-	return readAWSINISetting(credentialsPath, profile, key)
-}
-
-// readAWSINISetting returns one setting from a profile's section, accepting
-// both the config file's "profile <name>" and legacy "<name>" section names.
-func readAWSINISetting(path, profile, key string) (string, bool) {
-	if path == "" {
-		return "", false
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return "", false
-	}
-	sections := parseAWSINI(string(raw))
-	for _, name := range []string{"profile " + profile, profile} {
-		values, ok := sections[name]
-		if !ok {
-			continue
-		}
-		if value, present := values[key]; present {
-			return value, true
-		}
-	}
-	return "", false
+	value := awsSharedProfileSetting(profile, key, false, env)
+	return value, value != ""
 }
 
 // ResolveAWSProfileCredentials loads credentials for a named profile from
 // ~/.aws/credentials and ~/.aws/config (upstream delegates to the SDK's default
-// chain; the Go port implements the file-based subset).
+// chain; the Go port implements the file-based subset). parseKnownFiles merges
+// the config file first and the credentials file second, per property.
 func ResolveAWSProfileCredentials(profile string, env ProviderEnv) (AWSCredentials, bool) {
 	if profile == "" {
 		return AWSCredentials{}, false
 	}
-	for _, path := range awsConfigPaths(env) {
-		credentials, ok := readAWSProfileFile(path, profile)
-		if ok {
-			return credentials, true
-		}
+	credentialsPath, configPath := awsSharedConfigPaths(env)
+	merged := map[string]string{}
+	for key, value := range readAWSSharedProfiles(configPath, true)[profile] {
+		merged[key] = value
 	}
-	return AWSCredentials{}, false
-}
-
-// awsConfigPaths lists the files to search for a profile's credentials, in
-// precedence order. The two path variables are independent, exactly as Smithy's
-// getCredentialsFilepath and getConfigFilepath resolve them, and
-// loadSharedConfigFiles always reads both files, so setting one variable must
-// not drop the other file (D719).
-func awsConfigPaths(env ProviderEnv) []string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		// Without a home directory only an explicit path can name a file.
-		var explicit []string
-		if shared := GetProviderEnvValueOr("AWS_SHARED_CREDENTIALS_FILE", env); shared != "" {
-			explicit = append(explicit, shared)
-		}
-		if config := GetProviderEnvValueOr("AWS_CONFIG_FILE", env); config != "" {
-			explicit = append(explicit, config)
-		}
-		return explicit
+	for key, value := range readAWSSharedProfiles(credentialsPath, false)[profile] {
+		merged[key] = value
 	}
-	credentials := GetProviderEnvValueOr("AWS_SHARED_CREDENTIALS_FILE", env)
-	if credentials == "" {
-		credentials = filepath.Join(home, ".aws", "credentials")
-	}
-	config := GetProviderEnvValueOr("AWS_CONFIG_FILE", env)
-	if config == "" {
-		config = filepath.Join(home, ".aws", "config")
-	}
-	return []string{credentials, config}
-}
-
-// readAWSProfileFile reads one INI file for a profile's credentials. The config
-// file prefixes profile sections with "profile ".
-func readAWSProfileFile(path, profile string) (AWSCredentials, bool) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
+	accessKeyID := merged["aws_access_key_id"]
+	secret := merged["aws_secret_access_key"]
+	if accessKeyID == "" || secret == "" {
 		return AWSCredentials{}, false
 	}
-	sections := parseAWSINI(string(raw))
-	for _, name := range []string{profile, "profile " + profile} {
-		values, ok := sections[name]
-		if !ok {
-			continue
-		}
-		accessKeyID := firstNonEmpty(values["aws_access_key_id"], values["aws_access_key"])
-		secret := firstNonEmpty(values["aws_secret_access_key"], values["aws_secret_key"])
-		if accessKeyID == "" || secret == "" {
-			return AWSCredentials{}, false
-		}
-		return AWSCredentials{
-			AccessKeyID: accessKeyID, SecretAccessKey: secret,
-			SessionToken: values["aws_session_token"],
-		}, true
-	}
-	return AWSCredentials{}, false
-}
-
-func firstNonEmpty(values ...string) string {
-	for _, value := range values {
-		if value != "" {
-			return value
-		}
-	}
-	return ""
+	return AWSCredentials{
+		AccessKeyID: accessKeyID, SecretAccessKey: secret,
+		SessionToken: merged["aws_session_token"],
+	}, true
 }
 
 // parseAWSINI parses the simple INI subset AWS config files use.
@@ -493,8 +493,11 @@ func parseAWSINI(content string) map[string]map[string]string {
 		if index <= 0 {
 			continue
 		}
-		key := strings.ToLower(JSTrim(trimmed[:index]))
+		key := JSTrim(trimmed[:index])
 		value := JSTrim(trimmed[index+1:])
+		if value == "" {
+			continue
+		}
 		sections[current][key] = value
 	}
 	return sections

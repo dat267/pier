@@ -759,3 +759,45 @@ func TestAWSSharedConfigINIParsesInlineComments(t *testing.T) {
 		t.Fatalf("max_attempts = %q ok=%v, want 5", maxAttempts, ok)
 	}
 }
+
+// pi v1.10.0 23b38e60d Smithy shared config loading merges the config and
+// credentials profiles per property: credentials win for credentials and
+// region, config wins for max_attempts, the config file only names profiles
+// through [profile <name>]/[default], and the credentials file uses [name].
+func TestAWSSharedConfigProfilesMergeAndNormalize(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config")
+	credentialsPath := filepath.Join(dir, "credentials")
+	if err := os.WriteFile(configPath, []byte(
+		"[profile p]\nregion = eu-west-1\naws_access_key_id = CONFIGKEY\naws_secret_access_key = CONFIGSECRET\nmax_attempts = 5\n"+
+			"[bare]\nregion = ap-south-1\naws_access_key_id = BAREKEY\naws_secret_access_key = BARESECRET\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(credentialsPath, []byte(
+		"[p]\nregion = us-east-1\naws_access_key_id = CREDKEY\nmax_attempts = 9\n"+
+			"[profile q]\naws_access_key_id = QKEY\naws_secret_access_key = QSECRET\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := ProviderEnv{"AWS_CONFIG_FILE": configPath, "AWS_SHARED_CREDENTIALS_FILE": credentialsPath}
+
+	credentials, ok := ResolveAWSProfileCredentials("p", env)
+	if !ok || credentials.AccessKeyID != "CREDKEY" || credentials.SecretAccessKey != "CONFIGSECRET" {
+		t.Fatalf("merged credentials = %+v ok=%v, want CREDKEY + CONFIGSECRET", credentials, ok)
+	}
+	if region := ResolveAWSProfileRegion("p", env); region != "us-east-1" {
+		t.Fatalf("region = %q, want us-east-1 from the credentials file", region)
+	}
+	if value, ok := resolveAWSSharedConfigSetting("p", "max_attempts", env); !ok || value != "5" {
+		t.Fatalf("max_attempts = %q ok=%v, want 5 from the config file", value, ok)
+	}
+	if credentials, ok := ResolveAWSProfileCredentials("bare", env); ok {
+		t.Fatalf("bare config section resolved credentials %+v", credentials)
+	}
+	if region := ResolveAWSProfileRegion("bare", env); region != "" {
+		t.Fatalf("bare config section resolved region %q", region)
+	}
+	if credentials, ok := ResolveAWSProfileCredentials("q", env); ok {
+		t.Fatalf("profile-prefixed credentials section resolved %+v", credentials)
+	}
+}
