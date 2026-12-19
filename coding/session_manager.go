@@ -2001,16 +2001,26 @@ func extractTextContent(message ai.Message) string {
 	case *ai.AssistantMessage:
 		var texts []string
 		for _, block := range m.Content {
-			if tc, ok := block.(ai.TextContent); ok {
+			switch tc := block.(type) {
+			case ai.TextContent:
 				texts = append(texts, tc.Text)
+			case *ai.TextContent:
+				if tc != nil {
+					texts = append(texts, tc.Text)
+				}
 			}
 		}
 		return strings.Join(texts, " ")
 	case *ai.ToolResultMessage:
 		var texts []string
 		for _, block := range m.Content {
-			if tc, ok := block.(ai.TextContent); ok {
+			switch tc := block.(type) {
+			case ai.TextContent:
 				texts = append(texts, tc.Text)
+			case *ai.TextContent:
+				if tc != nil {
+					texts = append(texts, tc.Text)
+				}
 			}
 		}
 		return strings.Join(texts, " ")
@@ -2024,8 +2034,13 @@ func contentTextJoined(content ai.StringOrBlocks) string {
 	}
 	var texts []string
 	for _, block := range content.Blocks {
-		if tc, ok := block.(ai.TextContent); ok {
+		switch tc := block.(type) {
+		case ai.TextContent:
 			texts = append(texts, tc.Text)
+		case *ai.TextContent:
+			if tc != nil {
+				texts = append(texts, tc.Text)
+			}
 		}
 	}
 	return strings.Join(texts, " ")

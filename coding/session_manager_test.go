@@ -947,3 +947,20 @@ func TestOpenedArbitraryDirStaysDerived(t *testing.T) {
 		t.Fatalf("derived dir = %q, want %q", got, shared)
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d core/session-manager.ts extractTextContent
+// joins blocks whose type is "text"; Go callers can hold pointer text blocks.
+func TestExtractTextContentAcceptsPointerTextBlocks(t *testing.T) {
+	assistant := &ai.AssistantMessage{Content: ai.ContentList{&ai.TextContent{Text: "first"}, &ai.TextContent{Text: "second"}}}
+	if got := extractTextContent(assistant); got != "first second" {
+		t.Fatalf("assistant text = %q, want %q", got, "first second")
+	}
+	result := &ai.ToolResultMessage{Content: ai.UserContentList{&ai.TextContent{Text: "out"}}}
+	if got := extractTextContent(result); got != "out" {
+		t.Fatalf("tool result text = %q, want %q", got, "out")
+	}
+	user := &ai.UserMessage{Content: ai.StringOrBlocks{Blocks: ai.ContentList{&ai.TextContent{Text: "hello"}}}}
+	if got := extractTextContent(user); got != "hello" {
+		t.Fatalf("user text = %q, want %q", got, "hello")
+	}
+}
