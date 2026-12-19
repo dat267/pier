@@ -330,6 +330,10 @@ func (w *ModelWiring) ShowModelsSelector(ctx context.Context) {
 
 		go func() {
 			result, err := RefreshModelCatalogs(refreshCtx, w.Session.ModelRuntime())
+			// Upstream clears the timeout in the refresh promise's `.finally`.
+			if cancelTimer != nil {
+				cancelTimer()
+			}
 			if disposed.Load() {
 				return
 			}

@@ -217,6 +217,32 @@ func TestScopedModelsWiring(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) interactive-mode.ts showModelsSelector
+// clears the 15-second timeout in the refresh promise's `.finally` when the
+// refresh settles. The port only cleared it when the selector disposed, so a
+// finished refresh left the timer armed until the selector closed.
+func TestScopedModelsRefreshClearsTimeoutWhenSettled(t *testing.T) {
+	runtime := &modelTestRuntime{
+		models:  []*ai.Model{{ID: "a", Provider: "p"}},
+		refresh: func() (ai.ModelsRefreshResult, error) { return ai.ModelsRefreshResult{}, nil },
+	}
+	wiring, _, _ := newModelTestWiring(t, runtime)
+	cancelled := 0
+	wiring.ScheduleTimer = func(int, func()) func() {
+		return func() { cancelled++ }
+	}
+
+	wiring.ShowModelsSelector(context.Background())
+	selector := wiring.Slot.ActiveSelectorComponent().(*ScopedModelsSelectorComponent)
+	waitForCondition(t, func() bool {
+		wiring.UI.(*tui.MainScreen).RenderNow(true)
+		return selector.RefreshStatus() == "Model catalogs refreshed."
+	})
+	if cancelled != 1 {
+		t.Fatalf("timeout cleared %d times after the refresh settled, want 1", cancelled)
+	}
+}
+
 // Reference: pi v1.10.0 (23b38e60d) interactive-mode.ts showModelsSelector's
 // refresh promise `.catch` only sets the warning status and requests a render;
 // it does not take a new snapshot, update the selector's models, or call
