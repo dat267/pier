@@ -674,11 +674,9 @@ var piMessagesEventBoundary = []byte("\n\n")
 func appendNormalizedPiMessagesChunk(buffer *bytes.Buffer, chunk []byte, pendingCR *bool) {
 	if *pendingCR {
 		if len(chunk) > 0 && chunk[0] == '\n' {
-			buffer.WriteByte('\n')
 			chunk = chunk[1:]
-		} else {
-			buffer.WriteByte('\r')
 		}
+		buffer.WriteByte('\n')
 		*pendingCR = false
 	}
 
@@ -694,11 +692,9 @@ func appendNormalizedPiMessagesChunk(buffer *bytes.Buffer, chunk []byte, pending
 			continue
 		}
 		if chunk[index+1] == '\n' {
-			buffer.WriteByte('\n')
 			index++
-		} else {
-			buffer.WriteByte('\r')
 		}
+		buffer.WriteByte('\n')
 		start = index + 1
 	}
 	_, _ = buffer.Write(chunk[start:])

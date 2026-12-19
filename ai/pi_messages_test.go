@@ -43,6 +43,23 @@ func (r *chunkedReader) Read(dst []byte) (int, error) {
 	return n, nil
 }
 
+// pi v1.10.0 23b38e60d, utils/sse.ts:43-53: the SSE decoder treats a lone CR
+// as a line break and a blank CR line as the event boundary.
+func TestReadPiMessagesCROnlyLineEndings(t *testing.T) {
+	body := []byte("data: {\"type\":\"text_delta\",\"contentIndex\":0,\"delta\":\"one\"}\r\rdata: {\"type\":\"text_delta\",\"contentIndex\":0,\"delta\":\"two\"}\r\r")
+	var deltas []string
+	err := readPiMessagesEvents(context.Background(), &chunkedReader{data: body, chunkSize: 3}, func(event *PiMessagesEvent) bool {
+		deltas = append(deltas, event.Delta)
+		return true
+	})
+	if err != nil {
+		t.Fatalf("read events: %v", err)
+	}
+	if !slices.Equal(deltas, []string{"one", "two"}) {
+		t.Fatalf("deltas = %v, want [one two]", deltas)
+	}
+}
+
 func TestReadPiMessagesCRLFBoundarySplitAcrossReads(t *testing.T) {
 	body := []byte("data: {\"type\":\"text_delta\",\"delta\":\"one\"}\r\n\r\ndata: {\"type\":\"text_delta\",\"delta\":\"two\"}\r\n\r\n")
 	var deltas []string
