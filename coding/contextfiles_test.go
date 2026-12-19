@@ -404,6 +404,44 @@ func TestFindGitPaths(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) footer-data-provider.ts findGitPaths reads
+// the .git pointer and commondir with String.prototype.trim. JavaScript trim
+// strips U+FEFF (BOM), which Go's strings.TrimSpace leaves in place.
+func TestFindGitPathsTrimsLikeJavaScript(t *testing.T) {
+	main, worktree, worktreeSrc := setupNestedWorktree(t)
+	gitDir := filepath.Join(main, ".git", "worktrees", "feat")
+
+	// A BOM before the gitdir prefix is whitespace to JS trim.
+	if err := os.WriteFile(filepath.Join(worktree, ".git"), []byte("\uFEFFgitdir: "+gitDir+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	paths := FindGitPaths(worktreeSrc)
+	if paths == nil || paths.RepoDir != worktree || paths.CommonGitDir != filepath.Join(main, ".git") {
+		t.Fatalf("BOM-prefixed .git paths = %+v", paths)
+	}
+
+	// A BOM after the prefix is trimmed from the gitdir path too.
+	if err := os.WriteFile(filepath.Join(worktree, ".git"), []byte("gitdir: \uFEFF"+gitDir+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	paths = FindGitPaths(worktreeSrc)
+	if paths == nil || paths.HeadPath != filepath.Join(gitDir, "HEAD") {
+		t.Fatalf("BOM gitdir target paths = %+v", paths)
+	}
+
+	// commondir is trimmed with JS trim as well.
+	if err := os.WriteFile(filepath.Join(gitDir, "commondir"), []byte("\uFEFF../..\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(worktree, ".git"), []byte("gitdir: "+gitDir+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	paths = FindGitPaths(worktreeSrc)
+	if paths == nil || paths.CommonGitDir != filepath.Join(main, ".git") {
+		t.Fatalf("BOM-prefixed commondir paths = %+v", paths)
+	}
+}
+
 // TestBuildSystemPromptIncludesContextFiles pins the wiring the CLI boot
 // uses: the global agent-dir context file and the workspace ancestor files
 // land in the rendered system prompt (upstream agent-session._buildRuntime

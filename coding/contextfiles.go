@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/dat267/pier/ai"
 )
 
 // Port of the context-file discovery in core/resource-loader.ts and the git
@@ -29,9 +31,9 @@ func FindGitPaths(cwd string) *GitPaths {
 				if err != nil {
 					return nil
 				}
-				trimmed := strings.TrimSpace(DecodeUTF8WithReplacement(content))
+				trimmed := ai.JSTrim(DecodeUTF8WithReplacement(content))
 				if after, ok := strings.CutPrefix(trimmed, "gitdir: "); ok {
-					gitDir := resolveFrom(dir, strings.TrimSpace(after))
+					gitDir := resolveFrom(dir, ai.JSTrim(after))
 					headPath := filepath.Join(gitDir, "HEAD")
 					if !PathExists(headPath) {
 						return nil
@@ -43,7 +45,7 @@ func FindGitPaths(cwd string) *GitPaths {
 						if err != nil {
 							return nil
 						}
-						commonGitDir = resolveFrom(gitDir, strings.TrimSpace(DecodeUTF8WithReplacement(content)))
+						commonGitDir = resolveFrom(gitDir, ai.JSTrim(DecodeUTF8WithReplacement(content)))
 					}
 					return &GitPaths{RepoDir: dir, CommonGitDir: commonGitDir, HeadPath: headPath}
 				}
