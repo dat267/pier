@@ -151,3 +151,45 @@ func TestWrapStyledBreaksCJKRunsPerGrapheme(t *testing.T) {
 		}
 	}
 }
+
+// TestTableWidthRoundingMatchesJavaScript pins markdown.ts renderTable's column
+// growth (pi v1.10.0 23b38e60d): it computes
+// Math.floor((weight / totalWeight) * available) in IEEE-754 order, so
+// 30/44*22 and 26/46*23 floor one lower than exact division. Integer division
+// gave the columns the wrong widths in both growth branches.
+func TestTableWidthRoundingMatchesJavaScript(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		src  string
+		want string
+	}{
+		{
+			name: "shrink-grow",
+			src:  "| a a a a a a a a | a a a a a a a a a a a a a a a a |\n| --- | --- |\n| x | y |",
+			want: "┌───────────┬─────────────────┐",
+		},
+		{
+			name: "minimum-column-growth",
+			src:  "| a | " + strings.Repeat("x", 21) + " | " + strings.Repeat("y", 27) + " |\n| --- | --- | --- |\n| a | b | c |",
+			want: "┌────┬─────────────┬───────────────┐",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			width := 31
+			if tc.name == "minimum-column-growth" {
+				width = 36
+			}
+			got := renderBlocksTest(t, tc.src, width, Options{})
+			if len(got) == 0 || got[0] != tc.want {
+				t.Fatalf("table top border = %q, want %q (all: %q)", firstLine(got), tc.want, got)
+			}
+		})
+	}
+}
+
+func firstLine(lines []string) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	return lines[0]
+}

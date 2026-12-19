@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"cmp"
+	"math"
 	"strconv"
 	"strings"
 
@@ -650,7 +651,9 @@ func (r *Renderer) renderTable(table *Block, availableWidth int, next *Block, st
 			for i, width := range minWordWidths {
 				weight := max(0, width-1)
 				if totalWeight > 0 {
-					growth[i] = weight * remaining / totalWeight
+					// markdown.ts writes Math.floor((weight / totalWeight) * remaining);
+					// dividing in float64 first keeps the same IEEE-754 rounding.
+					growth[i] = int(math.Floor(float64(weight) / float64(totalWeight) * float64(remaining)))
 				}
 			}
 			for i := range numCols {
@@ -686,7 +689,7 @@ func (r *Renderer) renderTable(table *Block, availableWidth int, next *Block, st
 			minWidthDelta := max(0, naturalWidth-minColumnWidths[i])
 			grow := 0
 			if totalGrowPotential > 0 {
-				grow = minWidthDelta * extraWidth / totalGrowPotential
+				grow = int(math.Floor(float64(minWidthDelta) / float64(totalGrowPotential) * float64(extraWidth)))
 			}
 			columnWidths[i] = minColumnWidths[i] + grow
 		}
