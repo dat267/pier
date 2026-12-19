@@ -104,6 +104,14 @@ func TestAuthLogoutRejectsUnknownProvidersAndMissingArguments(t *testing.T) {
 	if code != 1 || !strings.Contains(stderr, "Usage: pier auth logout <provider>") {
 		t.Fatalf("missing provider = %d, %q", code, stderr)
 	}
+
+	// An empty argument is present, not missing: auth-logout.ts tests
+	// providerRef === undefined, so "" reaches the unknown-provider path.
+	code, _, stderr = runLogoutCommand(t, "")
+	if code != 1 || !strings.Contains(stderr, `Unknown provider "".`) ||
+		!strings.Contains(stderr, "Stored credentials: anthropic") {
+		t.Fatalf("empty provider = %d, %q", code, stderr)
+	}
 }
 
 // D461: a stored provider id comes from provider configuration (models.json or

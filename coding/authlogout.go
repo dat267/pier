@@ -22,7 +22,9 @@ func runAuthLogout(appName string, command *AuthCommand, stdout, stderr io.Write
 	if len(command.Args) > 0 {
 		providerRef = command.Args[0]
 	}
-	if providerRef == "" || strings.HasPrefix(providerRef, "-") || len(command.Args) > 1 {
+	// auth-logout.ts tests providerRef === undefined, so an explicit empty
+	// argument is a provider ref and reaches the unknown-provider path.
+	if len(command.Args) == 0 || strings.HasPrefix(providerRef, "-") || len(command.Args) > 1 {
 		_, _ = fmt.Fprintln(stderr, FormatCLIError(fmt.Sprintf("Usage: %s auth logout <provider>", appName)))
 		return 1
 	}
