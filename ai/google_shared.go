@@ -263,17 +263,52 @@ type GoogleInlineData struct {
 
 // GoogleFunctionCall is a model tool call.
 type GoogleFunctionCall struct {
-	Name string          `json:"name"`
-	Args json.RawMessage `json:"args,omitempty"`
-	ID   string          `json:"id,omitempty"`
+	Name      string          `json:"name"`
+	Args      json.RawMessage `json:"args,omitempty"`
+	ID        string          `json:"id,omitempty"`
+	idPresent bool
+}
+
+func (c GoogleFunctionCall) wireID() *string {
+	if c.idPresent || c.ID != "" {
+		return &c.ID
+	}
+	return nil
+}
+
+// MarshalJSON keeps an explicit empty id when the model requires tool ids.
+func (c GoogleFunctionCall) MarshalJSON() ([]byte, error) {
+	return MarshalJSON(struct {
+		Name string          `json:"name"`
+		Args json.RawMessage `json:"args,omitempty"`
+		ID   *string         `json:"id,omitempty"`
+	}{c.Name, c.Args, c.wireID()})
 }
 
 // GoogleFunctionResponse is a tool result.
 type GoogleFunctionResponse struct {
-	Name     string          `json:"name"`
-	Response json.RawMessage `json:"response,omitempty"`
-	Parts    []GooglePart    `json:"parts,omitempty"`
-	ID       string          `json:"id,omitempty"`
+	Name      string          `json:"name"`
+	Response  json.RawMessage `json:"response,omitempty"`
+	Parts     []GooglePart    `json:"parts,omitempty"`
+	ID        string          `json:"id,omitempty"`
+	idPresent bool
+}
+
+func (r GoogleFunctionResponse) wireID() *string {
+	if r.idPresent || r.ID != "" {
+		return &r.ID
+	}
+	return nil
+}
+
+// MarshalJSON keeps an explicit empty id when the model requires tool ids.
+func (r GoogleFunctionResponse) MarshalJSON() ([]byte, error) {
+	return MarshalJSON(struct {
+		Name     string          `json:"name"`
+		Response json.RawMessage `json:"response,omitempty"`
+		Parts    []GooglePart    `json:"parts,omitempty"`
+		ID       *string         `json:"id,omitempty"`
+	}{r.Name, r.Response, r.Parts, r.wireID()})
 }
 
 // GoogleContent is one conversation turn.
@@ -379,6 +414,7 @@ func ConvertGoogleMessages(model *Model, context TranscriptContext) ([]GoogleCon
 					call := &GoogleFunctionCall{Name: b.Name, Args: arguments}
 					if RequiresToolCallID(model.ID) {
 						call.ID = b.ID
+						call.idPresent = true
 					}
 					part := GooglePart{FunctionCall: call}
 					if thoughtSignature != "" {
@@ -443,6 +479,7 @@ func ConvertGoogleMessages(model *Model, context TranscriptContext) ([]GoogleCon
 			}
 			if RequiresToolCallID(model.ID) {
 				functionResponse.ID = m.ToolCallID
+				functionResponse.idPresent = true
 			}
 			part := GooglePart{FunctionResponse: functionResponse}
 

@@ -273,6 +273,66 @@ func TestBuildGoogleParamsDisabledThinkingPropagatesResolveError(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d api/google-shared.ts convertMessages spreads
+// `...(requiresToolCallId(model.id) ? { id: block.id } : {})` for calls and
+// responses, so an explicit empty tool id must stay on the wire.
+func TestGoogleToolIDsKeepExplicitEmptyID(t *testing.T) {
+	model := &Model{ID: "gemini-3-pro", Provider: "google", API: APIGoogleGenerativeAI, Input: []string{"text"}}
+	messages := []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+		&AssistantMessage{
+			Content: ContentList{ToolCall{ID: "", Name: "lookup", Arguments: json.RawMessage(`{}`)}},
+			API:     APIGoogleGenerativeAI, Provider: "google", Model: "gemini-3-pro",
+			StopReason: StopToolUse, Timestamp: 2,
+		},
+		&ToolResultMessage{
+			ToolCallID: "", ToolName: "lookup",
+			Content: UserContentList{TextContent{Text: "ok"}}, Timestamp: 3,
+		},
+	}
+	contents, err := ConvertGoogleMessages(model, TranscriptContext{Messages: messages})
+	if err != nil {
+		t.Fatal(err)
+	}
+	params := &GoogleGenerateContentParams{Contents: contents}
+	dev, err := marshalGoogleDeveloperRequest(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`"functionCall":{"args":{},"id":"","name":"lookup"}`,
+		`"functionResponse":{"name":"lookup","response":{"output":"ok"},"id":""}`,
+	} {
+		if !strings.Contains(string(dev), want) {
+			t.Fatalf("developer body = %s, want %s", dev, want)
+		}
+	}
+	vertex, err := marshalGoogleVertexRequest(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`"functionCall":{"name":"lookup","args":{},"id":""}`,
+		`"functionResponse":{"id":"","name":"lookup","response":{"output":"ok"}}`,
+	} {
+		if !strings.Contains(string(vertex), want) {
+			t.Fatalf("vertex body = %s, want %s", vertex, want)
+		}
+	}
+	payload, err := googleSDKPayload(model, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`"functionCall":{"name":"lookup","args":{},"id":""}`,
+		`"functionResponse":{"name":"lookup","response":{"output":"ok"},"id":""}`,
+	} {
+		if !strings.Contains(string(payload), want) {
+			t.Fatalf("hook payload = %s, want %s", payload, want)
+		}
+	}
+}
+
 func TestBuildGoogleParams(t *testing.T) {
 	model := testGoogleModel()
 	tool := Tool{Name: "read_file", Description: "Reads", Parameters: json.RawMessage(`{"type":"object","properties":{}}`)}

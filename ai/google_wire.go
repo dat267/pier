@@ -51,9 +51,9 @@ func (p googleDeveloperPart) MarshalJSON() ([]byte, error) {
 	if p.FunctionCall != nil {
 		call = struct {
 			Args json.RawMessage `json:"args,omitempty"`
-			ID   string          `json:"id,omitempty"`
+			ID   *string         `json:"id,omitempty"`
 			Name string          `json:"name"`
-		}{p.FunctionCall.Args, p.FunctionCall.ID, p.FunctionCall.Name}
+		}{p.FunctionCall.Args, p.FunctionCall.wireID(), p.FunctionCall.Name}
 	}
 	if p.InlineData != nil {
 		// The Developer serializer writes mimeType before data (@google/genai
@@ -102,7 +102,7 @@ type googleVertexPart GooglePart
 
 // vertexFunctionResponse is a function response in the Vertex member order.
 type vertexFunctionResponse struct {
-	ID       string          `json:"id,omitempty"`
+	ID       *string         `json:"id,omitempty"`
 	Name     string          `json:"name"`
 	Parts    []GooglePart    `json:"parts,omitempty"`
 	Response json.RawMessage `json:"response,omitempty"`
@@ -120,7 +120,7 @@ func (p googleVertexPart) MarshalJSON() ([]byte, error) {
 	var response *vertexFunctionResponse
 	if p.FunctionResponse != nil {
 		response = &vertexFunctionResponse{
-			ID: p.FunctionResponse.ID, Name: p.FunctionResponse.Name,
+			ID: p.FunctionResponse.wireID(), Name: p.FunctionResponse.Name,
 			Parts: p.FunctionResponse.Parts, Response: p.FunctionResponse.Response,
 		}
 	}
