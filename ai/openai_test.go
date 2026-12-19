@@ -73,6 +73,13 @@ func TestOpenAICompletionsPromptCacheKeyMode(t *testing.T) {
 	if params.PromptCacheKey != nil {
 		t.Fatal("prompt_cache_key sent without a session id")
 	}
+	// An explicit empty mode is neither "auto" nor "enabled"; it does not fall
+	// back to auto just because it differs from "disabled".
+	empty := ""
+	params = buildV152Completions(t, v152CompletionsModel(openAI, &OpenAICompletionsCompat{PromptCacheKeyMode: &empty}), "session-1")
+	if params.PromptCacheKey != nil {
+		t.Fatal("prompt_cache_key sent for an explicit non-auto promptCacheKeyMode")
+	}
 }
 
 // requiresNonNullAssistantContent: a replayed assistant message with no text

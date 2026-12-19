@@ -636,7 +636,7 @@ func BuildOpenAICompletionsParams(model *Model, context TranscriptContext, optio
 	// sends it whenever caching is active, and "auto" only to OpenAI or with
 	// long cache retention support.
 	supportsPromptCacheKey := compat.PromptCacheKeyMode == "enabled" ||
-		(compat.PromptCacheKeyMode != "disabled" &&
+		(compat.PromptCacheKeyMode == "auto" &&
 			(strings.Contains(model.BaseURL, "api.openai.com") ||
 				(cacheRetention == CacheRetentionLong && compat.SupportsLongCacheRetention)))
 	if cacheRetention != CacheRetentionNone && supportsPromptCacheKey {
