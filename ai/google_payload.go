@@ -283,6 +283,12 @@ func googleSDKRequest(raw json.RawMessage, api Api) (string, []byte, error) {
 						return "", nil, err
 					}
 				}
+				if key == "speechConfig" {
+					value, err = googleSpeechConfigForSDK(value, api)
+					if err != nil {
+						return "", nil, err
+					}
+				}
 				generation.set(outputKey, value)
 			}
 		}
@@ -303,6 +309,180 @@ func googleSDKRequest(raw json.RawMessage, api Api) (string, []byte, error) {
 	}
 	bodyJSON, err = MarshalJSON(json.RawMessage(bodyJSON))
 	return payload.Model, bodyJSON, err
+}
+
+func googleIsNullRaw(raw json.RawMessage) bool {
+	return strings.TrimSpace(string(raw)) == "null"
+}
+
+func googleSpeechConfigString(name string) (json.RawMessage, error) {
+	voiceName, err := MarshalJSON(name)
+	if err != nil {
+		return nil, err
+	}
+	var prebuilt orderedJSONFields
+	prebuilt.set("voiceName", voiceName)
+	prebuiltJSON, err := prebuilt.marshal()
+	if err != nil {
+		return nil, err
+	}
+	var voiceConfig orderedJSONFields
+	voiceConfig.set("prebuiltVoiceConfig", prebuiltJSON)
+	voiceConfigJSON, err := voiceConfig.marshal()
+	if err != nil {
+		return nil, err
+	}
+	var speech orderedJSONFields
+	speech.set("voiceConfig", voiceConfigJSON)
+	return speech.marshal()
+}
+
+func googleSpeechConfigForSDK(raw json.RawMessage, api Api) (json.RawMessage, error) {
+	trimmed := strings.TrimSpace(string(raw))
+	if strings.HasPrefix(trimmed, `"`) {
+		var name string
+		if err := json.Unmarshal(raw, &name); err != nil {
+			return nil, err
+		}
+		converted, err := googleSpeechConfigString(name)
+		if err != nil {
+			return nil, err
+		}
+		raw, trimmed = converted, string(converted)
+	}
+	switch trimmed[0] {
+	case '{':
+		if api == APIGoogleGenerativeAI {
+			return raw, nil
+		}
+		return googleVertexSpeechConfig(raw)
+	case '[':
+		if api == APIGoogleGenerativeAI {
+			return raw, nil
+		}
+		return []byte("{}"), nil
+	case 't', 'f':
+		return nil, errors.New("Unsupported speechConfig type: boolean")
+	default:
+		return nil, errors.New("Unsupported speechConfig type: number")
+	}
+}
+
+func googleVertexSpeechConfig(raw json.RawMessage) (json.RawMessage, error) {
+	source, err := decodeOrderedJSONFields(raw)
+	if err != nil {
+		return []byte("{}"), nil
+	}
+	var speech orderedJSONFields
+	if value, ok := source.raw("voiceConfig"); ok && !googleIsNullRaw(value) {
+		transformed, err := googleVertexVoiceConfig(value)
+		if err != nil {
+			return nil, err
+		}
+		speech.set("voiceConfig", transformed)
+	}
+	if value, ok := source.raw("languageCode"); ok && !googleIsNullRaw(value) {
+		speech.set("languageCode", value)
+	}
+	if value, ok := source.raw("multiSpeakerVoiceConfig"); ok && !googleIsNullRaw(value) {
+		transformed, err := googleVertexMultiSpeakerVoiceConfig(value)
+		if err != nil {
+			return nil, err
+		}
+		speech.set("multiSpeakerVoiceConfig", transformed)
+	}
+	return speech.marshal()
+}
+
+func googleVertexVoiceConfig(raw json.RawMessage) (json.RawMessage, error) {
+	source, err := decodeOrderedJSONFields(raw)
+	if err != nil {
+		return []byte("{}"), nil
+	}
+	var voice orderedJSONFields
+	if value, ok := source.raw("replicatedVoiceConfig"); ok && !googleIsNullRaw(value) {
+		transformed, err := googleVertexReplicatedVoiceConfig(value)
+		if err != nil {
+			return nil, err
+		}
+		voice.set("replicatedVoiceConfig", transformed)
+	}
+	if value, ok := source.raw("prebuiltVoiceConfig"); ok && !googleIsNullRaw(value) {
+		voice.set("prebuiltVoiceConfig", value)
+	}
+	if value, ok := source.raw("voice"); ok && !googleIsNullRaw(value) {
+		voice.set("voice", value)
+	}
+	return voice.marshal()
+}
+
+func googleVertexReplicatedVoiceConfig(raw json.RawMessage) (json.RawMessage, error) {
+	source, err := decodeOrderedJSONFields(raw)
+	if err != nil {
+		return []byte("{}"), nil
+	}
+	if _, ok := source.raw("consentAudio"); ok {
+		return nil, errors.New("consentAudio parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.")
+	}
+	if _, ok := source.raw("voiceConsentSignature"); ok {
+		return nil, errors.New("voiceConsentSignature parameter is only supported in Gemini Developer API mode, not in Gemini Enterprise Agent Platform mode.")
+	}
+	var replicated orderedJSONFields
+	if value, ok := source.raw("mimeType"); ok && !googleIsNullRaw(value) {
+		replicated.set("mimeType", value)
+	}
+	if value, ok := source.raw("voiceSampleAudio"); ok && !googleIsNullRaw(value) {
+		replicated.set("voiceSampleAudio", value)
+	}
+	return replicated.marshal()
+}
+
+func googleVertexMultiSpeakerVoiceConfig(raw json.RawMessage) (json.RawMessage, error) {
+	source, err := decodeOrderedJSONFields(raw)
+	if err != nil {
+		return []byte("{}"), nil
+	}
+	var multi orderedJSONFields
+	if value, ok := source.raw("speakerVoiceConfigs"); ok && !googleIsNullRaw(value) {
+		var items []json.RawMessage
+		if json.Unmarshal(value, &items) != nil {
+			multi.set("speakerVoiceConfigs", value)
+		} else {
+			transformed := make([]json.RawMessage, len(items))
+			for index, item := range items {
+				entry, err := googleVertexSpeakerVoiceConfig(item)
+				if err != nil {
+					return nil, err
+				}
+				transformed[index] = entry
+			}
+			encoded, err := MarshalJSON(transformed)
+			if err != nil {
+				return nil, err
+			}
+			multi.set("speakerVoiceConfigs", encoded)
+		}
+	}
+	return multi.marshal()
+}
+
+func googleVertexSpeakerVoiceConfig(raw json.RawMessage) (json.RawMessage, error) {
+	source, err := decodeOrderedJSONFields(raw)
+	if err != nil {
+		return []byte("{}"), nil
+	}
+	var speaker orderedJSONFields
+	if value, ok := source.raw("speaker"); ok && !googleIsNullRaw(value) {
+		speaker.set("speaker", value)
+	}
+	if value, ok := source.raw("voiceConfig"); ok && !googleIsNullRaw(value) {
+		transformed, err := googleVertexVoiceConfig(value)
+		if err != nil {
+			return nil, err
+		}
+		speaker.set("voiceConfig", transformed)
+	}
+	return speaker.marshal()
 }
 
 func googleVertexImageConfig(raw json.RawMessage) (json.RawMessage, error) {

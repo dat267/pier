@@ -712,3 +712,37 @@ func TestGoogleSDKRequestKeepsSDKMemberOrder(t *testing.T) {
 		t.Fatalf("vertex routing body = %s\nwant %s", body, want)
 	}
 }
+
+// pi v1.10.0 23b38e60d @google/genai tSpeechConfig maps a string to a
+// prebuilt voice config, and speechConfigToVertex rebuilds voiceConfig before
+// languageCode. The port copied the replacement speechConfig unchanged.
+func TestGoogleSDKRequestCoercesAndOrdersSpeechConfig(t *testing.T) {
+	base := `{"model":"gemini-3-pro","contents":[{"role":"user","parts":[{"text":"hi"}]}],"config":{"speechConfig":`
+	for _, api := range []Api{APIGoogleGenerativeAI, APIGoogleVertex} {
+		_, body, err := googleSDKRequest(json.RawMessage(base+`"Puck"}}`), api)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := `"speechConfig":{"voiceConfig":{"prebuiltVoiceConfig":{"voiceName":"Puck"}}}`
+		if !strings.Contains(string(body), want) {
+			t.Fatalf("%s string speechConfig body = %s, want %s", api, body, want)
+		}
+	}
+	replacement := json.RawMessage(base + `{"languageCode":"en-US","voiceConfig":{"prebuiltVoiceConfig":{"voiceName":"Puck"}}}}}`)
+	_, body, err := googleSDKRequest(replacement, APIGoogleVertex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `"speechConfig":{"voiceConfig":{"prebuiltVoiceConfig":{"voiceName":"Puck"}},"languageCode":"en-US"}`
+	if !strings.Contains(string(body), want) {
+		t.Fatalf("vertex object speechConfig body = %s, want %s", body, want)
+	}
+	_, body, err = googleSDKRequest(replacement, APIGoogleGenerativeAI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = `"speechConfig":{"languageCode":"en-US","voiceConfig":{"prebuiltVoiceConfig":{"voiceName":"Puck"}}}`
+	if !strings.Contains(string(body), want) {
+		t.Fatalf("developer object speechConfig body = %s, want %s", body, want)
+	}
+}
