@@ -477,3 +477,45 @@ func TestGitHubCopilotRejectsHostlessVerificationURI(t *testing.T) {
 		})
 	}
 }
+
+// pi v1.10.0 23b38e60d auth/oauth/github-copilot.ts fetchJson/response.json
+// uses JSON.parse, which turns an out-of-range number into Infinity. An unread
+// field must not discard the device, token, refresh, or models response (D840).
+func TestGitHubCopilotResponsesTolerateOutOfRangeNumbers(t *testing.T) {
+	fastDeviceCodeFlows(t)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		switch request.URL.Path {
+		case "/login/device/code":
+			_, _ = writer.Write([]byte(`{"device_code":"d","user_code":"u","verification_uri":"https://github.com/login/device","expires_in":60,"interval":1,"future":1e400}`))
+		case "/login/oauth/access_token":
+			_, _ = writer.Write([]byte(`{"access_token":"gho_token","future":1e400}`))
+		case "/copilot_internal/v2/token":
+			_, _ = writer.Write([]byte(`{"token":"tid=1;proxy-ep=proxy.individual.githubcopilot.com;","expires_at":1000000,"future":1e400}`))
+		case "/models":
+			_, _ = writer.Write([]byte(`{"data":[],"future":1e400}`))
+		default:
+			writer.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	withGitHubDomain(t, server.URL, func(domain string) {
+		device, err := StartGitHubDeviceFlow(context.Background(), domain)
+		if err != nil {
+			t.Fatalf("device response with an out-of-range unread field: %v", err)
+		}
+		token, err := PollForGitHubAccessToken(context.Background(), domain, device)
+		if err != nil || token != "gho_token" {
+			t.Fatalf("token = %q err = %v, want gho_token", token, err)
+		}
+		credential, err := RefreshGitHubCopilotAccessToken(context.Background(), "gho_token", domain)
+		if err != nil || credential.Access != "tid=1;proxy-ep=proxy.individual.githubcopilot.com;" {
+			t.Fatalf("credential = %+v err = %v", credential, err)
+		}
+		catalog, err := FetchGitHubCopilotModels(context.Background(), credential.Access, domain, CopilotRetryPolicy{})
+		if err != nil || catalog == nil || len(catalog.AvailableModelIDs) != 0 {
+			t.Fatalf("catalog = %+v err = %v", catalog, err)
+		}
+	})
+}

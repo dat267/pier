@@ -422,8 +422,11 @@ func FetchGitHubCopilotModels(ctx context.Context, copilotToken, enterpriseDomai
 	if err != nil {
 		return nil, err
 	}
-	var payload map[string]any
-	if err := json.Unmarshal(raw, &payload); err != nil {
+	payload, object, decodeErr := decodeCopilotJSONObject(raw)
+	if decodeErr != nil {
+		return nil, errors.New("Invalid Copilot models response")
+	}
+	if !object {
 		return nil, errors.New("Invalid Copilot models response")
 	}
 	return ParseGitHubCopilotModelCatalog(payload, allowPolicyFallback)
@@ -460,8 +463,8 @@ func StartGitHubDeviceFlow(ctx context.Context, domain string) (*GitHubDeviceCod
 	if err != nil {
 		return nil, err
 	}
-	var data map[string]any
-	if err := json.Unmarshal(raw, &data); err != nil {
+	data, object, decodeErr := decodeCopilotJSONObject(raw)
+	if decodeErr != nil || !object {
 		return nil, errors.New("Invalid device code response")
 	}
 	// The reference's field test is `typeof x !== "string"`, so an empty string
@@ -524,9 +527,12 @@ func PollForGitHubAccessToken(ctx context.Context, domain string, device *GitHub
 			if readErr != nil {
 				return OAuthDeviceCodePollResult[string]{Status: "failed", Message: readErr.Error()}, nil
 			}
-			var payload map[string]any
-			if err := json.Unmarshal(raw, &payload); err != nil {
+			payload, object, decodeErr := decodeCopilotJSONObject(raw)
+			if decodeErr != nil {
 				return OAuthDeviceCodePollResult[string]{Status: "failed", Message: "Invalid device token response"}, nil
+			}
+			if !object {
+				payload = map[string]any{}
 			}
 			if accessToken, ok := payload["access_token"].(string); ok && accessToken != "" {
 				return OAuthDeviceCodePollResult[string]{Status: "complete", Value: accessToken}, nil
@@ -580,8 +586,8 @@ func RefreshGitHubCopilotAccessToken(ctx context.Context, refreshToken, enterpri
 	if err != nil {
 		return nil, err
 	}
-	var payload map[string]any
-	if err := json.Unmarshal(raw, &payload); err != nil {
+	payload, object, decodeErr := decodeCopilotJSONObject(raw)
+	if decodeErr != nil || !object {
 		return nil, errors.New("Invalid Copilot token response")
 	}
 	token, _ := payload["token"].(string)
@@ -812,6 +818,25 @@ func jsonRawStringSlice(values []string) json.RawMessage {
 		return json.RawMessage(`[]`)
 	}
 	return encoded
+}
+
+// decodeCopilotJSONObject decodes a response body like JSON.parse: a number
+// outside float64 range becomes ±Infinity instead of discarding the document
+// (D840). Arrays are objects in JavaScript, so they yield an empty record;
+// null and scalars are not objects.
+func decodeCopilotJSONObject(raw []byte) (map[string]any, bool, error) {
+	value, err := decodeOrderedJSON(raw)
+	if err != nil {
+		return nil, false, err
+	}
+	switch decoded := jsAnyValue(value).(type) {
+	case map[string]any:
+		return decoded, true, nil
+	case []any:
+		return map[string]any{}, true, nil
+	default:
+		return nil, false, nil
+	}
 }
 
 // readCopilotJSONBody reads a capped response body, failing a non-OK status
