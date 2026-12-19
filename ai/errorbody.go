@@ -260,9 +260,9 @@ func inferGrammarInputProperty(tool Tool) (string, error) {
 		_ = json.Unmarshal(raw, &properties)
 	}
 	property, ok := properties[inputProperty]
-	// The reference tests the entry for truthiness, so a null or false property
-	// is a missing entry rather than a wrong-typed one.
-	if !ok || string(property) == "null" || string(property) == "false" {
+	// The reference tests the entry for truthiness, so any falsy JSON value is
+	// a missing entry rather than a wrong-typed one.
+	if !ok || !schemaValueTruthy(decodeSchemaValue(property)) {
 		return "", fmt.Errorf("grammar constrained sampling requires a properties entry for %s", inputProperty)
 	}
 	var propertySchema struct {
@@ -273,6 +273,27 @@ func inferGrammarInputProperty(tool Tool) (string, error) {
 		return "", fmt.Errorf("grammar constrained sampling property %s must have type string", inputProperty)
 	}
 	return inputProperty, nil
+}
+
+func schemaValueTruthy(value *schemaValue) bool {
+	switch {
+	case value == nil || value.Null || value.IsUndefined:
+		return false
+	case value.IsBool:
+		return value.Bool
+	case value.IsNumber:
+		return value.Number != 0
+	case value.IsBigInt:
+		return value.BigInt != "0"
+	case value.IsString:
+		return value.String != ""
+	case value.IsArray:
+		return true
+	case value.Object != nil:
+		return true
+	default:
+		return false
+	}
 }
 
 // ResolveGrammarConstrainedSampling resolves the tool's grammar variant

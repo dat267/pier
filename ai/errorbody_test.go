@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -63,5 +64,41 @@ func TestHasCopilotVisionInputAcceptsPointerImageBlocks(t *testing.T) {
 	}
 	if HasCopilotVisionInput([]Message{&UserMessage{Content: StringOrBlocks{Blocks: ContentList{&TextContent{Text: "text"}}}}}) {
 		t.Fatal("HasCopilotVisionInput reported pointer text as an image")
+	}
+}
+
+// Reference: pi v1.10.0 23b38e60d api/constrained-sampling.ts
+// inferGrammarInputProperty tests the properties entry for truthiness, so a
+// falsy schema value is a missing entry rather than a wrong-typed one.
+func TestGrammarVariantTreatsFalsyPropertySchemaAsMissing(t *testing.T) {
+	for _, property := range []string{`null`, `false`, `0`, `-0`, `0.0`, `""`} {
+		t.Run(property, func(t *testing.T) {
+			tool := Tool{
+				Name:       "grammar",
+				Parameters: json.RawMessage(`{"type":"object","properties":{"input":` + property + `},"required":["input"]}`),
+				ConstrainedSampling: ConstrainedSamplingValue{
+					Set: true, Config: &ConstrainedSamplingConfig{Type: "grammar", Variants: map[string]string{"openai_lark": "x"}},
+				},
+			}
+			_, err := ResolveGrammarConstrainedSampling(tool, true)
+			if err == nil || !strings.Contains(err.Error(), "requires a properties entry for input") {
+				t.Fatalf("error = %v, want missing properties entry", err)
+			}
+		})
+	}
+	for _, property := range []string{`true`, `[]`, `{}`} {
+		t.Run(property, func(t *testing.T) {
+			tool := Tool{
+				Name:       "grammar",
+				Parameters: json.RawMessage(`{"type":"object","properties":{"input":` + property + `},"required":["input"]}`),
+				ConstrainedSampling: ConstrainedSamplingValue{
+					Set: true, Config: &ConstrainedSamplingConfig{Type: "grammar", Variants: map[string]string{"openai_lark": "x"}},
+				},
+			}
+			_, err := ResolveGrammarConstrainedSampling(tool, true)
+			if err == nil || !strings.Contains(err.Error(), "must have type string") {
+				t.Fatalf("error = %v, want type string error", err)
+			}
+		})
 	}
 }
