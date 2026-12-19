@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -8,10 +9,12 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/dat267/pier/internal/boundedio"
+	"github.com/dat267/pier/internal/jsnum"
 )
 
 const openRouterDefaultBaseURL = "https://openrouter.ai/api/v1"
@@ -91,8 +94,7 @@ func PersonalizeOpenRouterCatalog(catalog []*Model, refresh *RefreshModelsContex
 	}
 	allowed := make(map[string]openRouterUserModel, len(rows))
 	for _, row := range rows {
-		var item openRouterUserModel
-		if json.Unmarshal(row, &item) == nil && item.ID != "" {
+		if item, ok := parseOpenRouterUserModel(row); ok {
 			allowed[item.ID] = item
 		}
 	}
@@ -111,17 +113,15 @@ func PersonalizeOpenRouterCatalog(catalog []*Model, refresh *RefreshModelsContex
 			continue
 		}
 		copyModel := *model
-		contextWindow := item.TopProvider.ContextLength
-		if contextWindow <= 0 {
-			contextWindow = item.ContextLength
+		if item.TopProvider.ContextLength != 0 {
+			copyModel.ContextWindow = item.TopProvider.ContextLength
+		} else if item.ContextLength != 0 {
+			copyModel.ContextWindow = item.ContextLength
 		}
-		if contextWindow > 0 {
-			copyModel.ContextWindow = contextWindow
-		}
-		if item.TopProvider.MaxCompletionTokens > 0 {
+		if item.TopProvider.MaxCompletionTokens != 0 {
 			copyModel.MaxTokens = item.TopProvider.MaxCompletionTokens
 		}
-		if item.Pricing != nil {
+		if item.PricingTruthy {
 			copyModel.Cost = openRouterModelCost(*item.Pricing)
 		}
 		personalized = append(personalized, &copyModel)
@@ -130,13 +130,76 @@ func PersonalizeOpenRouterCatalog(catalog []*Model, refresh *RefreshModelsContex
 }
 
 type openRouterUserModel struct {
-	ID            string `json:"id"`
-	ContextLength int64  `json:"context_length"`
+	ID            string
+	ContextLength int64
 	TopProvider   struct {
-		ContextLength       int64 `json:"context_length"`
-		MaxCompletionTokens int64 `json:"max_completion_tokens"`
-	} `json:"top_provider"`
-	Pricing *openRouterPricing `json:"pricing"`
+		ContextLength       int64
+		MaxCompletionTokens int64
+	}
+	Pricing       *openRouterPricing
+	PricingTruthy bool
+}
+
+// parseOpenRouterTruthyNumber reads one model limit the way the reference's
+// `entry.top_provider?.context_length || entry.context_length` reads it: a
+// non-zero finite number is truthy, while null, absent, non-numbers and zero
+// fall back. Out-of-range JSON numbers saturate like the rest of the port.
+func parseOpenRouterTruthyNumber(raw json.RawMessage) int64 {
+	if len(raw) == 0 || isJSONNull(raw) {
+		return 0
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return 0
+	}
+	value, err := strconv.ParseFloat(string(trimmed), 64)
+	if err != nil && !errors.Is(err, strconv.ErrRange) {
+		return 0
+	}
+	if value == 0 || math.IsNaN(value) {
+		return 0
+	}
+	return jsnum.ToInt64(value)
+}
+
+// parseOpenRouterUserModel keeps every row with a string id, reading only the
+// fields personalizeOpenRouterCatalog consumes from the JS object.
+func parseOpenRouterUserModel(row json.RawMessage) (openRouterUserModel, bool) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(row, &fields) != nil || fields == nil {
+		return openRouterUserModel{}, false
+	}
+	idRaw, present := fields["id"]
+	if !present {
+		return openRouterUserModel{}, false
+	}
+	id, ok := classifierString(idRaw)
+	if !ok {
+		return openRouterUserModel{}, false
+	}
+	item := openRouterUserModel{ID: id}
+	item.ContextLength = parseOpenRouterTruthyNumber(fields["context_length"])
+	if raw, present := fields["top_provider"]; present {
+		var top map[string]json.RawMessage
+		if json.Unmarshal(raw, &top) == nil && top != nil {
+			item.TopProvider.ContextLength = parseOpenRouterTruthyNumber(top["context_length"])
+			item.TopProvider.MaxCompletionTokens = parseOpenRouterTruthyNumber(top["max_completion_tokens"])
+		}
+	}
+	if raw, present := fields["pricing"]; present && jsJSONTruthy(raw) {
+		item.PricingTruthy = true
+		trimmed := bytes.TrimSpace(raw)
+		if len(trimmed) > 0 && trimmed[0] == '{' {
+			var pricing openRouterPricing
+			if json.Unmarshal(trimmed, &pricing) == nil {
+				item.Pricing = &pricing
+			}
+		}
+		if item.Pricing == nil {
+			item.Pricing = &openRouterPricing{}
+		}
+	}
+	return item, true
 }
 
 type openRouterPricing struct {

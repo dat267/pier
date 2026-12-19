@@ -80,3 +80,43 @@ func TestPersonalizeOpenRouterCatalogMalformedJSONSurfacesDecoderError(t *testin
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// pi v1.10.0 23b38e60d providers/openrouter.ts reads entry.top_provider,
+// entry.context_length and entry.pricing lazily with JavaScript truthiness;
+// only an object with a string id is required to keep the entry.
+func TestPersonalizeOpenRouterCatalogReadsEntryFieldsLazily(t *testing.T) {
+	cases := []struct {
+		name        string
+		modelID     string
+		body        string
+		wantLen     int
+		wantCost    float64
+		wantContext int64
+	}{
+		{name: "non-object pricing is truthy", modelID: "m", body: `{"data":[{"id":"m","pricing":5}]}`, wantLen: 1, wantCost: 0, wantContext: 1000},
+		{name: "empty string id matches", modelID: "", body: `{"data":[{"id":""}]}`, wantLen: 1, wantCost: 3, wantContext: 1000},
+		{name: "negative context is truthy", modelID: "m", body: `{"data":[{"id":"m","context_length":-5}]}`, wantLen: 1, wantCost: 3, wantContext: -5},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(test.body))
+			}))
+			defer server.Close()
+			model := &Model{ID: test.modelID, Provider: "openrouter", ContextWindow: 1000, Cost: ModelCost{ModelCostRates: ModelCostRates{Input: 3, Output: 4}}}
+			result, err := PersonalizeOpenRouterCatalog([]*Model{model}, &RefreshModelsContext{
+				Credential: &Credential{Type: CredentialAPIKey, APIKey: &ApiKeyCredential{Key: "key"}},
+				BaseURL:    server.URL, Ctx: context.Background(),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(result) != test.wantLen {
+				t.Fatalf("models = %+v, want %d", result, test.wantLen)
+			}
+			if len(result) == 1 && (result[0].Cost.Input != test.wantCost || result[0].ContextWindow != test.wantContext) {
+				t.Fatalf("model = cost %v context %d, want cost %v context %d", result[0].Cost.Input, result[0].ContextWindow, test.wantCost, test.wantContext)
+			}
+		})
+	}
+}
