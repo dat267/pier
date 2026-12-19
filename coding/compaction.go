@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dat267/pier/ai"
+	"github.com/dat267/pier/internal/jsnum"
 )
 
 // Port of core/compaction/compaction.ts and compaction/utils.ts: context
@@ -859,6 +860,7 @@ func marshalOrderedJSON(raw json.RawMessage) string {
 		if err != nil {
 			return string(raw)
 		}
+		keys = jsnum.ObjectKeyOrder(keys)
 		parts := make([]string, 0, len(keys))
 		for _, key := range keys {
 			parts = append(parts, ai.QuoteJSON(key)+":"+marshalOrderedJSON(values[key]))
@@ -875,9 +877,8 @@ func marshalOrderedJSON(raw json.RawMessage) string {
 		}
 		return "[" + strings.Join(parts, ",") + "]"
 	default:
-		var value any
-		if json.Unmarshal(trimmed, &value) == nil {
-			return string(mustMarshalJSON(value))
+		if encoded, err := ai.MarshalJSON(json.RawMessage(trimmed)); err == nil {
+			return string(encoded)
 		}
 		return string(raw)
 	}
@@ -903,7 +904,7 @@ func serializeToolCall(call ai.ToolCall) string {
 	keys, values, err := readJSONObjectOrdered(call.Arguments)
 	var argPairs []string
 	if err == nil {
-		for _, k := range keys {
+		for _, k := range jsnum.ObjectKeyOrder(keys) {
 			argPairs = append(argPairs, fmt.Sprintf("%s=%s", k, marshalOrderedJSON(values[k])))
 		}
 	}

@@ -252,6 +252,23 @@ func TestCompactionContentBlocksAcceptPointers(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) core/compaction/utils.ts serializeConversation.
+// JSON.stringify and Object.entries use JavaScript property order: integer-like
+// keys first ascending, then insertion order; numbers are canonicalized the way
+// JSON.stringify writes them. The port used raw source order and raw fallback.
+func TestSerializeConversationUsesJavaScriptArgumentOrder(t *testing.T) {
+	assistant := &ai.AssistantMessage{
+		Content: ai.ContentList{ai.ToolCall{ID: "c1", Name: "edit", Arguments: json.RawMessage(
+			`{"b":2,"10":10,"2":2,"nested":{"z":1,"3":3,"1":1},"arr":[{"b":1,"2":2}],"big":1e309,"neg":-0,"str":"é\u0001"}`)}},
+		API: "openai-responses", Provider: "openai", Model: "mock",
+		StopReason: ai.StopToolUse, Timestamp: 2,
+	}
+	want := `[Assistant tool calls]: edit(2=2, 10=10, b=2, nested={"1":1,"3":3,"z":1}, arr=[{"2":2,"b":1}], big=null, neg=0, str="é\u0001")`
+	if got := SerializeConversation([]ai.Message{assistant}); got != want {
+		t.Fatalf("serialized = %s\nwant       %s", got, want)
+	}
+}
+
 // Upstream contentText joins assistant text blocks with newlines.
 func TestSerializeConversationJoinsAssistantTextWithNewlines(t *testing.T) {
 	assistant := &ai.AssistantMessage{
