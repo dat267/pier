@@ -505,6 +505,42 @@ func TestStreamPiMessagesRecordsResponseModel(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d, api/pi-messages.ts:103-113 and utils/diagnostics.ts:
+// PiMessagesResponseError carries a string code, and extractDiagnosticError
+// copies a string code onto the diagnostic error. Empty string is still a
+// string; a missing or non-string code is omitted.
+func TestPiMessagesResponseFailureDiagnosticCarriesCode(t *testing.T) {
+	model := &Model{Provider: "pi", ID: "m"}
+	requestURL, err := url.Parse("https://example.test/messages")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := &http.Response{StatusCode: http.StatusBadRequest, Status: "400 Bad Request"}
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"string code", `{"error":{"message":"bad","code":"E_RATE"}}`, `"E_RATE"`},
+		{"empty string code", `{"error":{"message":"bad","code":""}}`, `""`},
+		{"missing code", `{"error":{"message":"bad"}}`, ""},
+		{"numeric code omitted", `{"error":{"message":"bad","code":5}}`, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			created := createPiMessagesResponseError(model, requestURL, response, tc.body)
+			event := createPiMessagesErrorEvent(model, created, false)
+			if len(event.Error.Diagnostics) != 1 {
+				t.Fatalf("diagnostics = %+v", event.Error.Diagnostics)
+			}
+			code := event.Error.Diagnostics[0].Error.Code
+			if string(code) != tc.want {
+				t.Fatalf("diagnostic error code = %s, want %s", code, tc.want)
+			}
+		})
+	}
+}
+
 // Reference: pi v1.5.2 (b4afdddf) api/pi-messages.ts formatPiMessagesResponseError
 // uses `error.message ?? body`, which keeps an empty message string (a string is
 // not nullish) and drops the body. Pier fell back to the body whenever the

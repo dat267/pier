@@ -65,9 +65,19 @@ type PiMessagesResponseError struct {
 	Message           string
 	Code              string
 	DiagnosticDetails json.RawMessage
+	hasCode           bool
 }
 
 func (e *PiMessagesResponseError) Error() string { return e.Message }
+
+// ErrorCode exposes the string code to diagnostic extraction; an absent code
+// stays nil while an explicit empty string is kept.
+func (e *PiMessagesResponseError) ErrorCode() any {
+	if e == nil || (!e.hasCode && e.Code == "") {
+		return nil
+	}
+	return e.Code
+}
 
 // parsePiMessagesErrorBody extracts the `error` object of an error body.
 func parsePiMessagesErrorBody(body string) map[string]any {
@@ -123,6 +133,7 @@ func truncateDiagnosticString(value string) string {
 func createPiMessagesResponseError(model *Model, requestURL *url.URL, response *http.Response, body string) *PiMessagesResponseError {
 	errorBody := parsePiMessagesErrorBody(body)
 	code := ""
+	hasCode := false
 	message := ""
 	hasMessage := false
 	hasError := false
@@ -132,7 +143,7 @@ func createPiMessagesResponseError(model *Model, requestURL *url.URL, response *
 			// Upstream uses `message ?? body`: an empty message string is kept
 			// (a string is not nullish), only an absent one falls back to the body.
 			message, hasMessage = errorRecord["message"].(string)
-			code, _ = errorRecord["code"].(string)
+			code, hasCode = errorRecord["code"].(string)
 		}
 	}
 	suffix := message
@@ -172,7 +183,7 @@ func createPiMessagesResponseError(model *Model, requestURL *url.URL, response *
 	}
 	set("timestampMs", time.Now().UnixMilli())
 	encoded, _ := node.marshal()
-	return &PiMessagesResponseError{Message: formatted, Code: code, DiagnosticDetails: encoded}
+	return &PiMessagesResponseError{Message: formatted, Code: code, DiagnosticDetails: encoded, hasCode: hasCode}
 }
 
 // piMessagesConverter folds streamed events into one assistant message
