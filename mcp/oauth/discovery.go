@@ -1,6 +1,7 @@
 package oauth
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -227,6 +228,12 @@ func DiscoverProtectedResourceMetadata(ctx context.Context, serverURL string, op
 	return ParseProtectedResourceMetadata(decoded)
 }
 
+// stripResponseBOM removes one leading UTF-8 BOM, which Response.text() and
+// Response.json() strip through TextDecoder before JSON.parse.
+func stripResponseBOM(body []byte) []byte {
+	return bytes.TrimPrefix(body, []byte{0xEF, 0xBB, 0xBF})
+}
+
 // decodeMetadataBody reads a metadata response's bounded body, closes it and
 // decodes the JSON.
 func decodeMetadataBody(response *http.Response) (any, error) {
@@ -236,7 +243,7 @@ func decodeMetadataBody(response *http.Response) (any, error) {
 		return nil, err
 	}
 	var decoded any
-	err = json.Unmarshal(body, &decoded)
+	err = json.Unmarshal(stripResponseBOM(body), &decoded)
 	return decoded, err
 }
 

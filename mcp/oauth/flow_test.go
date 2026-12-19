@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -418,4 +419,67 @@ func (p *recordingProvider) SaveDiscoveryState(_ context.Context, state *OAuthDi
 }
 func (p *recordingProvider) DiscoveryState(context.Context) (*OAuthDiscoveryState, error) {
 	return p.discovery, nil
+}
+
+// Reference: pi v1.10.0 23b38e60d flow.ts tokenRequest parses response.text()
+// and registerClient parses response.json(); both strip a leading BOM before
+// JSON.parse. Error text also comes from response.text(), without the BOM.
+func TestOAuthFlowResponsesAcceptUTF8BOM(t *testing.T) {
+	tokenFetch := func(context.Context, *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader("\uFEFF" + `{"access_token":"at","token_type":"Bearer"}`)),
+		}, nil
+	}
+	tokens, err := ExchangeAuthorizationCode(context.Background(), "https://auth.example", ExchangeOptions{
+		TokenRequestOptions: TokenRequestOptions{
+			ClientInformation: &OAuthClientInformationFull{ClientID: "client"},
+			Fetch:             tokenFetch,
+		},
+		Code: "code", CodeVerifier: "verifier", RedirectURL: "http://127.0.0.1/callback",
+	})
+	if err != nil {
+		t.Fatalf("BOM-prefixed token response rejected: %v", err)
+	}
+	if tokens.AccessToken != "at" || tokens.TokenType != "Bearer" {
+		t.Fatalf("tokens = %+v", tokens)
+	}
+
+	endpoint := "https://auth.example/register"
+	registerFetch := func(context.Context, *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader("\uFEFF" + `{"client_id":"registered"}`)),
+		}, nil
+	}
+	client, err := RegisterClient(context.Background(), "https://auth.example", RegisterClientOptions{
+		Metadata: &AuthorizationServerMetadata{RegistrationEndpoint: &endpoint},
+		ClientMetadata: OAuthClientMetadata{
+			RedirectURIs: []string{"http://127.0.0.1/callback"},
+		},
+		Fetch: registerFetch,
+	})
+	if err != nil {
+		t.Fatalf("BOM-prefixed registration response rejected: %v", err)
+	}
+	if client.ClientID != "registered" {
+		t.Fatalf("client = %+v", client)
+	}
+
+	errorFetch := func(context.Context, *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusBadRequest,
+			Body:       io.NopCloser(strings.NewReader("\uFEFFplain failure")),
+		}, nil
+	}
+	_, err = ExchangeAuthorizationCode(context.Background(), "https://auth.example", ExchangeOptions{
+		TokenRequestOptions: TokenRequestOptions{
+			ClientInformation: &OAuthClientInformationFull{ClientID: "client"},
+			Fetch:             errorFetch,
+		},
+		Code: "code", CodeVerifier: "verifier", RedirectURL: "http://127.0.0.1/callback",
+	})
+	if err == nil || err.Error() != "HTTP 400: plain failure" {
+		t.Fatalf("error response = %v, want the BOM-free HTTP 400 text", err)
+	}
 }

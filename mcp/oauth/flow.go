@@ -499,6 +499,7 @@ func tokenRequest(ctx context.Context, authorizationServerURL string, options To
 	if err != nil {
 		return nil, err
 	}
+	body = stripResponseBOM(body)
 	var decoded any
 	if err := json.Unmarshal(body, &decoded); err != nil {
 		decoded = nil
@@ -608,6 +609,7 @@ func RegisterClient(ctx context.Context, authorizationServerURL string, options 
 	if err != nil {
 		return nil, err
 	}
+	text = stripResponseBOM(text)
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return nil, &OAuthRegistrationError{Status: response.StatusCode, Body: string(text)}
 	}

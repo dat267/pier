@@ -310,3 +310,25 @@ func TestDiscoverySendsTheRequestedOrLatestProtocolVersion(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d discovery.ts reads metadata with
+// response.json(), whose UTF-8 decode strips a leading BOM before JSON.parse.
+func TestDiscoverAuthorizationServerMetadataAcceptsUTF8BOM(t *testing.T) {
+	const body = `{"issuer":"https://auth.example","authorization_endpoint":"https://auth.example/authorize",
+		"token_endpoint":"https://auth.example/token","response_types_supported":["code"]}`
+	fetch := func(context.Context, *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader("\uFEFF" + body)),
+		}, nil
+	}
+	metadata, err := DiscoverAuthorizationServerMetadata(context.Background(), "https://auth.example", DiscoveryOptions{
+		Fetch: fetch, SkipIssuerValidation: true,
+	})
+	if err != nil {
+		t.Fatalf("BOM-prefixed metadata rejected: %v", err)
+	}
+	if metadata == nil || metadata.Issuer != "https://auth.example" {
+		t.Fatalf("metadata = %+v", metadata)
+	}
+}
