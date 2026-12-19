@@ -771,3 +771,21 @@ func TestValidateToolArgumentsURLFormatRejectsOutOfRangePort(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/schema/src/compiler.ts annotatingParts builds
+// patternProperties with sharedRegex(p), whose new RegExp throws when the
+// pattern is invalid in both ECMAScript modes. The validator compile throws
+// for that malformed schema instead of ignoring the rule.
+func TestValidateToolArgumentsRejectsInvalidPatternPropertiesRegex(t *testing.T) {
+	tool := Tool{Name: "t", Parameters: json.RawMessage(`{"type":"object","patternProperties":{"[":{}}}`)}
+	_, err := ValidateToolArguments(tool, ToolCall{Name: "t", Arguments: json.RawMessage(`{"a":1}`)})
+	if err == nil || !strings.Contains(err.Error(), "Invalid regular expression") {
+		t.Fatalf("invalid patternProperties error = %v", err)
+	}
+	// A pattern valid in ECMAScript but unsupported by RE2 stays unconstrained,
+	// matching the existing pattern keyword policy.
+	unsupported := Tool{Name: "t", Parameters: json.RawMessage(`{"type":"object","patternProperties":{"(?<=a)b":{"type":"string"}}}`)}
+	if _, err := ValidateToolArguments(unsupported, ToolCall{Name: "t", Arguments: json.RawMessage(`{"ab":"x"}`)}); err != nil {
+		t.Fatalf("RE2-unsupported patternProperties rejected: %v", err)
+	}
+}

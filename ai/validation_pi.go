@@ -288,7 +288,12 @@ func (s *piSchema) parse(v *schemaValue) {
 		for _, key := range patterns.Object.keys {
 			s.patternOrder = append(s.patternOrder, key)
 			s.patternProps[key] = s.doc.node(s.pointer + "/patternProperties/" + escapeJSONPointer(key))
-			if re, err := regexp.Compile(key); err == nil {
+			re, err := compilePiPattern(key)
+			if err != nil {
+				if s.doc.err == nil {
+					s.doc.err = err
+				}
+			} else if re != nil {
 				s.patternRes[key] = re
 			}
 		}
@@ -363,19 +368,10 @@ func (s *piSchema) parse(v *schemaValue) {
 	s.maxContains = svInt(v, "maxContains")
 	if pattern := svString(v, "pattern"); pattern != "" {
 		s.pattern = pattern
-		re, err := regexp.Compile(pattern)
+		re, err := compilePiPattern(pattern)
 		if err != nil {
-			// Go's RE2 lacks a few constructs ECMAScript accepts (lookbehind,
-			// backreferences). Keep those unconstrained instead of treating a
-			// valid JavaScript pattern as a schema error.
-			if !strings.Contains(err.Error(), "invalid or unsupported Perl syntax") && !strings.Contains(err.Error(), "invalid escape sequence") && !strings.Contains(err.Error(), "invalid named capture") {
-				if s.doc.err == nil {
-					message := err.Error()
-					if strings.Contains(message, "missing closing ]") {
-						message = "Unterminated character class"
-					}
-					s.doc.err = fmt.Errorf("Invalid regular expression: /%s/: %s", pattern, message)
-				}
+			if s.doc.err == nil {
+				s.doc.err = err
 			}
 		} else {
 			s.patternRe = re
@@ -428,6 +424,28 @@ func (s *piSchema) parse(v *schemaValue) {
 			s.unevaluatedItems = s.doc.node(s.pointer + "/unevaluatedItems")
 		}
 	}
+}
+
+// compilePiPattern compiles a schema pattern. Go's RE2 lacks a few constructs
+// ECMAScript accepts (lookbehind, backreferences); those return (nil, nil) so
+// the schema stays unconstrained instead of treating a valid JavaScript pattern
+// as a schema error. A pattern invalid in both modes returns the upstream
+// schema compile error.
+func compilePiPattern(pattern string) (*regexp.Regexp, error) {
+	re, err := regexp.Compile(pattern)
+	if err == nil {
+		return re, nil
+	}
+	message := err.Error()
+	if strings.Contains(message, "invalid or unsupported Perl syntax") ||
+		strings.Contains(message, "invalid escape sequence") ||
+		strings.Contains(message, "invalid named capture") {
+		return nil, nil
+	}
+	if strings.Contains(message, "missing closing ]") {
+		message = "Unterminated character class"
+	}
+	return nil, fmt.Errorf("Invalid regular expression: /%s/: %s", pattern, message)
 }
 
 func (s *piSchema) parseList(v *schemaValue, key string) []*piSchema {
