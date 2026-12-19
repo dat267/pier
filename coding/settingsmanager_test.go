@@ -120,6 +120,42 @@ func TestSettingsErrorTracking(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 23b38e60d core/settings-manager.ts FileSettingsStorage
+// constructor and SettingsManager.create resolve both cwd and agentDir before
+// joining settings.json. The port used normalizePath, which keeps relative
+// paths, so the stored paths, reported error paths and manager.Cwd stayed
+// relative and could point elsewhere after a chdir.
+func TestSettingsPathsResolveRelativeDirs(t *testing.T) {
+	base := t.TempDir()
+	t.Chdir(base)
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	storage := NewFileSettingsStorage("project", "agent")
+	wantGlobal := filepath.Join(cwd, "agent", "settings.json")
+	wantProject := filepath.Join(cwd, "project", ConfigDirName, "settings.json")
+	if storage.GlobalSettingsPath != wantGlobal || storage.ProjectSettingsPath != wantProject {
+		t.Fatalf("storage paths = %q, %q; want %q, %q",
+			storage.GlobalSettingsPath, storage.ProjectSettingsPath, wantGlobal, wantProject)
+	}
+
+	writeFileMkdir(t, wantGlobal, `{bad`)
+	manager := NewSettingsManagerFromFiles("project", "agent", SettingsManagerCreateOptions{})
+	if manager.Cwd() != filepath.Join(cwd, "project") {
+		t.Fatalf("manager cwd = %q, want %q", manager.Cwd(), filepath.Join(cwd, "project"))
+	}
+	diagnostics := manager.DrainErrors()
+	if len(diagnostics) != 1 || diagnostics[0].Path != wantGlobal {
+		t.Fatalf("error paths = %+v, want %s", diagnostics, wantGlobal)
+	}
+
+	manager.RebindProject("other", true)
+	if manager.Cwd() != filepath.Join(cwd, "other") {
+		t.Fatalf("rebound cwd = %q, want %q", manager.Cwd(), filepath.Join(cwd, "other"))
+	}
+}
+
 // settings-manager.ts:382 reads settings.json with JSON.parse, so a number
 // outside float64 range becomes Infinity and the document survives; only the
 // typed member that cannot hold it is dropped. Pier decoded the whole document

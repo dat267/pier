@@ -703,10 +703,12 @@ type FileSettingsStorage struct {
 	ProjectSettingsPath string
 }
 
-// NewFileSettingsStorage builds file storage for a cwd and agent dir.
+// NewFileSettingsStorage builds file storage for a cwd and agent dir. The
+// reference constructor resolves both against the process cwd for the same
+// reason resolvePath does.
 func NewFileSettingsStorage(cwd, agentDir string) *FileSettingsStorage {
-	resolvedCwd := NormalizePath(cwd, PathInputOptions{})
-	resolvedAgentDir := NormalizePath(agentDir, PathInputOptions{})
+	resolvedCwd := ResolvePath(cwd, "", PathInputOptions{})
+	resolvedAgentDir := ResolvePath(agentDir, "", PathInputOptions{})
 	return &FileSettingsStorage{
 		GlobalSettingsPath:  filepath.Join(resolvedAgentDir, "settings.json"),
 		ProjectSettingsPath: filepath.Join(resolvedCwd, ConfigDirName, "settings.json"),
@@ -992,8 +994,8 @@ func NewSettingsManagerFromFiles(cwd, agentDir string, options SettingsManagerCr
 	if agentDir == "" {
 		agentDir = GetAgentDir()
 	}
-	resolvedCwd := NormalizePath(cwd, PathInputOptions{})
-	resolvedAgentDir := NormalizePath(agentDir, PathInputOptions{})
+	resolvedCwd := ResolvePath(cwd, "", PathInputOptions{})
+	resolvedAgentDir := ResolvePath(agentDir, "", PathInputOptions{})
 	storage := NewFileSettingsStorage(resolvedCwd, resolvedAgentDir)
 	manager := newSettingsManagerFromStorage(storage, options, settingsPathsFor(resolvedCwd, resolvedAgentDir))
 	manager.cwd = resolvedCwd
@@ -1020,10 +1022,10 @@ func settingsPathsFor(resolvedCwd, resolvedAgentDir string) map[SettingsScope]st
 func (m *SettingsManager) RebindProject(cwd string, trusted bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	resolvedCwd := NormalizePath(cwd, PathInputOptions{})
+	resolvedCwd := ResolvePath(cwd, "", PathInputOptions{})
 	resolvedAgentDir := m.agentDir
 	if resolvedAgentDir == "" {
-		resolvedAgentDir = NormalizePath(GetAgentDir(), PathInputOptions{})
+		resolvedAgentDir = ResolvePath(GetAgentDir(), "", PathInputOptions{})
 	}
 	m.cwd = resolvedCwd
 	m.agentDir = resolvedAgentDir
