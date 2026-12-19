@@ -17,8 +17,10 @@ import (
 // Tests for api/bedrock-converse-stream.ts (message conversion, request
 // construction, and the streaming event fold).
 
-// Pinned bedrock-converse-stream.ts passes the selected profile to the SDK;
-// the SDK resolves its region from that profile's shared config file.
+// pi v1.10.0 23b38e60d bedrock-converse-stream.ts pins us-east-1 whenever
+// process.env has no AWS_PROFILE, even when options.profile or a scoped env
+// selects a profile; only the ambient AWS_PROFILE lets the SDK profile's region
+// reach the signer.
 func TestBedrockProfileConfigRegionSignsRequestsInThatRegion(t *testing.T) {
 	for _, name := range []string{"AWS_PROFILE", "AWS_REGION", "AWS_DEFAULT_REGION"} {
 		t.Setenv(name, "")
@@ -33,8 +35,19 @@ func TestBedrockProfileConfigRegionSignsRequestsInThatRegion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, profileSource := range []string{"option", "environment"} {
-		t.Run(profileSource, func(t *testing.T) {
+	cases := []struct {
+		name, profileSource, region string
+		ambient                     bool
+	}{
+		{"option pins us-east-1", "option", "us-east-1", false},
+		{"scoped environment pins us-east-1", "environment", "us-east-1", false},
+		{"ambient AWS_PROFILE uses the profile region", "environment", "us-west-2", true},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			if test.ambient {
+				t.Setenv("AWS_PROFILE", "work")
+			}
 			frames := [][]byte{bedrockEventFrame("messageStart", map[string]any{"role": "assistant"})}
 			var captured http.Request
 			server := bedrockTestServer(t, frames, &captured, nil)
@@ -42,7 +55,7 @@ func TestBedrockProfileConfigRegionSignsRequestsInThatRegion(t *testing.T) {
 				"AWS_CONFIG_FILE": configPath, "AWS_SHARED_CREDENTIALS_FILE": credentialsPath,
 			}
 			options := &BedrockOptions{Env: env}
-			if profileSource == "option" {
+			if test.profileSource == "option" {
 				options.Profile = "work"
 			} else {
 				env["AWS_PROFILE"] = "work"
@@ -52,8 +65,8 @@ func TestBedrockProfileConfigRegionSignsRequestsInThatRegion(t *testing.T) {
 			}}, options)
 			_, _ = stream.Result(context.Background())
 			authorization := captured.Header.Get("Authorization")
-			if !strings.Contains(authorization, "/us-west-2/bedrock/aws4_request") {
-				t.Fatalf("authorization = %q; want profile region us-west-2", authorization)
+			if !strings.Contains(authorization, "/"+test.region+"/bedrock/aws4_request") {
+				t.Fatalf("authorization = %q; want region %s", authorization, test.region)
 			}
 		})
 	}

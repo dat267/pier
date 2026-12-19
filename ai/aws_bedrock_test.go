@@ -231,8 +231,13 @@ func TestResolveBedrockRegion(t *testing.T) {
 	if region := ResolveBedrockRegion(model, profileOptions, "", "us-west-2", true, false); region != "us-west-2" {
 		t.Fatalf("region with a profile and an explicit endpoint = %s; want the endpoint region", region)
 	}
-	if region := ResolveBedrockRegion(model, profileOptions, "", "", false, false); region != "eu-west-1" {
-		t.Fatalf("region with a profile and no endpoint = %s; want the profile region", region)
+	// Without an ambient AWS_PROFILE the reference pins us-east-1 even when
+	// options.profile names a profile with a region.
+	if region := ResolveBedrockRegion(model, profileOptions, "", "", false, false); region != "us-east-1" {
+		t.Fatalf("region with an explicit profile but no ambient AWS_PROFILE = %s; want us-east-1", region)
+	}
+	if region := ResolveBedrockRegion(model, profileOptions, "", "", false, true); region != "eu-west-1" {
+		t.Fatalf("region with an ambient AWS_PROFILE = %s; want the profile region", region)
 	}
 	// GovCloud targets.
 	options := &BedrockOptions{Region: "us-gov-west-1"}

@@ -556,6 +556,9 @@ func ResolveBedrockRegion(model *Model, options *BedrockOptions, configuredRegio
 	if endpointRegion != "" && useExplicitEndpoint {
 		return endpointRegion
 	}
+	if !hasAmbientConfiguredProfile {
+		return "us-east-1"
+	}
 	profile := ""
 	var env ProviderEnv
 	if options != nil {
@@ -567,9 +570,6 @@ func ResolveBedrockRegion(model *Model, options *BedrockOptions, configuredRegio
 	}
 	if profileRegion := ResolveAWSProfileRegion(profile, env); profileRegion != "" {
 		return profileRegion
-	}
-	if !hasAmbientConfiguredProfile {
-		return "us-east-1"
 	}
 	return ""
 }
