@@ -177,7 +177,6 @@ func TestBareBlockingGoroutinesAreAllowlisted(t *testing.T) {
 		"interactivemode_models.go (*github.com/dat267/pier/coding/interactive.StartupWiring).MaybeWarnAboutAnthropicSubscriptionAuth": "the model-selected handler starts the startup auth warning as a goroutine; the loop does not wait for it",
 		"modelruntime.go (*github.com/dat267/pier/coding.ModelRuntime).runAvailabilityRefresh$1":                                       "the model runtime's availability refresh goroutine, started by Refresh and finished by it",
 		"models_runtime.go (*github.com/dat267/pier/ai.Models).Refresh$1":                                                              "the model runtime's own background catalog refresh (upstream refreshes on create)",
-		"modelsstore.go (*github.com/dat267/pier/coding.FileModelsStore).readLatest$1":                                                 "the models store's read watcher goroutine, started per read and finished by it",
 		"sdk.go github.com/dat267/pier/coding.CreateAgentSession$8":                                                                    "CreateAgentSession loads context files, skills, prompt templates and overrides on four parallel goroutines and waits for all of them; the calls come from the D442 rebind, which is off the loop ",
 		"sdk.go github.com/dat267/pier/coding.CreateAgentSession$9":                                                                    "CreateAgentSession loads context files, skills, prompt templates and overrides on four parallel goroutines and waits for all of them; the calls come from the D442 rebind, which is off the loop ",
 		"sdk.go github.com/dat267/pier/coding.CreateAgentSession$10":                                                                   "CreateAgentSession loads context files, skills, prompt templates and overrides on four parallel goroutines and waits for all of them; the calls come from the D442 rebind, which is off the loop ",
@@ -189,10 +188,6 @@ func TestBareBlockingGoroutinesAreAllowlisted(t *testing.T) {
 		"terminal.go (*github.com/dat267/pier/tui.ProcessTerminal).SetProgress$1":                                                      "the terminal's progress-reporting goroutine for the current OSC 9;4 state",
 		"terminal.go (*github.com/dat267/pier/tui.ProcessTerminal).writeLoop":                                                          "the terminal's write loop, which drains queued output frames",
 		"terminal.go (*github.com/dat267/pier/tui.stdinReader).read":                                                                   "the terminal's input reader, the source of every key the loop handles",
-		"transport_stdio.go (*github.com/dat267/pier/mcp.StdioTransport).pumpStderr":                                                   "the stdio transport's stderr pump, one per connection, ended when the server exits",
-		"transport_stdio.go (*github.com/dat267/pier/mcp.StdioTransport).pumpStdout":                                                   "the stdio transport's stdout pump, the connection's only reader",
-		"transport_stdio.go (*github.com/dat267/pier/mcp.StdioTransport).watchExit":                                                    "the stdio transport's exit watcher, which ends the connection when the server exits",
-		"transport_stdio.go github.com/dat267/pier/mcp.installExitHook$1":                                                              "the process exit hook's goroutine, which runs when the process exits",
 		"autocompleteprovider.go github.com/dat267/pier/tui.walkDirectoryWithFd$1":                                                     "the fd walk's pipe copy: the walk waits on it before reaping the child and returning (D829/D857)",
 	}
 	used := map[string]bool{}

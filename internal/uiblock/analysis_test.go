@@ -91,10 +91,11 @@ func registerLoopCallback() {
 type Widget interface { Start() }
 type Implementor struct{}
 func (Implementor) Start() { os.Stat("implementor") }
-// Bystander has Start too, but its Stop method means its Start has a different
-// signature, so it does not implement Widget and is not reachable here.
+// Bystander has Start too, but its Start has a different signature, so it does
+// not implement Widget and neither traversal may follow it (its goroutine must
+// not be reported either).
 type Bystander struct{}
-func (Bystander) Start(int) { os.ReadFile("bystander") }
+func (Bystander) Start(int) { go helper.Background(); os.ReadFile("bystander") }
 type WidgetHost struct{}
 func (WidgetHost) HandleEvent(w Widget) { w.Start() }
 `,

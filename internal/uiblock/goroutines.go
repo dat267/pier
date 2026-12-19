@@ -86,8 +86,12 @@ func FindGoroutines(dir string) ([]Finding, error) {
 				}
 				if com.IsInvoke() && com.Method != nil {
 					name := com.Method.Name()
+					iface := interfaceType(com.Value.Type())
 					for _, impl := range m.pierMethods[name] {
 						if !isPier(impl) || impl.Blocks == nil {
+							continue
+						}
+						if iface != nil && !implementsInterface(impl, iface) {
 							continue
 						}
 						// The RPC client is the client side of the protocol; the
@@ -149,7 +153,11 @@ func goroutineBlocks(fn *ssa.Function, m *module) bool {
 					continue
 				}
 				if com.IsInvoke() && com.Method != nil {
+					iface := interfaceType(com.Value.Type())
 					for _, impl := range m.pierMethods[com.Method.Name()] {
+						if iface != nil && !implementsInterface(impl, iface) {
+							continue
+						}
 						if isPier(impl) && walk(impl) {
 							return true
 						}
