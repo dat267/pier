@@ -780,8 +780,13 @@ func compactionSettingsOf(settingsManager *SettingsManager, model *ai.Model) Com
 // assistant/user content lists and tool-result content.
 func hasImageBlocks[L ~[]C, C any](blocks L) bool {
 	for _, block := range blocks {
-		if _, ok := any(block).(ai.ImageContent); ok {
+		switch image := any(block).(type) {
+		case ai.ImageContent:
 			return true
+		case *ai.ImageContent:
+			if image != nil {
+				return true
+			}
 		}
 	}
 	return false
@@ -795,23 +800,39 @@ func filterImageBlocks[L ~[]C, C any](blocks L, disabledText string) L {
 	filtered := make(L, 0, len(blocks))
 	previousWasDisabled := false
 	for _, block := range blocks {
-		if _, ok := any(block).(ai.ImageContent); ok {
+		switch typed := any(block).(type) {
+		case ai.ImageContent:
 			if !previousWasDisabled {
 				filtered = append(filtered, any(ai.TextContent{Text: disabledText}).(C))
 			}
 			previousWasDisabled = true
-			continue
-		}
-		if text, ok := any(block).(ai.TextContent); ok {
-			if text.Text == disabledText && previousWasDisabled {
+		case *ai.ImageContent:
+			if typed == nil {
+				continue
+			}
+			if !previousWasDisabled {
+				filtered = append(filtered, any(ai.TextContent{Text: disabledText}).(C))
+			}
+			previousWasDisabled = true
+		case ai.TextContent:
+			if typed.Text == disabledText && previousWasDisabled {
 				continue
 			}
 			filtered = append(filtered, block)
-			previousWasDisabled = text.Text == disabledText
-			continue
+			previousWasDisabled = typed.Text == disabledText
+		case *ai.TextContent:
+			if typed == nil {
+				continue
+			}
+			if typed.Text == disabledText && previousWasDisabled {
+				continue
+			}
+			filtered = append(filtered, block)
+			previousWasDisabled = typed.Text == disabledText
+		default:
+			filtered = append(filtered, block)
+			previousWasDisabled = false
 		}
-		filtered = append(filtered, block)
-		previousWasDisabled = false
 	}
 	return filtered
 }

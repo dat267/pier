@@ -510,3 +510,34 @@ func TestCreateAgentSessionResolvesRelativeAgentDir(t *testing.T) {
 		t.Fatalf("agentDir = %q, want resolved %q", created.Session.agentDir, want)
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d core/sdk.ts convertToLlmWithBlockImages
+// checks block.type === "image"/"text"; Go callers can hold pointer content
+// blocks in user and tool-result messages.
+func TestBlockImageConversionAcceptsPointerBlocks(t *testing.T) {
+	const p = "PH"
+	img := &ai.ImageContent{Data: "x", MimeType: "image/png"}
+	text := &ai.TextContent{Text: "keep"}
+	if !hasImageBlocks(ai.ContentList{text, img}) {
+		t.Fatal("hasImageBlocks missed a pointer image")
+	}
+	if hasImageBlocks(ai.ContentList{text}) {
+		t.Fatal("hasImageBlocks reported a pointer text as an image")
+	}
+	filtered := filterImageBlocks(ai.ContentList{img, img, text, img}, p)
+	if len(filtered) != 3 {
+		t.Fatalf("filtered has %d blocks, want placeholder, pointer text, placeholder: %#v", len(filtered), filtered)
+	}
+	first, ok := filtered[0].(ai.TextContent)
+	if !ok || first.Text != p {
+		t.Fatalf("first block = %#v, want placeholder", filtered[0])
+	}
+	second, ok := filtered[1].(*ai.TextContent)
+	if !ok || second.Text != "keep" {
+		t.Fatalf("second block = %#v, want original pointer text", filtered[1])
+	}
+	third, ok := filtered[2].(ai.TextContent)
+	if !ok || third.Text != p {
+		t.Fatalf("third block = %#v, want placeholder", filtered[2])
+	}
+}
