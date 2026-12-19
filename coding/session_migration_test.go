@@ -45,6 +45,74 @@ func TestSessionMigrations(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d core/session-manager.ts loadEntriesFromFile,
+// migrateV1ToV2/migrateV2ToV3 and _rewriteFile: if the first parseable entry
+// is a session header with no version (v1) or v2, the entries are migrated in
+// memory and the file is rewritten. The buffered loader chose the lazy
+// scanner whenever the very first physical line was not a parseable older
+// header, so message shells were created; migration then changed the shells'
+// ids (or skipped the v2 role rename because their payload was not loaded) and
+// the rewrite failed on the unhydrated shells, leaving the file unmigrated
+// and recording a write error for every later save.
+func TestSessionMigrationRewritesLegacyEntriesOnTheFastPath(t *testing.T) {
+	dir := t.TempDir()
+
+	t.Run("v1 header without version", func(t *testing.T) {
+		path := filepath.Join(dir, "v1.jsonl")
+		body := `{"type":"session","id":"v1","timestamp":"2026-01-01T00:00:00.000Z","cwd":"` + dir + `"}` + "\n" +
+			`{"type":"message","id":"legacy","timestamp":"2026-01-01T00:00:01.000Z","message":{"role":"user","content":"hi","timestamp":1}}` + "\n"
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		manager, err := OpenSession(path, dir, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		entries := manager.GetEntries()
+		if len(entries) != 1 || entries[0].ID == "legacy" || !entryIDPattern.MatchString(entries[0].ID) {
+			t.Fatalf("migrated entries = %+v, want one entry with a fresh 8-hex id", entries)
+		}
+		if err := manager.FlushWrites(); err != nil {
+			t.Fatalf("migrated v1 session failed to persist: %v", err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := `{"type":"session","id":"v1","timestamp":"2026-01-01T00:00:00.000Z","cwd":"` + dir + `","version":3}` + "\n" +
+			`{"type":"message","id":"` + entries[0].ID + `","timestamp":"2026-01-01T00:00:01.000Z","message":{"role":"user","content":"hi","timestamp":1},"parentId":null}` + "\n"
+		if string(data) != want {
+			t.Fatalf("rewritten v1 file:\n got %s\nwant %s", data, want)
+		}
+	})
+
+	t.Run("v2 header after a malformed line", func(t *testing.T) {
+		path := filepath.Join(dir, "v2.jsonl")
+		body := "garbage\n" +
+			`{"type":"session","version":2,"id":"v2","timestamp":"2026-01-01T00:00:00.000Z","cwd":"` + dir + `"}` + "\n" +
+			`{"type":"message","id":"abc12345","parentId":null,"timestamp":"2026-01-01T00:00:01.000Z","message":{"role":"hookMessage","content":"from a hook","timestamp":1}}` + "\n"
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		manager, err := OpenSession(path, dir, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := manager.FlushWrites(); err != nil {
+			t.Fatalf("migrated v2 session failed to persist: %v", err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := `{"type":"session","version":3,"id":"v2","timestamp":"2026-01-01T00:00:00.000Z","cwd":"` + dir + `"}` + "\n" +
+			`{"type":"message","id":"abc12345","parentId":null,"timestamp":"2026-01-01T00:00:01.000Z","message":{"role":"custom","content":"from a hook","timestamp":1}}` + "\n"
+		if string(data) != want {
+			t.Fatalf("rewritten v2 file:\n got %s\nwant %s", data, want)
+		}
+	})
+}
+
 // parseSessionLines decodes JSONL lines through the same entry decoder the
 // session loader uses.
 func parseSessionLines(t *testing.T, lines ...string) []FileEntry {

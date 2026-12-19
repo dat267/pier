@@ -926,17 +926,9 @@ func LoadEntriesFromFileBuffered(filePath string) ([]FileEntry, []byte, bool, er
 	if err != nil {
 		return nil, nil, false, err
 	}
-	// The header's version decides the path: a file that needs the v2->v3
-	// migration is fully decoded so the migration sees exactly what it always
-	// has.
-	fast := true
-	if headerLine, _, found := firstJSONLLine(data); found {
-		if headerEntry, err := UnmarshalFileEntry(string(headerLine)); err == nil && headerEntry.Header != nil {
-			if headerEntry.Header.Version != nil && *headerEntry.Header.Version < CurrentSessionVersion {
-				fast = false
-			}
-		}
-	}
+	// The header's version decides the path: a file that needs a migration is
+	// fully decoded so the migration sees exactly what it always has.
+	fast := !sessionHeaderNeedsMigration(data)
 
 	workers := 1
 	if len(data) >= parallelSessionScanBytes {
@@ -990,25 +982,33 @@ func LoadEntriesFromFileBuffered(filePath string) ([]FileEntry, []byte, bool, er
 	return entries, data, fast, nil
 }
 
-// firstJSONLLine returns the first non-blank line of the buffer.
-func firstJSONLLine(data []byte) (line []byte, start int, found bool) {
-	s := 0
-	for s < len(data) {
-		end := bytes.IndexByte(data[s:], '\n')
+// sessionHeaderNeedsMigration reports whether the file's first parseable
+// entry is a session header older than the current version. Blank and malformed
+// lines are skipped like loadEntriesFromFile; a missing version is v1
+// (session-manager.ts migrateToCurrentVersion). A file needing migration must
+// be fully decoded, because the migration mutates and rewrites its entries.
+func sessionHeaderNeedsMigration(data []byte) bool {
+	for len(data) > 0 {
+		end := bytes.IndexByte(data, '\n')
 		var line []byte
-		if end == -1 {
-			line = data[s:]
-			s = len(data)
+		if end < 0 {
+			line, data = data, nil
 		} else {
-			line = data[s : s+end]
-			s += end + 1
+			line, data = data[:end], data[end+1:]
 		}
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
-		return line, s, true
+		entry, err := UnmarshalFileEntry(string(line))
+		if err != nil {
+			continue
+		}
+		if entry.Header == nil {
+			return false
+		}
+		return entry.Header.Version == nil || *entry.Header.Version < CurrentSessionVersion
 	}
-	return nil, 0, false
+	return false
 }
 
 // entryTypeFast reads the top-level "type" member straight from the prefix.
