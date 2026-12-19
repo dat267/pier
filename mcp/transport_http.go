@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/dat267/pier/internal/jsnum"
 	"github.com/dat267/pier/internal/whatwgurl"
@@ -24,6 +23,7 @@ import (
 	"github.com/dat267/pier/internal/boundedio"
 	"github.com/dat267/pier/mcp/protocol"
 	"golang.org/x/text/encoding/unicode"
+	"golang.org/x/text/transform"
 )
 
 // Streamable-HTTP tuning (upstream streamable-http.ts).
@@ -472,7 +472,8 @@ func (t *StreamableHttpTransport) Send(ctx context.Context, message Message) err
 			return readErr
 		}
 		var items []json.RawMessage
-		trimmed := bytes.TrimSpace(data)
+		text := decodeResponseBodyText(data, false)
+		trimmed := bytes.TrimSpace([]byte(text))
 		if len(trimmed) == 0 {
 			// response.json() rejects an empty body; indexing data[0] panicked.
 			return errors.New("MCP server returned an empty JSON body")
@@ -683,16 +684,21 @@ func (t *StreamableHttpTransport) checkResponse(response *http.Response) error {
 	if response.StatusCode >= 200 && response.StatusCode < 300 {
 		return nil
 	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxErrorBodyBytes))
+	raw, err := io.ReadAll(io.LimitReader(response.Body, maxErrorBodyBytes+1))
 	_ = response.Body.Close()
+	truncated := false
 	if err != nil {
-		body = nil
+		raw = nil
+	} else if len(raw) > maxErrorBodyBytes {
+		truncated = true
+		raw = raw[:maxErrorBodyBytes]
 	}
 	// streamable-http.ts keeps the first MAX_ERROR_BODY_BYTES of the response and
-	// decodes only those, so a multi-byte body keeps far fewer characters than
-	// the byte cap suggests. A sequence split by the cut is one U+FFFD there;
-	// Go's string conversion would turn each leftover byte into its own.
-	text := decodeErrorBodyPrefix(body)
+	// decodes only those with TextDecoder, so a multi-byte body keeps far fewer
+	// characters than the byte cap suggests. A truncated body decodes with
+	// { stream: true } and no final flush, so an incomplete trailing sequence is
+	// dropped rather than replaced.
+	text := decodeResponseBodyText(raw, truncated)
 	if response.StatusCode == http.StatusUnauthorized {
 		return &McpAuthRequiredError{
 			Status: 401, Body: text, Msg: "MCP server requires authentication",
@@ -708,21 +714,27 @@ func (t *StreamableHttpTransport) checkResponse(response *http.Response) error {
 	return &McpHttpError{Status: response.StatusCode, Body: text, Msg: describeHttpFailure(response.StatusCode, text)}
 }
 
-// decodeErrorBodyPrefix decodes a byte-capped response prefix the way
-// TextDecoder does: an incomplete trailing UTF-8 sequence becomes one U+FFFD
-// rather than one per leftover byte.
-func decodeErrorBodyPrefix(body []byte) string {
-	for trim := 0; trim < utf8.UTFMax && trim < len(body); trim++ {
-		sequence := body[len(body)-1-trim:]
-		if !utf8.RuneStart(sequence[0]) {
-			continue
+// decodeResponseBodyText decodes response bytes like readBodyText's
+// TextDecoder: a leading UTF-8 BOM is stripped and malformed bytes become one
+// U+FFFD per maximal subpart. A complete body flushes a trailing incomplete
+// sequence as U+FFFD; a truncated body keeps streaming without a final flush,
+// dropping the incomplete tail (upstream returns 2730 units for a capped CJK
+// error body).
+func decodeResponseBodyText(data []byte, truncated bool) string {
+	decoder := unicode.UTF8BOM.NewDecoder()
+	if !truncated {
+		decoded, err := decoder.Bytes(data)
+		if err != nil {
+			return string(data)
 		}
-		if r, size := utf8.DecodeRune(sequence); r != utf8.RuneError || size == len(sequence) {
-			return string(body)
-		}
-		return string(body[:len(body)-1-trim]) + string(utf8.RuneError)
+		return string(decoded)
 	}
-	return string(body)
+	dst := make([]byte, len(data)*3+3)
+	nDst, _, err := decoder.Transform(dst, data, false)
+	if err != nil && !errors.Is(err, transform.ErrShortSrc) {
+		return string(data)
+	}
+	return string(dst[:nDst])
 }
 
 func describeHttpFailure(status int, body string) string {

@@ -446,12 +446,14 @@ func TestStreamableHTTPErrorBodyIsSlicedByUTF16Units(t *testing.T) {
 		t.Fatalf("err = %v; want *McpHttpError", err)
 	}
 	// The cap is a byte budget (streamable-http.ts MAX_ERROR_BODY_BYTES = 8 * 1024)
-	// applied before decoding, so 9000 three-byte characters keep only the 2731
-	// units that the first 8192 bytes decode to: 2730 whole characters plus one
-	// U+FFFD for the split sequence. The earlier expectation of 8192 units pinned
-	// a character-budget reading of the same constant.
-	if got := ai.JSLength(httpErr.Body); got != 2731 {
-		t.Fatalf("body units = %d; want %d", got, 2731)
+	// applied before decoding, so 9000 three-byte characters keep only the 2730
+	// whole characters in the first 8192 bytes. The two bytes of the split
+	// sequence stay pending because the truncated read decodes with
+	// { stream: true } and never flushes (the pinned upstream dist returns
+	// length 2730). The earlier expectations of 8192 units and then 2731 units
+	// both missed that the truncated path has no replacement character.
+	if got := ai.JSLength(httpErr.Body); got != 2730 {
+		t.Fatalf("body units = %d; want %d", got, 2730)
 	}
 }
 
@@ -642,7 +644,7 @@ func TestStreamableHTTPRejectsOversizedJSONResponse(t *testing.T) {
 // first 8192 **bytes** and decodes only those. pier read up to four times that and
 // sliced 8192 UTF-16 units after decoding, so a multi-byte body kept far more
 // text than the reference: 4000 CJK characters are 12000 bytes, and upstream
-// keeps 2731 units where the port kept all 4000.
+// keeps 2730 units where the port kept all 4000.
 func TestMcpErrorBodyKeepsTheBytePrefix(t *testing.T) {
 	transport := NewStreamableHttpTransport(StreamableHttpTransportOptions{URL: "https://example.test"})
 	for _, tc := range []struct {
@@ -651,9 +653,12 @@ func TestMcpErrorBodyKeepsTheBytePrefix(t *testing.T) {
 	}{
 		{"ascii under the cap", strings.Repeat("a", 100), 100},
 		{"ascii over the cap", strings.Repeat("a", 9000), 8192},
-		// 12000 bytes: the first 8192 bytes decode to 2731 whole characters
-		// (8192/3 = 2730.67, so 2730 full characters plus one split rune).
-		{"cjk over the cap", "日" + strings.Repeat("本", 3999), 2731},
+		// 12000 bytes: the first 8192 bytes decode to 2730 whole characters.
+		// readBodyText truncates by decoding the kept prefix with
+		// { stream: true } and never flushes, so the two trailing bytes of the
+		// split rune stay pending and produce no replacement character (the
+		// upstream dist returns length 2730).
+		{"cjk over the cap", "日" + strings.Repeat("本", 3999), 2730},
 	} {
 		response := &http.Response{
 			StatusCode: 500, Header: http.Header{},
@@ -667,6 +672,57 @@ func TestMcpErrorBodyKeepsTheBytePrefix(t *testing.T) {
 		if got := ai.JSLength(httpErr.Body); got != tc.wantKept {
 			t.Fatalf("%s: kept %d units, want %d", tc.name, got, tc.wantKept)
 		}
+	}
+}
+
+// streamable-http.ts readBodyText decodes response bytes with TextDecoder:
+// a leading UTF-8 BOM is stripped and malformed bytes become U+FFFD, for
+// error bodies and JSON response bodies alike.
+func TestMcpResponseBodyTextMatchesTextDecoder(t *testing.T) {
+	transport := NewStreamableHttpTransport(StreamableHttpTransportOptions{URL: "https://example.test"})
+	for _, tc := range []struct {
+		name, body, want string
+	}{
+		{"leading BOM stripped", "\xef\xbb\xbfbad gateway", "bad gateway"},
+		{"malformed byte replaced", "a" + string([]byte{0xff}) + "b", "a\ufffdb"},
+	} {
+		response := &http.Response{
+			StatusCode: 500, Header: http.Header{},
+			Body: io.NopCloser(strings.NewReader(tc.body)),
+		}
+		err := transport.checkResponse(response)
+		var httpErr *McpHttpError
+		if !errors.As(err, &httpErr) {
+			t.Fatalf("%s: err = %v, want *McpHttpError", tc.name, err)
+		}
+		if httpErr.Body != tc.want {
+			t.Fatalf("%s: Body = %q, want %q", tc.name, httpErr.Body, tc.want)
+		}
+	}
+
+	var fixture *httpFixture
+	fixture = newHTTPFixture(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var message struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		_ = json.Unmarshal(body, &message)
+		if r.Method == http.MethodPost && message.Method == "initialize" {
+			w.Header().Set("content-type", "application/json")
+			w.Header().Set("mcp-session-id", "session-1")
+			_, _ = io.WriteString(w, "\xef\xbb\xbf"+`{"jsonrpc":"2.0","id":`+string(message.ID)+`,"result":{"protocolVersion":"`+protocol.LatestProtocolVersion+`","capabilities":{},"serverInfo":{"name":"bom","version":"1"}}}`)
+			return
+		}
+		fixture.protocolHandler(w, r, body)
+	})
+	defer fixture.close(t)
+	client := NewClient(ClientOptions{Name: "http-test", Version: "1.0.0"})
+	if _, err := client.Connect(context.Background(), NewStreamableHttpTransport(StreamableHttpTransportOptions{URL: fixture.url})); err != nil {
+		t.Fatalf("JSON response with a leading BOM: %v", err)
+	}
+	if err := client.Close(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 }
 
