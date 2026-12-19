@@ -397,7 +397,7 @@ func commandCodeModels() []*ai.Model {
 			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: nil},
 			Input:            []string{"text", "image"},
 			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.3, Output: 1.2, CacheRead: 0.06, CacheWrite: 0.0}},
-			ContextWindow:    1000000, MaxTokens: 512000,
+			ContextWindow:    1000000, MaxTokens: 524288,
 			Compat: &ai.ModelCompat{
 				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
 					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
@@ -423,7 +423,7 @@ func commandCodeModels() []*ai.Model {
 			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: nil, ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: nil},
 			Input:            []string{"text", "image"},
 			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.4, Output: 3.0, CacheRead: 0.04, CacheWrite: 0.0}},
-			ContextWindow:    262144, MaxTokens: 32768,
+			ContextWindow:    262144, MaxTokens: 131072,
 			Compat: &ai.ModelCompat{
 				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
 					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
@@ -462,7 +462,7 @@ func commandCodeModels() []*ai.Model {
 			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: nil},
 			Input:            []string{"text"},
 			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.834, Output: 2.501, CacheRead: 0.042, CacheWrite: 0.0}},
-			ContextWindow:    1048576, MaxTokens: 64000,
+			ContextWindow:    1048576, MaxTokens: 65536,
 			Compat: &ai.ModelCompat{
 				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
 					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
@@ -514,19 +514,6 @@ func commandCodeModels() []*ai.Model {
 			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
 			Input:            []string{"text", "image"},
 			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 1.25, Output: 4.25, CacheRead: 0.15, CacheWrite: 0.0}},
-			ContextWindow:    1048576, MaxTokens: 131072,
-			Compat: &ai.ModelCompat{
-				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
-					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
-			},
-		},
-		{
-			ID: "meta/muse-spark-1.3-contributor", Name: "Muse Spark 1.3 Contributor", API: ai.APIOpenAICompletions, Provider: "commandcode",
-			BaseURL:          "https://api.commandcode.ai/provider/v1",
-			Reasoning:        true,
-			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: nil},
-			Input:            []string{"text", "image"},
-			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.1, Output: 0.2, CacheRead: 0.002, CacheWrite: 0.0}},
 			ContextWindow:    1048576, MaxTokens: 131072,
 			Compat: &ai.ModelCompat{
 				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
@@ -605,7 +592,7 @@ func commandCodeModels() []*ai.Model {
 			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
 			Input:            []string{"text", "image"},
 			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.15, Output: 0.6, CacheRead: 0.015, CacheWrite: 0.0}},
-			ContextWindow:    1000000, MaxTokens: 512000,
+			ContextWindow:    1000000, MaxTokens: 524288,
 			Compat: &ai.ModelCompat{
 				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
 					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
@@ -716,19 +703,6 @@ func commandCodeModels() []*ai.Model {
 			},
 		},
 		{
-			ID: "stepfun/Step-5-Preview", Name: "Step 5 Preview", API: ai.APIOpenAICompletions, Provider: "commandcode",
-			BaseURL:          "https://api.commandcode.ai/provider/v1",
-			Reasoning:        true,
-			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: nil},
-			Input:            []string{"text", "image"},
-			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 1.0, Output: 2.7, CacheRead: 0.05, CacheWrite: 0.0}},
-			ContextWindow:    1000000, MaxTokens: 1000000,
-			Compat: &ai.ModelCompat{
-				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
-					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
-			},
-		},
-		{
 			ID: "nvidia/nemotron-3.5-super-vl", Name: "Nemotron 3.5 Super VL 120B A12B", API: ai.APIOpenAICompletions, Provider: "commandcode",
 			BaseURL:          "https://api.commandcode.ai/provider/v1",
 			Reasoning:        true,
@@ -749,19 +723,6 @@ func commandCodeModels() []*ai.Model {
 			Input:            []string{"text"},
 			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.075, Output: 0.3, CacheRead: 0.015, CacheWrite: 0.0}},
 			ContextWindow:    1048576, MaxTokens: 65536,
-			Compat: &ai.ModelCompat{
-				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
-					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
-			},
-		},
-		{
-			ID: "recursive/flint-v1.0:free", Name: "Flint", API: ai.APIOpenAICompletions, Provider: "commandcode",
-			BaseURL:          "https://api.commandcode.ai/provider/v1",
-			Reasoning:        true,
-			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: nil, ai.ThinkMedium: nil, ai.ThinkHigh: nil, ai.ThinkXHigh: nil, ai.ThinkMax: nil},
-			Input:            []string{"text"},
-			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.0, Output: 0.0, CacheRead: 0.0, CacheWrite: 0.0}},
-			ContextWindow:    262144, MaxTokens: 235929,
 			Compat: &ai.ModelCompat{
 				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
 					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
@@ -853,6 +814,19 @@ func commandCodeModels() []*ai.Model {
 			Input:            []string{"text", "image"},
 			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 1.36, Output: 4.18, CacheRead: 0.14, CacheWrite: 0.0}},
 			ContextWindow:    524288, MaxTokens: 262144,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "meta/muse-ember-1.1", Name: "Muse Ember 1.1", API: ai.APIOpenAICompletions, Provider: "commandcode",
+			BaseURL:          "https://api.commandcode.ai/provider/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.07, Output: 0.35, CacheRead: 0.002, CacheWrite: 0.0}},
+			ContextWindow:    1048576, MaxTokens: 524288,
 			Compat: &ai.ModelCompat{
 				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
 					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},

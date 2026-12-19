@@ -157,8 +157,8 @@ func TestHyperCatalog(t *testing.T) {
 // TestCommandCodeCatalog covers the Command Code routing and exclusions.
 func TestCommandCodeCatalog(t *testing.T) {
 	models := commandCodeModels()
-	if len(models) != 45 {
-		t.Fatalf("commandcode models = %d, want 45", len(models))
+	if len(models) != 43 {
+		t.Fatalf("commandcode models = %d, want 43", len(models))
 	}
 	byID := map[string]*ai.Model{}
 	for _, model := range models {
