@@ -365,12 +365,9 @@ func (c *RpcClient) Start(ctx context.Context) error {
 	}()
 	go func() {
 		waitErr := command.Wait()
-		exitErrValue := c.processExitError(waitErr)
+		exitErr := c.processExitError(waitErr)
 		c.mu.Lock()
-		if c.exitErr == nil {
-			c.exitErr = exitErrValue
-		}
-		exitErr := c.exitErr
+		c.exitErr = exitErr
 		c.mu.Unlock()
 		c.rejectPending(exitErr)
 		close(done)
@@ -630,7 +627,9 @@ func (c *RpcClient) send(command map[string]any) (*response, error) {
 			// A stopped process's writer may finish after a restart. It must
 			// never poison the replacement's connection or pending requests.
 			if c.processDone == processDone {
-				c.exitErr = writeErr
+				if c.exitErr == nil {
+					c.exitErr = writeErr
+				}
 				for id, pending := range c.pending {
 					delete(c.pending, id)
 					pending.err = writeErr
