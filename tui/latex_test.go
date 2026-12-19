@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"unicode/utf16"
 )
@@ -141,6 +142,22 @@ func TestLatexTrimsTheJavaScriptWhitespaceSet(t *testing.T) {
 		got, ok := RenderLatex(tc.source, RenderLatexOptions{Display: tc.display})
 		if !ok || got != tc.want {
 			t.Errorf("RenderLatex(%q, display=%v) = %q, %v; want %q", tc.source, tc.display, got, ok, tc.want)
+		}
+	}
+}
+
+// pi v1.10.0 23b38e60d packages/tui/src/latex.ts renderLayout (line 746) and
+// parseSequence (line 930) look up a layout marker by Number(match[1]); a
+// digit run past Number's integer range is out of bounds and ignored. Go's
+// atoiSafe returned 0 on overflow, so a literal marker with too many digits
+// resolved to node 0 and rendered it again.
+func TestLatexOutOfRangeLayoutMarkerIndexIsIgnored(t *testing.T) {
+	source := `\begin{pmatrix}a\\b\end{pmatrix}` + "\U000F0000" + strings.Repeat("9", 30) + "\U000F0001" + "."
+	want := "⎛ a ⎞\U000F0000" + strings.Repeat("9", 30) + "\U000F0001.\n⎝ b ⎠"
+	for _, display := range []bool{false, true} {
+		got, ok := RenderLatex(source, RenderLatexOptions{Display: display})
+		if !ok || got != want {
+			t.Errorf("display=%v = %q, %v; want %q", display, got, ok, want)
 		}
 	}
 }

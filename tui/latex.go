@@ -260,6 +260,14 @@ type latexLayout struct {
 	baseline int
 }
 
+func latexLayoutMarkerIndex(value string) int {
+	index, err := strconv.Atoi(value)
+	if err != nil {
+		return -1
+	}
+	return index
+}
+
 func padLayoutLine(line string, width int, centered bool) string {
 	padding := max(0, width-VisibleWidth(line))
 	left := 0
@@ -313,7 +321,7 @@ func renderLayout(source string, nodes []*latexLayoutNode) latexLayout {
 		matches := latexLayoutMarkerRegex.FindAllStringSubmatchIndex(sourceLine, -1)
 		for _, match := range matches {
 			index := match[0]
-			nodeIndex := atoiSafe(sourceLine[match[2]:match[3]])
+			nodeIndex := latexLayoutMarkerIndex(sourceLine[match[2]:match[3]])
 			if nodeIndex < 0 || nodeIndex >= len(nodes) {
 				continue
 			}
@@ -561,7 +569,7 @@ func (p *latexParser) parseSequence(endCharacter string, hasEnd bool) string {
 			marker := latexTrailingMarkerRegex.FindStringSubmatch(result)
 			var node *latexLayoutNode
 			if marker != nil {
-				index := atoiSafe(marker[1])
+				index := latexLayoutMarkerIndex(marker[1])
 				if index >= 0 && index < len(*p.nodes) {
 					node = (*p.nodes)[index]
 				}
