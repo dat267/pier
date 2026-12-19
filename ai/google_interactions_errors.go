@@ -11,7 +11,6 @@ package ai
 // at once.
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
@@ -247,9 +246,11 @@ func parseGoogleInteractionsErrorBody(body string) googleInteractionsErrorBody {
 		}
 	}
 	var parsed any
-	if jsonText == "" || json.Unmarshal([]byte(jsonText), &parsed) != nil {
+	value, decodeErr := decodeOrderedJSON([]byte(jsonText))
+	if jsonText == "" || decodeErr != nil {
 		return googleInteractionsErrorBody{message: trimmed}
 	}
+	parsed = jsAnyValue(value)
 	first := parsed
 	if list, ok := parsed.([]any); ok && len(list) > 0 {
 		first = list[0]

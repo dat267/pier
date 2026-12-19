@@ -246,3 +246,14 @@ func TestGoogleInteractionsErrorUsesJavaScriptTrim(t *testing.T) {
 		t.Errorf("BOM data line = %+v, want %+v", got, want)
 	}
 }
+
+// pi v1.10.0 23b38e60d api/google-interactions-errors.ts parseErrorBody uses
+// JSON.parse, which admits a number outside float64 range as Infinity, so one
+// unread overflow field must not discard the error message.
+func TestGoogleInteractionsErrorBodyAcceptsOutOfRangeNumbers(t *testing.T) {
+	body := `{"error":{"message":"x","quota":1e400}}`
+	got := classifyGoogleUltra(429, body, nil, "")
+	if want := (GoogleInteractionsError{Message: "429 x", Final: false}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
