@@ -6,6 +6,7 @@ package coding
 // and recorder for session compatibility (D308).
 
 import (
+	"bytes"
 	"encoding/json"
 	"time"
 
@@ -45,7 +46,7 @@ func (r *NestedCallRecorder) Start(toolCall ai.ToolCall) *ai.NestedToolCallRecor
 	}
 	record := &ai.NestedToolCallRecord{ID: toolCall.ID, Name: toolCall.Name, Status: "unfinished"}
 	arguments := toolCall.Arguments
-	if len(arguments) == 0 {
+	if len(arguments) == 0 || bytes.Equal(bytes.TrimSpace(arguments), []byte("null")) {
 		arguments = json.RawMessage("{}")
 	}
 	// Upstream receives an object and measures its JSON.stringify form; Go

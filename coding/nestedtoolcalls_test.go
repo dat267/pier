@@ -122,6 +122,19 @@ func TestNestedCallRecorderMeasuresSerializedArgumentBytes(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) core/nested-tool-calls.ts start:
+// JSON.stringify(toolCall.arguments ?? {}) turns null arguments into {}.
+func TestNestedCallRecorderTreatsNullArgumentsAsEmptyObject(t *testing.T) {
+	recorder := NewNestedCallRecorder()
+	record := recorder.Start(ai.ToolCall{ID: "c", Name: "t", Arguments: json.RawMessage(`null`)})
+	if record == nil {
+		t.Fatal("null-argument call was dropped")
+	}
+	if string(record.Arguments) != "{}" || record.ArgumentsBytes != nil {
+		t.Fatalf("recorded arguments = %s (bytes %v), want {}", record.Arguments, record.ArgumentsBytes)
+	}
+}
+
 // TestNestedCallRecorderLimits covers the count and argument-size limits.
 func TestNestedCallRecorderLimits(t *testing.T) {
 	// The call count caps at maxCalls and marks the record incomplete.
