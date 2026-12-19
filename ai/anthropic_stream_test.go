@@ -437,6 +437,80 @@ func TestStreamAnthropicOpenBlocksFollowBlockIndex(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d, api/anthropic-messages.ts:866-876 and 1010-1022:
+// message_start only captures the four token counts, cache_creation and cost;
+// output_tokens_details.thinking_tokens and the OpenRouter billing block are
+// read from message_delta usage only.
+func TestStreamAnthropicMessageStartUsageSetsOnlyStartFields(t *testing.T) {
+	run := func(t *testing.T, model *Model, events []string) (*AssistantMessage, *AssistantMessage) {
+		t.Helper()
+		server := sseServer(t, events, nil)
+		defer server.Close()
+		model.BaseURL = server.URL
+		stream := StreamAnthropic(model, NormalizeContext(Context{
+			Messages: []Message{&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1}},
+		}), &AnthropicOptions{APIKey: "k"})
+		var errMsg *AssistantMessage
+		for {
+			event, ok := stream.Next(context.Background())
+			if !ok {
+				break
+			}
+			if event.Type == EventError {
+				errMsg = event.Error
+			}
+		}
+		result, err := stream.Result(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result, errMsg
+	}
+
+	t.Run("message_start thinking tokens are ignored", func(t *testing.T) {
+		events := []string{
+			"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"model\":\"claude-opus-4-5\",\"usage\":{\"input_tokens\":10,\"output_tokens\":1,\"output_tokens_details\":{\"thinking_tokens\":7}}}}\n\n",
+			"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":5}}\n\n",
+			"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+		}
+		result, _ := run(t, testAnthropicModel(), events)
+		if result.Usage.Reasoning != nil {
+			t.Fatalf("reasoning = %d, want absent", *result.Usage.Reasoning)
+		}
+	})
+
+	t.Run("message_delta thinking tokens are kept", func(t *testing.T) {
+		events := []string{
+			"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"model\":\"claude-opus-4-5\",\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}\n\n",
+			"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":5,\"output_tokens_details\":{\"thinking_tokens\":3}}}\n\n",
+			"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+		}
+		result, _ := run(t, testAnthropicModel(), events)
+		if result.Usage.Reasoning == nil || *result.Usage.Reasoning != 3 {
+			t.Fatalf("reasoning = %v, want 3", result.Usage.Reasoning)
+		}
+	})
+
+	t.Run("OpenRouter cost on message_start is not applied", func(t *testing.T) {
+		events := []string{
+			"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"model\":\"claude-opus-4-5\",\"usage\":{\"input_tokens\":10,\"output_tokens\":1,\"cost\":0.123,\"is_byok\":true,\"cost_details\":{\"upstream_inference_cost\":0.456}}}}\n\n",
+			"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+		}
+		model := testAnthropicModel()
+		model.Provider = "openrouter"
+		_, errMsg := run(t, model, events)
+		if errMsg == nil {
+			t.Fatal("expected an error event for the stream without a stop reason")
+		}
+		if errMsg.Usage.Cost.Total > 0.001 {
+			t.Fatalf("cost total = %v, want the catalog estimate", errMsg.Usage.Cost.Total)
+		}
+		if errMsg.Usage.Cost.TotalFromProvider != nil && *errMsg.Usage.Cost.TotalFromProvider {
+			t.Fatal("message_start reported cost marked totalFromProvider")
+		}
+	})
+}
+
 // TestUsageWireOrderAppendsSplitsAfterCost pins where the optional usage splits
 // sit in the serialized message. In pi v1.7.0 (fb0fe823) every stream builds a
 // usage literal with exactly input, output, cacheRead, cacheWrite, totalTokens,
@@ -463,7 +537,7 @@ func TestUsageWireOrderAppendsSplitsAfterCost(t *testing.T) {
 		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
 		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"hi\"}}\n\n",
 		"event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n",
-		"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":6}}\n\n",
+		"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":6,\"output_tokens_details\":{\"thinking_tokens\":3}}}\n\n",
 		"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
 	}
 	server := sseServer(t, events, func(r *http.Request, body []byte) {})

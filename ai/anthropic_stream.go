@@ -697,13 +697,16 @@ func StreamAnthropic(model *Model, context TranscriptContext, options *Anthropic
 				v := *u.CacheCreation.Ephemeral1hInputTokens
 				output.Usage.CacheWrite1h = &v
 			}
-			if u.OutputTokensDetails != nil && u.OutputTokensDetails.ThinkingTokens != nil {
+			// message_delta usage carries these provider fields; message_start
+			// usage only contributes the token counts and cache_creation split
+			// (anthropic-messages.ts:866-876 vs :1010-1022).
+			if !overwrite && u.OutputTokensDetails != nil && u.OutputTokensDetails.ThinkingTokens != nil {
 				reasoning := *u.OutputTokensDetails.ThinkingTokens
 				output.Usage.Reasoning = &reasoning
 			}
 			output.Usage.TotalTokens = jsnum.ToInt64(float64(output.Usage.Input) + float64(output.Usage.Output) + float64(output.Usage.CacheRead) + float64(output.Usage.CacheWrite))
 			CalculateCost(usageModel, &output.Usage)
-			if IsOpenRouterModel(model) {
+			if !overwrite && IsOpenRouterModel(model) {
 				ApplyOpenRouterReportedCost(&output.Usage, u.OpenRouterUsageAccounting)
 			}
 		}
