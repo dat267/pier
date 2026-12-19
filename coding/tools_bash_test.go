@@ -911,3 +911,35 @@ func TestSessionBashToolExposesSessionEnvironment(t *testing.T) {
 		t.Fatalf("session env = %q, want %q", text, want)
 	}
 }
+
+// pi v1.10.0 23b38e60d core/tools/bash.ts createLocalShellOperations.exec
+// validates the timeout, checks signal.aborted, and only then resolves the
+// shell, checks the working directory and spawns. A pre-aborted call must fail
+// with the tool's "Command aborted" error even when the cwd is missing, and
+// must not run the command.
+func TestBashPreAbortedContextDoesNotRunTheCommand(t *testing.T) {
+	requirePosixShell(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	missingDir := filepath.Join(t.TempDir(), "gone")
+	tool := CreateBashTool(missingDir, nil)
+	if _, err := tool.Execute(ctx, "c", json.RawMessage(`{"command":"echo hi","timeout":0}`), nil); err == nil ||
+		!strings.Contains(err.Error(), "Invalid timeout") {
+		t.Fatalf("invalid timeout error = %v, want timeout validation first", err)
+	}
+	if _, err := tool.Execute(ctx, "c", json.RawMessage(`{"command":"echo hi"}`), nil); err == nil ||
+		err.Error() != "Command aborted" {
+		t.Fatalf("pre-aborted missing-cwd error = %v, want Command aborted", err)
+	}
+
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "ran")
+	normal := CreateBashTool(dir, nil)
+	command := json.RawMessage(`{"command":"echo leaked; touch ran"}`)
+	if _, err := normal.Execute(ctx, "c", command, nil); err == nil || err.Error() != "Command aborted" {
+		t.Fatalf("pre-aborted output error = %v, want Command aborted", err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("pre-aborted command ran: marker stat error = %v", err)
+	}
+}

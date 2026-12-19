@@ -653,6 +653,12 @@ func CreateShellTool(cwd string, config ShellToolConfig, options *BashToolOption
 			if timeoutErr != nil {
 				return agent.AgentToolResult{}, timeoutErr
 			}
+			// Upstream createLocalShellOperations.exec validates the timeout,
+			// then rejects an already-aborted signal before resolving the shell,
+			// checking the cwd or spawning; the tool reports it as an abort.
+			if ctxErrOf(ctx) != nil {
+				return agent.AgentToolResult{}, errors.New("Command aborted")
+			}
 			command := input.Command
 			if prefix := commandPrefixOf(); prefix != "" {
 				command = prefix + "\n" + command
