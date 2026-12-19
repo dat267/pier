@@ -200,3 +200,140 @@ func TestVirtualModelUnregister(t *testing.T) {
 		t.Fatalf("resolve after unregister = %v", err)
 	}
 }
+
+// pi v1.10.0 23b38e60d core/model-runtime.ts streamSimple: a virtual model is
+// routed for direct requests, clamps maxTokens to the routed model, replaces
+// reasoning with the clamped route level, and forwards caller credentials only
+// when the routed model stays on the virtual model's provider.
+func TestVirtualModelStreamSimpleRoutesDirectRequests(t *testing.T) {
+	ctx := context.Background()
+	type simpleCall struct {
+		model *ai.Model
+		opts  *ai.SimpleStreamOptions
+	}
+	var calls []simpleCall
+	makeProvider := func(id string, maxTokens int64) *ai.Provider {
+		return ai.CreateProvider(ai.CreateProviderOptions{
+			ID: id, Name: id + " provider", BaseURL: "https://" + id + ".example.com",
+			Auth: ai.ProviderAuth{APIKey: &ai.ApiKeyAuth{
+				Name: id + " key",
+				Resolve: func(input ai.AuthResolveInput) (*ai.AuthResult, error) {
+					if input.Credential == nil || input.Credential.Key == "" {
+						return nil, nil
+					}
+					return &ai.AuthResult{Auth: ai.ModelAuth{APIKey: input.Credential.Key}, Source: "stored"}, nil
+				},
+			}},
+			Models: []*ai.Model{{
+				ID: id + "-physical", Name: id + " physical", API: ai.APIOpenAICompletions,
+				Provider: id, BaseURL: "https://" + id + ".example.com", Input: []string{"text"},
+				Reasoning: true, ContextWindow: 1000, MaxTokens: maxTokens,
+			}},
+			Single: funcStreams{streamSimple: func(model *ai.Model, _ ai.TranscriptContext, options *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+				cloned := *options
+				calls = append(calls, simpleCall{model: model, opts: &cloned})
+				stream := ai.NewAssistantMessageEventStream()
+				msg := &ai.AssistantMessage{StopReason: ai.StopStop}
+				stream.End(&msg)
+				return stream
+			}},
+		})
+	}
+	runtime := runtimeWithProviders(t, makeProvider("alpha", 40), makeProvider("beta", 80))
+	if err := runtime.SetRuntimeAPIKey(ctx, "alpha", "alpha-stored"); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.SetRuntimeAPIKey(ctx, "beta", "beta-stored"); err != nil {
+		t.Fatal(err)
+	}
+
+	var requests []ModelRouteRequest
+	target := "alpha"
+	routeLevel := "max"
+	if err := runtime.RegisterVirtualModel(VirtualModelDefinition{
+		Provider: "alpha", ID: "router", Name: "Router",
+		ThinkingLevels: []string{"off", "high"},
+		Route: func(request ModelRouteRequest) (ModelRoute, error) {
+			requests = append(requests, request)
+			return ModelRoute{
+				Model:         &ai.Model{Provider: target, ID: target + "-physical"},
+				ThinkingLevel: routeLevel,
+			}, nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	virtual := runtime.GetModel("alpha", "router")
+	if virtual == nil || !IsVirtualModel(virtual) {
+		t.Fatalf("virtual model = %+v", virtual)
+	}
+	maxTokens := 500
+	headerValue := "caller"
+	callerHeaders := ai.ProviderHeaders{"x-caller": &headerValue}
+	callerEnv := ai.ProviderEnv{"CALLER": "1"}
+	message, _ := runtime.StreamSimple(virtual, ai.Context{
+		Messages: []ai.Message{&ai.UserMessage{Content: ai.StringOrBlocks{Text: "hi"}}},
+	}, &ai.ModelsSimpleStreamOptions{SimpleStreamOptions: ai.SimpleStreamOptions{
+		Reasoning: ai.ThinkHigh,
+		StreamOptions: ai.StreamOptions{
+			APIKey: "caller-key", APIKeySet: true, Headers: callerHeaders,
+			Env: callerEnv, MaxTokens: &maxTokens,
+		},
+	}}).Result(ctx)
+	if message.StopReason != ai.StopStop {
+		t.Fatalf("message = %+v", message)
+	}
+	if len(calls) != 1 || len(requests) != 1 {
+		t.Fatalf("calls = %d, routes = %d; want one each", len(calls), len(requests))
+	}
+	if calls[0].model.ID != "alpha-physical" || calls[0].model.Provider != "alpha" {
+		t.Fatalf("same-provider routed model = %+v", calls[0].model)
+	}
+	if calls[0].opts.MaxTokens == nil || *calls[0].opts.MaxTokens != 40 {
+		t.Fatalf("maxTokens = %v, want clamped to 40", calls[0].opts.MaxTokens)
+	}
+	if calls[0].opts.Reasoning != ai.ThinkHigh {
+		t.Fatalf("reasoning = %q, want routed level clamped to high", calls[0].opts.Reasoning)
+	}
+	if requests[0].Reason != "direct" || requests[0].ThinkingLevel != string(ai.ThinkHigh) {
+		t.Fatalf("route request = %+v, want direct with caller reasoning", requests[0])
+	}
+	if calls[0].opts.APIKey != "caller-key" || calls[0].opts.Headers["x-caller"] == nil ||
+		calls[0].opts.Env["CALLER"] != "1" {
+		t.Fatalf("same-provider caller auth dropped: apiKey=%q headers=%v env=%v",
+			calls[0].opts.APIKey, calls[0].opts.Headers, calls[0].opts.Env)
+	}
+
+	calls = nil
+	target, routeLevel = "beta", "off"
+	message, _ = runtime.StreamSimple(virtual, ai.Context{
+		Messages: []ai.Message{&ai.UserMessage{Content: ai.StringOrBlocks{Text: "hi"}}},
+	}, &ai.ModelsSimpleStreamOptions{SimpleStreamOptions: ai.SimpleStreamOptions{
+		Reasoning: ai.ThinkHigh,
+		StreamOptions: ai.StreamOptions{
+			APIKey: "caller-key", APIKeySet: true, Headers: callerHeaders,
+			Env: callerEnv, MaxTokens: &maxTokens,
+		},
+	}}).Result(ctx)
+	if message.StopReason != ai.StopStop {
+		t.Fatalf("message = %+v", message)
+	}
+	if len(calls) != 1 || calls[0].model.ID != "beta-physical" || calls[0].model.Provider != "beta" {
+		t.Fatalf("cross-provider routed model = %+v", calls)
+	}
+	if calls[0].opts.MaxTokens == nil || *calls[0].opts.MaxTokens != 80 {
+		t.Fatalf("cross-provider maxTokens = %v, want clamped to 80", calls[0].opts.MaxTokens)
+	}
+	if calls[0].opts.Reasoning != "" {
+		t.Fatalf("cross-provider reasoning = %q, want undefined/off", calls[0].opts.Reasoning)
+	}
+	if calls[0].opts.APIKey != "beta-stored" {
+		t.Fatalf("cross-provider apiKey = %q, want beta's resolved credential, not caller's", calls[0].opts.APIKey)
+	}
+	if _, present := calls[0].opts.Headers["x-caller"]; present {
+		t.Fatalf("cross-provider caller headers leaked: %+v", calls[0].opts.Headers)
+	}
+	if _, present := calls[0].opts.Env["CALLER"]; present {
+		t.Fatalf("cross-provider caller env leaked: %+v", calls[0].opts.Env)
+	}
+}

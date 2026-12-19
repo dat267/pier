@@ -1073,9 +1073,50 @@ func (r *ModelRuntime) Complete(model *ai.Model, transcript ai.Context, options 
 }
 
 // StreamSimple streams with reasoning/tool-selection options.
-func (r *ModelRuntime) StreamSimple(model *ai.Model, context ai.Context, options *ai.ModelsSimpleStreamOptions) *ai.AssistantMessageEventStream {
-	transcript := ai.NormalizeContext(context)
+func (r *ModelRuntime) StreamSimple(model *ai.Model, conversation ai.Context, options *ai.ModelsSimpleStreamOptions) *ai.AssistantMessageEventStream {
+	transcript := ai.NormalizeContext(conversation)
 	return ai.LazyStreamFuncForRequest(simpleRequestCtx(options), model, func() (*ai.AssistantMessageEventStream, error) {
+		if IsVirtualModel(model) {
+			// Requests outside the agent loop are routed here, matching
+			// upstream model-runtime.ts streamSimple.
+			level := "off"
+			var signal context.Context
+			if options != nil {
+				if options.Reasoning != "" {
+					level = string(options.Reasoning)
+				}
+				signal = options.Ctx
+			}
+			route, err := r.ResolveVirtualModel(model, transcript.Messages, VirtualModelResolveOptions{
+				Reason: "direct", ThinkingLevel: level, Signal: signal,
+			})
+			if err != nil {
+				return nil, err
+			}
+			var derived ai.ModelsSimpleStreamOptions
+			if options != nil {
+				derived = *options
+			}
+			if route.ThinkingLevel == string(ai.ThinkOff) {
+				derived.Reasoning = ""
+			} else {
+				derived.Reasoning = ai.ThinkingLevel(route.ThinkingLevel)
+			}
+			if derived.MaxTokens != nil && *derived.MaxTokens != 0 && route.Model.MaxTokens > 0 &&
+				int64(*derived.MaxTokens) > route.Model.MaxTokens {
+				limit := int(route.Model.MaxTokens)
+				derived.MaxTokens = &limit
+			}
+			// Caller credentials belong to the virtual model's provider; a route
+			// to another provider resolves its own.
+			if route.Model.Provider != model.Provider {
+				derived.APIKey = ""
+				derived.APIKeySet = false
+				derived.Headers = nil
+				derived.Env = nil
+			}
+			return r.StreamSimple(route.Model, conversation, &derived), nil
+		}
 		prepared, err := r.prepareSimpleRequest(model, options)
 		if err != nil {
 			return nil, err
