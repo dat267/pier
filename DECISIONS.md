@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D865)
+# Deliberate divergences from pi (D1–D866)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -98,10 +98,12 @@ v1.2.0 `renderers/edit.ts`: `TestEditPreviewAppliesThroughOwnerPost`.
 
 ### D140
 
-**The hyper, commandcode and opendesign provider extensions are compiled in.**
+**The hyper, commandcode and opendesign providers are compiled in.**
 
 They are `providers.ExtensionProviders()`, not loaded from
-`~/.pi/agent/extensions` (D41).
+`~/.pi/agent/extensions` (D41). Hyper and Command Code port the installed
+extensions; OpenDesign follows the official open-design/vela client and
+refreshes its `/v1/models` catalog.
 
 ### D141
 
@@ -6894,3 +6896,18 @@ the pin. `newRemoteCatalogRequest` now sends `PiUserAgent(ai.AIVersion)` while
 `pier --version` and the updater keep reporting `Version`.
 
 Test: `TestRemoteCatalogRequestUsesPinnedPiVersion`
+
+### D866
+
+**An OpenDesign `upstream_error` reply is retried for the opendesign provider.**
+
+OpenDesign's agent protocol marks `upstream_error` frames retryable
+(`apps/daemon/src/agent-protocol/acp/rpc.ts:171`) and its failure classifier
+lists the code among transient upstream failures
+(`apps/daemon/src/run-failure-classification.ts:430`, open-design `cf58d38`).
+The Link gateway returns that code in a 400 body, which pi's retryable pattern
+only matched when it carried another failure phrase. `IsRetryableAssistantError`
+now accepts the bare code for the opendesign provider, leaving other providers on
+pi's classification.
+
+Test: `TestOpenDesignUpstreamErrorIsRetryable`

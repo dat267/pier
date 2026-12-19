@@ -1,9 +1,12 @@
 package providers
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/dat267/pier/ai"
@@ -109,6 +112,9 @@ func TestExtensionProvidersRegistered(t *testing.T) {
 	if openDesign.Auth.APIKey == nil {
 		t.Fatalf("opendesign auth = %+v", openDesign.Auth)
 	}
+	if openDesign.RefreshModels == nil {
+		t.Fatal("opendesign must refresh its /v1/models catalog")
+	}
 }
 
 // TestHyperCatalog covers the Charm Hyper catalog invariants.
@@ -191,61 +197,260 @@ func TestCommandCodeCatalog(t *testing.T) {
 	}
 }
 
-// TestOpenDesignCatalog covers the OpenDesign routing and compat: Claude
-// models over anthropic-messages at the API origin, every other model over
-// openai-completions at /v1 (opendesign/catalog.ts toModel).
+// TestOpenDesignCatalog pins the compiled-in OpenDesign catalogue to the
+// official client's cloud snapshot: every model is served over
+// openai-completions at https://amr-link.open-design.ai/v1, not the stale
+// Anthropic route, and its limits come from metadata.context_budget and
+// metadata.output_budget (open-design cf58d38 vela OPENCODE_CONFIG_CONTENT).
 func TestOpenDesignCatalog(t *testing.T) {
+	rawModels, err := os.ReadFile("testdata/opendesign/models.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalog struct {
+		Data []struct {
+			ID                  string `json:"id"`
+			ContextLength       int64  `json:"context_length"`
+			MaxCompletionTokens int64  `json:"max_completion_tokens"`
+			SupportsReasoning   bool   `json:"supports_reasoning"`
+			Architecture        struct {
+				InputModalities []string `json:"input_modalities"`
+			} `json:"architecture"`
+			Metadata struct {
+				ContextBudget int64 `json:"context_budget"`
+				OutputBudget  int64 `json:"output_budget"`
+			} `json:"metadata"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rawModels, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	rawPrices, err := os.ReadFile("testdata/opendesign/prices.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prices struct {
+		Data []struct {
+			Model   string `json:"model"`
+			Pricing struct {
+				Input      float64 `json:"input"`
+				Output     float64 `json:"output"`
+				CacheRead  float64 `json:"cacheRead"`
+				CacheWrite float64 `json:"cacheWrite"`
+			} `json:"pricing"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rawPrices, &prices); err != nil {
+		t.Fatal(err)
+	}
+	rates := map[string]ai.ModelCostRates{}
+	for _, entry := range prices.Data {
+		rates[entry.Model] = ai.ModelCostRates{
+			Input: entry.Pricing.Input, Output: entry.Pricing.Output,
+			CacheRead: entry.Pricing.CacheRead, CacheWrite: entry.Pricing.CacheWrite,
+		}
+	}
+
 	models := openDesignModels()
-	if len(models) != 55 {
-		t.Fatalf("opendesign models = %d, want 55", len(models))
+	if len(models) != len(catalog.Data) || len(models) != 19 {
+		t.Fatalf("opendesign models = %d, want %d from the live snapshot", len(models), len(catalog.Data))
 	}
 	byID := map[string]*ai.Model{}
 	for _, model := range models {
 		if model.Provider != "opendesign" {
-			t.Errorf("provider = %q", model.Provider)
+			t.Errorf("%s provider = %q", model.ID, model.Provider)
 		}
-		if strings.HasPrefix(model.ID, "claude-") {
-			if model.API != ai.APIAnthropicMessages || model.BaseURL != "https://amr-link.open-design.ai" {
-				t.Errorf("%s routing = %s %s", model.ID, model.API, model.BaseURL)
-			}
-		} else if model.API != ai.APIOpenAICompletions || model.BaseURL != "https://amr-link.open-design.ai/v1" {
-			t.Errorf("%s routing = %s %s", model.ID, model.API, model.BaseURL)
+		if model.Name != model.ID {
+			t.Errorf("%s name = %q, want the official client's raw id", model.ID, model.Name)
+		}
+		if model.API != ai.APIOpenAICompletions || model.BaseURL != openDesignBaseURL {
+			t.Errorf("%s routing = %s %s, want openai-completions %s", model.ID, model.API, model.BaseURL, openDesignBaseURL)
+		}
+		if model.Compat == nil || model.Compat.AnthropicMessages != nil {
+			t.Errorf("%s compat = %+v, want OpenAI completions only", model.ID, model.Compat)
+		}
+		compat := ai.GetOpenAICompletionsCompat(model)
+		if compat.SupportsStore || compat.SupportsDeveloperRole || compat.MaxTokensField != "max_tokens" {
+			t.Errorf("%s compat = %+v, want no store/developer role and max_tokens", model.ID, compat)
+		}
+		if compat.SupportsReasoningEffort != model.Reasoning {
+			t.Errorf("%s supportsReasoningEffort = %v, reasoning = %v", model.ID, compat.SupportsReasoningEffort, model.Reasoning)
+		}
+		if model.Headers["X-AMR-Client-Source"] != "standalone" || model.Headers["X-AMR-Request-Role"] != "primary" {
+			t.Errorf("%s headers = %v, want the official client's AMR headers", model.ID, model.Headers)
 		}
 		byID[model.ID] = model
 	}
+	for _, entry := range catalog.Data {
+		model := byID[entry.ID]
+		if model == nil {
+			t.Errorf("model %q missing", entry.ID)
+			continue
+		}
+		wantContext := entry.Metadata.ContextBudget
+		if wantContext <= 0 {
+			wantContext = entry.ContextLength
+		}
+		wantMax := entry.Metadata.OutputBudget
+		if wantMax <= 0 {
+			wantMax = entry.MaxCompletionTokens
+		}
+		if wantMax <= 0 {
+			wantMax = openDesignDefaultOutputTokens
+		}
+		if model.ContextWindow != wantContext || model.MaxTokens != wantMax {
+			t.Errorf("%s limits = %d/%d, want %d/%d", entry.ID, model.ContextWindow, model.MaxTokens, wantContext, wantMax)
+		}
+		if model.Reasoning != entry.SupportsReasoning {
+			t.Errorf("%s reasoning = %v, want %v", entry.ID, model.Reasoning, entry.SupportsReasoning)
+		}
+		wantInput := []string{"text"}
+		if slices.Contains(entry.Architecture.InputModalities, "image") {
+			wantInput = append(wantInput, "image")
+		}
+		if !slices.Equal(model.Input, wantInput) {
+			t.Errorf("%s input = %v, want %v", entry.ID, model.Input, wantInput)
+		}
+		wantCost := rates[entry.ID]
+		if model.Cost.ModelCostRates != wantCost {
+			t.Errorf("%s cost = %+v, want %+v", entry.ID, model.Cost.ModelCostRates, wantCost)
+		}
+	}
+	for id := range byID {
+		found := false
+		for _, entry := range catalog.Data {
+			if entry.ID == id {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("model %q has no live snapshot entry", id)
+		}
+	}
+
 	flash := byID["deepseek-v4.1-flash"]
-	if flash == nil {
-		t.Fatal("deepseek-v4.1-flash missing")
+	if flash == nil || flash.ContextWindow != 328_000 || flash.MaxTokens != 128_000 {
+		t.Fatalf("deepseek-v4.1-flash = %+v", flash)
 	}
-	if flash.ContextWindow != 1_000_000 || flash.MaxTokens != 384_000 {
-		t.Fatalf("deepseek-v4.1-flash limits = %d/%d", flash.ContextWindow, flash.MaxTokens)
+	if !slices.Equal(ai.GetSupportedThinkingLevels(flash), []ai.ModelThinkingLevel{ai.ThinkLow, ai.ThinkHigh, ai.ThinkMax}) {
+		t.Fatalf("deepseek-v4.1-flash thinking levels = %v", ai.GetSupportedThinkingLevels(flash))
 	}
-	if flash.Cost.Input != 0.3 || flash.Cost.CacheRead != 0.006 {
-		t.Fatalf("deepseek-v4.1-flash cost = %+v", flash.Cost)
+	gpt := byID["gpt-6-luna"]
+	if gpt == nil || !slices.Equal(ai.GetSupportedThinkingLevels(gpt), []ai.ModelThinkingLevel{ai.ThinkLow, ai.ThinkMedium, ai.ThinkHigh, ai.ThinkXHigh, ai.ThinkMax}) {
+		t.Fatalf("gpt-6-luna thinking levels = %v", ai.GetSupportedThinkingLevels(gpt))
 	}
-	if len(flash.Input) != 2 || flash.Input[1] != "image" {
-		t.Fatalf("deepseek-v4.1-flash input = %v", flash.Input)
+	flash1214 := byID["deepseek-v4.1-flash-1214"]
+	if flash1214 == nil || flash1214.ContextWindow != 232_000 || flash1214.MaxTokens != 32_000 {
+		t.Fatalf("deepseek-v4.1-flash-1214 = %+v", flash1214)
 	}
-	if flash.ThinkingLevelMap[ai.ThinkLow] == nil || flash.ThinkingLevelMap[ai.ThinkMedium] != nil ||
-		flash.ThinkingLevelMap[ai.ThinkHigh] == nil || flash.ThinkingLevelMap[ai.ThinkMax] == nil {
-		t.Fatalf("deepseek-v4.1-flash thinkingLevelMap = %+v", flash.ThinkingLevelMap)
+	claude := byID["claude-haiku-5.5"]
+	if claude == nil || claude.API != ai.APIOpenAICompletions || claude.ContextWindow != 228_000 || claude.MaxTokens != 128_000 {
+		t.Fatalf("claude-haiku-5.5 = %+v", claude)
 	}
-	claude := byID["claude-fable-5"]
-	if claude == nil {
-		t.Fatal("claude-fable-5 missing")
+	magi := byID["magi-2"]
+	if magi == nil || magi.ContextWindow != 0 || magi.MaxTokens != 128_000 || magi.Reasoning {
+		t.Fatalf("magi-2 = %+v", magi)
 	}
-	if claude.Compat == nil || claude.Compat.AnthropicMessages == nil ||
-		claude.Compat.AnthropicMessages.ForceAdaptiveThinking == nil ||
-		!*claude.Compat.AnthropicMessages.ForceAdaptiveThinking {
-		t.Fatalf("claude-fable-5 compat = %+v", claude.Compat)
+	if !slices.Equal(ai.GetSupportedThinkingLevels(magi), []ai.ModelThinkingLevel{ai.ThinkOff}) {
+		t.Fatalf("magi-2 thinking levels = %v", ai.GetSupportedThinkingLevels(magi))
 	}
-	plain := byID["qwen3.7-max"]
-	if plain == nil {
-		t.Fatal("qwen3.7-max missing")
+}
+
+// TestOpenDesignModelsFetchFromCloud checks the runtime refresh that mirrors
+// the official client's GET https://amr-link.open-design.ai/v1/models.
+func TestOpenDesignModelsFetchFromCloud(t *testing.T) {
+	fixture, err := os.ReadFile("testdata/opendesign/models.json")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(plain.Input) != 1 || plain.Input[0] != "text" {
-		t.Fatalf("qwen3.7-max input = %v", plain.Input)
+	newRefresh := func(baseURL string) *ai.RefreshModelsContext {
+		return &ai.RefreshModelsContext{
+			Credential:   &ai.Credential{Type: ai.CredentialAPIKey, APIKey: &ai.ApiKeyCredential{Key: "test-key"}},
+			BaseURL:      baseURL,
+			AllowNetwork: true,
+			Ctx:          context.Background(),
+			Publish:      func(ai.ModelsPublication) bool { return true },
+		}
 	}
+	t.Run("snapshot matches compiled catalogue", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodGet || r.URL.Path != "/v1/models" {
+				t.Errorf("request = %s %s, want GET /v1/models", r.Method, r.URL.Path)
+			}
+			if got := r.Header.Get("Authorization"); got != "Bearer test-key" {
+				t.Errorf("Authorization = %q", got)
+			}
+			if got := r.Header.Get("X-AMR-Client-Source"); got != "standalone" {
+				t.Errorf("X-AMR-Client-Source = %q", got)
+			}
+			if got := r.Header.Get("X-AMR-Request-Role"); got != "primary" {
+				t.Errorf("X-AMR-Request-Role = %q", got)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(fixture)
+		}))
+		defer server.Close()
+		got, err := fetchOpenDesignModels(newRefresh(server.URL + "/v1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotJSON, err := ai.MarshalJSON(got)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantJSON, err := ai.MarshalJSON(openDesignModels())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(gotJSON) != string(wantJSON) {
+			t.Fatalf("fetched catalogue differs from the compiled snapshot:\ngot  %s\nwant %s", gotJSON, wantJSON)
+		}
+	})
+	t.Run("live budgets and new models update the catalogue", func(t *testing.T) {
+		body := `{"object":"list","data":[` +
+			`{"id":"deepseek-v4.1-flash-1214","context_length":1048000,"max_completion_tokens":32000,"supports_reasoning":true,"architecture":{"input_modalities":["text","image"]},"metadata":{"context_budget":240000,"output_budget":40000}},` +
+			`{"id":"new-model","context_length":100000,"supports_reasoning":false,"architecture":{"input_modalities":["text"]},"metadata":{}}` +
+			`]}`
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(body))
+		}))
+		defer server.Close()
+		got, err := fetchOpenDesignModels(newRefresh(server.URL + "/v1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 2 {
+			t.Fatalf("fetched %d models, want 2", len(got))
+		}
+		updated := got[0]
+		if updated.ID != "deepseek-v4.1-flash-1214" || updated.ContextWindow != 240_000 || updated.MaxTokens != 40_000 {
+			t.Fatalf("updated = %+v", updated)
+		}
+		if updated.Cost.ModelCostRates != (ai.ModelCostRates{Input: 0.3, Output: 1.2, CacheRead: 0.006}) {
+			t.Fatalf("updated cost = %+v", updated.Cost.ModelCostRates)
+		}
+		fresh := got[1]
+		if fresh.ID != "new-model" || fresh.ContextWindow != 100_000 || fresh.MaxTokens != openDesignDefaultOutputTokens || fresh.Reasoning {
+			t.Fatalf("new model = %+v", fresh)
+		}
+		if fresh.Cost.ModelCostRates != (ai.ModelCostRates{}) {
+			t.Fatalf("new model cost = %+v", fresh.Cost.ModelCostRates)
+		}
+		if fresh.Headers["X-AMR-Request-Role"] != "primary" || fresh.API != ai.APIOpenAICompletions || fresh.BaseURL != openDesignBaseURL {
+			t.Fatalf("new model routing/headers = %+v", fresh)
+		}
+	})
+	t.Run("error status fails the refresh", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "bad key", http.StatusUnauthorized)
+		}))
+		defer server.Close()
+		if _, err := fetchOpenDesignModels(newRefresh(server.URL + "/v1")); err == nil {
+			t.Fatal("expected an error for status 401")
+		}
+	})
 }
 
 // Ground truth: ~/.pi/agent/extensions/providers/{hyper,commandcode,opendesign}
@@ -297,24 +502,15 @@ func TestExtensionProviderCompatMatchesTheExtensionCatalog(t *testing.T) {
 	}
 	openDesign := OpenDesignProvider()
 	for _, model := range openDesign.GetModels() {
-		if model.API == ai.APIAnthropicMessages {
-			compat := ai.GetAnthropicCompat(model)
-			if compat.SupportsEagerToolInputStreaming || compat.SupportsLongCacheRetention || compat.SupportsCacheControlOnTools {
-				t.Errorf("%s: anthropic compat = %+v; the extension turns these off", model.ID, compat)
-			}
-			if model.Compat == nil || model.Compat.AnthropicMessages == nil ||
-				model.Compat.AnthropicMessages.ForceAdaptiveThinking == nil ||
-				!*model.Compat.AnthropicMessages.ForceAdaptiveThinking {
-				t.Errorf("%s: forceAdaptiveThinking is not set; the extension sets it for reasoning models", model.ID)
-			}
-			continue
+		if model.API != ai.APIOpenAICompletions {
+			t.Errorf("%s: api = %q; the official client uses openai-compatible for every model", model.ID, model.API)
 		}
 		compat := ai.GetOpenAICompletionsCompat(model)
 		if compat.ThinkingFormat != "openai" {
-			t.Errorf("%s: thinkingFormat = %q; the extension omits it and detection keeps openai", model.ID, compat.ThinkingFormat)
+			t.Errorf("%s: thinkingFormat = %q; detection keeps openai", model.ID, compat.ThinkingFormat)
 		}
-		if compat.SupportsStore || compat.SupportsDeveloperRole || !compat.SupportsReasoningEffort || compat.MaxTokensField != "max_tokens" {
-			t.Errorf("%s: compat = %+v; the extension sets store/developerRole off, reasoningEffort on and max_tokens", model.ID, compat)
+		if compat.SupportsStore || compat.SupportsDeveloperRole || compat.SupportsReasoningEffort != model.Reasoning || compat.MaxTokensField != "max_tokens" {
+			t.Errorf("%s: compat = %+v; want store/developerRole off, reasoningEffort=%v and max_tokens", model.ID, compat, model.Reasoning)
 		}
 	}
 }
@@ -428,7 +624,6 @@ func TestExtensionCatalogMatchesTheSources(t *testing.T) {
 	}
 	check("hyper", fixture.Catalogs["hyper"], hyperModels(), false)
 	check("commandcode", fixture.Catalogs["commandcode"], commandCodeModels(), true)
-	check("opendesign", fixture.Catalogs["opendesign"], openDesignModels(), false)
 
 	// EXCLUDED_IDS is UNAVAILABLE_IDS plus DOMINATED_IDS, and nothing else.
 	for id := range commandCodeExcludedIDs {

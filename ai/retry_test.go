@@ -244,6 +244,25 @@ func TestRetryableBedrockThrottling(t *testing.T) {
 	}
 }
 
+// TestOpenDesignUpstreamErrorIsRetryable pins D866. OpenDesign's agent protocol
+// marks upstream_error frames retryable (apps/daemon/src/agent-protocol/acp/rpc.ts:171)
+// and its failure classifier lists the code among transient upstream failures
+// (apps/daemon/src/run-failure-classification.ts:430, commit cf58d38).
+// The gateway returns the bare 400 envelope "The request could not be
+// completed", which pi's retryable pattern does not match.
+func TestOpenDesignUpstreamErrorIsRetryable(t *testing.T) {
+	message := `400: {"message":"[code=upstream_error] The request could not be completed.","type":"upstream_error","code":"upstream_error"}`
+	text := message
+	openDesign := &AssistantMessage{StopReason: StopError, Provider: "opendesign", ErrorMessage: &text}
+	if !IsRetryableAssistantError(openDesign) {
+		t.Fatalf("opendesign upstream_error must be retryable")
+	}
+	other := &AssistantMessage{StopReason: StopError, Provider: "openrouter", ErrorMessage: &text}
+	if IsRetryableAssistantError(other) {
+		t.Fatalf("another provider's plain upstream_error must keep pi's classification")
+	}
+}
+
 // errorAssistant wraps a provider error message in a failed assistant message.
 func errorAssistant(message string) *AssistantMessage {
 	text := message

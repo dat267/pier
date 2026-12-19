@@ -647,6 +647,11 @@ var retryableProviderErrorPattern = buildProviderErrorPattern([]string{
 	`subscription_sharing_usage_unavailable`, `subscription_sharing_user_unavailable`,
 })
 
+// openDesignUpstreamErrorPattern matches the bare upstream_error code the
+// OpenDesign Link gateway returns in its 400 envelope. OpenDesign's official
+// client treats that code as retryable (D866).
+var openDesignUpstreamErrorPattern = buildProviderErrorPattern([]string{`upstream_error`})
+
 // IsRetryableAssistantError classifies whether a failed assistant message
 // looks like a transient provider or transport error.
 func IsRetryableAssistantError(message *AssistantMessage) bool {
@@ -656,6 +661,9 @@ func IsRetryableAssistantError(message *AssistantMessage) bool {
 	errorMessage := *message.ErrorMessage
 	if nonRetryableProviderLimitErrorPattern.MatchString(errorMessage) {
 		return false
+	}
+	if message.Provider == "opendesign" && openDesignUpstreamErrorPattern.MatchString(errorMessage) {
+		return true
 	}
 	return retryableProviderErrorPattern.MatchString(errorMessage)
 }
