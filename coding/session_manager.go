@@ -1519,6 +1519,13 @@ func ListSessions(cwd string, sessionDir string) []SessionInfo {
 // (upstream SessionListProgress).
 type SessionListProgress func(loaded int, total int, partial []SessionInfo)
 
+// sessionCwdMatches ports session-manager.ts sessionCwdMatches: an absent or
+// empty header cwd never matches, even when resolvePath("") would yield the
+// process working directory.
+func sessionCwdMatches(cwd string, resolvedCwd string) bool {
+	return cwd != "" && PathsEqual(ResolvePath(cwd, "", PathInputOptions{}), resolvedCwd)
+}
+
 // ListSessionsWithProgress lists a cwd's sessions, reporting progress as files
 // are read and stopping when ctx is done (the picker's loader seam).
 func ListSessionsWithProgress(ctx context.Context, cwd string, sessionDir string, onProgress SessionListProgress) ([]SessionInfo, error) {
@@ -1529,7 +1536,7 @@ func ListSessionsWithProgress(ctx context.Context, cwd string, sessionDir string
 	filterCwd := sessionDir != "" && !PathsEqual(dir, DefaultSessionDir(cwd, ""))
 	resolvedCwd := ResolvePath(cwd, "", PathInputOptions{})
 	includeSession := func(info SessionInfo) bool {
-		return !filterCwd || PathsEqual(ResolvePath(info.Cwd, "", PathInputOptions{}), resolvedCwd)
+		return !filterCwd || sessionCwdMatches(info.Cwd, resolvedCwd)
 	}
 	progress := onProgress
 	if onProgress != nil {

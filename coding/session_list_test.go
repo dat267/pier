@@ -704,3 +704,15 @@ func TestListSessionsProgressFiltersByCwd(t *testing.T) {
 
 // pi v1.10.0 (23b38e60d) core/session-manager.ts sessionCwdMatches rejects an
 // empty header cwd; list() and partial progress must both exclude it.
+
+func TestListSessionsExcludesEmptyCwd(t *testing.T) {
+	sessions := t.TempDir()
+	writeListedSession(t, sessions, "empty.jsonl", "", "empty", "hi", 1000)
+	list := ListSessions("", sessions)
+	if len(list) != 0 {
+		t.Fatalf("list = %+v, want an empty cwd session excluded", list)
+	}
+}
+
+// pi v1.10.0 (23b38e60d) core/session-manager.ts listAll publishes partials
+// only when the first candidate completed, every 100 files, or at the end.
