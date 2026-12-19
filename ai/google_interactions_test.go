@@ -481,3 +481,28 @@ func TestStreamGoogleInteractionsStopsAtCompleted(t *testing.T) {
 		t.Fatal("the stream waited for the body to close after interaction.completed")
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d api/google-interactions.ts convertMessages
+// and convertContent always write the content object's literal members:
+// `{type:"text", text}` keeps an empty text and `{type:"image", mime_type,
+// data}` keeps empty strings. Go omitempty dropped them from the request.
+func TestGoogleInteractionsRequestKeepsEmptyContentFields(t *testing.T) {
+	model := googleInteractionsTestModel()
+	context := NormalizeContext(Context{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: ""}, Timestamp: 1},
+		&UserMessage{Content: StringOrBlocks{Blocks: ContentList{
+			ImageContent{MimeType: "", Data: ""},
+		}}, Timestamp: 2},
+	}})
+	request := BuildGoogleInteractionsRequest(model, context, nil)
+	encoded, err := MarshalJSON(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"model":"gemini-4-hydrogen","store":false,"stream":true,"input":[` +
+		`{"type":"user_input","content":[{"type":"text","text":""}]},` +
+		`{"type":"user_input","content":[{"type":"image","mime_type":"","data":""}]}]}`
+	if string(encoded) != want {
+		t.Fatalf("request = %s\nwant      %s", encoded, want)
+	}
+}

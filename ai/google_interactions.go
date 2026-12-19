@@ -42,6 +42,28 @@ type GoogleInteractionsContent struct {
 	Data     string `json:"data,omitempty"`
 }
 
+// MarshalJSON keeps the literal's members even when empty: upstream builds
+// {type:"text", text} or {type:"image", mime_type, data}, and JSON.stringify
+// writes an empty string. Go omitempty alone dropped them.
+func (c GoogleInteractionsContent) MarshalJSON() ([]byte, error) {
+	switch c.Type {
+	case "text":
+		return MarshalJSON(struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}{c.Type, c.Text})
+	case "image":
+		return MarshalJSON(struct {
+			Type     string `json:"type"`
+			MimeType string `json:"mime_type"`
+			Data     string `json:"data"`
+		}{c.Type, c.MimeType, c.Data})
+	default:
+		type alias GoogleInteractionsContent
+		return MarshalJSON(alias(c))
+	}
+}
+
 // GoogleInteractionsStep is one typed conversation step.
 type GoogleInteractionsStep struct {
 	Type      string                      `json:"type"`
