@@ -122,12 +122,6 @@ type mistralStreamFn struct {
 	Arguments json.RawMessage `json:"arguments"`
 }
 
-type mistralStreamContentChunk struct {
-	Type     string             `json:"type"`
-	Text     string             `json:"text"`
-	Thinking []mistralTextChunk `json:"thinking"`
-}
-
 type mistralCompletionEvent struct {
 	// ID is nil when the chunk has no id member.
 	ID  *string         `json:"id"`
@@ -716,21 +710,39 @@ func applyMistralEvent(model *Model, output *AssistantMessage, stream *Assistant
 						appendMistralText(output, stream, state, itemText)
 						continue
 					}
-					var chunk mistralStreamContentChunk
-					if err := json.Unmarshal(item, &chunk); err != nil {
+					var fields map[string]json.RawMessage
+					if json.Unmarshal(item, &fields) != nil {
 						continue
 					}
-					switch chunk.Type {
+					var chunkType string
+					if raw, ok := fields["type"]; ok {
+						_ = json.Unmarshal(raw, &chunkType)
+					}
+					switch chunkType {
 					case "thinking":
-						var parts []string
-						for _, part := range chunk.Thinking {
-							if part.Text != "" {
-								parts = append(parts, part.Text)
+						var rawParts []json.RawMessage
+						if raw, ok := fields["thinking"]; ok {
+							_ = json.Unmarshal(raw, &rawParts)
+						}
+						var text strings.Builder
+						for _, rawPart := range rawParts {
+							var partFields map[string]json.RawMessage
+							if json.Unmarshal(rawPart, &partFields) != nil {
+								continue
+							}
+							var partText string
+							if rawText, ok := partFields["text"]; ok &&
+								json.Unmarshal(rawText, &partText) == nil && partText != "" {
+								text.WriteString(partText)
 							}
 						}
-						appendMistralThinking(output, stream, state, strings.Join(parts, ""))
+						appendMistralThinking(output, stream, state, text.String())
 					case "text":
-						appendMistralText(output, stream, state, chunk.Text)
+						var text string
+						if raw, ok := fields["text"]; ok {
+							_ = json.Unmarshal(raw, &text)
+						}
+						appendMistralText(output, stream, state, text)
 					}
 				}
 			}

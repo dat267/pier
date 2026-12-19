@@ -185,6 +185,64 @@ func TestMistralMessageConversion(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) packages/ai/src/api/mistral-conversations.ts:606-650
+// reads each content item by its runtime type: a wrong-typed sibling or a
+// non-string thinking part is ignored, and the valid text/thinking in the same
+// item still streams. The port decoded the whole item into typed fields and
+// skipped it on the first unmarshal error.
+func TestMistralStreamContentChunkTolerantFields(t *testing.T) {
+	cases := []struct {
+		name       string
+		content    string
+		wantKind   string
+		wantString string
+	}{
+		{
+			name:       "wrong thinking field on text chunk",
+			content:    `[{"type":"text","text":"hi","thinking":5}]`,
+			wantKind:   "text",
+			wantString: "hi",
+		},
+		{
+			name:       "wrong text field on thinking chunk",
+			content:    `[{"type":"thinking","thinking":[{"type":"text","text":"ok"}],"text":5}]`,
+			wantKind:   "thinking",
+			wantString: "ok",
+		},
+		{
+			name:       "non-string thinking part is skipped",
+			content:    `[{"type":"thinking","thinking":[{"type":"text","text":5},{"type":"text","text":"ok"}]}]`,
+			wantKind:   "thinking",
+			wantString: "ok",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			body := "data: " + `{"choices":[{"delta":{"content":` + tc.content + `}}]}` + "\n\n" +
+				"data: " + `{"choices":[{"delta":{},"finish_reason":"stop"}]}` + "\n\ndata: [DONE]\n\n"
+			output := &AssistantMessage{}
+			if err := consumeMistralChatStream(ctxpkg.Background(), &Model{}, output, NewAssistantMessageEventStream(), strings.NewReader(body), nil); err != nil {
+				t.Fatal(err)
+			}
+			if len(output.Content) != 1 {
+				t.Fatalf("content = %+v, want one block", output.Content)
+			}
+			switch tc.wantKind {
+			case "text":
+				block, ok := output.Content[0].(TextContent)
+				if !ok || block.Text != tc.wantString {
+					t.Fatalf("content = %+v, want text %q", output.Content[0], tc.wantString)
+				}
+			case "thinking":
+				block, ok := output.Content[0].(ThinkingContent)
+				if !ok || block.Thinking != tc.wantString {
+					t.Fatalf("content = %+v, want thinking %q", output.Content[0], tc.wantString)
+				}
+			}
+		})
+	}
+}
+
 // pi v1.10.0 (23b38e60d) packages/ai/src/api/mistral-conversations.ts
 // toChatMessages iterates content blocks by their runtime `type` field, so a
 // user/assistant/tool-result content block held as a pointer in Go must convert
