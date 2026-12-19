@@ -129,12 +129,13 @@ func TestSkillIgnoreMatchesCaseInsensitivelyWithoutFoldingThePattern(t *testing.
 	}
 }
 
-// node-ignore compiles its rules with JavaScript's `i` flag, which folds ASCII
-// only, so the long s (U+017F) is not an "s" and `[a-z]` does not match it.
-// Measured from the pinned package: ignore().add("s").ignores("\u017F") is
-// false and ignore().add("[a-z]").ignores("\u017F") is false. pier compiled
-// with Go's `(?i)`, which folds it, so a .skillignore rule matched paths the
-// pinned matcher leaves alone (D826).
+// node-ignore compiles its rules with JavaScript's `i` flag, whose
+// Canonicalize does not map a non-ASCII rune onto an ASCII uppercase, so the
+// long s (U+017F) is not an "s" and `[a-z]` does not match it. Measured from
+// the pinned package: ignore().add("s").ignores("\u017F") is false and
+// ignore().add("[a-z]").ignores("\u017F") is false. pier compiled with Go's
+// `(?i)`, which folds it, so a .skillignore rule matched paths the pinned
+// matcher leaves alone (D826).
 func TestSkillIgnoreRulesFoldASCIIOnly(t *testing.T) {
 	for _, testCase := range []struct {
 		pattern, path string
@@ -148,6 +149,43 @@ func TestSkillIgnoreRulesFoldASCIIOnly(t *testing.T) {
 		{"s", "S", true},
 		{"[a-z]", "S", true},
 		{"*", "\u017F", true}, // a wildcard is not a case question
+	} {
+		rule, ok := parseSkillIgnoreRule(testCase.pattern, "")
+		if !ok {
+			t.Errorf("%q: rule dropped", testCase.pattern)
+			continue
+		}
+		if got := skillPathIgnored(testCase.path, false, []skillIgnoreRule{rule}); got != testCase.ignored {
+			t.Errorf("%q on %q = %v, want %v", testCase.pattern, testCase.path, got, testCase.ignored)
+		}
+	}
+}
+
+// node-ignore compiles its rules with JavaScript's `i` flag, whose
+// Canonicalize maps a BMP rune to its single-rune uppercase unless that would
+// move a non-ASCII rune into ASCII. So non-ASCII case pairs such as Ä/ä and
+// σ/ς/Σ fold, while İ and ſ do not fold onto ASCII i/s. The port lowercased the
+// path and folded ASCII only, which both missed non-ASCII case pairs and let
+// İ match i.
+func TestSkillIgnoreRulesUseJavaScriptCaseCanonicalization(t *testing.T) {
+	for _, testCase := range []struct {
+		pattern, path string
+		ignored       bool
+	}{
+		{"Ä", "ä", true},
+		{"ä", "Ä", true},
+		{"Ä.md", "x/ä.md", true},
+		{"σ", "ς", true},
+		{"ς", "Σ", true},
+		{"σ", "Σ", true},
+		{"[ä-ö]", "Ä", true},
+		{"[Ä-Ö]", "ä", true},
+		{"[α-ω]", "ς", true},
+		{"[a-z]", "Ä", false},
+		{"[A-z]", "_", true},
+		{"İ", "i", false},
+		{"i", "İ", false},
+		{"i", "I", true},
 	} {
 		rule, ok := parseSkillIgnoreRule(testCase.pattern, "")
 		if !ok {

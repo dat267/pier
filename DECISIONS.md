@@ -6501,12 +6501,11 @@ Test: `TestCodexUsageLimitCodeFoldsASCIIOnly`
 
 ### D826
 
-**A `.skillignore` / `.gitignore` rule folds ASCII case, like the pinned node-ignore.**
+**A `.skillignore` / `.gitignore` rule uses JavaScript's `i` case canonicalization, like the pinned node-ignore.**
 
-The compile uses `ai.FoldASCIIOnly`, which copies `(?…:` groups verbatim so
-globstars still work (`TestSkillsIgnoreDiscoveryMatchesUpstream`).
+A literal or class member with a single-rune Unicode uppercase folds to that uppercase, ASCII letters fold, and a non-ASCII rune whose uppercase is ASCII (U+017F, U+212A) does not fold onto it; a Greek ypogegrammeni whose uppercase expands stays unchanged. Ranges map and merge every member, and the path is canonicalized before matching (`TestSkillsIgnoreDiscoveryMatchesUpstream`).
 
-Test: `TestSkillIgnoreRulesFoldASCIIOnly`
+Tests: `TestSkillIgnoreRulesFoldASCIIOnly`, `TestSkillIgnoreRulesUseJavaScriptCaseCanonicalization`
 
 ### D827
 

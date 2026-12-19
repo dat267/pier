@@ -6,9 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/dat267/pier/ai"
@@ -1226,10 +1228,11 @@ func parseSkillIgnoreRule(line, prefix string) (skillIgnoreRule, bool) {
 		return skillIgnoreRule{}, false
 	}
 	// Matching is case-insensitive, as the pinned matcher compiles its rules
-	// with the `i` flag. The pattern itself is not folded: node-ignore compares
-	// raw characters when it decides whether a `-` opens a range, so `[a-Z]`
-	// drops the reversed range and keeps `a`, while a folded `[a-z]` would
-	// match every letter.
+	// with JavaScript's `i` flag. The pattern's raw characters decide whether a
+	// `-` opens a range, so `[a-Z]` drops the reversed range and keeps `a`, while
+	// a folded `[a-z]` would match every letter. globToRegexp canonicalizes each
+	// literal and bracket member with jsRegexCanonicalRune, and the path is
+	// canonicalized the same way before matching.
 	regexPattern, ok := globToRegexp(pattern)
 	if !ok {
 		return skillIgnoreRule{}, false
@@ -1237,9 +1240,7 @@ func parseSkillIgnoreRule(line, prefix string) (skillIgnoreRule, bool) {
 	if !strings.Contains(pattern, "/") {
 		regexPattern = `(?:[^/]+/)*` + regexPattern
 	}
-	// D826: the `i` flag folds ASCII only, so the pattern spells its case pairs
-	// out instead of using Go's `(?i)`, which also folds U+017F onto "s".
-	compiled, err := regexp.Compile("^" + ai.FoldASCIIOnly(regexPattern) + "$")
+	compiled, err := regexp.Compile("^" + regexPattern + "$")
 	if err != nil {
 		return skillIgnoreRule{}, false
 	}
@@ -1249,9 +1250,36 @@ func parseSkillIgnoreRule(line, prefix string) (skillIgnoreRule, bool) {
 func encodeIgnorePath(path string) string {
 	var builder strings.Builder
 	for _, character := range path {
-		writeIgnoreUnits(&builder, character)
+		writeIgnoreUnits(&builder, jsRegexCanonicalRune(character))
 	}
 	return builder.String()
+}
+
+func jsRegexCanonicalRune(character rune) rune {
+	if character < 0x80 {
+		if character >= 'a' && character <= 'z' {
+			return character - ('a' - 'A')
+		}
+		return character
+	}
+	if character > 0xFFFF {
+		return character
+	}
+	// JavaScript's toUpperCase expands these Greek ypogegrammeni forms to two
+	// code units (the base letter followed by U+0399), so Canonicalize leaves
+	// them unchanged; unicode.ToUpper folds them onto a single precomposed rune.
+	switch {
+	case character >= 0x1F80 && character <= 0x1F87,
+		character >= 0x1F90 && character <= 0x1F97,
+		character >= 0x1FA0 && character <= 0x1FA7,
+		character == 0x1FB3, character == 0x1FC3, character == 0x1FF3:
+		return character
+	}
+	upper := unicode.ToUpper(character)
+	if upper < 0x80 {
+		return character
+	}
+	return upper
 }
 
 func writeIgnoreUnits(builder *strings.Builder, character rune) {
@@ -1265,6 +1293,7 @@ func writeIgnoreUnits(builder *strings.Builder, character rune) {
 }
 
 func writeIgnoreLiteral(builder *strings.Builder, character rune) {
+	character = jsRegexCanonicalRune(character)
 	if character <= 0xFFFF {
 		builder.WriteString(regexp.QuoteMeta(string(character)))
 		return
@@ -1432,9 +1461,56 @@ func scanIgnoreBracket(pattern []rune, start int) (string, int, bool) {
 
 		index++
 		if index < length && pattern[index] == ']' {
-			return ignoreClassSource(negated, intervals), index, true
+			return ignoreClassSource(negated, canonicalizeIgnoreIntervals(intervals)), index, true
 		}
 	}
+}
+
+// canonicalizeIgnoreIntervals maps every member of a bracket expression the
+// way JavaScript's `i` flag canonicalizes input, then returns sorted, merged
+// intervals. Runes above the BMP stay as they are, as do surrogates.
+func canonicalizeIgnoreIntervals(intervals []ignoreRuneInterval) []ignoreRuneInterval {
+	canonical := make([]ignoreRuneInterval, 0, len(intervals))
+	var mapped []rune
+	for _, interval := range intervals {
+		bmpHigh := interval.high
+		if bmpHigh > 0xFFFF {
+			bmpHigh = 0xFFFF
+		}
+		if interval.low <= bmpHigh {
+			mapped = mapped[:0]
+			for character := interval.low; character <= bmpHigh; character++ {
+				mapped = append(mapped, jsRegexCanonicalRune(character))
+			}
+			for _, character := range mapped {
+				canonical = append(canonical, ignoreRuneInterval{character, character})
+			}
+		}
+		if interval.high > 0xFFFF {
+			low := interval.low
+			if low < 0x10000 {
+				low = 0x10000
+			}
+			canonical = append(canonical, ignoreRuneInterval{low, interval.high})
+		}
+	}
+	slices.SortFunc(canonical, func(a, b ignoreRuneInterval) int {
+		if a.low != b.low {
+			return int(a.low - b.low)
+		}
+		return int(a.high - b.high)
+	})
+	merged := canonical[:0]
+	for _, interval := range canonical {
+		if len(merged) > 0 && interval.low <= merged[len(merged)-1].high+1 {
+			if interval.high > merged[len(merged)-1].high {
+				merged[len(merged)-1].high = interval.high
+			}
+			continue
+		}
+		merged = append(merged, interval)
+	}
+	return merged
 }
 
 // ignoreClassSource renders the class, never letting it match a path
@@ -1490,7 +1566,7 @@ func skillPathIgnored(path string, isDirectory bool, rules []skillIgnoreRule) bo
 		if rule.directoryOnly && !isDirectory {
 			continue
 		}
-		if rule.pattern.MatchString(encodeIgnorePath(strings.ToLower(path))) {
+		if rule.pattern.MatchString(encodeIgnorePath(path)) {
 			ignored = !rule.negated
 		}
 	}
