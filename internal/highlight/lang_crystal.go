@@ -2,10 +2,30 @@ package highlight
 
 func init() { RegisterLanguage("crystal", Crystal()) }
 
+// crystalFloatRe ports the float number variant
+// `\b([1-9][0-9_]*[0-9]|[0-9])(\.[0-9][0-9_]*)?([eE]_?[-+]?[0-9_]*)?(_?f(32|64))?(?!_)`.
+// The trailing negative lookahead makes the regex backtrack within the digit
+// run and the alternation. The suffix consumes the lookahead's next character
+// and group 1 records where the number itself ends.
+var crystalFloatRe = mustCompileJS(`\A((?:[1-9][0-9_]*[0-9]|[0-9])(?:\.[0-9][0-9_]*)?(?:[eE]_?[-+]?[0-9_]*)?(?:_?f(?:32|64))?)(?:[^_]|\z)`)
+
+func crystalFloatBegin(s string, pos int) (int, bool) {
+	if pos >= len(s) || s[pos] < '0' || s[pos] > '9' {
+		return 0, false
+	}
+	if pos > 0 && isWordByte(s[pos-1]) {
+		return 0, false
+	}
+	m := crystalFloatRe.FindStringSubmatchIndex(s[pos:])
+	if m == nil {
+		return 0, false
+	}
+	return pos + m[3], true
+}
+
 // Crystal returns the Crystal language definition (a port of languages/crystal.js).
 func Crystal() *Language {
 	const intSuffix = `(_?[ui](8|16|32|64|128))?`
-	const floatSuffix = `(_?f(32|64))?`
 	methodRe := "[a-zA-Z_]\\w*[!?=]?|[-+~]@|<<|>>|[=!]~|===?|<=>|[<>]=?|\\*\\*|[-/+%^&*~`|]|//|//=|&[-+*]=?|&\\*\\*|\\[\\][=?]?"
 	const pathRe = `[A-Za-z_]\w*(::\w+)*(\?|!)?`
 
@@ -150,13 +170,9 @@ func Crystal() *Language {
 	}
 
 	floatVariant := Variant(&Mode{ClassName: "number", HasRelevance: true, Relevance: 0}, func(m *Mode) {
-		m.Begin = `\b([1-9][0-9_]*[0-9]|[0-9])(\.[0-9][0-9_]*)?([eE]_?[-+]?[0-9_]*)?` + floatSuffix
+		m.ManualBegin = crystalFloatBegin
+		m.ManualFirst = "0123456789"
 	})
-	floatVariant.beforeBegin = func(m *match, resp *Response) {
-		if end := m.index + len(m.lexeme); end < len(m.input) && m.input[end] == '_' {
-			resp.IgnoreMatch()
-		}
-	}
 	numberBase := &Mode{ClassName: "number", HasRelevance: true, Relevance: 0}
 	numberBase.Variants = []*Mode{
 		Variant(numberBase, func(m *Mode) { m.Begin = `\b0b([01_]+)` + intSuffix }),

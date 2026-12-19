@@ -1383,3 +1383,29 @@ func TestAsciiDocConstrainedFormattingLookaheadBacktracks(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d languages/crystal.js float number variant ends with
+// `(?!_)`. The trailing lookahead makes the regex backtrack within its digit
+// runs and alternation: `123_foo` matches `12` and `12_` falls back to the
+// single-digit alternative `1`. The port's beforeBegin guard rejected the
+// longest match instead of retrying shorter ones.
+func TestCrystalFloatLookaheadBacktracks(t *testing.T) {
+	for _, tc := range []struct{ code, want string }{
+		{"123_foo", `<span class="hljs-number">12</span>3_foo`},
+		{"12_", `<span class="hljs-number">1</span>2_`},
+		{"1_", `<span class="hljs-number">1_</span>`},
+		{"123_4", `<span class="hljs-number">123_4</span>`},
+		{"1f32_", `<span class="hljs-number">1</span>f32_`},
+		{"1.2_foo", `<span class="hljs-number">1.2_</span>foo`},
+		{"0x1_foo", `<span class="hljs-number">0x1_f</span>oo`},
+		{"08_foo", `<span class="hljs-number">0</span>8_foo`},
+	} {
+		result, err := Highlight(tc.code, "crystal")
+		if err != nil {
+			t.Fatalf("%q: %v", tc.code, err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want {
+			t.Errorf("Crystal %q: got %q, want %q", tc.code, got, tc.want)
+		}
+	}
+}
