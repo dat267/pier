@@ -37,8 +37,11 @@ type AnthropicOptions struct {
 	// ThinkingBudgetTokens is the token budget for extended thinking
 	// (older models only). Default: 1024 when ThinkingEnabled and unset.
 	ThinkingBudgetTokens *int
-	// Effort is the adaptive-thinking effort level.
-	Effort AnthropicEffort
+	// Effort is the adaptive-thinking effort level. effortSet marks an
+	// explicitly assigned empty effort (from a thinkingLevelMap entry, D617),
+	// which `?? "high"` keeps while an omitted effort defaults to "high".
+	Effort    AnthropicEffort
+	effortSet bool
 	// ThinkingDisplay: "summarized" (default) or "omitted".
 	ThinkingDisplay AnthropicThinkingDisplay
 	// InterleavedThinking requests the interleaved thinking beta for
@@ -58,6 +61,14 @@ type AnthropicOptions struct {
 // anthropicClaudeCodeToolNames reports whether a request renames tools to
 // Claude Code's: only with an OAuth token, and unless the request turns it off
 // (pi v1.10.0 4377bdf8c).
+// anthropicActiveEffort implements `options?.effort ?? "high"`.
+func anthropicActiveEffort(options *AnthropicOptions) AnthropicEffort {
+	if options != nil && (options.effortSet || options.Effort != "") {
+		return options.Effort
+	}
+	return AnthropicEffortHigh
+}
+
 func anthropicClaudeCodeToolNames(isOAuthToken bool, options *AnthropicOptions) bool {
 	if !isOAuthToken {
 		return false
@@ -997,7 +1008,7 @@ func buildAnthropicParams(model *Model, context TranscriptContext, isOAuthToken 
 		return nil, err
 	}
 
-	activeEffort := cmp.Or(options.Effort, AnthropicEffortHigh)
+	activeEffort := anthropicActiveEffort(options)
 	betaFeatures := GetBetaFeatures(model, context, isOAuthToken, nativeToolChanges, flags.messageThreads, options)
 
 	var messages []AnthropicMessage

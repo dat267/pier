@@ -2,7 +2,6 @@ package ai
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -463,7 +462,7 @@ func StreamAnthropic(model *Model, context TranscriptContext, options *Anthropic
 		providerThinkingLevel := ""
 		if !thinkingDisabled && options != nil && model.Compat != nil && model.Compat.AnthropicMessages != nil &&
 			model.Compat.AnthropicMessages.SupportsMidConvoEffort != nil && *model.Compat.AnthropicMessages.SupportsMidConvoEffort {
-			providerThinkingLevel = cmp.Or(options.Effort, AnthropicEffortHigh)
+			providerThinkingLevel = anthropicActiveEffort(options)
 		}
 		output := &AssistantMessage{
 			API:        model.API,
@@ -1056,6 +1055,7 @@ func streamAnthropicSimpleWith(model *Model, context TranscriptContext, settings
 		effort := mapThinkingLevelToEffort(model, options.Reasoning)
 		base.ThinkingEnabled = new(true)
 		base.Effort = effort
+		base.effortSet = true
 		return StreamAnthropic(model, context, &base)
 	}
 

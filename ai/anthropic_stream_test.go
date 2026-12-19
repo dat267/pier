@@ -343,6 +343,61 @@ func TestStreamAnthropicSimpleMapping(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d, api/anthropic-messages.ts:1390, 799, 1511: activeEffort
+// is `options?.effort ?? "high"`, so a thinkingLevelMap entry of "" (D617)
+// stays empty in the trailing effort marker, and the empty level is falsy when
+// recording providerThinkingLevel on the reply.
+func TestStreamAnthropicSimpleEmptyMappedEffortStaysEmpty(t *testing.T) {
+	empty := ""
+	model := testAnthropicModel()
+	model.ThinkingLevelMap = ThinkingLevelMap{ThinkHigh: &empty}
+	model.Compat.AnthropicMessages.ForceAdaptiveThinking = new(true)
+	model.Compat.AnthropicMessages.SupportsMidConvoEffort = new(true)
+	captured := make(chan []byte, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body := make([]byte, 0, 4096)
+		buf := make([]byte, 1024)
+		for {
+			n, err := r.Body.Read(buf)
+			body = append(body, buf[:n]...)
+			if err != nil {
+				break
+			}
+		}
+		captured <- body
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"model\":\"claude-opus-4-5\",\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\n"))
+		_, _ = w.Write([]byte("event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n"))
+		_, _ = w.Write([]byte("event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"))
+	}))
+	defer server.Close()
+	model.BaseURL = server.URL
+	result, err := StreamAnthropicSimple(model, NormalizeContext(Context{
+		Messages: []Message{&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1}},
+	}), &SimpleStreamOptions{StreamOptions: StreamOptions{APIKey: "k"}, Reasoning: ThinkHigh}).Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.ProviderThinkingLevel != nil {
+		t.Fatalf("providerThinkingLevel = %q, want absent", *result.ProviderThinkingLevel)
+	}
+	var body struct {
+		Messages []struct {
+			Role         string `json:"role"`
+			OutputConfig *struct {
+				Effort string `json:"effort"`
+			} `json:"output_config"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(<-captured, &body); err != nil {
+		t.Fatal(err)
+	}
+	last := body.Messages[len(body.Messages)-1]
+	if last.Role != "system" || last.OutputConfig == nil || last.OutputConfig.Effort != "" {
+		t.Fatalf("last message = %+v, want system with empty effort", last)
+	}
+}
+
 // pi v1.10.0 23b38e60d, api/anthropic-messages.ts:1121-1124: streamSimpleWith
 // treats a configured Anthropic workload identity federation as resolved auth,
 // just like stream, so it must not fail with "No API key for provider" before
