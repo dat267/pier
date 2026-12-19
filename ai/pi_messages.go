@@ -189,6 +189,7 @@ func createPiMessagesResponseError(model *Model, requestURL *url.URL, response *
 // piMessagesConverter folds streamed events into one assistant message
 // (upstream createEventConverter).
 type piMessagesConverter struct {
+	model          *Model
 	partial        *AssistantMessage
 	toolJSON       map[int]*streamingArguments
 	contentBuffers map[int]*strings.Builder
@@ -196,6 +197,7 @@ type piMessagesConverter struct {
 
 func newPiMessagesConverter(model *Model) *piMessagesConverter {
 	return &piMessagesConverter{
+		model: model,
 		partial: &AssistantMessage{
 			API: model.API, Provider: model.Provider, Model: model.ID,
 			Usage: emptyPiMessagesUsage(), StopReason: StopPending,
@@ -252,10 +254,7 @@ func (c *piMessagesConverter) convert(event *PiMessagesEvent) (AssistantMessageE
 	partial := c.partial
 	if piMessagesEventCarriesContentIndex(event.Type) {
 		if err := c.validateContentIndex(event); err != nil {
-			message := err.Error()
-			partial.StopReason = StopError
-			partial.ErrorMessage = &message
-			return AssistantMessageEvent{Type: EventError, Reason: StopError, Error: partial}, true
+			return createPiMessagesErrorEvent(c.model, err, false), true
 		}
 	}
 	switch event.Type {

@@ -302,6 +302,36 @@ func TestStreamPiMessagesAssemblesEvents(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d, api/pi-messages.ts:193-201 and 321-343: an invalid
+// contentIndex throws out of the event converter and the outer catch builds a
+// fresh error message with empty content and zero usage, discarding the
+// accumulated partial.
+func TestStreamPiMessagesInvalidContentIndexErrorIsFresh(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "text/event-stream")
+		_, _ = writer.Write([]byte(
+			"data: {\"type\":\"start\"}\n\n" +
+				"data: {\"type\":\"text_start\",\"contentIndex\":0}\n\n" +
+				"data: {\"type\":\"text_delta\",\"contentIndex\":0,\"delta\":\"hi\"}\n\n" +
+				"data: {\"type\":\"text_delta\",\"contentIndex\":2,\"delta\":\"bad\"}\n\n"))
+	}))
+	defer server.Close()
+	message, err := StreamPiMessages(piMessagesModel(server.URL), helloUserContext(), &PiMessagesOptions{APIKey: "k"}).Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message.StopReason != StopError || message.ErrorMessage == nil ||
+		*message.ErrorMessage != "Invalid contentIndex 2 in pi-messages text_delta event" {
+		t.Fatalf("stop=%q error=%v", message.StopReason, message.ErrorMessage)
+	}
+	if len(message.Content) != 0 {
+		t.Fatalf("error message content = %+v, want empty", message.Content)
+	}
+	if message.Usage.Input != 0 || message.Usage.Output != 0 {
+		t.Fatalf("error message usage = %+v, want zero", message.Usage)
+	}
+}
+
 // pi v1.10.0 23b38e60d, api/pi-messages.ts:386-395: fetch response.ok is
 // 2xx-only, so 3xx becomes a PiMessagesResponseError; after 2xx, a response
 // without a body (204/205 in fetch, and a 201 still streams) is rejected with
