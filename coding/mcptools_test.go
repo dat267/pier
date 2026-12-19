@@ -496,3 +496,25 @@ func TestMcpTextMimeTypeUsesJavaScriptTrim(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d core/mcp-extension.ts mcpTextOf and
+// limitMcpContent inspect content.type === "text"/"image"; Go callers may hold
+// pointer content blocks.
+func TestLimitMcpContentAcceptsPointerContentBlocks(t *testing.T) {
+	text := &ai.TextContent{Text: strings.Repeat("x", McpOutputMaxBytes+1)}
+	image := &ai.ImageContent{Data: "AAAA", MimeType: "image/png"}
+	limited, path := LimitMcpContent(ai.ContentList{text, image}, nil)
+	if path != nil {
+		t.Fatalf("path = %q, want nil", *path)
+	}
+	if len(limited) != 2 {
+		t.Fatalf("limited has %d blocks, want warning and image", len(limited))
+	}
+	warning, ok := limited[0].(ai.TextContent)
+	if !ok || !strings.Contains(warning.Text, "Warning: truncated output") {
+		t.Fatalf("first block = %#v, want truncation warning", limited[0])
+	}
+	if _, ok := limited[1].(*ai.ImageContent); !ok {
+		t.Fatalf("second block = %T, want the original pointer image", limited[1])
+	}
+}

@@ -105,8 +105,13 @@ func sanitizeMcpToolName(name string) string {
 func mcpTextOf(content []ai.Content) string {
 	texts := make([]string, 0, len(content))
 	for _, block := range content {
-		if text, ok := block.(ai.TextContent); ok {
+		switch text := block.(type) {
+		case ai.TextContent:
 			texts = append(texts, text.Text)
+		case *ai.TextContent:
+			if text != nil {
+				texts = append(texts, text.Text)
+			}
 		}
 	}
 	return strings.Join(texts, "\n")
@@ -144,8 +149,13 @@ func LimitMcpContent(content []ai.Content, saveOutput McpOutputSaver) ([]ai.Cont
 	limited := make([]ai.Content, 0, len(content))
 	limited = append(limited, ai.TextContent{Text: text})
 	for _, block := range content {
-		if _, isImage := block.(ai.ImageContent); isImage {
+		switch image := block.(type) {
+		case ai.ImageContent:
 			limited = append(limited, block)
+		case *ai.ImageContent:
+			if image != nil {
+				limited = append(limited, block)
+			}
 		}
 	}
 	return limited, fullOutputPath
