@@ -724,6 +724,81 @@ func TestStreamOpenAICompletionsTolerantDeltaFields(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) api/openai-completions.ts:628-643 formats an HTTP
+// ProviderError with status/body ("500: <error object>") and then reads
+// (error as any)?.error?.metadata?.raw from the SDK APIError, appending its
+// JavaScript String coercion when truthy and not already in the message. The
+// port probed the provider error body for a wrapped `error` object with a
+// strict string raw member, so it never appended an object or other non-string
+// raw value and missed raw strings whose escaped form is not the raw string.
+func TestStreamOpenAICompletionsHTTPErrorMetadataMatchesJS(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{
+			"object raw",
+			`{"error":{"message":"boom","metadata":{"raw":{"a":1}}}}`,
+			"500: {\"message\":\"boom\",\"metadata\":{\"raw\":{\"a\":1}}}\n[object Object]",
+		},
+		{
+			"array object raw",
+			`{"error":{"message":"boom","metadata":{"raw":[{"a":1}]}}}`,
+			"500: {\"message\":\"boom\",\"metadata\":{\"raw\":[{\"a\":1}]}}\n[object Object]",
+		},
+		{
+			"array string null raw",
+			`{"error":{"message":"boom","metadata":{"raw":["x",null]}}}`,
+			"500: {\"message\":\"boom\",\"metadata\":{\"raw\":[\"x\",null]}}\nx,",
+		},
+		{
+			"newline string raw",
+			`{"error":{"message":"boom","metadata":{"raw":"a\nb"}}}`,
+			"500: {\"message\":\"boom\",\"metadata\":{\"raw\":\"a\\nb\"}}\na\nb",
+		},
+		{
+			"non-object metadata",
+			`{"error":{"message":"boom","metadata":"text"}}`,
+			"500: {\"message\":\"boom\",\"metadata\":\"text\"}",
+		},
+		{
+			"number raw already present",
+			`{"error":{"message":"boom","metadata":{"raw":123}}}`,
+			"500: {\"message\":\"boom\",\"metadata\":{\"raw\":123}}",
+		},
+		{
+			"true raw already present",
+			`{"error":{"message":"boom","metadata":{"raw":true}}}`,
+			"500: {\"message\":\"boom\",\"metadata\":{\"raw\":true}}",
+		},
+		{
+			"null raw",
+			`{"error":{"message":"boom","metadata":{"raw":null}}}`,
+			"500: {\"message\":\"boom\",\"metadata\":{\"raw\":null}}",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			model := testOpenAIModel()
+			model.BaseURL = server.URL + "/v1"
+			message, err := StreamOpenAICompletions(model, NormalizeContext(Context{}), &OpenAICompletionsOptions{APIKey: "k"}).Result(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if message.StopReason != StopError || message.ErrorMessage == nil || *message.ErrorMessage != tc.want {
+				t.Fatalf("stopReason=%s error=%v, want %q", message.StopReason, message.ErrorMessage, tc.want)
+			}
+		})
+	}
+}
+
 // pi v1.10.0 (23b38e60d) api/openai-completions.ts:439-443 calls
 // onProviderStreamEvent before its `if (!chunk || typeof chunk !== "object")
 // continue` guard, and the OpenAI SDK yields every parsed JSON value except a

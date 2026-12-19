@@ -360,17 +360,16 @@ func StreamOpenAICompletions(model *Model, context TranscriptContext, options *O
 			message := FormatProviderError(norm, "")
 			// OpenRouter-style raw metadata deduplication.
 			if pe, ok := errors.AsType[*ProviderError](err); ok {
-				var probe struct {
-					Error *struct {
-						Metadata *struct {
-							Raw string `json:"raw"`
-						} `json:"metadata"`
-					} `json:"error"`
-				}
-				if json.Unmarshal(json.RawMessage(pe.Body), &probe) == nil && probe.Error != nil &&
-					probe.Error.Metadata != nil && probe.Error.Metadata.Raw != "" &&
-					!strings.Contains(message, probe.Error.Metadata.Raw) {
-					message += "\n" + probe.Error.Metadata.Raw
+				value := decodeSchemaValue(json.RawMessage(pe.Body))
+				if value.Object != nil {
+					if metadata, ok := value.Object.get("metadata"); ok && metadata.Object != nil {
+						if rawMeta, ok := metadata.Object.get("raw"); ok && schemaValueTruthy(rawMeta) {
+							text := schemaValueJSString(rawMeta)
+							if !strings.Contains(message, text) {
+								message += "\n" + text
+							}
+						}
+					}
 				}
 			}
 			endStreamWithMessage(stream, output, message)
