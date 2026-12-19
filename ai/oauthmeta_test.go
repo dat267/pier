@@ -219,3 +219,29 @@ func TestMetaDeviceAuthorizationRejectsInfiniteNumbers(t *testing.T) {
 		}
 	})
 }
+
+// A caller without a notification callback (Models.Login accepts a nil or
+// bare AuthInteraction) must still complete or fail the Meta flow instead of
+// dereferencing the nil Notify callback after device authorization.
+func TestMetaOAuthLoginWithoutNotify(t *testing.T) {
+	fastDeviceCodeFlows(t)
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		switch request.URL.Path {
+		case "/oidc/device/authorization/":
+			_, _ = writer.Write([]byte(`{"device_code":"device-1","user_code":"CODE-1","verification_uri":"https://meta.example/device","expires_in":60,"interval":1}`))
+		case "/oidc/device/token/":
+			writer.WriteHeader(http.StatusBadRequest)
+			_, _ = writer.Write([]byte(`{"error":"access_denied"}`))
+		default:
+			writer.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	withMetaURLs(t, server.URL, func() {
+		_, err := MetaOAuth().Login(&AuthInteraction{Ctx: context.Background()})
+		if err == nil || err.Error() != "Meta login was denied." {
+			t.Fatalf("err = %v, want Meta login was denied.", err)
+		}
+	})
+}

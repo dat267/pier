@@ -263,18 +263,22 @@ func loginMeta(interaction *AuthInteraction) (*OAuthCredential, error) {
 	if err != nil {
 		return nil, err
 	}
-	interaction.Notify(AuthEvent{
-		Type:            AuthEventDeviceCode,
-		UserCode:        device.UserCode,
-		VerificationURI: device.VerificationURI,
-		IntervalSeconds: deref(device.IntervalSeconds),
-		ExpiresSeconds:  deref(device.ExpiresInSeconds),
-	})
+	if interaction.Notify != nil {
+		interaction.Notify(AuthEvent{
+			Type:            AuthEventDeviceCode,
+			UserCode:        device.UserCode,
+			VerificationURI: device.VerificationURI,
+			IntervalSeconds: deref(device.IntervalSeconds),
+			ExpiresSeconds:  deref(device.ExpiresInSeconds),
+		})
+	}
 	identityToken, err := metaPollForIdentityToken(interaction.Ctx, device)
 	if err != nil {
 		return nil, err
 	}
-	interaction.Notify(AuthEvent{Type: AuthEventProgress, Message: "Enabling Meta Model API access..."})
+	if interaction.Notify != nil {
+		interaction.Notify(AuthEvent{Type: AuthEventProgress, Message: "Enabling Meta Model API access..."})
+	}
 	return metaMintAPIKey(interaction.Ctx, identityToken)
 }
 
