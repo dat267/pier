@@ -875,3 +875,36 @@ func TestEventErrorNoticesFollowThemeChanges(t *testing.T) {
 		}
 	})
 }
+
+// Reference: pi v1.10.0 23b38e60d modes/interactive/interactive-mode.ts
+// syncToolComponents and getTextOutput inspect content blocks by type; Go
+// callers can pass *ai.ToolCall, *ai.TextContent and *ai.ImageContent.
+func TestEventDispatcherAcceptsPointerContentBlocks(t *testing.T) {
+	dispatcher, _, _, _ := newEventTestDispatcher(t)
+	start := &ai.AssistantMessage{Content: ai.ContentList{&ai.TextContent{Text: "running"}}, StopReason: ai.StopPending}
+	dispatcher.HandleEvent(&coding.SessionEvent{
+		Type:  coding.SessionMessageStart,
+		Agent: agentEvent("message_start", start),
+	})
+	updated := &ai.AssistantMessage{
+		Content: ai.ContentList{
+			&ai.ToolCall{ID: "t1", Name: "bash", Arguments: eventTestArgs(t, map[string]any{"command": "ls"})},
+		},
+		StopReason: ai.StopPending,
+	}
+	dispatcher.HandleEvent(&coding.SessionEvent{
+		Type:  coding.SessionMessageUpdate,
+		Agent: agentEvent("message_update", updated),
+	})
+	if len(dispatcher.PendingTools()) != 1 {
+		t.Fatalf("pending tools = %d, want one pointer tool call component", len(dispatcher.PendingTools()))
+	}
+
+	result := sortToolResultFromAgent(agent.AgentToolResult{Content: []ai.Content{
+		&ai.TextContent{Text: "see"},
+		&ai.ImageContent{Data: "abc", MimeType: "image/png"},
+	}})
+	if len(result.Content) != 2 || result.Content[0].Text != "see" || result.Content[1].Type != "image" || result.Content[1].MimeType != "image/png" {
+		t.Fatalf("pointer tool result content = %+v", result.Content)
+	}
+}

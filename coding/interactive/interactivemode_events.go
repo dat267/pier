@@ -475,8 +475,16 @@ func (d *EventDispatcher) handleMessageUpdate(event *coding.SessionEvent) {
 // message's tool calls.
 func (d *EventDispatcher) syncToolCallComponents(assistant *ai.AssistantMessage) {
 	for _, content := range assistant.Content {
-		toolCall, ok := content.(ai.ToolCall)
-		if !ok {
+		var toolCall ai.ToolCall
+		switch content := content.(type) {
+		case ai.ToolCall:
+			toolCall = content
+		case *ai.ToolCall:
+			if content == nil {
+				continue
+			}
+			toolCall = *content
+		default:
 			continue
 		}
 		if existing, ok := d.pendingTools[toolCall.ID]; ok {
@@ -755,8 +763,16 @@ func toolResultContentFromBlocks(blocks []ai.Content) []ToolResultContent {
 		switch b := block.(type) {
 		case ai.TextContent:
 			content = append(content, ToolResultContent{Type: "text", Text: b.Text})
+		case *ai.TextContent:
+			if b != nil {
+				content = append(content, ToolResultContent{Type: "text", Text: b.Text})
+			}
 		case ai.ImageContent:
 			content = append(content, ToolResultContent{Type: "image", Data: b.Data, MimeType: b.MimeType})
+		case *ai.ImageContent:
+			if b != nil {
+				content = append(content, ToolResultContent{Type: "image", Data: b.Data, MimeType: b.MimeType})
+			}
 		}
 	}
 	return content
