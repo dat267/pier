@@ -148,6 +148,31 @@ func TestClassifyGoogleInteractionsError(t *testing.T) {
 	})
 }
 
+// pi v1.10.0 23b38e60d api/google-interactions-errors.ts reads Retry-After
+// with Number(): signed radix literals and numeric separators are NaN, and
+// binary/octal literals are finite.
+func TestGoogleInteractionsRetryAfterUsesJavaScriptNumber(t *testing.T) {
+	retryAfter := func(value string) http.Header {
+		return http.Header{"Retry-After": {value}}
+	}
+	if got, want := classifyGoogleUltra(429, ``, retryAfter("+0x200"), ""),
+		(GoogleInteractionsError{Message: "429", Final: false}); got != want {
+		t.Errorf("signed hex = %+v, want %+v", got, want)
+	}
+	if got, want := classifyGoogleUltra(429, ``, retryAfter("1_000"), ""),
+		(GoogleInteractionsError{Message: "429", Final: false}); got != want {
+		t.Errorf("separator = %+v, want %+v", got, want)
+	}
+	got := classifyGoogleUltra(429, `{"error":{"message":"Please upgrade your tier"}}`, retryAfter("0b10000000000"), "")
+	want := GoogleInteractionsError{
+		Message: "429 Please upgrade your tier Monthly Google AI Ultra allowance reached (resets in 18m). Use a Gemini API key until then. " + googleUltraLearnMore,
+		Final:   true,
+	}
+	if got != want {
+		t.Errorf("binary = %+v, want %+v", got, want)
+	}
+}
+
 // pi v1.10.0 23b38e60d api/google-interactions-errors.ts uses JavaScript
 // regexes without /u: /i folds ASCII only, `.` stops at CR/U+2028/U+2029, and
 // `\S` excludes the JavaScript whitespace class (including NBSP).

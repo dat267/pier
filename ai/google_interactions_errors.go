@@ -18,6 +18,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/dat267/pier/internal/jsnum"
 )
 
 // GoogleInteractionsError is what the user sees, and whether the request fails
@@ -219,28 +221,10 @@ func googleInteractionsRetryAfter(headers http.Header) (float64, bool) {
 }
 
 // googleInteractionsJSNumber parses a number the way JavaScript's Number()
-// does for the shapes a header carries; unparsable text is NaN.
+// does; unparsable or non-finite text is NaN.
 func googleInteractionsJSNumber(text string) float64 {
-	trimmed := strings.TrimSpace(text)
-	if trimmed == "" {
-		return 0
-	}
-	sign := ""
-	digits := trimmed
-	if strings.HasPrefix(digits, "+") || strings.HasPrefix(digits, "-") {
-		sign, digits = digits[:1], digits[1:]
-	}
-	if len(digits) > 2 && (strings.HasPrefix(digits, "0x") || strings.HasPrefix(digits, "0X")) {
-		if value, err := strconv.ParseUint(digits[2:], 16, 64); err == nil {
-			if sign == "-" {
-				return -float64(value)
-			}
-			return float64(value)
-		}
-		return math.NaN()
-	}
-	value, err := strconv.ParseFloat(trimmed, 64)
-	if err != nil {
+	value, ok := jsnum.Number(text)
+	if !ok {
 		return math.NaN()
 	}
 	return value
