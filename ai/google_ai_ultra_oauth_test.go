@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"math/big"
 	"net"
 	"net/http"
@@ -978,6 +979,29 @@ func TestGoogleAIUltraRefreshAcceptsAFractionalExpiresIn(t *testing.T) {
 	want := before + 3_599_500
 	if delta := next.Expires - want; delta < -5_000 || delta > 5_000 {
 		t.Fatalf("expires = %d, want about %d (delta %d)", next.Expires, want, delta)
+	}
+}
+
+// Reference: pi v1.10.0 (23b38e60d) auth/oauth/google-ai-ultra.ts:307-324:
+// accessExpiry returns Date.now() + expires_in * 1000 as a JavaScript number.
+// Pier stores expires as int64 (D304), so a very large finite lifetime must
+// saturate to MaxInt64 instead of overflowing the conversion to MinInt64 and
+// looking already expired.
+func TestGoogleAIUltraRefreshSaturatesHugeExpiresIn(t *testing.T) {
+	_, server := newGoogleAIUltraTokenServer(t,
+		googleAIUltraTestResponse{status: 200, body: `{"access_token":"new","expires_in":1e300}`})
+	defer server.Close()
+	previous := googleAIUltraTokenURLValue
+	googleAIUltraTokenURLValue = server.URL
+	defer func() { googleAIUltraTokenURLValue = previous }()
+
+	oauth := CreateGoogleAIUltraOAuth(GoogleAIUltraClient{ClientID: "app-client", ClientSecret: "app-secret"})
+	next, err := oauth.Refresh(context.Background(), newGoogleAIUltraCredential(t))
+	if err != nil {
+		t.Fatalf("huge expires_in rejected: %v", err)
+	}
+	if next.Expires != math.MaxInt64 {
+		t.Fatalf("expires = %d, want %d", next.Expires, int64(math.MaxInt64))
 	}
 }
 

@@ -325,7 +325,7 @@ func googleAIUltraAccessExpiry(body googleAIUltraTokenResponse) int64 {
 	if body.ExpiresIn != nil {
 		expiresIn = *body.ExpiresIn
 	}
-	return time.Now().UnixMilli() + int64(expiresIn*1000)
+	return clampOAuthExpiryUnixMillis(float64(time.Now().UnixMilli()) + expiresIn*1000)
 }
 
 func googleAIUltraRandomToken(byteLength int) string {
