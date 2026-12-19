@@ -285,6 +285,46 @@ func TestStreamPiMessagesAssemblesEvents(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d, api/pi-messages.ts:386-395: fetch response.ok is
+// 2xx-only, so 3xx becomes a PiMessagesResponseError; after 2xx, a response
+// without a body (204/205 in fetch, and a 201 still streams) is rejected with
+// "<provider> response has no body".
+func TestStreamPiMessagesHTTPStatusAndBodyChecks(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		body   string
+		want   string
+	}{
+		{"300 is an HTTP error", 300, "choose", "300 Multiple Choices: choose"},
+		{"304 is an HTTP error", 304, "", "304 Not Modified: "},
+		{"201 streams its body", 201, "", "radius stream ended without a terminal event"},
+		{"204 has no body", 204, "", "radius response has no body"},
+		{"205 has no body", 205, "", "radius response has no body"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				writer.WriteHeader(tc.status)
+				_, _ = writer.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			message, err := StreamPiMessages(piMessagesModel(server.URL), helloUserContext(), &PiMessagesOptions{APIKey: "k"}).Result(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if message.StopReason != StopError || message.ErrorMessage == nil || *message.ErrorMessage != tc.want {
+				t.Fatalf("stop=%q error=%v, want error %q", message.StopReason, message.ErrorMessage, tc.want)
+			}
+			if tc.status >= 200 && tc.status < 300 && tc.status != 204 && tc.status != 205 {
+				if len(message.Diagnostics) != 0 {
+					t.Fatalf("successful status recorded a diagnostics entry: %+v", message.Diagnostics)
+				}
+			}
+		})
+	}
+}
+
 func TestStreamPiMessagesErrorResponse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.WriteHeader(http.StatusTooManyRequests)

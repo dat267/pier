@@ -529,9 +529,13 @@ func StreamPiMessages(model *Model, context TranscriptContext, options *PiMessag
 		}
 		defer func() { _ = response.Body.Close() }()
 		reportResponse(options.OnResponse, response, model)
-		if response.StatusCode >= 400 {
+		if response.StatusCode < 200 || response.StatusCode >= 300 {
 			raw, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
 			fail(createPiMessagesResponseError(model, requestURL, response, string(raw)))
+			return
+		}
+		if response.StatusCode == http.StatusNoContent || response.StatusCode == http.StatusResetContent {
+			fail(fmt.Errorf("%s response has no body", model.Provider))
 			return
 		}
 
