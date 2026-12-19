@@ -314,7 +314,7 @@ type AnthropicMessageCreateParams struct {
 
 // AnthropicMetadata carries the abuse-tracking user_id.
 type AnthropicMetadata struct {
-	UserID string `json:"user_id,omitempty"`
+	UserID string `json:"user_id"`
 }
 
 // AnthropicFallbackModel is one server-side fallback target.
@@ -1110,9 +1110,10 @@ func buildAnthropicParams(model *Model, context TranscriptContext, isOAuthToken 
 	}
 
 	if userIDRaw, ok := options.Metadata["user_id"]; ok {
-		var userID string
-		if err := json.Unmarshal(userIDRaw, &userID); err == nil && userID != "" {
-			params.Metadata = &AnthropicMetadata{UserID: userID}
+		// typeof userId === "string": null is not a string, and "" is kept.
+		var userID *string
+		if err := json.Unmarshal(userIDRaw, &userID); err == nil && userID != nil {
+			params.Metadata = &AnthropicMetadata{UserID: *userID}
 		}
 	}
 

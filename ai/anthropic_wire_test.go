@@ -647,6 +647,53 @@ func TestAnthropicNonStrictSchemaKeepsRootMembers(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d, api/anthropic-messages.ts:1491-1495: metadata is set
+// whenever user_id is a string, so an empty string is kept and a number or null
+// is ignored.
+func TestBuildAnthropicParamsMetadataUsesTypeofString(t *testing.T) {
+	model := testAnthropicModel()
+	ctx := NormalizeContext(Context{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+	}})
+	for _, tc := range []struct {
+		name string
+		raw  string
+		want *string
+	}{
+		{"empty string kept", `""`, new("")},
+		{"non-empty string kept", `"u1"`, new("u1")},
+		{"null omitted", `null`, nil},
+		{"number omitted", `5`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			params, err := BuildAnthropicParams(model, ctx, false, &AnthropicOptions{
+				Metadata: map[string]json.RawMessage{"user_id": json.RawMessage(tc.raw)},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == nil {
+				if params.Metadata != nil {
+					t.Fatalf("metadata = %+v, want omitted", params.Metadata)
+				}
+				return
+			}
+			if params.Metadata == nil || params.Metadata.UserID != *tc.want {
+				t.Fatalf("metadata = %+v, want user_id %q", params.Metadata, *tc.want)
+			}
+			if *tc.want == "" {
+				encoded, err := MarshalJSON(params.Metadata)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if string(encoded) != `{"user_id":""}` {
+					t.Fatalf("metadata JSON = %s", encoded)
+				}
+			}
+		})
+	}
+}
+
 // pi v1.10.0 23b38e60d, api/anthropic-messages.ts:1834-1842: the non-strict
 // legacy schema copies $schema between additionalProperties and $defs, and
 // copies each optional member whenever it is not undefined, so an explicit
