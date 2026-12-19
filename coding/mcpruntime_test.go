@@ -1,10 +1,13 @@
 package coding
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -639,5 +642,54 @@ func (b blockingSettler) Settled(timeout time.Duration) bool {
 		return true
 	case <-time.After(timeout):
 		return false
+	}
+}
+
+// TestMcpStdioHelperServer is the child process fixture for
+// TestMcpStdioFailureAfterConnectKeepsStderrTail: it answers initialize, then
+// writes a diagnostic to stderr and exits when tools/list arrives.
+func TestMcpStdioHelperServer(t *testing.T) {
+	if os.Getenv("PI_TEST_MCP_STDIO_HELPER") != "tool-list-failure" {
+		return
+	}
+	reader := bufio.NewReader(os.Stdin)
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			os.Exit(0)
+		}
+		switch {
+		case strings.Contains(line, `"method":"initialize"`):
+			fmt.Fprintf(os.Stdout, `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"%s","capabilities":{"tools":{}},"serverInfo":{"name":"helper","version":"1"}}}`+"\n", protocol.LatestProtocolVersion)
+		case strings.Contains(line, `"method":"tools/list"`):
+			fmt.Fprintln(os.Stderr, "boom-from-stderr")
+			os.Exit(1)
+		}
+	}
+}
+
+// Reference: pi v1.10.0 23b38e60d extensions/mcp/runtime.ts connectOnce:
+// the catch block records transport.stderr for every failure in connectOnce,
+// including a tools/list failure after initialize. The port only captured it
+// on initialize failures, so a stdio server that died during tools/list lost
+// its stderr diagnostics.
+func TestMcpStdioFailureAfterConnectKeepsStderrTail(t *testing.T) {
+	t.Setenv("PI_TEST_MCP_STDIO_HELPER", "tool-list-failure")
+	connection := NewMcpServerConnection(McpServerConnectionOptions{
+		Entry: McpServerEntry{Name: "helper", Config: &McpServerConfig{
+			Command: os.Args[0],
+			Args:    []string{"-test.run=^TestMcpStdioHelperServer$"},
+		}, Source: "test", Scope: McpScopeExtension},
+		Cwd:             t.TempDir(),
+		CreateTransport: McpDefaultTransport,
+		Credentials:     NewMemoryMcpOAuthCredentialStore(),
+	})
+	t.Cleanup(func() { _ = connection.Close(context.Background()) })
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := connection.GetClient(ctx); err == nil {
+		t.Fatal("GetClient succeeded, want the tools/list failure")
+	} else if !strings.Contains(err.Error(), "boom-from-stderr") {
+		t.Fatalf("GetClient error = %q, want it to include the stderr tail", err)
 	}
 }

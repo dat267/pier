@@ -496,7 +496,7 @@ func (c *McpServerConnection) open(ctx context.Context) (*mcp.Client, error) {
 }
 
 // connectOnce builds the client, connects and lists the server's tools (upstream connectOnce).
-func (c *McpServerConnection) connectOnce(ctx context.Context) (*mcp.Client, error) {
+func (c *McpServerConnection) connectOnce(ctx context.Context) (connectedClient *mcp.Client, err error) {
 	roots := []protocol.Root{}
 	if c.cwd != "" {
 		name := filepath.Base(c.cwd)
@@ -523,17 +523,24 @@ func (c *McpServerConnection) connectOnce(ctx context.Context) (*mcp.Client, err
 	if err != nil {
 		return nil, err
 	}
+	// Upstream's connectOnce catch records transport.stderr for every failure
+	// after the transport exists, including tools/list and setup failures.
+	defer func() {
+		if err == nil {
+			return
+		}
+		if tail := mcpStderrTail(transport); tail != "" {
+			c.mu.Lock()
+			c.stderrTail = tail
+			c.mu.Unlock()
+		}
+	}()
 	if c.isClosed() || ctx.Err() != nil {
 		_ = transport.Close(context.Background())
 		return nil, errMCPShutDownWhileConnecting
 	}
 	if _, err := client.Connect(ctx, transport); err != nil {
 		_ = client.Close(ctx)
-		if tail := mcpStderrTail(transport); tail != "" {
-			c.mu.Lock()
-			c.stderrTail = tail
-			c.mu.Unlock()
-		}
 		return nil, err
 	}
 	client.OnNotification("notifications/tools/list_changed", func(json.RawMessage) {
