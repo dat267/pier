@@ -253,8 +253,9 @@ func CreateEditTool(cwd string) agent.AgentTool {
 					return resultErr
 				}
 
-				// Check the file exists (access check).
-				if _, err := os.Stat(absolutePath); err != nil {
+				// Check the file exists and is readable and writable, as upstream
+				// fsAccess(path, R_OK | W_OK) does before reading.
+				if err := checkFileAccess(absolutePath); err != nil {
 					resultErr = errors.New(EditFileErrorMessage(input.Path, err))
 					return resultErr
 				}

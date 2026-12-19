@@ -328,3 +328,33 @@ func TestEditReportsPermissionRefusalLikeUpstream(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d core/tools/edit.ts awaits ops.access(R_OK|W_OK)
+// before reading the file and matching edits. On a readable but read-only
+// file, a non-matching edit must report the access refusal, not the match
+// failure.
+func TestEditChecksAccessBeforeMatchingOnReadOnlyFile(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root bypasses the permission check")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "f.txt")
+	if err := os.WriteFile(path, []byte("alpha\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if file, err := os.OpenFile(path, os.O_WRONLY, 0); err == nil {
+		file.Close()
+		t.Skip("the filesystem ignores file modes")
+	}
+	tool := CreateEditTool(dir)
+	_, err := tool.Execute(nil, "c", json.RawMessage(`{"path":"f.txt","edits":[{"oldText":"nomatch","newText":"beta"}]}`), nil)
+	if err == nil {
+		t.Fatal("edit succeeded on a read-only file")
+	}
+	if want := "Could not edit file: f.txt. Error code: EACCES."; err.Error() != want {
+		t.Fatalf("error = %q; want %q", err.Error(), want)
+	}
+}
