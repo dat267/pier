@@ -231,6 +231,28 @@ func TestGrepToolStopsRipgrepAtMatchLimit(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d core/tools/grep.ts parses readline lines after
+// line.trim(), which removes a UTF-8 BOM (U+FEFF); Go TrimSpace keeps it and
+// drops the event.
+func TestGrepToolTrimsRipgrepLinesLikeJavaScript(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX rg test stub")
+	}
+	dir := t.TempDir()
+	event := `{"type":"match","data":{"path":{"text":"a.txt"},"line_number":1,"lines":{"text":"needle\n"}}}`
+	stubDir := t.TempDir()
+	script := "#!/bin/sh\nprintf '\\357\\273\\277%s\\n' '" + event + "'\nexit 0\n"
+	stub := filepath.Join(stubDir, "rg")
+	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	text, _ := searchToolText(t, CreateGrepTool(dir), `{"pattern":"needle"}`)
+	if text != "a.txt:1: needle" {
+		t.Fatalf("grep output = %q, want %q", text, "a.txt:1: needle")
+	}
+}
+
 func TestGrepToolMatches(t *testing.T) {
 	requireBinary(t, "rg")
 	dir := t.TempDir()

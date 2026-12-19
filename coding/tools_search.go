@@ -617,7 +617,7 @@ func CreateGrepTool(cwd string) agent.AgentTool {
 			for !done {
 				line, lineErr := reader.ReadBytes('\n')
 				if len(line) > 0 {
-					trimmed := strings.TrimSpace(string(line))
+					trimmed := ai.JSTrim(string(line))
 					if trimmed != "" {
 						var event rgMatchEvent
 						if json.Unmarshal(json.RawMessage(trimmed), &event) == nil {
