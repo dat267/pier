@@ -371,7 +371,8 @@ func BuildSystemPrompt(input BuildSystemPromptOptions) (string, error) {
 func DiffSystemPromptSections(previous map[string]string, current SystemPromptSections) map[string]*string {
 	patch := map[string]*string{}
 	for name, text := range current {
-		if previous[name] != text {
+		previousValue, exists := previous[name]
+		if !exists || previousValue != text {
 			value := text
 			patch[name] = &value
 		}

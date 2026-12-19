@@ -34,6 +34,20 @@ func TestPromptRemovesCustomSectionWhenContentBecomesEmpty(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) core/system-prompt.ts diffSystemPromptSections.
+// An absent previous key differs from an empty desired value, so the patch must
+// add the empty section rather than treating it as unchanged.
+func TestDiffSystemPromptSectionsAddsEmptySection(t *testing.T) {
+	patch := DiffSystemPromptSections(map[string]string{}, SystemPromptSections{"x": ""})
+	if patch == nil {
+		t.Fatal("empty desired section missing from patch")
+	}
+	value, ok := patch["x"]
+	if !ok || value == nil || *value != "" {
+		t.Fatalf("patch[x] = %v (present %v), want empty string", value, ok)
+	}
+}
+
 // pi v1.4.0 (4a080252), packages/coding-agent/src/core/system-prompt.ts:
 // buildSystemPromptSections merges only truthy custom section content.
 func TestBuildSystemPromptOmitsEmptyCustomSections(t *testing.T) {
