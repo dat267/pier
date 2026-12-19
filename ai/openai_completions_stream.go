@@ -250,28 +250,39 @@ type openaiChunkDelta struct {
 }
 
 // UnmarshalJSON captures unknown delta fields for the reasoning-field scan.
+// Upstream reads every delta member with runtime type checks, so a wrong-typed
+// member is ignored instead of discarding the rest of the delta.
 func (d *openaiChunkDelta) UnmarshalJSON(data []byte) error {
-	type wire struct {
-		Content          *string               `json:"content"`
-		ToolCalls        []openaiToolCallDelta `json:"tool_calls"`
-		ReasoningDetails []json.RawMessage     `json:"reasoning_details,omitempty"`
-		ReasoningOpaque  *string               `json:"reasoning_opaque"`
-		ReasoningContent *string               `json:"reasoning_content"`
-		Reasoning        *string               `json:"reasoning"`
-		ReasoningText    *string               `json:"reasoning_text"`
+	*d = openaiChunkDelta{}
+	var members map[string]json.RawMessage
+	if json.Unmarshal(data, &members) != nil || members == nil {
+		return nil
 	}
-	var w wire
-	if err := json.Unmarshal(data, &w); err != nil {
-		return err
+	decode := func(name string, dst any) {
+		if raw, ok := members[name]; ok {
+			_ = json.Unmarshal(raw, dst)
+		}
 	}
-	d.Content = w.Content
-	d.ToolCalls = w.ToolCalls
-	d.ReasoningDetails = w.ReasoningDetails
-	d.ReasoningOpaque = w.ReasoningOpaque
+	var content *string
+	decode("content", &content)
+	d.Content = content
+	var toolCalls []openaiToolCallDelta
+	decode("tool_calls", &toolCalls)
+	d.ToolCalls = toolCalls
+	var reasoningDetails []json.RawMessage
+	decode("reasoning_details", &reasoningDetails)
+	d.ReasoningDetails = reasoningDetails
+	var reasoningOpaque *string
+	decode("reasoning_opaque", &reasoningOpaque)
+	d.ReasoningOpaque = reasoningOpaque
+	var reasoningContent, reasoning, reasoningText *string
+	decode("reasoning_content", &reasoningContent)
+	decode("reasoning", &reasoning)
+	decode("reasoning_text", &reasoningText)
 	d.Extra = openaiChunkDeltaExtra{
-		ReasoningContent: w.ReasoningContent,
-		Reasoning:        w.Reasoning,
-		ReasoningText:    w.ReasoningText,
+		ReasoningContent: reasoningContent,
+		Reasoning:        reasoning,
+		ReasoningText:    reasoningText,
 	}
 	return nil
 }

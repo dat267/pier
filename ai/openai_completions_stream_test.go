@@ -614,6 +614,96 @@ func TestStreamOpenAICompletionsOpenRouterNativeFinishReason(t *testing.T) {
 // "s", while JavaScript's toLowerCase leaves it alone, so pier flagged
 // "malformed_re\u017Fponse" as OpenRouter's transient failure and retried a stop
 // the reference keeps.
+// pi v1.10.0 (23b38e60d) api/openai-completions.ts:502-590 reads each delta
+// member through runtime checks: a wrong-typed reasoning field, opaque value
+// or reasoning_details container is ignored, while content and tool_calls in
+// the same delta are still processed. The custom Go delta decoder failed the
+// whole delta on any wrong-typed member and lost its content and tool calls.
+func TestStreamOpenAICompletionsTolerantDeltaFields(t *testing.T) {
+	cases := []struct {
+		name      string
+		events    []string
+		wantStop  StopReason
+		wantText  string
+		wantCalls int
+	}{
+		{
+			name: "numeric reasoning_content keeps content",
+			events: []string{
+				`data: {"id":"1","choices":[{"index":0,"delta":{"content":"hi","reasoning_content":5}}]}` + "\n\n",
+				`data: {"id":"1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n",
+				"data: [DONE]\n\n",
+			},
+			wantStop: StopStop, wantText: "hi",
+		},
+		{
+			name: "numeric reasoning_opaque keeps content",
+			events: []string{
+				`data: {"id":"1","choices":[{"index":0,"delta":{"content":"ok","reasoning_opaque":123}}]}` + "\n\n",
+				`data: {"id":"1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n",
+				"data: [DONE]\n\n",
+			},
+			wantStop: StopStop, wantText: "ok",
+		},
+		{
+			name: "object reasoning_details keeps content",
+			events: []string{
+				`data: {"id":"1","choices":[{"index":0,"delta":{"content":"ok","reasoning_details":{}}}]}` + "\n\n",
+				`data: {"id":"1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n",
+				"data: [DONE]\n\n",
+			},
+			wantStop: StopStop, wantText: "ok",
+		},
+		{
+			name: "numeric content keeps tool call",
+			events: []string{
+				`data: {"id":"1","choices":[{"index":0,"delta":{"content":5,"tool_calls":[{"index":0,"id":"call_1","function":{"name":"bash","arguments":"{}"}}]}}]}` + "\n\n",
+				`data: {"id":"1","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}` + "\n\n",
+				"data: [DONE]\n\n",
+			},
+			wantStop: StopToolUse, wantCalls: 1,
+		},
+		{
+			name: "primitive delta still processes finish_reason",
+			events: []string{
+				`data: {"id":"1","choices":[{"index":0,"delta":"oops","finish_reason":"stop"}]}` + "\n\n",
+				"data: [DONE]\n\n",
+			},
+			wantStop: StopStop,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := sseServer(t, tc.events, nil)
+			defer server.Close()
+			model := testOpenAIModel()
+			model.BaseURL = server.URL + "/v1"
+			message, err := StreamOpenAICompletions(model, NormalizeContext(Context{}), &OpenAICompletionsOptions{APIKey: "k"}).Result(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if message.StopReason != tc.wantStop {
+				t.Fatalf("stopReason = %s, want %s (error=%v)", message.StopReason, tc.wantStop, message.ErrorMessage)
+			}
+			text, calls := "", 0
+			for _, block := range message.Content {
+				switch b := block.(type) {
+				case TextContent:
+					text += b.Text
+				case ToolCall:
+					calls++
+					if b.Name != "bash" || string(b.Arguments) != "{}" {
+						t.Fatalf("toolCall = %+v", b)
+					}
+				}
+			}
+			if text != tc.wantText || calls != tc.wantCalls {
+				t.Fatalf("text=%q calls=%d, want text=%q calls=%d", text, calls, tc.wantText, tc.wantCalls)
+			}
+		})
+	}
+}
+
 // pi v1.10.0 (23b38e60d) api/openai-completions.ts:439-443 calls
 // onProviderStreamEvent before its `if (!chunk || typeof chunk !== "object")
 // continue` guard, and the OpenAI SDK yields every parsed JSON value except a
