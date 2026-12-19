@@ -677,7 +677,7 @@ func applyMistralEvent(model *Model, output *AssistantMessage, stream *Assistant
 		output.Usage.Output = usage.CompletionTokens
 		output.Usage.CacheRead = cachedPromptTokens
 		output.Usage.CacheWrite = 0
-		if usage.TotalTokens > 0 {
+		if usage.TotalTokens != 0 {
 			output.Usage.TotalTokens = usage.TotalTokens
 		} else {
 			output.Usage.TotalTokens = jsnum.ToInt64(float64(output.Usage.Input) + float64(output.Usage.Output) + float64(output.Usage.CacheRead) + float64(output.Usage.CacheWrite))

@@ -243,6 +243,25 @@ func TestMistralStreamContentChunkTolerantFields(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) packages/ai/src/api/mistral-conversations.ts:555-558
+// uses `chunk.usage.total_tokens || input + output + cacheRead + cacheWrite`,
+// so any non-zero total (including a negative count) replaces the sum.
+func TestMistralUsageKeepsTruthyTotalTokens(t *testing.T) {
+	server := sseServer(t, []string{
+		"data: " + `{"id":"1","choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":-3}}` + "\n\n",
+		"data: " + `{"id":"1","choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}]}` + "\n\n",
+		"data: [DONE]\n\n",
+	}, nil)
+	defer server.Close()
+	message, err := StreamMistralConversations(mistralModel(server.URL), helloUserContext(), &MistralOptions{APIKey: "k"}).Result(ctxpkg.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message.StopReason != StopStop || message.Usage.TotalTokens != -3 {
+		t.Fatalf("message = %+v, want totalTokens -3", message)
+	}
+}
+
 // pi v1.10.0 (23b38e60d) packages/ai/src/api/mistral-conversations.ts:322-335
 // checks response.ok (statuses 200-299) before returning the stream, and then
 // throws "Mistral response has no body" when fetch gives a null body (204/205),
