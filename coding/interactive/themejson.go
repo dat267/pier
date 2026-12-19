@@ -175,22 +175,46 @@ func ValidateThemeJSON(label string, raw json.RawMessage) (*ThemeJSON, error) {
 		checkColor("/vars/"+name, color)
 	}
 	// The schema sets additionalProperties: false at the top level and in the
-	// export object, so a mistyped key is an error rather than ignored.
+	// export object, so a mistyped key is an error rather than ignored. Optional
+	// properties are absent, not null: Go's decoder silently maps JSON null to
+	// the zero string, nil map or nil pointer, which TypeBox rejects.
+	isJSONNull := func(value json.RawMessage) bool {
+		return strings.TrimSpace(string(value)) == "null"
+	}
 	var document map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &document); err == nil {
 		for _, key := range slices.Sorted(maps.Keys(document)) {
 			switch key {
-			case "$schema", "name", "appearance", "vars", "colors", "export":
+			case "$schema":
+				if isJSONNull(document[key]) {
+					otherErrors = append(otherErrors, "  - /$schema: must be a string")
+				}
+			case "appearance":
+				if isJSONNull(document[key]) {
+					otherErrors = append(otherErrors, "  - /appearance: must be \"dark\" or \"light\"")
+				}
+			case "vars":
+				if isJSONNull(document[key]) {
+					otherErrors = append(otherErrors, "  - /vars: must be an object")
+				}
+			case "export":
+				if isJSONNull(document[key]) {
+					otherErrors = append(otherErrors, "  - /export: must be an object")
+				}
+			case "name", "colors":
 			default:
 				otherErrors = append(otherErrors, "  - /"+key+": additional properties are not allowed")
 			}
 		}
-		if rawExport, ok := document["export"]; ok {
+		if rawExport, ok := document["export"]; ok && !isJSONNull(rawExport) {
 			var exportKeys map[string]json.RawMessage
 			if err := json.Unmarshal(rawExport, &exportKeys); err == nil {
 				for _, key := range slices.Sorted(maps.Keys(exportKeys)) {
 					switch key {
 					case "pageBg", "cardBg", "infoBg":
+						if isJSONNull(exportKeys[key]) {
+							otherErrors = append(otherErrors, "  - /export/"+key+": must be a color value")
+						}
 					default:
 						otherErrors = append(otherErrors, "  - /export/"+key+": additional properties are not allowed")
 					}

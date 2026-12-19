@@ -196,3 +196,40 @@ func TestThemeValidationRequiresAName(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d theme-schema.ts ThemeJsonSchema marks $schema,
+// appearance, vars, export and export.pageBg optional, but optional means
+// absent, not null; TypeBox rejects a literal null for every one of them.
+func TestThemeValidationRejectsNullOptionalFields(t *testing.T) {
+	valid, err := os.ReadFile("themes/dark.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, testCase := range []struct {
+		name   string
+		mutate func(map[string]any)
+	}{
+		{"$schema", func(document map[string]any) { document["$schema"] = nil }},
+		{"appearance", func(document map[string]any) { document["appearance"] = nil }},
+		{"vars", func(document map[string]any) { document["vars"] = nil }},
+		{"export", func(document map[string]any) { document["export"] = nil }},
+		{"export.pageBg", func(document map[string]any) {
+			document["export"] = map[string]any{"pageBg": nil}
+		}},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			var document map[string]any
+			if err := json.Unmarshal(valid, &document); err != nil {
+				t.Fatal(err)
+			}
+			testCase.mutate(document)
+			encoded, err := ai.MarshalJSON(document)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ValidateThemeJSON("invalid", encoded); err == nil {
+				t.Fatalf("null %s was accepted", testCase.name)
+			}
+		})
+	}
+}
