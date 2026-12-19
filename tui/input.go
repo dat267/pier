@@ -16,7 +16,9 @@ type inputState struct {
 
 // InputOptions configure an input.
 type InputOptions struct {
-	Prompt           string
+	Prompt string
+	// PromptSet distinguishes an explicit empty prompt from an unset one.
+	PromptSet        bool
 	Placeholder      string
 	PlaceholderStyle func(text string) string
 }
@@ -51,7 +53,7 @@ func NewInput(options InputOptions) *Input {
 		placeholder:      options.Placeholder,
 		placeholderStyle: options.PlaceholderStyle,
 	}
-	if input.prompt == "" {
+	if input.prompt == "" && !options.PromptSet {
 		input.prompt = "> "
 	}
 	if input.placeholderStyle == nil {

@@ -545,3 +545,19 @@ func TestInputSetValueResetsEditHistory(t *testing.T) {
 		t.Fatalf("kill ring = %d, want 2; a kill after SetValue must not append to the earlier entry", entries)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) components/input.ts uses
+// `options.prompt ?? "> "`, so an explicit empty prompt stays empty.
+func TestInputExplicitEmptyPrompt(t *testing.T) {
+	input := NewInput(InputOptions{Prompt: "", PromptSet: true})
+	input.SetValue("x")
+	line := input.Render(10)[0]
+	if strings.HasPrefix(line, "> ") {
+		t.Fatalf("explicit empty prompt fell back to default: %q", line)
+	}
+	defaultPrompt := NewInput(InputOptions{})
+	defaultPrompt.SetValue("x")
+	if !strings.HasPrefix(defaultPrompt.Render(10)[0], "> ") {
+		t.Fatalf("default prompt missing: %q", defaultPrompt.Render(10)[0])
+	}
+}
