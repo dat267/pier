@@ -792,9 +792,9 @@ func ProcessResponsesStream(
 	// which the Codex path calls directly with nothing above it to recover
 	// (a custom_tool_call_input.done that contradicts the streamed input).
 	var handlerErr error
-	iterErr := iterateResponsesEvents(ctx, body, func(event *responsesStreamEvent) {
+	iterErr := iterateResponsesEventsUntil(ctx, body, func(event *responsesStreamEvent) (keep bool) {
 		if handlerErr != nil {
-			return
+			return false
 		}
 		defer func() {
 			if recovered := recover(); recovered != nil {
@@ -803,6 +803,9 @@ func ProcessResponsesStream(
 				} else {
 					handlerErr = JSRecoveredError(recovered)
 				}
+			}
+			if handlerErr != nil {
+				keep = false
 			}
 		}()
 		if options != nil && options.OnProviderStreamEvent != nil {
@@ -831,7 +834,7 @@ func ProcessResponsesStream(
 		case "response.reasoning_summary_text.delta", "response.reasoning_text.delta":
 			slot := getSlot(event.OutputIndex, "thinking")
 			if slot == nil {
-				return
+				return true
 			}
 			slot.thinkingBuffer.WriteString(event.Delta)
 			slot.thinking.Thinking = slot.thinkingBuffer.String()
@@ -840,7 +843,7 @@ func ProcessResponsesStream(
 		case "response.reasoning_summary_part.done":
 			slot := getSlot(event.OutputIndex, "thinking")
 			if slot == nil {
-				return
+				return true
 			}
 			slot.thinkingBuffer.WriteString("\n\n")
 			slot.thinking.Thinking = slot.thinkingBuffer.String()
@@ -849,7 +852,7 @@ func ProcessResponsesStream(
 		case "response.output_text.delta", "response.refusal.delta":
 			slot := getSlot(event.OutputIndex, "text")
 			if slot == nil {
-				return
+				return true
 			}
 			slot.textBuffer.WriteString(event.Delta)
 			slot.text.Text = slot.textBuffer.String()
@@ -858,7 +861,7 @@ func ProcessResponsesStream(
 		case "response.function_call_arguments.delta":
 			slot := getSlot(event.OutputIndex, "toolCall")
 			if slot == nil || slot.toolCall.args == nil {
-				return
+				return true
 			}
 			slot.toolCall.call.Arguments = slot.toolCall.args.Append(event.Delta)
 			updateContent(slot)
@@ -866,7 +869,7 @@ func ProcessResponsesStream(
 		case "response.function_call_arguments.done":
 			slot := getSlot(event.OutputIndex, "toolCall")
 			if slot == nil || slot.toolCall.args == nil {
-				return
+				return true
 			}
 			// Upstream replaces the streamed text and keeps the partial value;
 			// only output_item.done finishes the arguments.
@@ -882,13 +885,13 @@ func ProcessResponsesStream(
 		case "response.custom_tool_call_input.delta":
 			slot := getSlot(event.OutputIndex, "toolCall")
 			if slot == nil || slot.toolCall.customInput == nil {
-				return
+				return true
 			}
 			pushCustomInputDelta(slot, appendCustomToolCallInput(slot, customToolCallInput(slot)+event.Delta, false))
 		case "response.custom_tool_call_input.done":
 			slot := getSlot(event.OutputIndex, "toolCall")
 			if slot == nil || slot.toolCall.customInput == nil {
-				return
+				return true
 			}
 			pushCustomInputDelta(slot, appendCustomToolCallInput(slot, event.Input, true))
 		case "response.output_item.done":
@@ -899,7 +902,7 @@ func ProcessResponsesStream(
 				// completed item and its final content. Keep the members that
 				// fit, and skip only a non-object.
 				if !decodeMembersTolerant(event.Item, &item) {
-					return
+					return true
 				}
 			}
 			applyMessagePhaseStopReason(&item)
@@ -989,6 +992,7 @@ func ProcessResponsesStream(
 			sawTerminalResponseEvent = true
 			panic(errors.New(responsesFailedMessage(event.Response, output)))
 		}
+		return true
 	})
 	if handlerErr != nil {
 		return handlerErr
@@ -1022,8 +1026,16 @@ func ProcessResponsesStream(
 // every JSON value, and a truthy top-level `error` (or an `event: error` frame)
 // throws the APIError.makeMessage text before any event is yielded.
 func iterateResponsesEvents(ctx context.Context, body io.Reader, emit func(event *responsesStreamEvent)) error {
+	return iterateResponsesEventsUntil(ctx, body, func(event *responsesStreamEvent) bool {
+		emit(event)
+		return true
+	})
+}
+
+func iterateResponsesEventsUntil(ctx context.Context, body io.Reader, emit func(event *responsesStreamEvent) bool) error {
 	scanner := newSSEScanner(body)
 	decoder := &SSEDecoder{}
+	stopped := false
 	send := func(eventName, data string) error {
 		if data == "[DONE]" {
 			return nil
@@ -1042,6 +1054,12 @@ func iterateResponsesEvents(ctx context.Context, body io.Reader, emit func(event
 			}
 			return errors.New(responsesAPIErrorMessage(errorValue))
 		}
+		emitEvent := func(parsed *responsesStreamEvent) {
+			parsed.Raw = raw
+			if !emit(parsed) {
+				stopped = true
+			}
+		}
 		var parsed responsesStreamEvent
 		if json.Unmarshal(raw, &parsed) == nil {
 			if len(parsed.Error) > 0 {
@@ -1050,8 +1068,7 @@ func iterateResponsesEvents(ctx context.Context, body io.Reader, emit func(event
 					return errors.New(responsesAPIErrorMessage(errorValue))
 				}
 			}
-			parsed.Raw = raw
-			emit(&parsed)
+			emitEvent(&parsed)
 			return nil
 		}
 		if !json.Valid(raw) {
@@ -1061,13 +1078,11 @@ func iterateResponsesEvents(ctx context.Context, body io.Reader, emit func(event
 		// without validating them, so a scalar or a wrong-typed sibling must not
 		// drop the event.
 		if trimmed := bytes.TrimSpace(raw); len(trimmed) == 0 || trimmed[0] != '{' {
-			parsed.Raw = raw
-			emit(&parsed)
+			emitEvent(&parsed)
 			return nil
 		}
 		if !decodeMembersTolerant(raw, &parsed) {
-			parsed.Raw = raw
-			emit(&parsed)
+			emitEvent(&parsed)
 			return nil
 		}
 		if len(parsed.Error) > 0 {
@@ -1076,8 +1091,7 @@ func iterateResponsesEvents(ctx context.Context, body io.Reader, emit func(event
 				return errors.New(responsesAPIErrorMessage(errorValue))
 			}
 		}
-		parsed.Raw = raw
-		emit(&parsed)
+		emitEvent(&parsed)
 		return nil
 	}
 	for scanner.Scan() {
@@ -1088,7 +1102,7 @@ func iterateResponsesEvents(ctx context.Context, body io.Reader, emit func(event
 			if err := send(event.Event, event.Data); err != nil {
 				return err
 			}
-			if event.Data == "[DONE]" {
+			if stopped || event.Data == "[DONE]" {
 				return nil
 			}
 		}

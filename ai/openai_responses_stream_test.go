@@ -3,12 +3,14 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // openai-responses tests keyed to upstream (openai-responses.ts +
@@ -585,4 +587,30 @@ func TestResponsesStreamAcceptsValidNonObjectEvents(t *testing.T) {
 			t.Fatalf("err = %v", err)
 		}
 	})
+}
+
+// pi v1.10.0 (23b38e60d), openai-responses.ts:220-249: an error thrown while
+// handling an event exits the SDK's for-await loop immediately and aborts the
+// response stream. Recovering the handler panic only to keep scanning blocks on
+// an open connection after the terminal error event.
+func TestResponsesStreamStopsReadingAfterHandlerError(t *testing.T) {
+	reader, writer := io.Pipe()
+	defer writer.Close()
+	done := make(chan error, 1)
+	output := &AssistantMessage{StopReason: StopPending}
+	go func() {
+		done <- ProcessResponsesStream(context.Background(), reader, output,
+			NewAssistantMessageEventStream(), testResponsesModel(), &OpenAIResponsesOptions{}, nil)
+	}()
+	if _, err := writer.Write([]byte("data: {\"type\":\"error\",\"code\":\"c\",\"message\":\"boom\"}\n\n")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err == nil || err.Error() != "Error Code c: boom" {
+			t.Fatalf("err = %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("ProcessResponsesStream kept reading after a handler error")
+	}
 }
