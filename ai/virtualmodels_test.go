@@ -78,3 +78,31 @@ func TestWrapProviderWithVirtualModelsWrapsFilterAllModels(t *testing.T) {
 		t.Fatalf("filtered = %+v, want the physical model and the virtual model", filtered)
 	}
 }
+
+// pi v1.10.0 23b38e60d core/virtual-models.ts withVirtualModels:
+// physical(models) filters out a physical chat model whose id the virtual model
+// shares, but keeps non-chat models of another type with the same id.
+func TestWrapProviderWithVirtualModelsHidesOnlyChatIDCollisions(t *testing.T) {
+	const virtualAPI = "pi-virtual"
+	chat := &Model{ID: "auto", Provider: "p", API: "messages"}
+	image := &Model{ID: "auto", Provider: "p", API: "openai-images", Type: "image"}
+	virtual := &Model{ID: "auto", Name: "Auto", Provider: "p", API: virtualAPI}
+	provider := CreateProvider(CreateProviderOptions{
+		ID: "p", Auth: ProviderAuth{APIKey: &ApiKeyAuth{Name: "p"}},
+		Models: []*Model{chat, image}, Single: fakeProviderStreams{},
+	})
+	wrapped := WrapProviderWithVirtualModels("p", provider, virtualAPI, []*Model{virtual})
+
+	all := wrapped.GetAllModels()
+	if len(all) != 2 || all[0].ID != "auto" || all[0].Type != "image" || all[1].API != virtualAPI {
+		t.Fatalf("GetAllModels = %+v, want the image model and the virtual model (chat hidden)", all)
+	}
+	chatModels := wrapped.GetModels()
+	if len(chatModels) != 1 || chatModels[0].API != virtualAPI {
+		t.Fatalf("GetModels = %+v, want only the virtual chat model", chatModels)
+	}
+	imageModels := wrapped.GetModelsOfType("image")
+	if len(imageModels) != 1 || imageModels[0].ID != "auto" || imageModels[0].Type != "image" {
+		t.Fatalf("GetModelsOfType(image) = %+v, want the physical image model", imageModels)
+	}
+}

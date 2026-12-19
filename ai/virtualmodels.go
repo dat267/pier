@@ -32,7 +32,7 @@ func WrapProviderWithVirtualModels(providerID string, provider *Provider, virtua
 	physical := func(models []*Model) []*Model {
 		out := make([]*Model, 0, len(models))
 		for _, model := range models {
-			if model.API == virtualAPI || virtualIDs[model.ID] {
+			if model.API == virtualAPI || (IsModelType(model, "chat") && virtualIDs[model.ID]) {
 				continue
 			}
 			out = append(out, model)
