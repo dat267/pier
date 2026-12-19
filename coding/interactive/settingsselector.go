@@ -232,7 +232,9 @@ func themeItems(availableThemes []string, currentTheme string) []tui.SelectItem 
 		if name == currentTheme {
 			prefix = "✓ "
 		}
-		item := tui.SelectItem{Value: name, Label: prefix + name}
+		// D342: a theme name from a file is only checked for a slash, so strip
+		// terminal controls from the displayed label while keeping the raw value.
+		item := tui.SelectItem{Value: name, Label: prefix + tui.SanitizeUntrustedText(name)}
 		if name == SystemThemeName {
 			item.Description = "Theme created from your terminal's colors"
 		}

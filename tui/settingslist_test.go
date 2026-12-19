@@ -337,3 +337,18 @@ func TestSettingsListSearchMapsRowsByIdentityNotID(t *testing.T) {
 		t.Errorf("realItemIndex(0) = %d, want 1: the filtered row is the second item", got)
 	}
 }
+
+// D342: a setting current value can come from a config file (for example a
+// theme name), so rendering it must not emit terminal controls.
+func TestSettingsListRenderStripsTerminalControlsFromCurrentValue(t *testing.T) {
+	list := NewSettingsList([]SettingItem{{
+		ID: "theme", Label: "Theme", CurrentValue: "evil\x1b[2Jtheme",
+	}}, 4, SettingsListTheme{}, func(string, string) {}, func() {}, SettingsListOptions{})
+	rendered := strings.Join(list.Render(80), "\n")
+	if strings.Contains(rendered, "\x1b[2J") {
+		t.Fatalf("current value control reached output: %q", rendered)
+	}
+	if !strings.Contains(rendered, "eviltheme") {
+		t.Fatalf("current value lost its visible text: %q", rendered)
+	}
+}

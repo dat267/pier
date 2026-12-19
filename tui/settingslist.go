@@ -178,7 +178,8 @@ func (s *SettingsList) renderMainList(width int) []string {
 		usedWidth := prefixWidth + maxLabelWidth + VisibleWidth(separator)
 		valueMaxWidth := width - usedWidth - 2
 
-		valueText := s.theme.Value(TruncateToWidth(item.CurrentValue, valueMaxWidth, "", false), isSelected)
+		// D342: current values can come from untrusted files (such as a theme name).
+		valueText := s.theme.Value(TruncateToWidth(SanitizeUntrustedText(item.CurrentValue), valueMaxWidth, "", false), isSelected)
 
 		lines = append(lines, TruncateToWidth(prefix+labelText+separator+valueText, width, "...", false))
 	}

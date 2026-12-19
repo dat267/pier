@@ -814,3 +814,22 @@ func TestFeatureSelectorFiltersAsYouType(t *testing.T) {
 		t.Fatalf("the goal row survived a query that does not match it:\n%s", rendered)
 	}
 }
+
+// D342: custom theme names are only checked for a slash, so a theme name from
+// a file must not emit terminal controls in the theme list.
+func TestThemeItemsStripThemeNameControls(t *testing.T) {
+	InitTheme("dark", false)
+	evil := "evil\x1b[2Jtheme"
+	items := themeItems([]string{evil}, evil)
+	if len(items) != 1 || strings.Contains(items[0].Label, "\x1b[2J") || !strings.Contains(items[0].Label, "eviltheme") {
+		t.Fatalf("theme item = %#v", items)
+	}
+	if items[0].Value != evil {
+		t.Fatalf("theme value = %q, want the raw name for selection", items[0].Value)
+	}
+	submenu := NewThemeSubmenu(evil, TerminalThemeDark, []string{evil}, &SettingsCallbacks{}, func(tui.SubmenuResult) {})
+	rendered := strings.Join(submenu.Render(80), "\n")
+	if strings.Contains(rendered, "\x1b[2J") {
+		t.Fatalf("submenu rendered theme name control: %q", rendered)
+	}
+}
