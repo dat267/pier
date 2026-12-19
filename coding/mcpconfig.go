@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/internal/jsnum"
 )
 
@@ -158,8 +159,10 @@ func readMcpConfigFile(path string, scope McpServerScope, state *mcpConfigState)
 
 	for _, name := range serverKeys {
 		raw := serverValues[name]
-		var value any
-		if err := json.Unmarshal(raw, &value); err != nil {
+		// The reference parses the file with JSON.parse, whose out-of-range
+		// numbers become Infinity rather than rejecting the entry.
+		value, ok := ai.ParseJavaScriptRecord(raw)
+		if !ok {
 			state.errors = append(state.errors, fmt.Sprintf("%s: server \"%s\" must be an object", path, name))
 			continue
 		}
@@ -236,13 +239,8 @@ func applyMcpOverride(path, name string, raw json.RawMessage, state *mcpConfigSt
 			return
 		}
 	}
-	merged, err := mergeJSONObjects(base.raw, raw)
+	mergedValue, err := mergeJSONObjects(base.raw, raw)
 	if err != nil {
-		state.errors = append(state.errors, fmt.Sprintf("%s: server \"%s\": %s", path, name, err.Error()))
-		return
-	}
-	var mergedValue any
-	if err := json.Unmarshal(merged, &mergedValue); err != nil {
 		state.errors = append(state.errors, fmt.Sprintf("%s: server \"%s\": %s", path, name, err.Error()))
 		return
 	}
@@ -264,29 +262,24 @@ func applyMcpOverride(path, name string, raw json.RawMessage, state *mcpConfigSt
 }
 
 // mergeJSONObjects merges override's keys over base (shallow), for validation
-// only: its result feeds validateMcpServerConfig and is never persisted.
-//
-// It decodes into map[string]any, so the bytes it returns are NOT parity-safe:
-// keys come back sorted (JS spread keeps insertion order, so `{b,a}` becomes
-// `{a,b}`) and numbers round-trip through float64 (9007199254740993 becomes
-// 9007199254740992, as it would in JS, but a big integer literal also gains
-// exponent/exact-int spelling). Neither is observable here — McpServerConfig has
-// no numeric field, so a value like `timeout` is dropped by validation, and no
-// caller iterates the merged object — and the real mcp.json write goes through
-// ai.MarshalJSON in mcpconfig_write.go. Do not hand this output to a writer.
-func mergeJSONObjects(base, override json.RawMessage) (json.RawMessage, error) {
+// only: the result feeds validateMcpServerConfig and is never persisted. Both
+// sides are decoded with JSON.parse semantics, so an out-of-range number in an
+// unknown member survives as Infinity instead of rejecting the merge.
+func mergeJSONObjects(base, override json.RawMessage) (map[string]any, error) {
 	baseObject := map[string]any{}
 	if len(base) > 0 {
-		if err := json.Unmarshal(base, &baseObject); err != nil {
-			return nil, err
+		record, ok := ai.ParseJavaScriptRecord(base)
+		if !ok {
+			return nil, errors.New("expected a JSON object")
 		}
+		baseObject = record
 	}
-	overrideObject := map[string]any{}
-	if err := json.Unmarshal(override, &overrideObject); err != nil {
-		return nil, err
+	overrideObject, ok := ai.ParseJavaScriptRecord(override)
+	if !ok {
+		return nil, errors.New("expected a JSON object")
 	}
 	maps.Copy(baseObject, overrideObject)
-	return json.Marshal(baseObject)
+	return baseObject, nil
 }
 
 // readJSONObjectOrdered decodes a JSON object, returning each distinct key in

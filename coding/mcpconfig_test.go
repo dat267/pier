@@ -2,6 +2,7 @@ package coding
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -734,5 +735,33 @@ func TestValidateMcpServerConfigChecksProtocol(t *testing.T) {
 		if err == nil || err.Error() != `server "s": protocol must be "auto" or "2026-07-28"` {
 			t.Fatalf("protocol %v: err = %v", protocol, err)
 		}
+	}
+}
+
+// JSON.parse keeps a number outside float64 range as Infinity, so an unknown
+// field carrying 1e400 must not reject the server and a timeout of 1e400 must
+// still pass the positive-number check (extensions/mcp/config.ts loadMcpConfig).
+func TestLoadMcpConfigAcceptsJSONParseOutOfRangeNumbers(t *testing.T) {
+	global := `{"mcpServers":{
+		"extra":{"command":"x","future":1e400},
+		"bigtimeout":{"command":"x","timeout":1e400},
+		"override":{"command":"x","future":1e400}
+	}}`
+	project := `{"mcpServers":{"override":{"enabled":false}}}`
+	agentDir, projectDir := writeMCPFile(t, global, project)
+	loaded := LoadMcpConfig(McpConfigLoadOptions{AgentDir: agentDir, Cwd: projectDir, ProjectTrusted: true})
+	if len(loaded.Errors) != 0 {
+		t.Fatalf("errors = %v", loaded.Errors)
+	}
+	if got := mcpEntryNames(loaded.Servers); !slices.Equal(got, []string{"extra", "bigtimeout", "override"}) {
+		t.Fatalf("servers = %v", got)
+	}
+	timeout := loaded.Servers[1].Config.TimeoutSeconds
+	if timeout == nil || !math.IsInf(*timeout, 1) {
+		t.Fatalf("bigtimeout timeout = %v, want +Inf", timeout)
+	}
+	override := loaded.Servers[2]
+	if override.Override == "" || override.Config.Enabled == nil || *override.Config.Enabled {
+		t.Fatalf("override = %+v config=%+v", override, override.Config)
 	}
 }
