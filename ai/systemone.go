@@ -129,6 +129,7 @@ func classifySystemOne(transport systemOneTransport, model *Model, classifierCon
 		if err != nil {
 			return nil, err
 		}
+		reportResponse(options.OnResponse, response, model)
 		if response.StatusCode >= 200 && response.StatusCode < 300 {
 			return response, nil
 		}
@@ -141,8 +142,7 @@ func classifySystemOne(transport systemOneTransport, model *Model, classifierCon
 			Status: response.StatusCode, Headers: response.Header.Clone(),
 			Message: fmt.Sprintf("%s returned %d", transport.label, response.StatusCode), Body: string(responseBody),
 		}
-	}, &ProviderRetryOptions{MaxRetries: &maxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs,
-		OnErrorResponse: errorResponseReporter(options.OnResponse, model)})
+	}, &ProviderRetryOptions{MaxRetries: &maxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs})
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			return classifierFail(result, err, options)
@@ -182,7 +182,6 @@ func classifySystemOne(transport systemOneTransport, model *Model, classifierCon
 			result.ResponseID = &id
 		}
 	}
-	reportResponse(options.OnResponse, response, model)
 	answers, order, err := parseSystemOneAnswers(answersRaw, classifierContext.Questions, transport.label)
 	if err != nil {
 		return classifierFail(result, err, options)

@@ -129,3 +129,28 @@ func TestTypeSafeSystemOneOnPayloadHook(t *testing.T) {
 		t.Fatalf("replacement body = %v", bodies[1:])
 	}
 }
+
+// pi v1.10.0 23b38e60d json-request.ts postJsonRequest awaits onResponse right
+// after fetch, before reading the body or checking the JSON payload.
+func TestSystemOneOnResponseRunsBeforeBodyParsing(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `not json`)
+	}))
+	defer server.Close()
+	model := &Model{ID: "classifier", API: APITypeSafeSystemOne, Provider: "typesafe", BaseURL: server.URL, Type: "classifier"}
+	var reports []ProviderResponse
+	result := (TypeSafeSystemOne{}).Classify(model, ClassifierContext{State: []byte(`{}`)}, &ClassifierOptions{
+		APIKey: "synthetic",
+		OnResponse: func(response ProviderResponse, _ *Model) {
+			reports = append(reports, response)
+		},
+	})
+	if result.StopReason != ClassifierStopError {
+		t.Fatalf("result = %+v, want an error for invalid JSON", result)
+	}
+	if len(reports) != 1 || reports[0].Status != http.StatusOK {
+		t.Fatalf("onResponse calls = %+v, want one report for the 200 response", reports)
+	}
+}
