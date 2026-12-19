@@ -25,6 +25,7 @@ func TestFindReportsCallsThroughFuncValuesUnderALock(t *testing.T) {
 		"35 o.listener o.rw",
 		"45 o.listener o.mu",
 		"66 callback o.mu",
+		"82 callback o.mu",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("findings: %v, want %v", got, want)

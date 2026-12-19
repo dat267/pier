@@ -369,9 +369,13 @@ func (w *walker) visit(node ast.Node, held []string) bool {
 				Lock:   held[len(held)-1],
 			})
 		}
-		// An immediately invoked function literal runs its body HERE, with the
-		// lock held, so its contents are walked rather than skipped.
+		// An immediately invoked function literal evaluates its arguments and
+		// runs its body HERE, with the lock held, so both are walked rather
+		// than skipped.
 		if lit, ok := ast.Unparen(n.Fun).(*ast.FuncLit); ok {
+			for _, arg := range n.Args {
+				w.expr(arg, held)
+			}
 			w.block(lit.Body.List, held)
 			return false
 		}

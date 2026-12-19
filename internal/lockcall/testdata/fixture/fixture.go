@@ -74,3 +74,11 @@ func (o *owner) genericInstantiation() {
 	pair[int, string](1, "")
 	o.mu.Unlock()
 }
+
+func compute() int { return 0 }
+
+func (o *owner) immediateArgument(callback func() int) {
+	o.mu.Lock()
+	func(int) {}(callback()) // want: an argument evaluated with the lock held
+	o.mu.Unlock()
+}
