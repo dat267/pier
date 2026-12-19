@@ -110,6 +110,27 @@ func TestAnthropicConversionAcceptsPointerContentBlocks(t *testing.T) {
 	})
 }
 
+// pi v1.10.0 23b38e60d, api/anthropic-messages.ts:1674-1679: a replayed
+// toolCall uses `input: block.arguments ?? {}`, so JSON null becomes an empty
+// object rather than null.
+func TestConvertAnthropicMessagesNullToolArgumentsBecomeObject(t *testing.T) {
+	converted, err := ConvertAnthropicMessages([]Message{
+		&AssistantMessage{Content: ContentList{
+			ToolCall{ID: "t", Name: "tool", Arguments: json.RawMessage("null")},
+		}},
+	}, false, nil, false, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(converted.Messages) != 1 {
+		t.Fatalf("messages = %+v", converted.Messages)
+	}
+	want := `[{"type":"tool_use","id":"t","name":"tool","input":{}}]`
+	if got := string(converted.Messages[0].Content); got != want {
+		t.Fatalf("content = %s, want %s", got, want)
+	}
+}
+
 func TestConvertAnthropicMessagesThinkingReplay(t *testing.T) {
 	sig := "encrypted-signature"
 	emptySig := ""

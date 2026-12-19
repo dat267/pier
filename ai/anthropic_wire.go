@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"fmt"
@@ -640,7 +641,7 @@ func ConvertAnthropicMessages(
 						name = toClaudeCodeName(name)
 					}
 					args := b.Arguments
-					if len(args) == 0 {
+					if len(args) == 0 || bytes.Equal(bytes.TrimSpace(args), []byte("null")) {
 						args = json.RawMessage("{}")
 					}
 					blocks = append(blocks, AnthropicContentBlock{
