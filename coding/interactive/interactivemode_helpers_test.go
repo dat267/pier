@@ -310,6 +310,17 @@ func TestPrefixAutocompleteDescription(t *testing.T) {
 	if got := PrefixAutocompleteDescription("", &project); got != "[p:npm:pkg]" {
 		t.Fatalf("empty desc = %q", got)
 	}
+	// Reference: pi v1.10.0 (23b38e60d) interactive-mode.ts uses source.trim(),
+	// which strips U+FEFF (so the npm tag survives) and keeps U+0085 (so a
+	// prefixed U+0085 is not trimmed into npm:).
+	bom := coding.SourceInfo{Source: "\uFEFFnpm:pkg", Scope: coding.SourceScopeUser}
+	if got := PrefixAutocompleteDescription("desc", &bom); got != "[u:npm:pkg] desc" {
+		t.Fatalf("BOM-prefixed npm source = %q", got)
+	}
+	nel := coding.SourceInfo{Source: "\u0085npm:pkg", Scope: coding.SourceScopeUser}
+	if got := PrefixAutocompleteDescription("desc", &nel); got != "[u] desc" {
+		t.Fatalf("NEL-prefixed npm source = %q", got)
+	}
 }
 
 // Reference: pi v1.10.0 (23b38e60d) modes/interactive/interactive-mode.ts

@@ -605,7 +605,7 @@ func autocompleteSourceTag(sourceInfo *coding.SourceInfo) (string, bool) {
 	case coding.SourceScopeProject:
 		scopePrefix = "p"
 	}
-	source := strings.TrimSpace(sourceInfo.Source)
+	source := ai.JSTrim(sourceInfo.Source)
 	if source == "auto" || source == "local" || source == "cli" {
 		return scopePrefix, true
 	}
