@@ -519,4 +519,17 @@ func TestDroppedReasoningCoversBothProviders(t *testing.T) {
 	}}}); got != nil {
 		t.Fatalf("unrelated diagnostic = %+v", got)
 	}
+
+	// pi v1.10.0 23b38e60d interactive-mode.ts getDroppedReasoning filters
+	// non-object transformations out and keeps every string reason, including
+	// the empty string ("typeof reason === 'string'"), so deduplication keeps
+	// an empty reason alongside a named one.
+	mixed := &ai.AssistantMessage{Diagnostics: []ai.AssistantMessageDiagnostic{{
+		Type:    "anthropic_input_transformations",
+		Details: []byte(`{"transformations":[1,null,{"type":"thinking_dropped","reason":""},{"type":"thinking_dropped","reason":"signature"}]}`),
+	}}}
+	dropped = GetDroppedReasoning(mixed)
+	if dropped == nil || dropped.Count != 2 || !slices.Equal(dropped.Reasons, []string{"", "signature"}) {
+		t.Fatalf("mixed transformations = %+v, want count 2 with reasons [\"\" \"signature\"]", dropped)
+	}
 }

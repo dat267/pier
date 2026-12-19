@@ -1064,7 +1064,7 @@ func GetDroppedReasoning(message *ai.AssistantMessage) *DroppedReasoning {
 			continue
 		}
 		var details struct {
-			Transformations []map[string]any `json:"transformations"`
+			Transformations []json.RawMessage `json:"transformations"`
 		}
 		if json.Unmarshal(diagnostic.Details, &details) != nil {
 			continue
@@ -1072,12 +1072,16 @@ func GetDroppedReasoning(message *ai.AssistantMessage) *DroppedReasoning {
 		count := 0
 		seenReason := map[string]bool{}
 		var reasons []string
-		for _, transformation := range details.Transformations {
+		for _, raw := range details.Transformations {
+			var transformation map[string]any
+			if json.Unmarshal(raw, &transformation) != nil || transformation == nil {
+				continue
+			}
 			if transformation["type"] != kind.kind {
 				continue
 			}
 			count++
-			if reason, ok := transformation["reason"].(string); ok && reason != "" && !seenReason[reason] {
+			if reason, ok := transformation["reason"].(string); ok && !seenReason[reason] {
 				seenReason[reason] = true
 				reasons = append(reasons, reason)
 			}
