@@ -527,3 +527,49 @@ func mergeCatalogModelsForTest(base, overlay []*Model) []*Model {
 	}
 	return merged
 }
+
+// pi v1.10.0 23b38e60d packages/ai/src/models.ts stream/streamSimple/
+// streamDeferred/cancelDeferred call requireChatProvider before auth or
+// provider dispatch: a classifier or image model fails with the chat-model
+// error instead of reaching the provider implementation.
+func TestModelsChatEntryPointsRejectNonChatModels(t *testing.T) {
+	model := &Model{ID: "typed", Provider: "alpha", API: APIOpenAIResponses, Type: "classifier"}
+	called := 0
+	provider := CreateProvider(CreateProviderOptions{
+		ID: "alpha", Auth: ProviderAuth{APIKey: EnvApiKeyAuth("test", []string{"TEST_KEY"})},
+		Models: []*Model{model},
+		Single: capturingStreams{
+			stream: func(*Model, TranscriptContext, *StreamOptions) *AssistantMessageEventStream {
+				called++
+				return doneStream()
+			},
+			streamSimple: func(*Model, TranscriptContext, *SimpleStreamOptions) *AssistantMessageEventStream {
+				called++
+				return doneStream()
+			},
+		},
+	})
+	models := CreateModels(&CreateModelsOptions{AuthContext: &fakeAuthContext{env: map[string]string{"TEST_KEY": "key"}}})
+	models.SetProvider(provider)
+	const want = "Model alpha/typed is not a chat model"
+	streams := map[string]func() *AssistantMessageEventStream{
+		"stream":         func() *AssistantMessageEventStream { return models.Stream(model, Context{}, nil) },
+		"streamSimple":   func() *AssistantMessageEventStream { return models.StreamSimple(model, Context{}, nil) },
+		"streamDeferred": func() *AssistantMessageEventStream { return models.StreamDeferred(model, &DeferredHandle{}, nil) },
+	}
+	for name, run := range streams {
+		result, err := run().Result(bgCtx())
+		if err != nil {
+			t.Fatalf("%s error = %v", name, err)
+		}
+		if result.StopReason != StopError || result.ErrorMessage == nil || *result.ErrorMessage != want {
+			t.Errorf("%s result = %+v, want error %q", name, result, want)
+		}
+	}
+	if err := models.CancelDeferred(model, &DeferredHandle{}, nil); err == nil || err.Error() != want {
+		t.Errorf("CancelDeferred error = %v, want %q", err, want)
+	}
+	if called != 0 {
+		t.Fatalf("provider chat implementation was called %d times for a non-chat model", called)
+	}
+}

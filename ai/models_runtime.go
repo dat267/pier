@@ -1209,6 +1209,15 @@ func (m *Models) requireProvider(model *Model) (*Provider, error) {
 	return provider, nil
 }
 
+// requireChatProvider rejects non-chat models before provider lookup, as
+// models.ts assertChatModel does for the chat stream entry points.
+func (m *Models) requireChatProvider(model *Model) (*Provider, error) {
+	if GetModelType(model) != "chat" {
+		return nil, NewModelsError(ErrCodeProvider, fmt.Sprintf("Model %s/%s is not a chat model", model.Provider, model.ID), nil)
+	}
+	return m.requireProvider(model)
+}
+
 // applyAuth resolves auth and merges request options. Explicit request
 // options win per-field; the Models-only transform runs last.
 func (m *Models) applyAuth(model *Model, options *ModelsStreamOptions) (*Model, *ModelsStreamOptions, error) {
@@ -1318,7 +1327,7 @@ func (m *Models) Stream(model *Model, context Context, options *ModelsStreamOpti
 		options = &ModelsStreamOptions{}
 	}
 	return LazyStreamForRequest(options.Ctx, model, func() (eventSource, error) {
-		provider, err := m.requireProvider(model)
+		provider, err := m.requireChatProvider(model)
 		if err != nil {
 			return nil, err
 		}
@@ -1342,7 +1351,7 @@ func (m *Models) StreamSimple(model *Model, context Context, options *ModelsSimp
 		options = &ModelsSimpleStreamOptions{}
 	}
 	return LazyStreamForRequest(options.Ctx, model, func() (eventSource, error) {
-		provider, err := m.requireProvider(model)
+		provider, err := m.requireChatProvider(model)
 		if err != nil {
 			return nil, err
 		}
@@ -1367,7 +1376,7 @@ func (m *Models) StreamDeferred(model *Model, handle *DeferredHandle, options *M
 		options = &ModelsStreamOptions{}
 	}
 	return LazyStream(model, func() (eventSource, error) {
-		provider, err := m.requireProvider(model)
+		provider, err := m.requireChatProvider(model)
 		if err != nil {
 			return nil, err
 		}
@@ -1386,7 +1395,7 @@ func (m *Models) FetchDeferred(model *Model, handle *DeferredHandle, options *Mo
 
 // CancelDeferred cancels a deferred response.
 func (m *Models) CancelDeferred(model *Model, handle *DeferredHandle, options *ModelsStreamOptions) error {
-	provider, err := m.requireProvider(model)
+	provider, err := m.requireChatProvider(model)
 	if err != nil {
 		return err
 	}
