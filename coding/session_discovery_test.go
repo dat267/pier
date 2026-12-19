@@ -475,3 +475,27 @@ func TestOpenSessionSurvivesAFileDeletedWhileOpening(t *testing.T) {
 		t.Fatal("invalid non-empty session file opened")
 	}
 }
+
+// pi v1.10.0 (23b38e60d) core/session-manager.ts findMostRecentSession wraps
+// the whole candidate stat sort in one try/catch, so a stat failure on any
+// .jsonl entry (for example a dangling symlink) returns null like an
+// inaccessible directory.
+func TestFindMostRecentSessionReturnsNilWhenStatFails(t *testing.T) {
+	sessions := t.TempDir()
+	header, err := ai.MarshalJSON(map[string]any{
+		"type": "session", "version": 3, "id": "good",
+		"timestamp": "2020-01-01T00:00:00.000Z", "cwd": "/project",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sessions, "good.jsonl"), append(header, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(sessions, "missing-target"), filepath.Join(sessions, "bad.jsonl")); err != nil {
+		t.Skipf("cannot create symlink: %v", err)
+	}
+	if got := FindMostRecentSession(sessions, ""); got != nil {
+		t.Fatalf("most recent = %q, want nil after a candidate stat failure", *got)
+	}
+}

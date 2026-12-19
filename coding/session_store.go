@@ -1926,7 +1926,9 @@ func FindMostRecentSession(sessionDir string, cwd string) *string {
 		full := filepath.Join(sessionDir, name)
 		info, err := os.Stat(full)
 		if err != nil {
-			continue
+			// Upstream wraps discovery in one try/catch: a candidate stat
+			// failure makes recent-session discovery unavailable.
+			return nil
 		}
 		files = append(files, candidate{path: full, modTime: info.ModTime()})
 	}
