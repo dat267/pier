@@ -11,7 +11,6 @@ package ai
 // at once.
 
 import (
-	"fmt"
 	"math"
 	"net/http"
 	"regexp"
@@ -278,7 +277,7 @@ func parseGoogleInteractionsErrorBody(body string) googleInteractionsErrorBody {
 		if !ok {
 			continue
 		}
-		kind := fmt.Sprint(detail["@type"])
+		kind := googleInteractionsDetailType(detail)
 		if !reasonSeen && strings.HasSuffix(kind, "google.rpc.ErrorInfo") {
 			reasonSeen = true
 			if reason, ok := detail["reason"].(string); ok {
@@ -309,6 +308,14 @@ func parseGoogleInteractionsErrorBody(body string) googleInteractionsErrorBody {
 		result.quota = quota
 	}
 	return result
+}
+
+func googleInteractionsDetailType(detail map[string]any) string {
+	kind, present := detail["@type"]
+	if !present {
+		return "undefined"
+	}
+	return JSValueToString(kind)
 }
 
 func googleInteractionsIsAllowanceQuota(violation any) bool {

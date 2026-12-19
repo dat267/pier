@@ -305,3 +305,15 @@ func TestGoogleInteractionsErrorDetailsUseFirstMatchingDetail(t *testing.T) {
 		t.Errorf("first QuotaFailure = %+v, want %+v", got, want)
 	}
 }
+
+// pi v1.10.0 23b38e60d api/google-interactions-errors.ts parseErrorBody
+// matches String(d["@type"]).endsWith(...), so a one-element array @type
+// stringifies to its element and is recognized.
+func TestGoogleInteractionsErrorDetailTypeUsesJavaScriptString(t *testing.T) {
+	body := `{"error":{"message":"x","details":[` +
+		`{"@type":["type.googleapis.com/google.rpc.ErrorInfo"],"reason":"ACCESS_TOKEN_SCOPE_INSUFFICIENT"}]}}`
+	if got, want := classifyGoogleUltra(403, body, nil, ""),
+		(GoogleInteractionsError{Message: "403 x Run /login to sign in again.", Final: false}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
