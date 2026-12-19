@@ -1356,8 +1356,13 @@ func (s *AgentSession) GetLastAssistantText() string {
 		}
 		var builder strings.Builder
 		for _, block := range assistant.Content {
-			if text, ok := block.(ai.TextContent); ok {
+			switch text := block.(type) {
+			case ai.TextContent:
 				builder.WriteString(text.Text)
+			case *ai.TextContent:
+				if text != nil {
+					builder.WriteString(text.Text)
+				}
 			}
 		}
 		trimmed := ai.JSTrim(builder.String())

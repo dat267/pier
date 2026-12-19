@@ -912,3 +912,23 @@ func TestUserMessagesForForkingReadsOnlyUserEntries(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d core/agent-session.ts getLastAssistantText
+// checks content.type === "text" on each content block. Go callers can hold a
+// *ai.TextContent in the interface slice; the value-only assertion dropped it.
+func TestGetLastAssistantTextAcceptsPointerTextBlocks(t *testing.T) {
+	tempAgentDir(t)
+	session, err := NewAgentSession(&SessionConfig{
+		Cwd: t.TempDir(), Sessions: NewSessionManager(t.TempDir(), nil),
+		StreamFn: stubStreamFn, Model: &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 100000},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(session.Dispose)
+	session.Agent.SetMessages([]ai.Message{&ai.AssistantMessage{API: ai.APIAnthropicMessages, Provider: "anthropic", Model: "m",
+		Content: ai.ContentList{&ai.TextContent{Text: " pointer answer "}}, StopReason: ai.StopStop}})
+	if got := session.GetLastAssistantText(); got != "pointer answer" {
+		t.Fatalf("last assistant text = %q, want pointer answer", got)
+	}
+}
