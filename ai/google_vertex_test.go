@@ -660,3 +660,25 @@ func TestVertexTokenEagerRefreshThresholdIsFiveMinutes(t *testing.T) {
 		t.Fatalf("3600s token cached for %v, want about 55m", remaining)
 	}
 }
+
+// pi v1.10.0 23b38e60d @google/genai throwErrorIfNotOK rejects any !response.ok
+// status; a 300 JSON response throws Error(JSON.stringify(body)).
+func TestVertexStreamHTTPStatusRequires2xx(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(http.StatusMultipleChoices)
+		_, _ = writer.Write([]byte(`{"error":{"message":"moved"}}`))
+	}))
+	defer server.Close()
+	model := &Model{ID: "gemini-3-pro", API: APIGoogleVertex, Provider: "google-vertex", BaseURL: server.URL + "/v1", ContextWindow: 1000, MaxTokens: 100}
+	stream := StreamGoogleVertex(model, TranscriptContext{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+	}}, &GoogleVertexOptions{APIKey: "token"})
+	message, err := stream.Result(ctxpkg.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message.StopReason != StopError || message.ErrorMessage == nil || *message.ErrorMessage != `{"error":{"message":"moved"}}` {
+		t.Fatalf("message = %+v", message)
+	}
+}

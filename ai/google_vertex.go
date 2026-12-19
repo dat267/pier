@@ -258,7 +258,7 @@ func retryVertexRequest(
 		if err != nil {
 			return nil, err
 		}
-		if resp.StatusCode >= 400 {
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 			_ = resp.Body.Close()
 			return nil, &ProviderError{
@@ -433,7 +433,7 @@ func refreshAuthorizedUserToken(ctx ctxpkg.Context, cacheKey string, credentials
 		return "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		// The body is the error message, so a capped read still says something.
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, vertexTokenBodyLimit))
 		return "", &ProviderError{
@@ -484,7 +484,7 @@ func metadataAccessToken(ctx ctxpkg.Context, env ProviderEnv) (string, error) {
 		return "", fmt.Errorf("no Google Cloud credentials found: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return "", fmt.Errorf("no Google Cloud credentials found: metadata server returned %d", resp.StatusCode)
 	}
 	raw, err := boundedio.ReadAll(resp.Body, vertexTokenBodyLimit)

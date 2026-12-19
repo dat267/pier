@@ -643,7 +643,7 @@ func requestGoogleStream(ctx context.Context, model *Model, body []byte, options
 		if rerr != nil {
 			return nil, rerr
 		}
-		if hresp.StatusCode >= 400 {
+		if hresp.StatusCode < 200 || hresp.StatusCode >= 300 {
 			raw, _ := io.ReadAll(io.LimitReader(hresp.Body, 1<<20))
 			_ = hresp.Body.Close()
 			return nil, &ProviderError{
