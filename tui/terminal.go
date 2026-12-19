@@ -1350,9 +1350,8 @@ func (t *ProcessTerminal) SetProgress(active bool) {
 			}(t.progressInterval, t.progressDone)
 		}
 	} else {
-		if t.clearProgressIntervalLocked() {
-			t.writeLocked(terminalProgressClearSequence)
-		}
+		t.clearProgressIntervalLocked()
+		t.writeLocked(terminalProgressClearSequence)
 	}
 }
 

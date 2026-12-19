@@ -248,3 +248,19 @@ func TestProcessTerminalWriterExitsOnStopAndRestartsOnWrite(t *testing.T) {
 		t.Fatalf("output = %q, want %q", text, "before;\x1b[?2004lafter")
 	}
 }
+
+// pi v1.10.0 (23b38e60d) packages/tui/src/terminal.ts setProgress: the
+// inactive branch always writes the OSC 9;4;0 clear after stopping any
+// keepalive interval. Pier wrote the clear only when an interval had been
+// started, dropping the explicit clear for a terminal that was not active.
+func TestProcessTerminalSetProgressFalseAlwaysClears(t *testing.T) {
+	terminal := NewProcessTerminal(nil, nil)
+	releaseWriterAtCleanup(t, terminal)
+	var output strings.Builder
+	terminal.writeFn = func(data string) { output.WriteString(data) }
+	terminal.SetProgress(false)
+	terminal.flushWrites()
+	if got := output.String(); got != terminalProgressClearSequence {
+		t.Fatalf("SetProgress(false) wrote %q, want the clear sequence %q", got, terminalProgressClearSequence)
+	}
+}
