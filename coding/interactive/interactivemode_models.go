@@ -498,7 +498,7 @@ func (w *SessionWiring) ShowSessionSelector() {
 			SessionSelectorOptions{
 				Post:                   w.Slot.UI.Post,
 				RenameSession:          w.renameSessionFile,
-				ShowRenameHint:         true,
+				ShowRenameHint:         new(true),
 				Keybindings:            w.Keybindings,
 				CurrentSessionFilePath: w.SessionInfo.GetSessionFile(),
 			})

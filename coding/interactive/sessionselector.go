@@ -1024,7 +1024,7 @@ type SessionSelectorOptions struct {
 	// at construction: the initial load starts inside the constructor.
 	Post                   func(fn func())
 	RenameSession          func(sessionPath string, currentName string, onDone func(error))
-	ShowRenameHint         bool
+	ShowRenameHint         *bool
 	Keybindings            *tui.KeybindingsManager
 	CurrentSessionFilePath string
 	// Now overrides the clock (test seam).
@@ -1124,7 +1124,11 @@ func NewSessionSelectorComponent(currentSessionsLoader SessionsLoader, allSessio
 	component.header.schedule = func(ms int, fn func()) {
 		component.scheduleTimer(ms, func() { component.postApply(fn) })
 	}
-	component.header.SetShowRenameHint(options.ShowRenameHint || component.canRename)
+	showRenameHint := component.canRename
+	if options.ShowRenameHint != nil {
+		showRenameHint = *options.ShowRenameHint
+	}
+	component.header.SetShowRenameHint(showRenameHint)
 
 	component.sessionList = NewSessionList(nil, false, component.sortMode, component.nameFilter, keybindings, options.CurrentSessionFilePath)
 	component.sessionList.now = component.now

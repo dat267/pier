@@ -132,7 +132,7 @@ func TestSessionSelectorAgainstUpstreamGolden(t *testing.T) {
 			}
 		}
 		if spec.ShowRenameHint != nil {
-			options.ShowRenameHint = *spec.ShowRenameHint
+			options.ShowRenameHint = spec.ShowRenameHint
 		}
 
 		component := NewSessionSelectorComponent(currentLoader, allLoader,
@@ -786,5 +786,27 @@ func TestSessionListOverflowingRowEndsWithDefaultEllipsis(t *testing.T) {
 	row := coding.StripAnsi(lines[2])
 	if tui.VisibleWidth(row) != 60 || !strings.HasSuffix(row, "...") {
 		t.Fatalf("overflowing row = %q (width %d), want width 60 ending in ...", row, tui.VisibleWidth(row))
+	}
+}
+
+// pi v1.10.0 23b38e60d packages/coding-agent/src/modes/interactive/components/session-selector.ts:804
+// sets the rename hint with `options?.showRenameHint ?? this.canRename`, so an
+// explicit false hides the hint even when rename is available. The port used
+// `ShowRenameHint || canRename`, ignoring the explicit false.
+func TestSessionSelectorExplicitRenameHintFalseIsPreserved(t *testing.T) {
+	InitTheme("dark", false)
+	loader := func(context.Context, SessionListProgress) ([]coding.SessionInfo, error) { return nil, nil }
+	rename := func(string, string, func(error)) {}
+	component := NewSessionSelectorComponent(loader, loader, nil, nil, nil, nil,
+		SessionSelectorOptions{RenameSession: rename, ShowRenameHint: new(false)})
+	component.WaitForPendingLoads()
+	if component.GetHeader().showRenameHint {
+		t.Fatal("explicit ShowRenameHint false was overridden by canRename")
+	}
+	component = NewSessionSelectorComponent(loader, loader, nil, nil, nil, nil,
+		SessionSelectorOptions{RenameSession: rename})
+	component.WaitForPendingLoads()
+	if !component.GetHeader().showRenameHint {
+		t.Fatal("omitted ShowRenameHint did not default to canRename")
 	}
 }

@@ -65,7 +65,7 @@ func SelectSession(options SelectSessionOptions) string {
 		// Loader results must apply inside the picker's render pass (Post
 		// drains at the start of doRender), never inline from the loader
 		// goroutine (stage 4).
-		SessionSelectorOptions{Post: ui.Post, ShowRenameHint: false, Keybindings: keybindings.KeybindingsManager},
+		SessionSelectorOptions{Post: ui.Post, Keybindings: keybindings.KeybindingsManager},
 	)
 	ui.AddChild(selector)
 	ui.SetFocus(selector.GetSessionList())
