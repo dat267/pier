@@ -483,6 +483,8 @@ func WithPersonalizedCatalog(
 		ID: provider.ID, Name: provider.Name, BaseURL: provider.BaseURL, Headers: provider.Headers,
 		Auth: provider.Auth, ModelsGetter: getModels, Single: implementation,
 		Classifiers: provider.GetClassifierImplementations(),
+		// Upstream spreads the provider object, preserving its refresh auth mode.
+		RefreshModelsAuth: provider.RefreshModelsAuth,
 	})
 	wrapped.FilterModels = provider.FilterModels
 	wrapped.FilterAllModels = provider.FilterAllModels

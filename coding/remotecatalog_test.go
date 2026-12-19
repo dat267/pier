@@ -49,6 +49,19 @@ func TestRemoteCatalogWrappersPreserveClassifierCapabilities(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d core/remote-catalog-provider.ts withPersonalizedCatalog spreads the
+// base provider, so a configured auth mode survives the catalog wrapper.
+func TestPersonalizedCatalogPreservesBaseRefreshModelsAuth(t *testing.T) {
+	base := ai.CreateProvider(ai.CreateProviderOptions{
+		ID: "p", Auth: ai.ProviderAuth{APIKey: &ai.ApiKeyAuth{Name: "key"}},
+		RefreshModelsAuth: "configured", Single: funcStreams{},
+	})
+	wrapped := WithPersonalizedCatalog(base, nil, "https://catalog.example", 0, false, nil)
+	if wrapped.RefreshModelsAuth != "configured" {
+		t.Fatalf("RefreshModelsAuth = %q, want %q", wrapped.RefreshModelsAuth, "configured")
+	}
+}
+
 func catalogProvider(t *testing.T) *ai.Provider {
 	t.Helper()
 	return ai.CreateProvider(ai.CreateProviderOptions{
