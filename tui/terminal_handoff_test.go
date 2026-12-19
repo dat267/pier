@@ -156,6 +156,26 @@ func TestLegacyInputForwardsFlushedFragmentBeforeHandledNegotiation(t *testing.T
 	}
 }
 
+// pi v1.10.0 (23b38e60d) packages/tui/src/terminal.ts setupStdinBuffer:
+// the legacy callback forwards `negotiation?.sequence ?? sequence`, so a
+// reassembled negotiation reply that is not handled is delivered whole. Pier's
+// raw filter used the reassembled sequence (D775), but the legacy callback
+// still delivered only the new tail fragment.
+func TestLegacyInputForwardsReassembledUnhandledReply(t *testing.T) {
+	terminal := &ProcessTerminal{}
+	var delivered []string
+	terminal.setInputHandler(func(data string) { delivered = append(delivered, data) })
+	terminal.setupLegacyStdinBuffer()
+	onData := terminal.stdinBuffer.OnData
+
+	onData("\x1b[?1")
+	onData(";2c") // reassembles a DA reply with no query outstanding, so it is forwarded
+
+	if len(delivered) != 1 || delivered[0] != "\x1b[?1;2c" {
+		t.Fatalf("delivered = %q, want the reassembled reply %q", delivered, "\x1b[?1;2c")
+	}
+}
+
 // pi v1.10.0 23b38e60d packages/tui/src/terminal.ts drainInput and stop both
 // clear the keyboard-protocol negotiation buffer and its flush timer at entry
 // (terminal.ts:444, 491). The Go terminal left both behind, so a stale fragment

@@ -462,7 +462,11 @@ func (t *ProcessTerminal) setupLegacyStdinBuffer() {
 		if handled {
 			return
 		}
-		deliverInput(t.loadInputHandler(), sequence)
+		forwarded := negotiationSequence.forwarded
+		if forwarded == "" {
+			forwarded = sequence
+		}
+		deliverInput(t.loadInputHandler(), forwarded)
 	}
 	// Re-wrap paste content with bracketed paste markers for the editor.
 	t.stdinBuffer.OnPaste = func(content string) {
