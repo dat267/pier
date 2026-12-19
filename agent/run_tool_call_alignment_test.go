@@ -65,3 +65,36 @@ func TestRunToolCallUsesHooksAndStreamsUpdates(t *testing.T) {
 		t.Fatalf("outcome = %+v", outcome)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) packages/agent/src/agent-loop.ts
+// runToolCall passes options.context to prepareToolCall and options.tools as a
+// separate lookup list, so hooks see the caller's context unchanged. The port
+// copied options.Tools into its hook context.
+func TestRunToolCallHooksSeeCallerContextWithoutOptionsTools(t *testing.T) {
+	hookTool := AgentTool{Name: "from-context", Parameters: json.RawMessage(`{"type":"object"}`)}
+	runTool := AgentTool{
+		Name: "run", Parameters: json.RawMessage(`{"type":"object"}`),
+		Execute: func(context.Context, string, json.RawMessage, func(AgentToolResult)) (AgentToolResult, error) {
+			return AgentToolResult{}, nil
+		},
+	}
+	var beforeTools, afterTools []AgentTool
+	RunToolCall(ai.ToolCall{ID: "tc", Name: "run", Arguments: json.RawMessage(`{}`)}, RunToolCallOptions{
+		Tools:   []AgentTool{runTool},
+		Context: AgentContext{Messages: []ai.Message{createUserMessage("prompt")}, Tools: []AgentTool{hookTool}},
+		BeforeToolCall: func(_ context.Context, call *BeforeToolCallContext) (*BeforeToolCallResult, error) {
+			beforeTools = call.Context.Tools
+			return nil, nil
+		},
+		AfterToolCall: func(_ context.Context, call *AfterToolCallContext) (*AfterToolCallResult, error) {
+			afterTools = call.Context.Tools
+			return nil, nil
+		},
+	})
+	if len(beforeTools) != 1 || beforeTools[0].Name != "from-context" {
+		t.Fatalf("beforeToolCall context tools = %+v, want caller context tools", beforeTools)
+	}
+	if len(afterTools) != 1 || afterTools[0].Name != "from-context" {
+		t.Fatalf("afterToolCall context tools = %+v, want caller context tools", afterTools)
+	}
+}

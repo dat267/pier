@@ -809,6 +809,17 @@ func prepareToolCall(
 	toolCall ai.ToolCall,
 	config *AgentLoopConfig,
 ) prepareOutcome {
+	return prepareToolCallWithTools(ctx, currentContext, currentContext.Tools, assistantMessage, toolCall, config)
+}
+
+func prepareToolCallWithTools(
+	ctx context.Context,
+	currentContext *AgentContext,
+	tools []AgentTool,
+	assistantMessage *ai.AssistantMessage,
+	toolCall ai.ToolCall,
+	config *AgentLoopConfig,
+) prepareOutcome {
 	// Once aborted, the reference skips the lookup, validation and the hooks, so
 	// an unknown tool is also answered "Operation aborted" (agent-loop.ts
 	// prepareToolCall, #9986).
@@ -818,9 +829,9 @@ func prepareToolCall(
 		}}
 	}
 	var tool *AgentTool
-	for i := range currentContext.Tools {
-		if currentContext.Tools[i].Name == toolCall.Name {
-			tool = &currentContext.Tools[i]
+	for i := range tools {
+		if tools[i].Name == toolCall.Name {
+			tool = &tools[i]
 			break
 		}
 	}
@@ -1190,12 +1201,11 @@ func ctxDone(ctx context.Context) bool {
 func RunToolCall(toolCall ai.ToolCall, options RunToolCallOptions) AgentToolCallOutcome {
 	ctx := contextOrBackground(options.Signal)
 	currentContext := options.Context
-	currentContext.Tools = append([]AgentTool{}, options.Tools...)
 	config := &AgentLoopConfig{
 		BeforeToolCall: options.BeforeToolCall,
 		AfterToolCall:  options.AfterToolCall,
 	}
-	preparation := prepareToolCall(ctx, &currentContext, options.AssistantMessage, toolCall, config)
+	preparation := prepareToolCallWithTools(ctx, &currentContext, options.Tools, options.AssistantMessage, toolCall, config)
 	if preparation.immediate != nil {
 		return AgentToolCallOutcome{
 			ToolCall: toolCall, Result: preparation.immediate.result, IsError: preparation.immediate.isError,
