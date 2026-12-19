@@ -37,8 +37,11 @@ type NormalizeToolResultImagesOptions struct {
 // rewriting the result.
 func NormalizeToolResultImages(content ai.UserContentList, options *NormalizeToolResultImagesOptions) (ai.UserContentList, bool) {
 	hasImage := slices.ContainsFunc(content, func(block ai.UserContent) bool {
-		_, ok := block.(ai.ImageContent)
-		return ok
+		switch block.(type) {
+		case ai.ImageContent, *ai.ImageContent:
+			return true
+		}
+		return false
 	})
 	if !hasImage {
 		return content, false
@@ -56,8 +59,17 @@ func NormalizeToolResultImages(content ai.UserContentList, options *NormalizeToo
 	normalized := make(ai.UserContentList, 0, len(content))
 	changed := false
 	for _, block := range content {
-		image, ok := block.(ai.ImageContent)
-		if !ok {
+		var image ai.ImageContent
+		switch b := block.(type) {
+		case ai.ImageContent:
+			image = b
+		case *ai.ImageContent:
+			if b == nil {
+				normalized = append(normalized, block)
+				continue
+			}
+			image = *b
+		default:
 			normalized = append(normalized, block)
 			continue
 		}
@@ -112,8 +124,11 @@ func NormalizeToolResultImages(content ai.UserContentList, options *NormalizeToo
 // nil so the agent keeps the tool's own result.
 func (s *AgentSession) normalizeToolResultContent(content []ai.Content) *agent.AfterToolCallResult {
 	hasImage := slices.ContainsFunc(content, func(block ai.Content) bool {
-		_, ok := block.(ai.ImageContent)
-		return ok
+		switch block.(type) {
+		case ai.ImageContent, *ai.ImageContent:
+			return true
+		}
+		return false
 	})
 	if !hasImage {
 		return nil

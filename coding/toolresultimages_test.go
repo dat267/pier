@@ -96,6 +96,29 @@ func TestNormalizeToolResultImagesPassthrough(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) utils/tool-result-images.ts normalizeToolResultImages.
+// Go callers may hold ImageContent blocks as pointers; they are images too and
+// must go through the same mime normalization.
+func TestNormalizeToolResultImagesAcceptsPointerImage(t *testing.T) {
+	var buffer bytes.Buffer
+	if err := png.Encode(&buffer, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	data := base64.StdEncoding.EncodeToString(buffer.Bytes())
+	content := ai.UserContentList{&ai.ImageContent{Data: data, MimeType: "image/jpg"}}
+	normalized, changed := NormalizeToolResultImages(content, nil)
+	if !changed {
+		t.Fatal("pointer image mime normalization must change the content")
+	}
+	if len(normalized) != 1 {
+		t.Fatalf("normalized = %+v", normalized)
+	}
+	image, ok := normalized[0].(ai.ImageContent)
+	if !ok || image.MimeType != "image/jpeg" || image.Data != data {
+		t.Fatalf("normalized image = %+v", normalized[0])
+	}
+}
+
 func TestNormalizeToolResultImagesMimeNormalization(t *testing.T) {
 	// A non-canonical mime (image/jpg) normalizes to image/jpeg: the block is
 	// rewritten without a conversion hint (upstream only hints when the Photon
