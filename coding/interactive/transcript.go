@@ -499,7 +499,7 @@ func decodeCustomMessage(content json.RawMessage) (string, string, []string, boo
 		_ = json.Unmarshal(content, &fields)
 	}
 	text, blocks := decodeCustomMessageText(fields.Content)
-	display := fields.Display == nil || *fields.Display
+	display := fields.Display != nil && *fields.Display
 	return fields.CustomType, text, blocks, display
 }
 

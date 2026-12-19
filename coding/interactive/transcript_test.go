@@ -140,6 +140,21 @@ func TestTranscriptSpecialMessages(t *testing.T) {
 	if len(renderer.Chat.Children) != before+1 {
 		t.Fatalf("custom children = %d", len(renderer.Chat.Children))
 	}
+	// pi v1.10.0 23b38e60d interactive-mode.ts:4166 renders a custom message
+	// only when message.display is truthy. A custom_message entry with no
+	// display field yields a message without it (undefined), so it stays hidden;
+	// the port defaulted a missing field to true and rendered it.
+	loaded := coding.SessionEntryToContextMessages(&coding.SessionEntry{
+		Type: "custom_message", CustomType: "note", Content: json.RawMessage(`"no display"`),
+	})
+	if len(loaded) != 1 {
+		t.Fatalf("custom entry messages = %d, want 1", len(loaded))
+	}
+	customBefore := len(renderer.Chat.Children)
+	renderer.AddMessageToChat(loaded[0], false)
+	if len(renderer.Chat.Children) != customBefore {
+		t.Fatal("custom message with an absent display field rendered")
+	}
 
 	// Assistant, toolResult and system messages.
 	renderer.AddMessageToChat(&ai.AssistantMessage{Content: ai.ContentList{ai.TextContent{Text: "hi"}}, StopReason: ai.StopStop}, false)
