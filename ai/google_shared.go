@@ -313,8 +313,34 @@ func (r GoogleFunctionResponse) MarshalJSON() ([]byte, error) {
 
 // GoogleContent is one conversation turn.
 type GoogleContent struct {
-	Parts []GooglePart `json:"parts"`
-	Role  string       `json:"role"`
+	Parts       []GooglePart `json:"parts"`
+	Role        string       `json:"role"`
+	rolePresent bool
+}
+
+func (c GoogleContent) wireRole() *string {
+	if c.rolePresent || c.Role != "" {
+		return &c.Role
+	}
+	return nil
+}
+
+// MarshalJSON omits an absent role and keeps an explicit empty one.
+func (c GoogleContent) MarshalJSON() ([]byte, error) {
+	parts, err := MarshalJSON(c.Parts)
+	if err != nil {
+		return nil, err
+	}
+	var out orderedJSONFields
+	out.set("parts", parts)
+	if role := c.wireRole(); role != nil {
+		encoded, err := MarshalJSON(role)
+		if err != nil {
+			return nil, err
+		}
+		out.set("role", encoded)
+	}
+	return out.marshal()
 }
 
 // GoogleThinkingConfig is the thinking control.

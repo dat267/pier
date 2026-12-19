@@ -57,7 +57,7 @@ func googleSDKPayload(model *Model, params *GoogleGenerateContentParams) ([]byte
 		return nil, err
 	}
 	type content struct {
-		Role  string          `json:"role"`
+		Role  *string         `json:"role,omitempty"`
 		Parts []googleSDKPart `json:"parts"`
 	}
 	contents := make([]content, len(params.Contents))
@@ -66,7 +66,7 @@ func googleSDKPayload(model *Model, params *GoogleGenerateContentParams) ([]byte
 		for j, part := range original.Parts {
 			parts[j] = googleSDKPart(part)
 		}
-		contents[i] = content{Role: original.Role, Parts: parts}
+		contents[i] = content{Role: original.wireRole(), Parts: parts}
 	}
 	var payload orderedJSONFields
 	if err := payload.setAny("model", model.ID); err != nil {
@@ -182,10 +182,137 @@ func googleDeveloperImageConfig(raw json.RawMessage) (json.RawMessage, error) {
 
 // googleSDKRequest applies a hook's SDK-shaped replacement before the REST
 // serializer. Generation controls use the SDK's field order, not hook order.
+func googleSDKIsContent(raw json.RawMessage) bool {
+	trimmed := strings.TrimSpace(string(raw))
+	if !strings.HasPrefix(trimmed, "{") {
+		return false
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil {
+		return false
+	}
+	parts, ok := fields["parts"]
+	return ok && strings.HasPrefix(strings.TrimSpace(string(parts)), "[")
+}
+
+func googleSDKIsFunctionPart(raw json.RawMessage) bool {
+	trimmed := strings.TrimSpace(string(raw))
+	if !strings.HasPrefix(trimmed, "{") {
+		return false
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil {
+		return false
+	}
+	_, call := fields["functionCall"]
+	_, response := fields["functionResponse"]
+	return call || response
+}
+
+func googleSDKDecodeContent(raw json.RawMessage) (GoogleContent, error) {
+	var content GoogleContent
+	if err := json.Unmarshal(raw, &content); err != nil {
+		return GoogleContent{}, err
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) == nil {
+		if role, ok := fields["role"]; ok && !googleIsNullRaw(role) {
+			content.rolePresent = true
+		}
+	}
+	return content, nil
+}
+
+func googleSDKDecodePart(raw json.RawMessage) (GooglePart, error) {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || strings.HasPrefix(trimmed, "n") {
+		return GooglePart{}, errors.New("PartUnion is required")
+	}
+	switch trimmed[0] {
+	case '"':
+		var text string
+		if err := json.Unmarshal(raw, &text); err != nil {
+			return GooglePart{}, err
+		}
+		return GooglePart{Text: text}, nil
+	case '{':
+		var part GooglePart
+		if err := json.Unmarshal(raw, &part); err != nil {
+			return GooglePart{}, err
+		}
+		return part, nil
+	case 't', 'f':
+		return GooglePart{}, errors.New("Unsupported part type: boolean")
+	default:
+		return GooglePart{}, errors.New("Unsupported part type: number")
+	}
+}
+
+func googleSDKContentsFromJSON(raw json.RawMessage) ([]GoogleContent, error) {
+	trimmed := strings.TrimSpace(string(raw))
+	if raw == nil || trimmed == "" || trimmed == "null" || trimmed == "[]" {
+		return nil, errors.New("contents are required")
+	}
+	const wrapFunctionPart = "To specify functionCall or functionResponse parts, please wrap them in a Content object, specifying the role for them"
+	if !strings.HasPrefix(trimmed, "[") {
+		if googleSDKIsFunctionPart(raw) {
+			return nil, errors.New(wrapFunctionPart)
+		}
+		if googleSDKIsContent(raw) {
+			content, err := googleSDKDecodeContent(raw)
+			if err != nil {
+				return nil, err
+			}
+			return []GoogleContent{content}, nil
+		}
+		part, err := googleSDKDecodePart(raw)
+		if err != nil {
+			return nil, err
+		}
+		return []GoogleContent{{Role: "user", Parts: []GooglePart{part}}}, nil
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return nil, err
+	}
+	if len(items) == 0 {
+		return nil, errors.New("contents are required")
+	}
+	isContentArray := googleSDKIsContent(items[0])
+	var result []GoogleContent
+	var accumulated []GooglePart
+	for _, item := range items {
+		isContent := googleSDKIsContent(item)
+		if isContent != isContentArray {
+			return nil, errors.New("Mixing Content and Parts is not supported, please group the parts into a the appropriate Content objects and specify the roles for them")
+		}
+		if isContent {
+			content, err := googleSDKDecodeContent(item)
+			if err != nil {
+				return nil, err
+			}
+			result = append(result, content)
+			continue
+		}
+		if googleSDKIsFunctionPart(item) {
+			return nil, errors.New(wrapFunctionPart)
+		}
+		part, err := googleSDKDecodePart(item)
+		if err != nil {
+			return nil, err
+		}
+		accumulated = append(accumulated, part)
+	}
+	if !isContentArray {
+		result = append(result, GoogleContent{Role: "user", Parts: accumulated})
+	}
+	return result, nil
+}
+
 func googleSDKRequest(raw json.RawMessage, api Api) (string, []byte, error) {
 	var payload struct {
 		Model    string                     `json:"model"`
-		Contents []GoogleContent            `json:"contents"`
+		Contents json.RawMessage            `json:"contents"`
 		Config   map[string]json.RawMessage `json:"config"`
 	}
 	if err := json.Unmarshal(raw, &payload); err != nil {
@@ -197,13 +324,16 @@ func googleSDKRequest(raw json.RawMessage, api Api) (string, []byte, error) {
 	if err := googleValidateReplacements(payload.Config, api); err != nil {
 		return "", nil, err
 	}
-	params := &GoogleGenerateContentParams{Contents: payload.Contents}
+	contentsList, err := googleSDKContentsFromJSON(payload.Contents)
+	if err != nil {
+		return "", nil, err
+	}
+	params := &GoogleGenerateContentParams{Contents: contentsList}
 	var encoded []byte
-	var err error
 	if api == APIGoogleGenerativeAI {
 		encoded, err = marshalGoogleDeveloperRequest(params)
 	} else {
-		encoded, err = MarshalJSON(params)
+		encoded, err = marshalGoogleVertexRequest(params)
 	}
 	if err != nil {
 		return "", nil, err

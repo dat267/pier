@@ -10,7 +10,7 @@ import "encoding/json"
 func marshalGoogleDeveloperRequest(params *GoogleGenerateContentParams) ([]byte, error) {
 	type content struct {
 		Parts []googleDeveloperPart `json:"parts"`
-		Role  string                `json:"role"`
+		Role  *string               `json:"role,omitempty"`
 	}
 	contents := make([]content, len(params.Contents))
 	for i, original := range params.Contents {
@@ -18,7 +18,7 @@ func marshalGoogleDeveloperRequest(params *GoogleGenerateContentParams) ([]byte,
 		for j, part := range original.Parts {
 			parts[j] = googleDeveloperPart(part)
 		}
-		contents[i] = content{Parts: parts, Role: original.Role}
+		contents[i] = content{Parts: parts, Role: original.wireRole()}
 	}
 	type plainParams GoogleGenerateContentParams
 	return MarshalJSON(struct {
@@ -80,7 +80,7 @@ func (p googleDeveloperPart) MarshalJSON() ([]byte, error) {
 func marshalGoogleVertexRequest(params *GoogleGenerateContentParams) ([]byte, error) {
 	type content struct {
 		Parts []googleVertexPart `json:"parts"`
-		Role  string             `json:"role"`
+		Role  *string            `json:"role,omitempty"`
 	}
 	contents := make([]content, len(params.Contents))
 	for i, original := range params.Contents {
@@ -88,7 +88,7 @@ func marshalGoogleVertexRequest(params *GoogleGenerateContentParams) ([]byte, er
 		for j, part := range original.Parts {
 			parts[j] = googleVertexPart(part)
 		}
-		contents[i] = content{Parts: parts, Role: original.Role}
+		contents[i] = content{Parts: parts, Role: original.wireRole()}
 	}
 	type plainParams GoogleGenerateContentParams
 	return MarshalJSON(struct {

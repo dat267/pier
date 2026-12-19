@@ -598,7 +598,7 @@ func TestGoogleNonObjectImageConfigSerializesAsNoConfig(t *testing.T) {
 		})
 	}
 	// null is omitted entirely.
-	nullConfig := json.RawMessage(`{"model":"gemini-2.0-flash","contents":[],"config":{"imageConfig":null}}`)
+	nullConfig := json.RawMessage(`{"model":"gemini-2.0-flash","contents":[{"role":"user","parts":[{"text":"hi"}]}],"config":{"imageConfig":null}}`)
 	if _, body, err := googleSDKRequest(nullConfig, APIGoogleGenerativeAI); err != nil || strings.Contains(string(body), "imageConfig") {
 		t.Fatalf("null imageConfig: body = %s err = %v", body, err)
 	}
@@ -629,7 +629,7 @@ func TestGoogleRequestForwardsContinuationStoreAndGenerationOutput(t *testing.T)
 		t.Fatalf("developer body = %s\nwant %s", body, want)
 	}
 	// A null member is skipped at the SDK call site, on both APIs.
-	nulls := json.RawMessage(`{"model":"gemini-3-pro","contents":[],"config":{"continuationToken":null,"store":null}}`)
+	nulls := json.RawMessage(`{"model":"gemini-3-pro","contents":[{"role":"user","parts":[{"text":"hi"}]}],"config":{"continuationToken":null,"store":null}}`)
 	if _, body, err := googleSDKRequest(nulls, APIGoogleGenerativeAI); err != nil ||
 		strings.Contains(string(body), "continuationToken") || strings.Contains(string(body), "store") {
 		t.Fatalf("null members: body = %s err = %v", body, err)
@@ -744,5 +744,58 @@ func TestGoogleSDKRequestCoercesAndOrdersSpeechConfig(t *testing.T) {
 	want = `"speechConfig":{"languageCode":"en-US","voiceConfig":{"prebuiltVoiceConfig":{"voiceName":"Puck"}}}`
 	if !strings.Contains(string(body), want) {
 		t.Fatalf("developer object speechConfig body = %s, want %s", body, want)
+	}
+}
+
+// pi v1.10.0 23b38e60d @google/genai tContents/tContent/tParts accepts a single
+// Content, a string or a part array, wraps parts in role "user", rejects empty
+// or missing contents and mixed Content/Part arrays, and omits an absent role.
+func TestGoogleSDKRequestNormalizesContents(t *testing.T) {
+	payload := func(contents string) json.RawMessage {
+		return json.RawMessage(`{"model":"gemini-3-pro","contents":` + contents + `}`)
+	}
+	valid := []struct{ name, contents, wantContents string }{
+		{"single content", `{"role":"user","parts":[{"text":"hi"}]}`, `[{"parts":[{"text":"hi"}],"role":"user"}]`},
+		{"single string", `"hi"`, `[{"parts":[{"text":"hi"}],"role":"user"}]`},
+		{"part array", `["hi",{"text":"there"}]`, `[{"parts":[{"text":"hi"},{"text":"there"}],"role":"user"}]`},
+		{"absent role", `[{"parts":[{"text":"hi"}]}]`, `[{"parts":[{"text":"hi"}]}]`},
+		{"empty role", `[{"role":"","parts":[{"text":"hi"}]}]`, `[{"parts":[{"text":"hi"}],"role":""}]`},
+	}
+	for _, api := range []Api{APIGoogleGenerativeAI, APIGoogleVertex} {
+		for _, tc := range valid {
+			t.Run(string(api)+"/"+tc.name, func(t *testing.T) {
+				_, body, err := googleSDKRequest(payload(tc.contents), api)
+				if err != nil {
+					t.Fatalf("err = %v", err)
+				}
+				want := `{"contents":` + tc.wantContents + `}`
+				if string(body) != want {
+					t.Fatalf("body = %s, want %s", body, want)
+				}
+			})
+		}
+		for _, contents := range []string{`[]`, `null`, `undefined`} {
+			if contents == "undefined" {
+				continue
+			}
+			_, _, err := googleSDKRequest(payload(contents), api)
+			if err == nil || err.Error() != "contents are required" {
+				t.Fatalf("%s contents %s error = %v, want contents are required", api, contents, err)
+			}
+		}
+		_, _, err := googleSDKRequest(json.RawMessage(`{"model":"gemini-3-pro"}`), api)
+		if err == nil || err.Error() != "contents are required" {
+			t.Fatalf("%s missing contents error = %v, want contents are required", api, err)
+		}
+		_, _, err = googleSDKRequest(payload(`[{"role":"user","parts":[{"text":"hi"}]},{"text":"there"}]`), api)
+		wantErr := "Mixing Content and Parts is not supported, please group the parts into a the appropriate Content objects and specify the roles for them"
+		if err == nil || err.Error() != wantErr {
+			t.Fatalf("%s mixed error = %v, want %s", api, err, wantErr)
+		}
+		_, _, err = googleSDKRequest(payload(`{"functionCall":{"name":"f","args":{}}}`), api)
+		wantErr = "To specify functionCall or functionResponse parts, please wrap them in a Content object, specifying the role for them"
+		if err == nil || err.Error() != wantErr {
+			t.Fatalf("%s functionCall error = %v, want %s", api, err, wantErr)
+		}
 	}
 }
