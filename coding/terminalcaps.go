@@ -186,7 +186,7 @@ func TmuxForwardsHyperlinks() bool {
 		return false
 	}
 	for feature := range strings.SplitSeq(string(output), ",") {
-		if strings.TrimSpace(feature) == "hyperlinks" {
+		if ai.JSTrim(feature) == "hyperlinks" {
 			return true
 		}
 	}

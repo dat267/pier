@@ -239,3 +239,40 @@ func TestTmuxForwardsHyperlinksGivesUpAtTheTimeout(t *testing.T) {
 		t.Fatalf("backgrounded probe took %v, want it bounded near 250ms", elapsed)
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d packages/tui/src/terminal-image.ts:62
+// trims each tmux client_termfeatures entry with JavaScript String.trim, which
+// strips U+FEFF but not U+0085. Go's strings.TrimSpace does the opposite.
+func TestTmuxForwardsHyperlinksTrimsLikeJavaScript(t *testing.T) {
+	dir := t.TempDir()
+	previousPath, hadPath := os.LookupEnv("PATH")
+	t.Cleanup(func() {
+		if hadPath {
+			os.Setenv("PATH", previousPath)
+		} else {
+			os.Unsetenv("PATH")
+		}
+	})
+	os.Setenv("PATH", dir+string(os.PathListSeparator)+previousPath)
+	script := filepath.Join(dir, "tmux")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nexec cat \"$0.out\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, testCase := range []struct {
+		name  string
+		bytes []byte
+		want  bool
+	}{
+		{"BOM is whitespace", []byte("\xef\xbb\xbfhyperlinks\n"), true},
+		{"NEL is not whitespace", []byte("\xc2\x85hyperlinks\n"), false},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			if err := os.WriteFile(script+".out", testCase.bytes, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got := TmuxForwardsHyperlinks(); got != testCase.want {
+				t.Fatalf("TmuxForwardsHyperlinks = %v, want %v", got, testCase.want)
+			}
+		})
+	}
+}
