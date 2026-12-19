@@ -142,6 +142,31 @@ func TestSettingsToleratesOutOfRangeNumbers(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 23b38e60d core/settings-manager.ts persistScopedSettings.
+// The reference re-reads the file with JSON.parse, so futureKey: 1e400 is
+// Infinity, and JSON.stringify writes it back as null while the modified theme
+// saves. The port parsed the current file with encoding/json, which rejected the
+// whole document and recorded a write error instead of saving the field.
+func TestSettingsSaveToleratesOutOfRangeNumbers(t *testing.T) {
+	agentDir, projectDir := settingsDirs(t)
+	globalPath := filepath.Join(agentDir, "settings.json")
+	writeFileMkdir(t, globalPath, `{"theme":"dark","futureKey":1e400}`)
+	manager := NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{})
+	manager.SetTheme("light")
+	manager.FlushPersists()
+	if errors := manager.DrainErrors(); len(errors) != 0 {
+		t.Fatalf("save errors = %+v, want none", errors)
+	}
+	saved := readSettingsFile(t, globalPath)
+	if saved["theme"] != "light" {
+		t.Fatalf("theme = %#v, want light", saved["theme"])
+	}
+	value, present := saved["futureKey"]
+	if !present || value != nil {
+		t.Fatalf("futureKey = %#v (present=%v), want null", value, present)
+	}
+}
+
 func TestSettingsProjectTrust(t *testing.T) {
 	agentDir, projectDir := settingsDirs(t)
 	writeFileMkdir(t, filepath.Join(agentDir, "settings.json"), `{"theme":"global"}`)

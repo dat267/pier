@@ -1096,18 +1096,28 @@ func loadFromStorageWithRejects(storage SettingsStorage, scope SettingsScope, pr
 	// so a number outside float64 range becomes Infinity and only the member
 	// that cannot hold it is dropped. encoding/json would reject the whole
 	// document and discard every real setting (D844).
-	raw, ok := ai.ParseJavaScriptRecord([]byte(StripBom(*content)))
-	if !ok {
-		// Keep the reference's two distinct failures: malformed JSON versus
-		// valid JSON that is not an object.
-		var probe any
-		if err := json.Unmarshal([]byte(StripBom(*content)), &probe); err != nil {
-			return nil, nil, err
-		}
-		return nil, nil, errors.New("Invalid settings: expected an object")
+	raw, err := parseSettingsRecord(*content)
+	if err != nil {
+		return nil, nil, err
 	}
 	settings, rejected := migrateSettingsRawWithRejects(raw)
 	return settings, rejected, nil
+}
+
+// parseSettingsRecord reads a settings document the way JSON.parse does, so an
+// out-of-range number becomes Infinity instead of failing the whole document.
+// It keeps the reference's two distinct failures: malformed JSON versus valid
+// JSON that is not an object.
+func parseSettingsRecord(content string) (map[string]any, error) {
+	text := StripBom(content)
+	if raw, ok := ai.ParseJavaScriptRecord([]byte(text)); ok {
+		return raw, nil
+	}
+	var probe any
+	if err := json.Unmarshal([]byte(text), &probe); err != nil {
+		return nil, err
+	}
+	return nil, errors.New("Invalid settings: expected an object")
 }
 
 func tryLoadFromStorage(storage SettingsStorage, scope SettingsScope, projectTrusted bool) (*Settings, error) {
@@ -2116,8 +2126,8 @@ func (m *SettingsManager) persistScopedSettings(
 		text := ""
 		if current != nil && *current != "" {
 			text = StripBom(*current)
-			var raw map[string]any
-			if err := json.Unmarshal([]byte(text), &raw); err != nil {
+			raw, err := parseSettingsRecord(*current)
+			if err != nil {
 				parseErr = err
 				return nil
 			}
@@ -2154,11 +2164,46 @@ func (m *SettingsManager) persistScopedSettings(
 			}
 			merged[field] = value
 		}
+		// JSON.stringify writes NaN/±Infinity (which JSON.parse admits from an
+		// out-of-range literal) as null rather than failing the document.
+		merged = sanitizeSettingsPersistValue(merged).(map[string]any)
 		content := marshalSettingsMapIndent(fileKeys, merged,
 			nestedKeyOrder(text, merged, setOrder), arrayFieldOrders(text, merged))
 		return &content
 	})
 	return errors.Join(err, parseErr)
+}
+
+// sanitizeSettingsPersistValue converts non-finite numbers to JSON null the way
+// JSON.stringify does, recursing through objects and arrays.
+func sanitizeSettingsPersistValue(value any) any {
+	switch typed := value.(type) {
+	case float64:
+		if math.IsNaN(typed) || math.IsInf(typed, 0) {
+			return nil
+		}
+		return typed
+	case map[string]any:
+		if typed == nil {
+			return typed
+		}
+		out := make(map[string]any, len(typed))
+		for key, member := range typed {
+			out[key] = sanitizeSettingsPersistValue(member)
+		}
+		return out
+	case []any:
+		if typed == nil {
+			return typed
+		}
+		out := make([]any, len(typed))
+		for index, member := range typed {
+			out[index] = sanitizeSettingsPersistValue(member)
+		}
+		return out
+	default:
+		return value
+	}
 }
 
 func copyStringSet(source map[string]bool) map[string]bool {
