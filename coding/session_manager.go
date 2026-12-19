@@ -1646,21 +1646,19 @@ func sessionFilePathsNewestFirst(sessionsDir string) ([]string, error) {
 		}
 	}
 	// Upstream orders by stats.mtimeMs, which truncates to milliseconds: files
-	// written together tie and keep readdir order (directory name), so the
-	// comparison must use the same resolution.
+	// written together tie and use the descending root-collation basename
+	// tie-break; a failed stat compares as -Infinity and sorts last.
 	sort.SliceStable(candidates, func(i, j int) bool {
 		left, right := candidates[i], candidates[j]
-		leftMS, rightMS := int64(0), int64(0)
-		if left.hasTime {
-			leftMS = left.modified.UnixMilli()
+		if left.hasTime && right.hasTime {
+			leftMS, rightMS := left.modified.UnixMilli(), right.modified.UnixMilli()
+			if leftMS != rightMS {
+				return leftMS > rightMS
+			}
+		} else if left.hasTime != right.hasTime {
+			return left.hasTime
 		}
-		if right.hasTime {
-			rightMS = right.modified.UnixMilli()
-		}
-		if left.hasTime && right.hasTime && leftMS != rightMS {
-			return leftMS > rightMS
-		}
-		return filepath.Base(left.path) > filepath.Base(right.path)
+		return CompareRootCollation(filepath.Base(left.path), filepath.Base(right.path)) > 0
 	})
 	paths := make([]string, 0, len(candidates))
 	for _, item := range candidates {
@@ -2156,16 +2154,12 @@ func ListAllSessions(sessionDir string) []SessionInfo {
 }
 
 // sortSessionInfos orders sessions like upstream sortSessionInfos: modified
-// time descending, and for equal millisecond timestamps the filename
-// descending (listAll's basename localeCompare tie-break, which for the
-// timestamp_uuid session names is a byte comparison).
+// time descending only. Equal millisecond timestamps keep their input order:
+// listSessionsFromDir's descending root-collation filenames or listAll's
+// mtime-then-collation candidates.
 func sortSessionInfos(sessions []SessionInfo) []SessionInfo {
 	sort.SliceStable(sessions, func(i, j int) bool {
-		left, right := sessions[i].Modified.UnixMilli(), sessions[j].Modified.UnixMilli()
-		if left != right {
-			return left > right
-		}
-		return filepath.Base(sessions[i].Path) > filepath.Base(sessions[j].Path)
+		return sessions[i].Modified.UnixMilli() > sessions[j].Modified.UnixMilli()
 	})
 	return sessions
 }

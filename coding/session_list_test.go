@@ -612,10 +612,9 @@ func TestListSessions(t *testing.T) {
 	}
 }
 
-// TestListSessionsBreaksModifiedTiesByFilenameDescending pins upstream
-// sortSessionInfos plus listAll's basename localeCompare tie-break: sessions
-// with equal millisecond activity times keep the filename-descending order
-// instead of an unstable one.
+// TestListSessionsBreaksModifiedTiesByFilenameDescending pins that sessions
+// with equal millisecond activity times keep listSessionsFromDir's descending
+// root-collation filename order through upstream's stable sortSessionInfos.
 func TestListSessionsBreaksModifiedTiesByFilenameDescending(t *testing.T) {
 	dir := t.TempDir()
 	sessions := filepath.Join(dir, "sessions")
@@ -771,3 +770,43 @@ func TestListAllSessionsPublishesPartialEveryHundredFiles(t *testing.T) {
 // pi v1.10.0 (23b38e60d) core/session-manager.ts listSessionsFromDir and
 // listAll order equal modified times by descending root collation and keep that
 // order through their stable sortSessionInfos.
+
+func TestSessionListingsOrderModifiedTiesByRootCollation(t *testing.T) {
+	root := t.TempDir()
+	sessions := filepath.Join(root, "sessions")
+	if err := os.MkdirAll(sessions, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	zPath := writeListedSession(t, sessions, "z.jsonl", "/work", "z", "hi", 1000)
+	ePath := writeListedSession(t, sessions, "é.jsonl", "/work", "e", "hi", 1000)
+	stamp := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, path := range []string{zPath, ePath} {
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := ListSessions("/work", sessions)
+	if len(list) != 2 || list[0].ID != "z" || list[1].ID != "e" {
+		t.Fatalf("list order = %+v, want z then e", list)
+	}
+
+	home := t.TempDir()
+	setHomeDir(t, home)
+	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(home, ".pi", "agent"))
+	allDir := DefaultSessionsDir()
+	projectDir := filepath.Join(allDir, "project")
+	if err := os.MkdirAll(projectDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	allZ := writeListedSession(t, projectDir, "z.jsonl", "/work", "all-z", "hi", 1000)
+	allE := writeListedSession(t, projectDir, "é.jsonl", "/work", "all-e", "hi", 1000)
+	for _, path := range []string{allZ, allE} {
+		if err := os.Chtimes(path, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all := ListAllSessions("")
+	if len(all) != 2 || all[0].ID != "all-z" || all[1].ID != "all-e" {
+		t.Fatalf("listAll order = %+v, want all-z then all-e", all)
+	}
+}
