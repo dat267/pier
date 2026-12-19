@@ -421,3 +421,68 @@ func TestNormalizeAzureBaseURLResolvesEncodedDotSegments(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 (23b38e60d), azure-openai-responses.ts:60-65,139-146,250-256:
+// Azure requires options.apiKey itself (headers do not satisfy it) and its
+// catch only formats the Azure error, without the ChatGPT subscription hints
+// that openai-responses.ts adds.
+func TestAzureResponsesRequiresAPIKeyAndOmitsChatGPTHints(t *testing.T) {
+	t.Setenv("AZURE_OPENAI_BASE_URL", "")
+	t.Setenv("AZURE_OPENAI_RESOURCE_NAME", "")
+	t.Setenv("AZURE_OPENAI_API_VERSION", "")
+	t.Run("authorization header does not replace api key", func(t *testing.T) {
+		requests := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests++
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("data: {\"type\":\"response.completed\",\"response\":{\"id\":\"r\",\"status\":\"completed\",\"output\":[]}}\n\n"))
+		}))
+		defer server.Close()
+		model := &Model{
+			ID: "gpt-4o", API: APIAzureOpenAIResponses, Provider: "azure",
+			BaseURL: server.URL, ContextWindow: 128000, MaxTokens: 4096,
+		}
+		token := "Bearer token"
+		message, err := StreamAzureOpenAIResponses(model, TranscriptContext{Messages: []Message{
+			&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+		}}, &AzureOpenAIResponsesOptions{StreamOptions: StreamOptions{
+			Headers: ProviderHeaders{"authorization": &token},
+		}}).Result(ctxpkg.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if message.StopReason != StopError || message.ErrorMessage == nil ||
+			*message.ErrorMessage != "No API key for provider: azure" {
+			t.Fatalf("message = %+v", message)
+		}
+		if requests != 0 {
+			t.Fatalf("requests = %d, want no request without an api key", requests)
+		}
+	})
+	t.Run("subscription error gets no ChatGPT hint", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"message":"subscription_sharing_usage_limit_exceeded","code":"subscription_sharing_usage_limit_exceeded"}}`))
+		}))
+		defer server.Close()
+		model := &Model{
+			ID: "gpt-4o", API: APIAzureOpenAIResponses, Provider: "azure",
+			BaseURL: server.URL, ContextWindow: 128000, MaxTokens: 4096,
+		}
+		message, err := StreamAzureOpenAIResponses(model, TranscriptContext{Messages: []Message{
+			&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+		}}, &AzureOpenAIResponsesOptions{OpenAIResponsesOptions: OpenAIResponsesOptions{
+			StreamOptions: StreamOptions{APIKey: "k"},
+		}}).Result(ctxpkg.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if message.ErrorMessage == nil || !strings.Contains(*message.ErrorMessage, "subscription_sharing_usage_limit_exceeded") {
+			t.Fatalf("message = %+v", message)
+		}
+		if strings.Contains(*message.ErrorMessage, OpenAIChatGPTUsageURL) {
+			t.Fatalf("Azure error gained an OpenAI ChatGPT hint: %q", *message.ErrorMessage)
+		}
+	})
+}

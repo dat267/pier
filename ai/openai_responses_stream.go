@@ -1221,6 +1221,9 @@ type openAIResponsesStreamConfig struct {
 		options *OpenAIResponsesOptions, compat ResolvedOpenAIResponsesCompat,
 		cacheSessionID string, messages []Message,
 	) (*http.Request, error)
+	// chatGPTHints adds the ChatGPT usage links to subscription-sharing
+	// errors; only the OpenAI dialect adds them (openai-responses.ts:254-261).
+	chatGPTHints bool
 }
 
 func defaultOpenAIErrorPrefix(model *Model) string {
@@ -1282,6 +1285,7 @@ func streamOpenAIResponses(model *Model, context TranscriptContext, options *Ope
 			noStopReasonMessage: "OpenAI Responses stream ended without a stop reason",
 			toolCallProviders:   openAIToolCallProviders,
 			buildRequest:        buildOpenAIResponsesRequest,
+			chatGPTHints:        true,
 		}
 	}
 	if config.toolCallProviders == nil {
@@ -1320,10 +1324,13 @@ func streamOpenAIResponses(model *Model, context TranscriptContext, options *Ope
 			// other apps (pi api/openai-responses.ts CHATGPT_USAGE_URL). On
 			// ChatGPT Business plans the workspace admin also sets a per-user
 			// limit, which needs a different hint (upstream v1.4.0 cedefc532).
-			if strings.Contains(message, "subscription_sharing_usage_limit_exceeded") {
-				message += "\nCheck your ChatGPT usage: " + OpenAIChatGPTUsageURL
-			} else if strings.Contains(message, "subscription_sharing_workplace_individual_usage_limit_exceeded") {
-				message += "\n" + OpenAIChatGPTWorkspaceLimitHint
+			// The Azure dialect formats the error without either hint.
+			if config.chatGPTHints {
+				if strings.Contains(message, "subscription_sharing_usage_limit_exceeded") {
+					message += "\nCheck your ChatGPT usage: " + OpenAIChatGPTUsageURL
+				} else if strings.Contains(message, "subscription_sharing_workplace_individual_usage_limit_exceeded") {
+					message += "\n" + OpenAIChatGPTWorkspaceLimitHint
+				}
 			}
 			endStreamWithMessage(stream, output, message)
 		}
@@ -1337,10 +1344,21 @@ func streamOpenAIResponses(model *Model, context TranscriptContext, options *Ope
 			}
 		}()
 
-		apiKey, keyErr := getClientAPIKey(model.Provider, options.APIKey, options.Headers)
-		if keyErr != nil {
-			fail(keyErr)
-			return
+		apiKey := options.APIKey
+		if model.API == APIAzureOpenAIResponses {
+			// azure-openai-responses.ts:61-64 requires options.apiKey itself;
+			// caller headers do not satisfy it.
+			if apiKey == "" {
+				fail(errors.New(noAPIKeyMessage(model.Provider)))
+				return
+			}
+		} else {
+			var keyErr error
+			apiKey, keyErr = getClientAPIKey(model.Provider, apiKey, options.Headers)
+			if keyErr != nil {
+				fail(keyErr)
+				return
+			}
 		}
 		cacheRetention := ResolveCacheRetention(options.CacheRetention, options.Env)
 		cacheSessionID := options.SessionID
