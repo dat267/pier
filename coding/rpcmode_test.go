@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os/exec"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -516,5 +518,38 @@ func TestPrintModeReportsDiagnosticsOnStderr(t *testing.T) {
 		if !strings.Contains(buffer.String(), want) {
 			t.Fatalf("stderr = %q, want %q", buffer.String(), want)
 		}
+	}
+}
+
+// Reference: pi v1.10.0 23b38e60d modes/rpc/rpc-mode.ts shutdown calls
+// killTrackedDetachedChildren after disposing the runtime, so an active shell
+// process tree does not outlive the RPC process on input EOF.
+func TestRunRPCModeKillsTrackedShellChildrenOnShutdown(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the tracked-child sweep is a POSIX process-group kill")
+	}
+	sleep := exec.Command("sleep", "60")
+	if err := sleep.Start(); err != nil {
+		t.Skipf("spawning a child to track: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = sleep.Process.Kill()
+		_, _ = sleep.Process.Wait()
+	})
+	trackShellChild(sleep.Process.Pid)
+	t.Cleanup(func() { untrackShellChild(sleep.Process.Pid) })
+
+	session := rpcTestSession(t)
+	var output bytes.Buffer
+	if err := RunRPCMode(context.Background(), session, RPCModeOptions{
+		Input: io.NopCloser(strings.NewReader("")), Output: &output,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if count := TrackedShellChildCount(); count != 0 {
+		t.Fatalf("%d tracked shell children survived RPC shutdown", count)
+	}
+	if err := sleep.Wait(); err == nil {
+		t.Fatal("the tracked child survived RPC shutdown")
 	}
 }

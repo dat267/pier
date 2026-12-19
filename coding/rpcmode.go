@@ -136,6 +136,9 @@ func RunRPCMode(ctx context.Context, session *AgentSession, options RPCModeOptio
 		runtime.unsubscribe()
 		runtime.session.Abort(context.Background())
 		runtime.session.Dispose()
+		// Upstream's RPC shutdown kills tracked detached shell trees after
+		// disposal, including on stdin EOF.
+		KillTrackedShellChildren()
 		if outputErr := runtime.outputError(); outputErr != nil {
 			err = outputErr
 		}
