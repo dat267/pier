@@ -574,3 +574,22 @@ func TestOpenAIDecisionsReportsAFailedResponseToOnResponse(t *testing.T) {
 		t.Fatalf("onResponse = %+v; want one 500 report", responses)
 	}
 }
+
+// pi v1.10.0 23b38e60d openai-decisions.ts wireInput only checks MAX_IMAGES;
+// it does not gate images on model.input.
+func TestOpenAIDecisionsSendsImagesForTextOnlyModelInput(t *testing.T) {
+	requests := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests <- struct{}{}
+		_, _ = w.Write([]byte(`{"answers":[]}`))
+	}))
+	defer server.Close()
+	model := &Model{ID: "classifier", API: APIOpenAIDecisions, Provider: "openai", BaseURL: server.URL + "/v1", Type: "classifier", Input: []string{"text"}}
+	result := (OpenAIDecisions{}).Classify(model, ClassifierContext{
+		State:  json.RawMessage(`{}`),
+		Images: []ImageContent{{MimeType: "image/png", Data: "AA=="}},
+	}, &ClassifierOptions{APIKey: "secret"})
+	if result.StopReason != ClassifierStopStop || len(requests) != 1 {
+		t.Fatalf("result = %+v; requests = %d, want one request and a stop", result, len(requests))
+	}
+}

@@ -9,7 +9,6 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/dat267/pier/internal/jsnum"
@@ -32,9 +31,6 @@ type OpenAIDecisions struct{}
 func (OpenAIDecisions) Classify(model *Model, classifierContext ClassifierContext, options *ClassifierOptions) (result *ClassifierResult) {
 	if model.API != APIOpenAIDecisions {
 		return classifierErrorResult(model, fmt.Errorf("Unsupported classifier API: %s", model.API), options)
-	}
-	if len(classifierContext.Images) > 0 && !slices.Contains(model.Input, "image") {
-		return classifierErrorResult(model, fmt.Errorf("Model %s/%s does not accept image input", model.Provider, model.ID), options)
 	}
 	if options == nil {
 		options = &ClassifierOptions{}
