@@ -297,3 +297,52 @@ func TestOpenRouterImagesConfigAndErrorFormat(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d api/openrouter-images.ts uses
+// postJsonRequest, which calls fetch's response.ok (2xx only) before parsing
+// the body. The port checked only status >= 400, so a 300/304 response with a
+// valid image payload succeeded instead of failing as "<label> returned <status>".
+func TestOpenRouterImagesHTTPStatusRequires2xx(t *testing.T) {
+	const okBody = `{"data":[{"b64_json":"QUJD","media_type":"image/png"}]}`
+	for _, tc := range []struct {
+		status int
+		body   string
+		want   string
+		reason string
+	}{
+		{300, okBody, `300: ` + okBody, ImagesStopError},
+		{304, "", "OpenRouter Images returned 304", ImagesStopError},
+		{201, okBody, "", ImagesStopStop},
+	} {
+		t.Run(http.StatusText(tc.status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+			model := &ImagesModel{ID: "m", API: KnownImagesApiOpenRouter, Provider: "openrouter", BaseURL: server.URL}
+			var statuses []int
+			result := (OpenRouterImages{}).GenerateImages(model, ImagesContext{Input: []ImagesInputContent{
+				TextContent{Text: "cat"},
+			}}, &ImagesOptions{APIKey: "token", OnResponse: func(response ProviderResponse, _ *Model) {
+				statuses = append(statuses, response.Status)
+			}})
+			if result.StopReason != tc.reason {
+				t.Fatalf("stopReason = %q, want %q; error=%v", result.StopReason, tc.reason, result.ErrorMessage)
+			}
+			if tc.want != "" {
+				if result.ErrorMessage == nil || *result.ErrorMessage != tc.want {
+					t.Fatalf("errorMessage = %v, want %q", result.ErrorMessage, tc.want)
+				}
+			} else {
+				if len(result.Output) != 1 || result.Output[0] != (ImageContent{MimeType: "image/png", Data: "QUJD"}) {
+					t.Fatalf("output = %#v", result.Output)
+				}
+			}
+			if !slices.Equal(statuses, []int{tc.status}) {
+				t.Fatalf("onResponse statuses = %v, want [%d]", statuses, tc.status)
+			}
+		})
+	}
+}

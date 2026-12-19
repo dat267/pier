@@ -124,7 +124,7 @@ func postOpenRouterImagesRequest(
 		if rerr != nil {
 			return nil, rerr
 		}
-		if hresp.StatusCode >= 400 {
+		if hresp.StatusCode < 200 || hresp.StatusCode >= 300 {
 			return nil, openRouterImagesHTTPError(hresp)
 		}
 		return hresp, nil
