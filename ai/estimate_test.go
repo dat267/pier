@@ -199,3 +199,24 @@ func TestEstimateMessageTokensCountsAnUnknownUserBlockAsAnImage(t *testing.T) {
 		t.Fatalf("text block = %d, want 2", got)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) utils/estimate.ts estimateMessageTokens
+// weighs assistant content by block fields (text/thinking/toolCall). Go callers
+// can pass pointers to the content structs, as the user-content arm already
+// supports; pointer assistant blocks must weigh the same as values rather than
+// falling into the unknown-block arm.
+func TestEstimateMessageTokensCountsPointerAssistantBlocks(t *testing.T) {
+	values := &AssistantMessage{Content: ContentList{
+		TextContent{Text: "hello"},
+		ThinkingContent{Thinking: "plan"},
+		ToolCall{Name: "echo", Arguments: json.RawMessage(`{"a":1}`)},
+	}}
+	pointers := &AssistantMessage{Content: ContentList{
+		&TextContent{Text: "hello"},
+		&ThinkingContent{Thinking: "plan"},
+		&ToolCall{Name: "echo", Arguments: json.RawMessage(`{"a":1}`)},
+	}}
+	if got, want := EstimateMessageTokens(pointers), EstimateMessageTokens(values); got != want {
+		t.Fatalf("pointer blocks = %d, value blocks = %d; want equal", got, want)
+	}
+}

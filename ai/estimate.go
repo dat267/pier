@@ -156,10 +156,22 @@ func EstimateMessageTokens(message Message) int {
 			switch b := block.(type) {
 			case TextContent:
 				chars += JSLength(b.Text)
+			case *TextContent:
+				if b != nil {
+					chars += JSLength(b.Text)
+				}
 			case ThinkingContent:
 				chars += JSLength(b.Thinking)
+			case *ThinkingContent:
+				if b != nil {
+					chars += JSLength(b.Thinking)
+				}
 			case ToolCall:
 				chars += JSLength(b.Name) + JSLength(safeJSONStringify(b.Arguments))
+			case *ToolCall:
+				if b != nil {
+					chars += JSLength(b.Name) + JSLength(safeJSONStringify(b.Arguments))
+				}
 			default:
 				// The reference's last arm is a bare `else`, so any block that is
 				// neither text nor thinking is weighed as a tool call, an unknown
