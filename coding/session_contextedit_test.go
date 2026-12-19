@@ -71,6 +71,13 @@ func TestAppendContextEditValidation(t *testing.T) {
 	if _, err := manager.AppendContextEdit(messageID, json.RawMessage(`{"content":42}`)); err == nil {
 		t.Fatal("a numeric replacement must be rejected")
 	}
+	// pi v1.10.0 (23b38e60d) core/session-manager.ts appendContextEdit checks
+	// the exact "content" member, not a case-insensitive JSON match.
+	for _, replacement := range []string{`{"Content":"x"}`, `{"CONTENT":["x"]}`} {
+		if _, err := manager.AppendContextEdit(messageID, json.RawMessage(replacement)); err == nil {
+			t.Fatalf("a replacement with key mismatch %s must be rejected", replacement)
+		}
+	}
 	if _, err := manager.AppendContextEdit("missing", json.RawMessage("null")); err == nil {
 		t.Fatal("a missing target must be rejected")
 	}

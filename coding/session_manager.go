@@ -1007,13 +1007,15 @@ func (m *SessionManager) AppendContextEdit(targetID string, replacement json.Raw
 	isNull := len(replacement) == 0 || bytes.Equal(trimmed, []byte("null"))
 	var content json.RawMessage
 	if !isNull {
-		var holder struct {
-			Content json.RawMessage `json:"content"`
-		}
+		var holder map[string]json.RawMessage
 		if err := json.Unmarshal(replacement, &holder); err != nil {
 			return "", errors.New("Context edit replacement must be null or contain string/array content")
 		}
-		content = bytes.TrimSpace(holder.Content)
+		rawContent, ok := holder["content"]
+		if !ok {
+			return "", errors.New("Context edit replacement must be null or contain string/array content")
+		}
+		content = bytes.TrimSpace(rawContent)
 		if len(content) == 0 || (content[0] != '"' && content[0] != '[') {
 			return "", errors.New("Context edit replacement must be null or contain string/array content")
 		}
