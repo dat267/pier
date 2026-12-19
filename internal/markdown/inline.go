@@ -597,17 +597,40 @@ func parseLink(src string, i int, image bool, state *inlineState) (Inline, int, 
 		case '\\':
 			j++
 		case '`':
-			// marked's link label skips a code span, so a `]` inside backticks
-			// does not close the label: `[a` + "`" + `]` + "`" + `](b)` is a link
-			// to b. Counting it split the label and lost the link.
+			// marked's link label regex skips a backtick run through the next
+			// backtick run whatever its length (the label pattern has no
+			// backreference), so a `]` inside them does not close the label.
+			// Two or more backticks directly before a closing `](` are a label
+			// atom themselves, and an unmatched single backtick cannot be
+			// skipped at all, so the link does not form.
 			run := 1
 			for j+run < len(src) && src[j+run] == '`' {
 				run++
 			}
-			if closeAt := findBacktickRun(src, j+run, run); closeAt >= 0 {
-				j = closeAt + run - 1
+			if run >= 2 && j+run+1 < len(src) && src[j+run] == ']' && src[j+run+1] == '(' {
+				j += run - 1
 				continue
 			}
+			closeStart := -1
+			for k := j + run; k < len(src); k++ {
+				if src[k] == '`' {
+					closeStart = k
+					break
+				}
+			}
+			if closeStart >= 0 {
+				closeEnd := closeStart
+				for closeEnd < len(src) && src[closeEnd] == '`' {
+					closeEnd++
+				}
+				j = closeEnd - 1
+				continue
+			}
+			if run >= 2 && j+run < len(src) && src[j+run] == ']' {
+				j += run - 1
+				continue
+			}
+			return Inline{}, 0, false
 		case '[':
 			depth++
 		case ']':

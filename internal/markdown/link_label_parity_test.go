@@ -93,3 +93,21 @@ func TestLinkLabelLowercasesBeforeCollapsingWhitespace(t *testing.T) {
 		}
 	}
 }
+
+// TestRefLinkLabelBackticksPreferAnImmediateBracket pins marked 18.0.11's
+// reflink label rule (pi v1.10.0 23b38e60d markdown.ts): two or more backticks
+// directly before `][` close the label even when a later backtick run exists.
+func TestRefLinkLabelBackticksPreferAnImmediateBracket(t *testing.T) {
+	blocks, defs := collectDefinitions(Lex("[a``][x] `z`\n\n[x]: /u\n"), nil)
+	parseInlines(blocks, &inlineState{links: linksFor(defs)})
+	var inlines []Inline
+	for _, b := range blocks {
+		if b.Kind == BlockParagraph {
+			inlines = b.Inlines
+			break
+		}
+	}
+	if len(inlines) == 0 || inlines[0].Kind != InlineLink || inlines[0].Text != "a``" || inlines[0].Dest != "/u" {
+		t.Fatalf("inlines = %+v, want link a`` to /u", inlines)
+	}
+}

@@ -230,6 +230,10 @@ func matchInlineLabel(src string, at int) (labelEnd, refStart int, ok bool) {
 			for run < len(src) && src[run] == '`' {
 				run++
 			}
+			if run-at >= 2 && run+1 < len(src) && src[run] == ']' && src[run+1] == '[' {
+				at = run
+				continue
+			}
 			if closeAt := strings.IndexByte(src[run:], '`'); closeAt >= 0 {
 				closeEnd := run + closeAt
 				for closeEnd < len(src) && src[closeEnd] == '`' {

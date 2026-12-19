@@ -120,8 +120,16 @@ func TestLinkLabelSkipsCodeSpans(t *testing.T) {
 		// A real bracket still closes the label, and a doubled run is one span.
 		{"[a[b]c](d)", link("a[b]c", "d", text("a[b]c"))},
 		{"[a``]``b](c)", link("a``]``b", "c", text("a"), code("]"), text("b"))},
-		// An unclosed backtick run is text, so its bracket still counts.
-		{"[a`b](c)", link("a`b", "c", text("a`b"))},
+		// Marked's label regex cannot skip an unmatched backtick, so the link
+		// does not form. Its special alternative accepts two or more backticks
+		// directly before the closing bracket, and its code-span skip consumes
+		// the next run whatever its length.
+		{"[a`b](c)", []Inline{text("[a`b](c)")}},
+		{"[a``b](c)", []Inline{text("[a``b](c)")}},
+		{"[a``](c)", link("a``", "c", text("a``"))},
+		{"[a`b``](c)", link("a`b``", "c", text("a`b``"))},
+		{"[a``]b`](u)", link("a``]b`", "u", text("a``]b`"))},
+		{"[a`b]``c](u)", link("a`b]``c", "u", text("a`b]``c"))},
 	} {
 		if got := ParseInline(testCase.source); !reflect.DeepEqual(got, testCase.want) {
 			t.Errorf("ParseInline(%q) = %+v, want %+v", testCase.source, got, testCase.want)
