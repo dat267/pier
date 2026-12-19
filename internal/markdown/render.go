@@ -156,7 +156,7 @@ func (r *Renderer) block(b *Block, width int, next *Block, styleContext *inlineS
 				// raw source when a rendered line does not fit
 				// (components/markdown.ts:589-591).
 				for latexLine := range strings.SplitSeq(latex, "\n") {
-					if visibleWidth(latexLine) > width {
+					if r.term.VisibleWidth(latexLine) > width {
 						rendered = jsTrim(b.Raw)
 						break
 					}

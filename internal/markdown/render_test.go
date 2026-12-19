@@ -193,3 +193,31 @@ func firstLine(lines []string) string {
 	}
 	return lines[0]
 }
+
+type fixedWidthTerminal struct {
+	testTerminal
+	width int
+}
+
+func (t fixedWidthTerminal) VisibleWidth(string) int { return t.width }
+
+// TestLatexFallbackMeasuresWithTerminalVisibleWidth pins markdown.ts's block
+// LaTeX width check (pi v1.10.0 23b38e60d): the renderer measures through the
+// terminal's visibleWidth, not a local approximation. An emoji ZWJ sequence is
+// 2 cells in the terminal and 11 in layout.go's rune sum, so the local call
+// fell back to raw source for a line that fits.
+func TestLatexFallbackMeasuresWithTerminalVisibleWidth(t *testing.T) {
+	const emoji = "👨‍👩‍👧‍👦"
+	blocks := Lex("$$\nx\n$$")
+	renderer := NewRenderer(Options{
+		Terminal:     fixedWidthTerminal{width: 2},
+		LatexEnabled: true,
+		Latex: func(source string, display bool) (string, bool) {
+			return emoji, true
+		},
+	})
+	got := renderer.RenderBlock(blocks[0], 10, nil)
+	if len(got) != 1 || got[0] != emoji {
+		t.Fatalf("RenderBlock = %q, want the rendered LaTeX %q", got, emoji)
+	}
+}
