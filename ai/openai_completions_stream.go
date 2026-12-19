@@ -674,7 +674,7 @@ func StreamOpenAICompletions(model *Model, context TranscriptContext, options *O
 					nativeFinishReason = native
 				}
 			}
-			if choice.FinishReason != "" && choice.FinishReason != "null" {
+			if choice.FinishReason != "" {
 				raw := choice.FinishReason
 				output.RawStopReason = &raw
 				mapped, errMsg, merr := MapOpenAICompletionsStopReason(raw)

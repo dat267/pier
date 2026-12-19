@@ -281,6 +281,26 @@ func TestStreamOpenAICompletionsErrorsAndFinishFallback(t *testing.T) {
 		}
 	})
 
+	// pi v1.10.0 (23b38e60d) api/openai-completions.ts:486 checks
+	// `if (choice.finish_reason)`, so the literal string "null" is a truthy
+	// unknown finish reason; the port treated it as absent.
+	t.Run("finish_reason literal null string", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("data: {\"id\":\"c\",\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"null\"}]}\n\ndata: [DONE]\n\n"))
+		}))
+		defer server.Close()
+		model := testOpenAIModel()
+		model.BaseURL = server.URL
+		stream := StreamOpenAICompletions(model, NormalizeContext(Context{}), &OpenAICompletionsOptions{APIKey: "k"})
+		msg, _ := stream.Result(context.Background())
+		if msg.StopReason != StopError || msg.ErrorMessage == nil || *msg.ErrorMessage != "Provider finish_reason: null" {
+			t.Fatalf("message = %+v", msg)
+		}
+		if msg.RawStopReason == nil || *msg.RawStopReason != "null" {
+			t.Fatalf("rawStopReason = %v, want null", msg.RawStopReason)
+		}
+	})
+
 	t.Run("no finish reason with supportsFinishReason errors", func(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte("data: {\"id\":\"c\",\"model\":\"m\",\"choices\":[]}\n\n"))
