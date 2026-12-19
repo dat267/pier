@@ -614,6 +614,44 @@ func TestStreamOpenAICompletionsOpenRouterNativeFinishReason(t *testing.T) {
 // "s", while JavaScript's toLowerCase leaves it alone, so pier flagged
 // "malformed_re\u017Fponse" as OpenRouter's transient failure and retried a stop
 // the reference keeps.
+// pi v1.10.0 (23b38e60d) openai/core/error.js APIError.makeMessage builds the
+// streamed error text (error.message when truthy, else JSON.stringify(error)),
+// and api/openai-completions.ts:637-643 appends
+// String(error.error.metadata.raw) via JavaScript truthiness and template
+// coercion. The port decoded metadata into strict Go string fields and dropped
+// the message whenever metadata was another type.
+func TestOpenAIStreamErrorMessageMatchesJS(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"message string", `{"message":"boom","metadata":{"raw":123}}`, "boom\n123"},
+		{"non-object metadata", `{"message":"boom","metadata":"text"}`, "boom"},
+		{"object raw", `{"message":"boom","metadata":{"raw":{"a":1}}}`, "boom\n[object Object]"},
+		{"array raw", `{"message":"boom","metadata":{"raw":["x",null]}}`, "boom\nx,"},
+		{"boolean raw", `{"message":"boom","metadata":{"raw":true}}`, "boom\ntrue"},
+		{"zero raw", `{"message":"boom","metadata":{"raw":0}}`, "boom"},
+		{"empty raw", `{"message":"boom","metadata":{"raw":""}}`, "boom"},
+		{"null raw", `{"message":"boom","metadata":{"raw":null}}`, "boom"},
+		{"duplicate raw", `{"message":"raw already","metadata":{"raw":"raw"}}`, "raw already"},
+		{"message number", `{"message":123}`, "123"},
+		{"message object", `{"message":{"x":1}}`, `{"x":1}`},
+		{"message object integer keys", `{"message":{"2":"b","1":"a"}}`, `{"1":"a","2":"b"}`},
+		{"error object fallback", `{"x":1}`, `{"x":1}`},
+		{"error string", `"oops"`, `"oops"`},
+		{"error number", `5`, "5"},
+		{"error boolean", `true`, "true"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := openAIStreamErrorMessage(json.RawMessage(tc.raw)); got != tc.want {
+				t.Fatalf("openAIStreamErrorMessage(%s) = %q, want %q", tc.raw, got, tc.want)
+			}
+		})
+	}
+}
+
 // pi v1.10.0 (23b38e60d) api/openai-completions.ts reads native_finish_reason
 // only when isOpenRouterModel(model), keeps the last value across chunks, and
 // passes that stored value (not just the finishing chunk's) to

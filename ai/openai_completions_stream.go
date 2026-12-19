@@ -96,19 +96,13 @@ func jsJSONTruthy(raw json.RawMessage) bool {
 // displayed verbatim; the catch path then appends `error.metadata.raw` when the
 // message does not already contain it.
 func openAIStreamErrorMessage(raw json.RawMessage) string {
+	value := decodeSchemaValue(raw)
 	message := ""
-	var parsed struct {
-		Message  json.RawMessage `json:"message"`
-		Metadata *struct {
-			Raw *string `json:"raw"`
-		} `json:"metadata"`
-	}
-	if json.Unmarshal(raw, &parsed) == nil && len(parsed.Message) > 0 {
-		var text string
-		if json.Unmarshal(parsed.Message, &text) == nil {
-			message = text
-		} else if jsJSONTruthy(parsed.Message) {
-			if encoded, err := canonicalJavaScriptJSON(parsed.Message); err == nil {
+	if value.Object != nil {
+		if member, ok := value.Object.get("message"); ok && schemaValueTruthy(member) {
+			if member.IsString {
+				message = member.String
+			} else if encoded, err := canonicalJavaScriptJSON(encodeSchemaValue(member)); err == nil {
 				message = string(encoded)
 			}
 		}
@@ -118,9 +112,15 @@ func openAIStreamErrorMessage(raw json.RawMessage) string {
 			message = string(encoded)
 		}
 	}
-	if parsed.Metadata != nil && parsed.Metadata.Raw != nil &&
-		*parsed.Metadata.Raw != "" && !strings.Contains(message, *parsed.Metadata.Raw) {
-		message += "\n" + *parsed.Metadata.Raw
+	if value.Object != nil {
+		if metadata, ok := value.Object.get("metadata"); ok && metadata.Object != nil {
+			if rawMeta, ok := metadata.Object.get("raw"); ok && schemaValueTruthy(rawMeta) {
+				text := schemaValueJSString(rawMeta)
+				if !strings.Contains(message, text) {
+					message += "\n" + text
+				}
+			}
+		}
 	}
 	return message
 }
