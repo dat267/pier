@@ -150,3 +150,19 @@ func TestBedrockStreamDoesNotWrapUsageSums(t *testing.T) {
 		t.Errorf("one-hour cache usage = %d, want %d", *message.Usage.CacheWrite1h, int64(math.MaxInt64))
 	}
 }
+
+// JSON.stringify writes non-finite numbers as null and -0 as 0. Usage.MarshalJSON
+// wrote NaN and Infinity through String(number), producing invalid JSON.
+func TestUsageMarshalSerializesNonFiniteCostsAsNull(t *testing.T) {
+	usage := Usage{Cost: UsageCost{
+		Input: math.NaN(), Output: math.Inf(1), CacheRead: math.Inf(-1), CacheWrite: math.Copysign(0, -1), Total: math.Inf(1),
+	}}
+	encoded, err := MarshalJSON(usage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{"input":null,"output":null,"cacheRead":null,"cacheWrite":0,"total":null}}`
+	if string(encoded) != want {
+		t.Fatalf("usage = %s, want %s", encoded, want)
+	}
+}

@@ -361,12 +361,17 @@ func (u Usage) MarshalJSON() ([]byte, error) {
 	return append(buf, '}'), nil
 }
 
-// appendJSNumberString writes a number the way JavaScript's String(number)
-// writes it, which is what JSON.stringify emits for a double. The common range
-// appends straight into buf; only the exponential form needs JSNumberToString,
-// whose string building would otherwise allocate on every usage serialized.
+// appendJSNumberString writes a number the way JSON.stringify writes a double:
+// non-finite values become null and finite ones use String(number). The common
+// range appends straight into buf; only the exponential form needs
+// JSNumberToString, whose string building would otherwise allocate on every
+// usage serialized.
 func appendJSNumberString(buf []byte, f float64) []byte {
-	if f != 0 && !math.IsInf(f, 0) && !math.IsNaN(f) {
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		// JSON.stringify writes non-finite numbers as null.
+		return append(buf, "null"...)
+	}
+	if f != 0 {
 		abs := math.Abs(f)
 		if abs >= 1e-6 && abs < 1e21 {
 			return strconv.AppendFloat(buf, f, 'f', -1, 64)
