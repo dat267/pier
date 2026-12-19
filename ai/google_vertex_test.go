@@ -590,3 +590,37 @@ func TestVertexStreamReportsAnErrorResponseToOnResponse(t *testing.T) {
 		t.Fatalf("onResponse = %+v; want one 500 report", responses)
 	}
 }
+
+// pi v1.10.0 23b38e60d @google/genai tModel validates the model id and builds
+// the Vertex resource path: leading publishers/, projects/ or models/ stays as
+// is, any other slash pair becomes publishers/<publisher>/models/<model>, and
+// shouldPrependVertexProjectPath skips the project prefix for projects/ paths.
+func TestVertexRequestURLFollowsSDKModelPath(t *testing.T) {
+	cases := []struct {
+		id   string
+		want string
+	}{
+		{"meta/llama-3.3-70b-instruct-maas", "projects/p/locations/l/publishers/meta/models/llama-3.3-70b-instruct-maas:streamGenerateContent?alt=sse"},
+		{"publishers/anthropic/models/claude", "projects/p/locations/l/publishers/anthropic/models/claude:streamGenerateContent?alt=sse"},
+		{"projects/other/locations/x/publishers/google/models/gemini", "projects/other/locations/x/publishers/google/models/gemini:streamGenerateContent?alt=sse"},
+		{"models/gemini", "projects/p/locations/l/models/gemini:streamGenerateContent?alt=sse"},
+		{"a/b/c", "projects/p/locations/l/publishers/a/models/b:streamGenerateContent?alt=sse"},
+	}
+	for _, tc := range cases {
+		model := &Model{ID: tc.id, API: APIGoogleVertex, Provider: "google-vertex"}
+		got, err := VertexRequestURL(model, "p", "l")
+		if err != nil {
+			t.Fatalf("%s: %v", tc.id, err)
+		}
+		want := "https://aiplatform.googleapis.com/v1/" + tc.want
+		if got != want {
+			t.Errorf("%s: url = %s, want %s", tc.id, got, want)
+		}
+	}
+	for _, id := range []string{"bad..id", "bad?id", "bad&id", ""} {
+		model := &Model{ID: id, API: APIGoogleVertex, Provider: "google-vertex"}
+		if _, err := VertexRequestURL(model, "p", "l"); err == nil {
+			t.Errorf("%q accepted, want an invalid model error", id)
+		}
+	}
+}

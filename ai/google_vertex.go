@@ -154,16 +154,20 @@ func vertexRequestURL(model *Model, project, location string, express bool) (str
 	if custom != "" && baseURLIncludesAPIVersion(custom) {
 		version = ""
 	}
+	modelPath, err := googleVertexModelPath(model.ID)
+	if err != nil {
+		return "", err
+	}
 	// The project/location prefix is prepended only when the client has both and
 	// the base URL is not a custom one: the reference sets
 	// baseUrlResourceScope = COLLECTION for a custom base URL, and
 	// shouldPrependVertexProjectPath returns false for that, for an absent
 	// project or location, and for a path already starting with "projects/".
 	prefix := ""
-	if !express && custom == "" && project != "" && location != "" {
+	if !express && custom == "" && project != "" && location != "" && !strings.HasPrefix(modelPath, "projects/") {
 		prefix = fmt.Sprintf("projects/%s/locations/%s/", project, location)
 	}
-	path := prefix + fmt.Sprintf("publishers/google/models/%s:streamGenerateContent?alt=sse", model.ID)
+	path := prefix + modelPath + ":streamGenerateContent?alt=sse"
 	if custom != "" {
 		segments := []string{strings.TrimSuffix(custom, "/")}
 		if version != "" {
@@ -184,6 +188,28 @@ func vertexRequestURL(model *Model, project, location string, express bool) (str
 		return "https://aiplatform.googleapis.com/" + version + "/" + path, nil
 	}
 	return "https://aiplatform.googleapis.com/" + path, nil
+}
+
+// googleVertexModelPath reproduces @google/genai tModel for Vertex requests.
+func googleVertexModelPath(model string) (string, error) {
+	if model == "" {
+		return "", errors.New("model is required and must be a string")
+	}
+	if strings.Contains(model, "..") || strings.Contains(model, "?") || strings.Contains(model, "&") {
+		return "", errors.New("invalid model parameter")
+	}
+	if strings.HasPrefix(model, "publishers/") || strings.HasPrefix(model, "projects/") || strings.HasPrefix(model, "models/") {
+		return model, nil
+	}
+	if index := strings.IndexByte(model, '/'); index >= 0 {
+		publisher := model[:index]
+		name := model[index+1:]
+		if next := strings.IndexByte(name, '/'); next >= 0 {
+			name = name[:next]
+		}
+		return "publishers/" + publisher + "/models/" + name, nil
+	}
+	return "publishers/google/models/" + model, nil
 }
 
 // baseURLIncludesAPIVersion reports whether a base URL already carries an API
