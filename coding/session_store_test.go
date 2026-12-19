@@ -781,6 +781,23 @@ func TestNonStringTimestampHeaderKeepsSessionValid(t *testing.T) {
 // exactly one leading separator is stripped before the separators and the
 // drive colon become '-', so a UNC cwd keeps its second leading backslash as a
 // dash.
+// pi v1.10.0 23b38e60d core/session-manager.ts getDefaultSessionDirPath:
+// resolvePath(agentDir) resolves a relative agent directory against the
+// process cwd. The port resolved only cwd, so a relative agentDir or
+// PI_CODING_AGENT_DIR produced a relative session directory instead of the
+// absolute path the reference returns.
+func TestDefaultSessionDirResolvesAgentDir(t *testing.T) {
+	base := t.TempDir()
+	t.Chdir(base)
+	if got, want := DefaultSessionDir("/proj", "relagent"), filepath.Join(base, "relagent", "sessions", "--proj--"); got != want {
+		t.Fatalf("DefaultSessionDir(agentDir) = %q, want %q", got, want)
+	}
+	t.Setenv("PI_CODING_AGENT_DIR", "envagent")
+	if got, want := DefaultSessionDir("/proj", ""), filepath.Join(base, "envagent", "sessions", "--proj--"); got != want {
+		t.Fatalf("DefaultSessionDir(PI_CODING_AGENT_DIR) = %q, want %q", got, want)
+	}
+}
+
 func TestSessionDirSafePathStripsOneLeadingSeparator(t *testing.T) {
 	cases := map[string]string{
 		"/home/x":           "--home-x--",

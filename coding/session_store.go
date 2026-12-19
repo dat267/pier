@@ -1809,7 +1809,8 @@ func DefaultSessionDir(cwd string, agentDir string) string {
 		agentDir = DefaultAgentDir()
 	}
 	resolvedCwd := ResolvePath(cwd, "", PathInputOptions{})
-	dir := filepath.Join(agentDir, "sessions", sessionDirSafePath(resolvedCwd))
+	resolvedAgentDir := ResolvePath(agentDir, "", PathInputOptions{})
+	dir := filepath.Join(resolvedAgentDir, "sessions", sessionDirSafePath(resolvedCwd))
 	_ = EnsurePrivateSessionDir(dir)
 	return dir
 }
