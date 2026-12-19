@@ -823,3 +823,21 @@ func TestOpenAICompletionsRejectsInvalidAddedTool(t *testing.T) {
 		t.Fatalf("err = %v, want the invalid grammar tool error", err)
 	}
 }
+
+// pi v1.10.0 (23b38e60d) packages/ai/src/api/openai-completions-reasoning.ts:203-214:
+// decodeLegacyToolCallReasoningDetail returns the JSON.parse'd object, so the
+// replay keeps the source member order and accepts an escaped spelling of the
+// type string. The port compared the raw type token, dropped an escaped value,
+// and re-serialized a Go map alphabetically.
+func TestLegacyEncryptedReasoningDetailPreservesJSON(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{`{"data":"x","type":"reasoning.encrypted","id":"r"}`, `{"data":"x","type":"reasoning.encrypted","id":"r"}`},
+		{`{"type":"reasoning\u002eencrypted","id":"r","data":"x"}`, `{"type":"reasoning.encrypted","id":"r","data":"x"}`},
+		{`{"type":"reasoning.encrypted","id":"r","data":"x","extra":1.0}`, `{"type":"reasoning.encrypted","id":"r","data":"x","extra":1}`},
+	} {
+		got := parseLegacyEncryptedReasoningDetailJSON(tc.input)
+		if string(got) != tc.want {
+			t.Fatalf("parse(%s) = %s, want %s", tc.input, got, tc.want)
+		}
+	}
+}

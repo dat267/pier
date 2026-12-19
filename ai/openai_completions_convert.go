@@ -1041,33 +1041,25 @@ func firstReasoningDetails(signatures []*completionsThinkingSignature) []json.Ra
 }
 
 // parseLegacyEncryptedReasoningDetailJSON parses a legacy encrypted reasoning
-// detail from a tool-call thought signature.
+// detail from a tool-call thought signature, keeping the source member order
+// and normalizing the string escapes the way JSON.parse/JSON.stringify do.
 func parseLegacyEncryptedReasoningDetailJSON(signature string) json.RawMessage {
 	if signature == "" {
 		return nil
 	}
-	var detail map[string]json.RawMessage
-	if err := json.Unmarshal(json.RawMessage(signature), &detail); err != nil {
+	value, err := decodeOrderedJSON([]byte(signature))
+	if err != nil || value.Object == nil || !isOpenAIReasoningDetail(json.RawMessage(signature)) {
 		return nil
 	}
-	if !isOpenAIReasoningDetail(json.RawMessage(signature)) {
+	typeValue, hasType := value.Object.get("type")
+	idValue, hasID := value.Object.get("id")
+	dataValue, hasData := value.Object.get("data")
+	if !hasType || !typeValue.IsString || typeValue.String != "reasoning.encrypted" ||
+		!hasID || !idValue.IsString || idValue.String == "" ||
+		!hasData || !dataValue.IsString || dataValue.String == "" {
 		return nil
 	}
-	if typeRaw, ok := detail["type"]; ok && string(typeRaw) == `"reasoning.encrypted"` {
-		if idRaw, ok := detail["id"]; ok {
-			var id string
-			if json.Unmarshal(idRaw, &id) == nil && len(id) > 0 {
-				dataRaw, ok := detail["data"]
-				if ok {
-					var data string
-					if json.Unmarshal(dataRaw, &data) == nil && len(data) > 0 {
-						return mustMarshalJSON(detail)
-					}
-				}
-			}
-		}
-	}
-	return nil
+	return encodeSchemaValue(value)
 }
 
 // parseOpenAIReasoningDetail validates a streamed reasoning_details delta and
