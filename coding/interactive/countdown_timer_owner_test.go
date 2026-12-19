@@ -152,3 +152,87 @@ func (h *countdownRenderHost) renderCount() int {
 	defer h.mu.Unlock()
 	return h.renders
 }
+
+// Reference: pi v1.10.0 23b38e60d components/countdown-timer.ts runs onTick,
+// then requestRender, then dispose and onExpire on the expiry tick, and a
+// disposed interval never calls requestRender.
+func TestCountdownTimerExpiryOrderAndDisposedRender(t *testing.T) {
+	t.Run("expiry order", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var order []string
+			var mu sync.Mutex
+			appendOrder := func(event string) {
+				mu.Lock()
+				order = append(order, event)
+				mu.Unlock()
+			}
+			host := &countdownOrderedHost{posts: make(chan func(), 4), append: appendOrder}
+			timer := NewCountdownTimer(1000, host, func(seconds int) {
+				appendOrder("tick:" + strconv.Itoa(seconds))
+			}, func() {
+				appendOrder("expire")
+			})
+			defer timer.Dispose()
+			// The initial tick is synchronous; the single second tick arrives via Post.
+			select {
+			case fn := <-host.posts:
+				fn()
+			case <-time.After(2 * time.Second):
+				t.Fatal("countdown did not post its expiry tick")
+			}
+			mu.Lock()
+			got := append([]string(nil), order...)
+			mu.Unlock()
+			want := []string{"tick:1", "tick:0", "render", "expire"}
+			if strings.Join(got, ",") != strings.Join(want, ",") {
+				t.Fatalf("expiry sequence = %v, want %v", got, want)
+			}
+		})
+	})
+
+	t.Run("disposed render", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			host := &countdownOrderedHost{posts: make(chan func(), 4)}
+			ticks := 0
+			timer := NewCountdownTimer(2000, host, func(int) { ticks++ }, nil)
+			defer timer.Dispose()
+			select {
+			case fn := <-host.posts:
+				timer.Dispose()
+				fn()
+			case <-time.After(2 * time.Second):
+				t.Fatal("countdown did not post a tick")
+			}
+			if host.renderCount() != 0 {
+				t.Fatalf("disposed timer requested %d renders", host.renderCount())
+			}
+			if ticks != 1 {
+				t.Fatalf("ticks = %d, want only the initial tick", ticks)
+			}
+		})
+	})
+}
+
+type countdownOrderedHost struct {
+	posts   chan func()
+	mu      sync.Mutex
+	renders int
+	append  func(string)
+}
+
+func (h *countdownOrderedHost) Post(fn func()) { h.posts <- fn }
+
+func (h *countdownOrderedHost) RequestRender(bool) {
+	h.mu.Lock()
+	h.renders++
+	h.mu.Unlock()
+	if h.append != nil {
+		h.append("render")
+	}
+}
+
+func (h *countdownOrderedHost) renderCount() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.renders
+}

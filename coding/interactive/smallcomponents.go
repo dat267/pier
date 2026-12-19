@@ -136,26 +136,24 @@ func NewCountdownTimer(timeoutMS int, host CountdownTimerHost, onTick func(secon
 			case <-ticker.C:
 				remainingSeconds--
 				seconds := remainingSeconds
-				deliverTick := func() {
+				tickAndPaint := func() {
 					if timer.disposed.Load() {
 						return
 					}
 					if timer.onTick != nil {
 						timer.onTick(seconds)
 					}
+					// After the tick, like the reference: the callback stores the
+					// new text and the render paints it (D675). The reference
+					// repaints before expiring on the last tick.
+					if renderer, ok := timer.host.(countdownRenderRequester); ok {
+						renderer.RequestRender(false)
+					}
 					if seconds <= 0 {
 						timer.Dispose()
 						if timer.onExpire != nil {
 							timer.onExpire()
 						}
-					}
-				}
-				tickAndPaint := func() {
-					deliverTick()
-					// After the tick, like the reference: the callback stores the
-					// new text and the render paints it (D675).
-					if renderer, ok := timer.host.(countdownRenderRequester); ok {
-						renderer.RequestRender(false)
 					}
 				}
 				if timer.host != nil {
