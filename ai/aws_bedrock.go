@@ -475,12 +475,12 @@ func parseAWSINI(content string) map[string]map[string]string {
 	sections := map[string]map[string]string{}
 	current := ""
 	for line := range strings.SplitSeq(content, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, ";") {
+		trimmed := stripAWSINIComment(line)
+		if trimmed == "" {
 			continue
 		}
 		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
-			current = strings.TrimSpace(trimmed[1 : len(trimmed)-1])
+			current = JSTrim(trimmed[1 : len(trimmed)-1])
 			if sections[current] == nil {
 				sections[current] = map[string]string{}
 			}
@@ -493,11 +493,28 @@ func parseAWSINI(content string) map[string]map[string]string {
 		if index <= 0 {
 			continue
 		}
-		key := strings.ToLower(strings.TrimSpace(trimmed[:index]))
-		value := strings.TrimSpace(trimmed[index+1:])
+		key := strings.ToLower(JSTrim(trimmed[:index]))
+		value := JSTrim(trimmed[index+1:])
 		sections[current][key] = value
 	}
 	return sections
+}
+
+// stripAWSINIComment matches Smithy parseIni's
+// iniLine.split(/(^|\s)[;#]/)[0].trim(): a comment starts at a line-leading
+// or whitespace-preceded # or ; and the rest of the line is ignored.
+func stripAWSINIComment(line string) string {
+	prev := rune(0)
+	hasPrev := false
+	for index, char := range line {
+		if (char == '#' || char == ';') && (!hasPrev || IsJSSpace(prev)) {
+			line = line[:index]
+			break
+		}
+		prev = char
+		hasPrev = true
+	}
+	return JSTrim(line)
 }
 
 // ResolveBedrockBearerToken resolves the bearer token for Bedrock API-key auth

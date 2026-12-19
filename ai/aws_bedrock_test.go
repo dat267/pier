@@ -739,3 +739,23 @@ func TestAWSCredentialsFileRedirectKeepsTheConfigFile(t *testing.T) {
 		t.Fatalf("credentials = %+v ok=%v; want the ~/.aws/config values", credentials, ok)
 	}
 }
+
+// pi v1.10.0 23b38e60d Smithy parseIni strips inline comments introduced by
+// a line-leading or whitespace-preceded # or ; before trimming values.
+func TestAWSSharedConfigINIParsesInlineComments(t *testing.T) {
+	configPath := filepath.Join(t.TempDir(), "config")
+	content := "# global comment\n[profile work] # section comment\nregion = eu-west-1 # primary\nretry_mode = adaptive ; retries\nmax_attempts = 5\n"
+	if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := ProviderEnv{"AWS_CONFIG_FILE": configPath}
+	if region := ResolveAWSProfileRegion("work", env); region != "eu-west-1" {
+		t.Fatalf("region = %q, want eu-west-1 without the inline comment", region)
+	}
+	if mode, ok := resolveAWSSharedConfigSetting("work", "retry_mode", env); !ok || mode != "adaptive" {
+		t.Fatalf("retry_mode = %q ok=%v, want adaptive", mode, ok)
+	}
+	if maxAttempts, ok := resolveAWSSharedConfigSetting("work", "max_attempts", env); !ok || maxAttempts != "5" {
+		t.Fatalf("max_attempts = %q ok=%v, want 5", maxAttempts, ok)
+	}
+}
