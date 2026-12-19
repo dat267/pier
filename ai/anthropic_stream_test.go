@@ -343,6 +343,55 @@ func TestStreamAnthropicSimpleMapping(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d, api/anthropic-messages.ts:1121-1124: streamSimpleWith
+// treats a configured Anthropic workload identity federation as resolved auth,
+// just like stream, so it must not fail with "No API key for provider" before
+// the request exchanges its token.
+func TestStreamAnthropicSimpleUsesFederationAuth(t *testing.T) {
+	captured := make(chan [2]string, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == FederationTokenEndpoint {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"access_token":"fed","token_type":"Bearer","expires_in":3600}`))
+			return
+		}
+		select {
+		case captured <- [2]string{r.Header.Get("Authorization"), r.Header.Get("X-Api-Key")}:
+		default:
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"model\":\"claude-opus-4-5\",\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\n"))
+		_, _ = w.Write([]byte("event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n"))
+		_, _ = w.Write([]byte("event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"))
+	}))
+	defer server.Close()
+	model := testAnthropicModel()
+	model.BaseURL = server.URL
+	env := ProviderEnv{
+		AnthropicFederationRuleIDEnv:  "rule-" + t.Name(),
+		AnthropicOrganizationIDEnv:    "org",
+		AnthropicIdentityTokenFileEnv: writeIdentityToken(t, "jwt"),
+	}
+	stream := StreamAnthropicSimple(model, NormalizeContext(Context{
+		Messages: []Message{&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1}},
+	}), &SimpleStreamOptions{Env: env})
+	msg, err := stream.Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg.StopReason != StopStop {
+		t.Fatalf("stopReason = %q, want stop", msg.StopReason)
+	}
+	select {
+	case auth := <-captured:
+		if auth[0] != "Bearer fed" || auth[1] != "" {
+			t.Fatalf("authorization = %q, x-api-key = %q", auth[0], auth[1])
+		}
+	default:
+		t.Fatal("the messages endpoint was not requested")
+	}
+}
+
 // Upstream api/anthropic-messages.ts (v1.5.0) keeps an openBlocks map keyed by
 // the Anthropic block index: a stop closes the entry, so later deltas for it
 // are ignored, and a new start on the same index replaces the entry. Deltas to

@@ -1019,8 +1019,9 @@ func streamAnthropicSimpleWith(model *Model, context TranscriptContext, settings
 	if options == nil {
 		options = &SimpleStreamOptions{}
 	}
-	// streamSimple throws synchronously when request auth is missing.
-	hasAuth := hasRequestAuth(options.APIKey, options.Headers)
+	// streamSimple treats workflow-identity federation as resolved auth, just
+	// like stream (anthropic-messages.ts:1121-1124).
+	hasAuth := hasRequestAuth(options.APIKey, options.Headers) || hasAnthropicFederation(model, options.Env)
 	if !hasAuth {
 		stream := NewAssistantMessageEventStream()
 		go func() {
@@ -1091,6 +1092,17 @@ func mapThinkingLevelToEffort(model *Model, level ThinkingLevel) AnthropicEffort
 // sequence of requests reuses one exchange (the SDK reuses one client for the
 // same reason).
 var federationCaches sync.Map
+
+// hasAnthropicFederation reports whether getAnthropicFederation would yield a
+// config: the anthropic provider without resolved auth, with the three required
+// environment variables present.
+func hasAnthropicFederation(model *Model, env ProviderEnv) bool {
+	if model == nil || model.Provider != "anthropic" {
+		return false
+	}
+	_, present := ResolveFederationConfig(env)
+	return present
+}
 
 // anthropicFederationBearer exchanges a workload identity token when the model
 // is Anthropic and no key or auth header was resolved. The token is cached per
