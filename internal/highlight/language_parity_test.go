@@ -1524,3 +1524,29 @@ func TestDTSIncludeQuotedStringStaysStringClass(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d languages/haskell.js:167 has a relevance-boosting mode
+// `{ begin: '->|<-' }`. The port added `|=>`, so fat arrows scored a relevance
+// point the reference never awards.
+func TestHaskellRelevanceBoosterOnlyArrows(t *testing.T) {
+	for _, tc := range []struct {
+		code      string
+		want      string
+		relevance int
+	}{
+		{"=>", "=&gt;", 0},
+		{"x => y", `<span class="hljs-title">x</span> =&gt; y`, 0},
+		{"->", "-&gt;", 1},
+		{"<-", "&lt;-", 1},
+		{"x <- y", `<span class="hljs-title">x</span> &lt;- y`, 1},
+		{"->=>", "-&gt;=&gt;", 1},
+	} {
+		result, err := Highlight(tc.code, "haskell")
+		if err != nil {
+			t.Fatalf("%q: %v", tc.code, err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want || result.Relevance != tc.relevance {
+			t.Errorf("Haskell %q: relevance %d HTML %q; want %d %q", tc.code, result.Relevance, got, tc.relevance, tc.want)
+		}
+	}
+}

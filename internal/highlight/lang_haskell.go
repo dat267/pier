@@ -87,7 +87,7 @@ func Haskell() *Language {
 			constructor,
 			rootTitle,
 			comment,
-			{Begin: `->|<-|=>`},
+			{Begin: `->|<-`},
 		},
 	}
 }
