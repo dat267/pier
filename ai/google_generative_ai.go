@@ -134,7 +134,11 @@ func BuildGoogleParams(model *Model, context TranscriptContext, options *GoogleO
 		}
 		generationConfig.ThinkingConfig = thinkingConfig
 	} else if model.Reasoning && options.Thinking != nil && !options.Thinking.Enabled {
-		generationConfig.ThinkingConfig = GetDisabledGoogleThinkingConfig(model)
+		disabled, err := GetDisabledGoogleThinkingConfig(model)
+		if err != nil {
+			return nil, err
+		}
+		generationConfig.ThinkingConfig = disabled
 	}
 	params.GenerationConfig = generationConfig
 	return params, nil

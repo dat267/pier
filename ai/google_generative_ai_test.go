@@ -252,6 +252,27 @@ func TestResolveGoogleThinkingLevelErrorNamesMissingAndNullMapping(t *testing.T)
 	}
 }
 
+// pi v1.10.0 23b38e60d api/google-shared.ts
+// getDisabledGoogleThinkingConfig throws when the clamped fallback maps to an
+// unsupported Google level; the port caught the error and sent thinkingBudget 0.
+func TestBuildGoogleParamsDisabledThinkingPropagatesResolveError(t *testing.T) {
+	model := &Model{
+		ID: "gemini-3-pro", Provider: "google", API: APIGoogleGenerativeAI, Reasoning: true,
+		Input: []string{"text"},
+		ThinkingLevelMap: ThinkingLevelMap{
+			ThinkOff: nil, ThinkMinimal: nil, ThinkLow: new("turbo"),
+		},
+	}
+	ctx := TranscriptContext{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+	}}
+	_, err := BuildGoogleParams(model, ctx, &GoogleOptions{Thinking: &GoogleThinkingOption{Enabled: false}})
+	want := "Unsupported Google thinking level mapping for google/gemini-3-pro: low -> turbo"
+	if err == nil || err.Error() != want {
+		t.Fatalf("error = %v, want %q", err, want)
+	}
+}
+
 func TestBuildGoogleParams(t *testing.T) {
 	model := testGoogleModel()
 	tool := Tool{Name: "read_file", Description: "Reads", Parameters: json.RawMessage(`{"type":"object","properties":{}}`)}

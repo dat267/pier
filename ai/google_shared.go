@@ -101,19 +101,19 @@ func ToGoogleThinkingLevel(level ResolvedGoogleThinkingLevel) GoogleApiThinkingL
 
 // GetDisabledGoogleThinkingConfig disables thinking for the model's control
 // style.
-func GetDisabledGoogleThinkingConfig(model *Model) *GoogleThinkingConfig {
+func GetDisabledGoogleThinkingConfig(model *Model) (*GoogleThinkingConfig, error) {
 	if !UsesGoogleThinkingLevel(model) {
-		return &GoogleThinkingConfig{ThinkingBudget: new(0)}
+		return &GoogleThinkingConfig{ThinkingBudget: new(0)}, nil
 	}
 	fallback := ClampThinkingLevel(model, ThinkOff)
 	if fallback == ThinkOff {
-		return &GoogleThinkingConfig{ThinkingBudget: new(0)}
+		return &GoogleThinkingConfig{ThinkingBudget: new(0)}, nil
 	}
 	resolved, err := ResolveGoogleThinkingLevel(model, fallback)
 	if err != nil {
-		return &GoogleThinkingConfig{ThinkingBudget: new(0)}
+		return nil, err
 	}
-	return &GoogleThinkingConfig{ThinkingLevel: ToGoogleThinkingLevel(resolved)}
+	return &GoogleThinkingConfig{ThinkingLevel: ToGoogleThinkingLevel(resolved)}, nil
 }
 
 // IsThinkingPart: `thought: true` is the definitive thinking marker.
