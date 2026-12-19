@@ -637,3 +637,29 @@ func TestPrepareBranchEntriesAppliesContextEditsToLoadedMessages(t *testing.T) {
 		t.Fatalf("prepared texts = %q, want the edited message replaced", texts)
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d core/compaction/branch-summarization.ts
+// rejects a summary response whose blocks contain a toolCall; Go callers can
+// hold *ai.ToolCall.
+func TestGenerateBranchSummaryRejectsPointerToolCall(t *testing.T) {
+	model := &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 100000, MaxTokens: 8192}
+	streamFn := func(model *ai.Model, context ai.TranscriptContext, options *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+		stream := ai.NewAssistantMessageEventStream()
+		go func() {
+			message := &ai.AssistantMessage{
+				API: ai.APIAnthropicMessages, Provider: "anthropic", Model: model.ID,
+				Content:    ai.ContentList{&ai.ToolCall{ID: "c1", Name: "read", Arguments: json.RawMessage(`{}`)}},
+				StopReason: ai.StopToolUse,
+			}
+			stream.Push(ai.AssistantMessageEvent{Type: ai.EventDone, Reason: ai.StopToolUse, Message: message})
+		}()
+		return stream
+	}
+	result, err := GenerateBranchSummary(branchEntries(), GenerateBranchSummaryOptions{Model: model, StreamFn: streamFn, Ctx: ctxpkg.Background()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Error != "Branch summarization attempted to call a tool" {
+		t.Fatalf("result = %+v, want tool-call error", result)
+	}
+}

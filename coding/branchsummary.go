@@ -441,7 +441,8 @@ func GenerateBranchSummary(entries []SessionEntry, options GenerateBranchSummary
 		return &BranchSummaryResult{Error: failure}, nil
 	}
 	for _, block := range response.Content {
-		if _, ok := block.(ai.ToolCall); ok {
+		switch block.(type) {
+		case ai.ToolCall, *ai.ToolCall:
 			return &BranchSummaryResult{Error: "Branch summarization attempted to call a tool"}, nil
 		}
 	}
