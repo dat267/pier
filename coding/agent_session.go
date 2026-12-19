@@ -952,8 +952,13 @@ func indexOf(list []string, want string) int { return slices.Index(list, want) }
 
 func userContentHasImages(content ai.StringOrBlocks) bool {
 	for _, block := range content.Blocks {
-		if _, ok := block.(ai.ImageContent); ok {
+		switch image := block.(type) {
+		case ai.ImageContent:
 			return true
+		case *ai.ImageContent:
+			if image != nil {
+				return true
+			}
 		}
 	}
 	return false

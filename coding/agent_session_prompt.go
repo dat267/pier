@@ -303,21 +303,34 @@ func (s *AgentSession) normalizeQueuedMessageImages(message *ai.UserMessage) {
 	if len(blocks) == 0 {
 		return
 	}
-	first, ok := blocks[0].(ai.TextContent)
-	if !ok {
+	var firstText string
+	switch first := blocks[0].(type) {
+	case ai.TextContent:
+		firstText = first.Text
+	case *ai.TextContent:
+		if first == nil {
+			return
+		}
+		firstText = first.Text
+	default:
 		return
 	}
 	images := make([]ai.ImageContent, 0)
 	rest := make(ai.ContentList, 0, len(blocks)-1)
 	for _, block := range blocks[1:] {
-		if image, ok := block.(ai.ImageContent); ok {
+		switch image := block.(type) {
+		case ai.ImageContent:
 			images = append(images, image)
-		} else {
+		case *ai.ImageContent:
+			if image != nil {
+				images = append(images, *image)
+			}
+		default:
 			rest = append(rest, block)
 		}
 	}
 	normalized, hints := s.normalizePromptImages(images)
-	text := first.Text
+	text := firstText
 	if len(hints) > 0 {
 		text = text + "\n\n" + strings.Join(hints, "\n")
 	}
