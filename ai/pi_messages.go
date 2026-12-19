@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -57,6 +58,54 @@ type PiMessagesEvent struct {
 	ThinkingLevel *string                  `json:"providerThinkingLevel"`
 	ErrorMessage  *string                  `json:"errorMessage"`
 	Rewrite       *PiMessagesRewriteImpact `json:"rewrite"`
+
+	// contentIndexInvalid records a wire contentIndex that is not a JSON
+	// integer number (or is absent); contentIndexRaw is JSON.stringify(index)
+	// for the validation error.
+	contentIndexInvalid bool
+	contentIndexRaw     string
+}
+
+// UnmarshalJSON decodes the event while keeping the runtime type of
+// contentIndex, because the converter validates typeof number and
+// Number.isInteger.
+func (e *PiMessagesEvent) UnmarshalJSON(data []byte) error {
+	type plain PiMessagesEvent
+	var decoded plain
+	aux := struct {
+		*plain
+		ContentIndexRaw json.RawMessage `json:"contentIndex"`
+	}{plain: &decoded}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	*e = PiMessagesEvent(decoded)
+	raw := bytes.TrimSpace(aux.ContentIndexRaw)
+	if len(raw) == 0 {
+		e.contentIndexInvalid = true
+		e.contentIndexRaw = "undefined"
+		return nil
+	}
+	display := string(raw)
+	if canonical, err := canonicalJavaScriptJSON(raw); err == nil {
+		display = string(canonical)
+	}
+	if string(raw) == "null" {
+		e.contentIndexInvalid = true
+		e.contentIndexRaw = display
+		return nil
+	}
+	var number float64
+	if err := json.Unmarshal(raw, &number); err != nil ||
+		math.IsNaN(number) || math.IsInf(number, 0) ||
+		math.Trunc(number) != number ||
+		number < math.MinInt64 || number > float64(math.MaxInt64) {
+		e.contentIndexInvalid = true
+		e.contentIndexRaw = display
+		return nil
+	}
+	e.ContentIndex = int(number)
+	return nil
 }
 
 // PiMessagesResponseError is a non-2xx response failure carrying diagnostic
@@ -239,6 +288,9 @@ func piMessagesEventCarriesContentIndex(eventType string) bool {
 // `_start` event appends the next block, every other event needs an existing
 // one.
 func (c *piMessagesConverter) validateContentIndex(event *PiMessagesEvent) error {
+	if event.contentIndexInvalid {
+		return fmt.Errorf("Invalid contentIndex %s in pi-messages %s event", event.contentIndexRaw, event.Type)
+	}
 	limit := len(c.partial.Content) - 1
 	if strings.HasSuffix(event.Type, "_start") {
 		limit = len(c.partial.Content)

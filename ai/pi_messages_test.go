@@ -302,6 +302,50 @@ func TestStreamPiMessagesAssemblesEvents(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d, api/pi-messages.ts:189-196: contentIndex is validated
+// at runtime with typeof number and Number.isInteger, and the error prints
+// JSON.stringify(index): missing can be undefined, strings stay quoted and
+// 1.0 is the integer 1.
+func TestPiMessagesContentIndexRuntimeValidation(t *testing.T) {
+	cases := []struct {
+		name    string
+		payload string
+		wantErr string
+	}{
+		{"missing index", `{"type":"text_start"}`, "Invalid contentIndex undefined in pi-messages text_start event"},
+		{"string index", `{"type":"text_start","contentIndex":"0"}`, `Invalid contentIndex "0" in pi-messages text_start event`},
+		{"fractional index", `{"type":"text_start","contentIndex":0.5}`, "Invalid contentIndex 0.5 in pi-messages text_start event"},
+		{"null index", `{"type":"text_start","contentIndex":null}`, "Invalid contentIndex null in pi-messages text_start event"},
+		{"integer float uses number formatting", `{"type":"text_start","contentIndex":1.0,"delta":""}`, ""},
+		{"negative zero is index zero", `{"type":"text_start","contentIndex":-0}`, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Add one existing block so an index of 1 is a valid start position.
+			event, err := parsePiMessagesEvent("data: " + tc.payload)
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			converter := newPiMessagesConverter(&Model{API: APIPiMessages, Provider: "p", ID: "m"})
+			if tc.name == "integer float uses number formatting" {
+				// Seed one block so the parsed index 1 is a valid start position.
+				converter.convert(&PiMessagesEvent{Type: "text_start", ContentIndex: 0})
+			}
+			converted, terminal := converter.convert(event)
+			if tc.wantErr == "" {
+				if terminal || converted.Type == EventError {
+					t.Fatalf("valid index rejected: %+v", converted)
+				}
+				return
+			}
+			if !terminal || converted.Type != EventError || converted.Error == nil ||
+				converted.Error.ErrorMessage == nil || *converted.Error.ErrorMessage != tc.wantErr {
+				t.Fatalf("event = %+v, want error %q", converted, tc.wantErr)
+			}
+		})
+	}
+}
+
 // pi v1.10.0 23b38e60d, api/pi-messages.ts:193-201 and 321-343: an invalid
 // contentIndex throws out of the event converter and the outer catch builds a
 // fresh error message with empty content and zero usage, discarding the
