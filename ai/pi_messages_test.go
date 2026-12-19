@@ -76,6 +76,23 @@ func TestReadPiMessagesChunkedEventAllocationIsLinear(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d, api/pi-messages.ts:324-328: after JSON.parse, only a
+// truthy parsed value is yielded, so JSON null, false, zero and the empty
+// string are dropped without an event or error.
+func TestParsePiMessagesEventDropsFalsyJSONValues(t *testing.T) {
+	for _, payload := range []string{"null", "false", "0", "0.0", "-0", `""`} {
+		t.Run(payload, func(t *testing.T) {
+			event, err := parsePiMessagesEvent("data: " + payload)
+			if err != nil {
+				t.Fatalf("parse %s: unexpected error %v", payload, err)
+			}
+			if event != nil {
+				t.Fatalf("parse %s = %+v, want no event", payload, event)
+			}
+		})
+	}
+}
+
 func TestParsePiMessagesEvent(t *testing.T) {
 	event, err := parsePiMessagesEvent("event: message\ndata: {\"type\":\"text_delta\",\"contentIndex\":0,\"delta\":\"hi\"}")
 	if err != nil || event == nil || event.Type != "text_delta" || event.Delta != "hi" {

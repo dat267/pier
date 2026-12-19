@@ -421,6 +421,11 @@ func parsePiMessagesEvent(raw string) (*PiMessagesEvent, error) {
 	if joined == "" || joined == "[DONE]" {
 		return nil, nil
 	}
+	// Upstream yields only a truthy JSON.parse result: null, false, 0 and ""
+	// disappear without an event or error.
+	if first := joined[0]; first != '{' && first != '[' && json.Valid([]byte(joined)) && !jsJSONTruthy([]byte(joined)) {
+		return nil, nil
+	}
 	var event PiMessagesEvent
 	if err := json.Unmarshal([]byte(joined), &event); err != nil {
 		return nil, err
