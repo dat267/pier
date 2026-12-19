@@ -615,6 +615,12 @@ func (s *piSchema) checkVisit(value *schemaValue, walk *piCheckWalk, reentry boo
 		}
 		for _, key := range s.propertyOrder {
 			if field, ok := value.Object.get(key); ok {
+				// An optional property set to undefined counts as absent; a
+				// required one is present and its schema decides whether
+				// undefined is an allowed value.
+				if field.IsUndefined && !s.requiredSet[key] {
+					continue
+				}
 				if !s.properties[key].checkVisit(field, walk, reentry) {
 					return false
 				}

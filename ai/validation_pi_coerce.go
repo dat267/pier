@@ -248,6 +248,11 @@ func (s *piSchema) convertObject(value *schemaValue, active map[piCoerceVisit]bo
 	}
 	for _, key := range append([]string(nil), value.Object.keys...) {
 		field, _ := value.Object.get(key)
+		// A property already converted to undefined counts as absent: a later
+		// member does not convert it again.
+		if field.IsUndefined {
+			continue
+		}
 		next := field
 		matched := false
 		if property, ok := s.properties[key]; ok {

@@ -184,12 +184,22 @@ func (s *piSchema) walkNumber(value float64, push func(string)) {
 
 func (s *piSchema) walkObject(value *schemaValue, path string, out *[]piError, push func(string), active map[piCheckVisit]bool) {
 	for _, key := range s.required {
-		if _, ok := value.Object.get(key); !ok {
+		field, ok := value.Object.get(key)
+		if !ok {
 			addPiError(out, pointerTo(path, key), "missing")
+			continue
+		}
+		// Present and set to undefined: missing unless its schema accepts
+		// undefined (the same rule as checks.ts declaredObject).
+		if field.IsUndefined {
+			property, declared := s.properties[key]
+			if !declared || !property.check(field) {
+				addPiError(out, pointerTo(path, key), "missing")
+			}
 		}
 	}
 	for _, key := range s.propertyOrder {
-		if field, ok := value.Object.get(key); ok {
+		if field, ok := value.Object.get(key); ok && !field.IsUndefined {
 			s.properties[key].walkErrors(field, pointerTo(path, key), out, active)
 		}
 	}

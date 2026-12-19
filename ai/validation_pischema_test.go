@@ -789,3 +789,28 @@ func TestValidateToolArgumentsRejectsInvalidPatternPropertiesRegex(t *testing.T)
 		t.Fatalf("RE2-unsupported patternProperties rejected: %v", err)
 	}
 }
+
+// pi v1.10.0 23b38e60d packages/schema/src/coerce.ts convertObject skips a
+// property whose value is undefined (an earlier allOf member can produce one),
+// and checks.ts declaredObject/openObject treat an optional declared property
+// whose value is undefined as absent. A required property still counts as
+// present but fails as missing when its schema rejects undefined, while pattern
+// and additional property schemas still see the key's value.
+func TestPiSchemaTreatsOptionalUndefinedPropertyAsAbsent(t *testing.T) {
+	optionalConverted := `{"type":"object","allOf":[{"properties":{"a":{"type":"undefined"}}},{"properties":{"a":{"type":"string"}}}]}`
+	requiredRejecting := `{"type":"object","properties":{"a":{"type":"string"}},"required":["a"],"allOf":[{"properties":{"a":{"type":"undefined"}}}]}`
+	requiredOther := `{"type":"object","properties":{"a":{"type":"string"},"b":{"type":"string"}},"required":["b"],"allOf":[{"properties":{"a":{"type":"undefined"}}}]}`
+	requiredAccepting := `{"type":"object","properties":{"a":{"type":"undefined"}},"required":["a"]}`
+	patternRejects := `{"type":"object","properties":{"a":{"type":"string"}},"patternProperties":{"^a$":{"type":"string"}},"allOf":[{"properties":{"a":{"type":"undefined"}}}]}`
+	for _, tc := range []struct{ schema, args, want string }{
+		{optionalConverted, `{"a":null}`, `ok {}`},
+		{requiredRejecting, `{"a":null}`, "REJECT\n  - a: missing"},
+		{requiredOther, `{"a":"null"}`, "REJECT\n  - b: missing"},
+		{requiredAccepting, `{"a":null}`, `ok {}`},
+		{patternRejects, `{"a":"undefined"}`, "REJECT\n  - a: expected string, got undefined"},
+	} {
+		if got := validationOutcome(t, tc.schema, tc.args); got != tc.want {
+			t.Errorf("schema=%s args=%s\n got %q\nwant %q", tc.schema, tc.args, got, tc.want)
+		}
+	}
+}
