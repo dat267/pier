@@ -9,8 +9,8 @@ import (
 	"github.com/dat267/pier/ai"
 )
 
-// TestExtensionProvidersRegistered covers the two user provider extensions:
-// the providers register with their static catalogs and env API-key auth.
+// TestExtensionProvidersRegistered covers the compiled-in extension providers:
+// they register with their static catalogs and env API-key auth.
 // commandCodeExcludedIDs are the ids the extension never surfaces
 // (UNAVAILABLE_IDS + DOMINATED_IDS).
 var commandCodeExcludedIDs = map[string]bool{
@@ -154,7 +154,7 @@ func TestHyperCatalog(t *testing.T) {
 	}
 }
 
-// TestCommandCodeCatalog covers the Command Code routing and exclusions.
+// TestCommandCodeCatalog covers the Command Code catalog and exclusions.
 func TestCommandCodeCatalog(t *testing.T) {
 	models := commandCodeModels()
 	if len(models) != 43 {
@@ -168,18 +168,16 @@ func TestCommandCodeCatalog(t *testing.T) {
 		if model.Provider != "commandcode" {
 			t.Errorf("provider = %q", model.Provider)
 		}
+		// The current source catalog excludes every Claude model, so every
+		// remaining model uses openai-completions at the published /v1 URL.
+		if model.API != ai.APIOpenAICompletions || model.BaseURL != "https://api.commandcode.ai/provider/v1" {
+			t.Errorf("%s routing = %s %s", model.ID, model.API, model.BaseURL)
+		}
 		byID[model.ID] = model
 	}
-	// Claude models route to anthropic-messages at the base URL minus /v1.
-	claude, ok := byID["claude-haiku-4-5-20251001"]
-	if ok {
-		if claude.API != ai.APIAnthropicMessages || claude.BaseURL != "https://api.commandcode.ai/provider" {
-			t.Fatalf("claude routing = %s %s", claude.API, claude.BaseURL)
-		}
-	}
 	openai := byID["deepseek/deepseek-v4-pro"]
-	if openai == nil || openai.API != ai.APIOpenAICompletions || openai.BaseURL != "https://api.commandcode.ai/provider/v1" {
-		t.Fatalf("openai routing = %+v", openai)
+	if openai == nil {
+		t.Fatal("deepseek/deepseek-v4-pro missing")
 	}
 	// Unavailable and dominated ids stay out.
 	for _, id := range []string{"claude-sonnet-5", "zai-org/GLM-5.2-Fast", "Qwen/Qwen3.7-Flash", "moonshotai/Kimi-K2.6"} {
@@ -187,13 +185,9 @@ func TestCommandCodeCatalog(t *testing.T) {
 			t.Errorf("%s must be excluded", id)
 		}
 	}
-	// Effort mapping: an entry with efforts keeps them, one without stays nil.
-	if withEfforts := byID["deepseek/deepseek-v4-pro"]; withEfforts != nil &&
-		withEfforts.ThinkingLevelMap[ai.ThinkHigh] == nil {
-		t.Fatalf("efforts map = %+v", withEfforts.ThinkingLevelMap)
-	}
-	if noEfforts := byID["moonshotai/Kimi-K2.6"]; noEfforts == nil {
-		t.Log("Kimi-K2.6 excluded; skipping the no-efforts assertion")
+	// Effort mapping: an entry with efforts keeps them.
+	if openai.ThinkingLevelMap[ai.ThinkHigh] == nil {
+		t.Fatalf("efforts map = %+v", openai.ThinkingLevelMap)
 	}
 }
 
