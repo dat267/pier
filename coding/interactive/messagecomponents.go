@@ -164,9 +164,6 @@ func NewCustomEntryComponent(entry CustomEntry, renderer EntryRenderer, outputPa
 
 // SetOutputPad updates the horizontal padding (upstream setOutputPad).
 func (c *CustomEntryComponent) SetOutputPad(padding int) {
-	if c.outputPad == padding {
-		return
-	}
 	c.outputPad = padding
 	c.rebuild()
 }

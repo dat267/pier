@@ -283,6 +283,26 @@ func TestGetLanguageFromPathCoversDartGroovyGradleNix(t *testing.T) {
 // had no setOutputPad, so that box always drew at pad 1 whatever the user's
 // `outputPad` setting was. `DisplayOptions.OutputPad` already carries it here.
 // D687.
+// pi v1.10.0 23b38e60d packages/coding-agent/src/modes/interactive/components/custom-entry.ts
+// setOutputPad assigns the padding and calls rebuild unconditionally, so the
+// renderer runs again even when the padding is unchanged.
+func TestCustomEntrySetOutputPadAlwaysRebuilds(t *testing.T) {
+	newRendererTestTheme(t)
+	calls := 0
+	renderer := func(entry CustomEntry, options EntryRenderOptions, theme *Theme) tui.Component {
+		calls++
+		return tui.NewText("card", 0, 0, nil)
+	}
+	component := NewCustomEntryComponent(CustomEntry{CustomType: "note"}, renderer, 1)
+	if calls != 1 {
+		t.Fatalf("constructor rendered %d times, want 1", calls)
+	}
+	component.SetOutputPad(1)
+	if calls != 2 {
+		t.Fatalf("SetOutputPad(1) left renderer calls at %d, want 2", calls)
+	}
+}
+
 func TestCustomEntryTakesTheConfiguredOutputPad(t *testing.T) {
 	newRendererTestTheme(t)
 	boom := func(entry CustomEntry, options EntryRenderOptions, theme *Theme) tui.Component {
