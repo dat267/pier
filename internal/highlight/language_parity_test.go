@@ -1550,3 +1550,27 @@ func TestHaskellRelevanceBoosterOnlyArrows(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d languages/delphi.js:162-166 appends COMMENT_MODES to
+// the function mode's contains. The port omitted them, so braces, (* *)
+// comments and // line comments inside a function header stayed plain.
+func TestDelphiFunctionContainsCommentModes(t *testing.T) {
+	for _, tc := range []struct {
+		code      string
+		want      string
+		relevance int
+	}{
+		{"function f {", `<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">f</span> <span class="hljs-comment">{</span></span>`, 1},
+		{"function f %{x", `<span class="hljs-function"><span class="hljs-keyword">function</span> <span class="hljs-title">f</span> %<span class="hljs-comment">{x</span></span>`, 1},
+		{"procedure p { a", `<span class="hljs-function"><span class="hljs-keyword">procedure</span> <span class="hljs-title">p</span> <span class="hljs-comment">{ a</span></span>`, 11},
+		{"destructor d (* c *) {", `<span class="hljs-function"><span class="hljs-keyword">destructor</span> <span class="hljs-title">d</span> <span class="hljs-params">(* c *)</span> <span class="hljs-comment">{</span></span>`, 11},
+	} {
+		result, err := Highlight(tc.code, "delphi")
+		if err != nil {
+			t.Fatalf("%q: %v", tc.code, err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want || result.Relevance != tc.relevance {
+			t.Errorf("Delphi %q: relevance %d HTML %q; want %d %q", tc.code, result.Relevance, got, tc.relevance, tc.want)
+		}
+	}
+}

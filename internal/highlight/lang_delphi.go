@@ -52,7 +52,7 @@ func Delphi() *Language {
 		BeginKeywords: "function constructor destructor procedure",
 		End:           `[:;]`,
 		Keywords:      Keywords{"keyword": "function constructor|10 destructor|10 procedure|10"},
-		Contains: []*Mode{
+		Contains: append([]*Mode{
 			TitleMode,
 			{
 				ClassName: "params",
@@ -62,7 +62,7 @@ func Delphi() *Language {
 				Contains:  append([]*Mode{str, charString, directive}, commentModes...),
 			},
 			directive,
-		},
+		}, commentModes...),
 	}
 
 	return &Language{
