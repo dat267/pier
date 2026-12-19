@@ -593,3 +593,28 @@ func TestOpenAIDecisionsSendsImagesForTextOnlyModelInput(t *testing.T) {
 		t.Fatalf("result = %+v; requests = %d, want one request and a stop", result, len(requests))
 	}
 }
+
+// pi v1.10.0 23b38e60d api/json-request.ts postJsonRequest awaits onResponse
+// before reading or parsing the response body.
+func TestOpenAIDecisionsOnResponseRunsBeforeBodyParsing(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`not json`))
+	}))
+	defer server.Close()
+	model := &Model{ID: "classifier", API: APIOpenAIDecisions, Provider: "openai", BaseURL: server.URL + "/v1", Type: "classifier", Input: []string{"text"}}
+	var reports []ProviderResponse
+	result := (OpenAIDecisions{}).Classify(model, ClassifierContext{State: json.RawMessage(`{}`)}, &ClassifierOptions{
+		APIKey: "secret",
+		OnResponse: func(response ProviderResponse, _ *Model) {
+			reports = append(reports, response)
+		},
+	})
+	if result.StopReason != ClassifierStopError {
+		t.Fatalf("result = %+v, want an error for invalid JSON", result)
+	}
+	if len(reports) != 1 || reports[0].Status != http.StatusOK {
+		t.Fatalf("onResponse calls = %+v, want one report for the 200 response", reports)
+	}
+}

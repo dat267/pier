@@ -89,6 +89,7 @@ func (OpenAIDecisions) Classify(model *Model, classifierContext ClassifierContex
 		if err != nil {
 			return nil, err
 		}
+		reportResponse(options.OnResponse, response, model)
 		if response.StatusCode >= 200 && response.StatusCode < 300 {
 			return response, nil
 		}
@@ -105,8 +106,7 @@ func (OpenAIDecisions) Classify(model *Model, classifierContext ClassifierContex
 			Status: response.StatusCode, Headers: headers,
 			Message: fmt.Sprintf("%s returned %d", openAIDecisionsLabel, response.StatusCode), Body: string(body),
 		}
-	}, &ProviderRetryOptions{MaxRetries: &maxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs,
-		OnErrorResponse: errorResponseReporter(options.OnResponse, model)})
+	}, &ProviderRetryOptions{MaxRetries: &maxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs})
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			return classifierFail(result, err, options)
@@ -132,7 +132,6 @@ func (OpenAIDecisions) Classify(model *Model, classifierContext ClassifierContex
 		return classifierFail(result, fmt.Errorf("%s returned an unexpected response", openAIDecisionsLabel), options)
 	}
 	result.Usage = parseOpenAIDecisionsUsage(body.Usage, model)
-	reportResponse(options.OnResponse, response, model)
 	answers, answerOrder, err := parseOpenAIDecisionsAnswers(body.Answers, classifierContext.Questions)
 	if err != nil {
 		return classifierFail(result, err, options)
