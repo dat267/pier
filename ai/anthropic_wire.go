@@ -245,6 +245,55 @@ type AnthropicContentBlock struct {
 	CacheControl *AnthropicCacheControl `json:"cache_control,omitempty"`
 }
 
+// MarshalJSON keeps `"text":""` on a text block, which upstream's literal
+// includes even though the struct tag would omit an empty string.
+func (b AnthropicContentBlock) MarshalJSON() ([]byte, error) {
+	type alias AnthropicContentBlock
+	if b.Type != "text" || b.Text != "" {
+		return MarshalJSON(alias(b))
+	}
+	fields := &orderedJSONFields{}
+	fields.set("type", mustMarshalJSON(b.Type))
+	fields.set("text", json.RawMessage(`""`))
+	if b.Source != nil {
+		fields.set("source", mustMarshalJSON(b.Source))
+	}
+	if b.Thinking != nil {
+		fields.set("thinking", mustMarshalJSON(*b.Thinking))
+	}
+	if b.Signature != nil {
+		fields.set("signature", mustMarshalJSON(*b.Signature))
+	}
+	if b.Data != nil {
+		fields.set("data", mustMarshalJSON(*b.Data))
+	}
+	if b.ID != "" {
+		fields.set("id", mustMarshalJSON(b.ID))
+	}
+	if b.Name != "" {
+		fields.set("name", mustMarshalJSON(b.Name))
+	}
+	if len(b.Input) > 0 {
+		fields.set("input", b.Input)
+	}
+	if b.ToolUseID != "" {
+		fields.set("tool_use_id", mustMarshalJSON(b.ToolUseID))
+	}
+	if len(b.Content) > 0 {
+		fields.set("content", b.Content)
+	}
+	if b.IsError != nil {
+		fields.set("is_error", mustMarshalJSON(*b.IsError))
+	}
+	if b.Tool != nil {
+		fields.set("tool", mustMarshalJSON(b.Tool))
+	}
+	if b.CacheControl != nil {
+		fields.set("cache_control", mustMarshalJSON(b.CacheControl))
+	}
+	return fields.marshal()
+}
+
 // AnthropicImageSource is a base64 image source.
 type AnthropicImageSource struct {
 	Type     string `json:"type"` // "base64"

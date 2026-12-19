@@ -131,6 +131,20 @@ func TestConvertAnthropicMessagesNullToolArgumentsBecomeObject(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d, api/anthropic-messages.ts:178-201: with an image
+// present, convertContentBlocks keeps every block and serializes a text block
+// with its text member even when the string is empty.
+func TestAnthropicContentBlocksPreservesEmptyTextBesideImage(t *testing.T) {
+	got := ConvertAnthropicContentBlocks(StringOrBlocks{Blocks: ContentList{
+		TextContent{Text: ""},
+		ImageContent{MimeType: "image/png", Data: "AA=="},
+	}})
+	want := `[{"type":"text","text":""},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AA=="}}]`
+	if string(got) != want {
+		t.Fatalf("content = %s\nwant %s", got, want)
+	}
+}
+
 func TestConvertAnthropicMessagesThinkingReplay(t *testing.T) {
 	sig := "encrypted-signature"
 	emptySig := ""
