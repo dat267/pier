@@ -252,9 +252,10 @@ func TestProcessResponsesStreamFunctionCallAndErrors(t *testing.T) {
 	})
 
 	t.Run("error event with nested error payload", func(t *testing.T) {
-		// OpenAI nests first-party error payloads; the SDK flattens them and
-		// throws an APIError whose message is the nested error message
-		// (openai lib/responses/ResponseStream.ts), so that text is what pi shows.
+		// OpenAI nests first-party error payloads; the SDK throws an APIError
+		// whose message is the nested error message (openai
+		// core/streaming.mjs:123-127, APIError.makeMessage), so that text is
+		// what pi shows.
 		want := "The ChatGPT user has reached their Subscription Sharing usage limit. Ask the user to try again after their usage limit resets or use an API key instead."
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(`data: {"type":"error","error":{"type":"invalid_request_error","code":"subscription_sharing_usage_limit_exceeded","message":"` + want + `","param":null},"sequence_number":2}` + "\n\n"))
@@ -271,7 +272,9 @@ func TestProcessResponsesStreamFunctionCallAndErrors(t *testing.T) {
 	})
 
 	t.Run("flat error event uses its message", func(t *testing.T) {
-		// The SDK falls back to event.message when the payload is not nested.
+		// A flat error event has no truthy data.error, so the SDK yields it and
+		// processResponsesStream throws `Error Code ${code}: ${message}`
+		// (openai-responses-shared.ts:843-844, 23b38e60d).
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte("data: {\"type\":\"error\",\"code\":\"server_error\",\"message\":\"boom\"}\n\n"))
 		}))
@@ -281,7 +284,7 @@ func TestProcessResponsesStreamFunctionCallAndErrors(t *testing.T) {
 		stream := StreamOpenAIResponses(model, NormalizeContext(Context{}),
 			&OpenAIResponsesOptions{APIKey: "k"})
 		msg, _ := stream.Result(context.Background())
-		if msg.StopReason != StopError || msg.ErrorMessage == nil || *msg.ErrorMessage != "boom" {
+		if msg.StopReason != StopError || msg.ErrorMessage == nil || *msg.ErrorMessage != "Error Code server_error: boom" {
 			t.Fatalf("message = %+v", msg)
 		}
 	})
@@ -478,7 +481,6 @@ func TestOpenAIResponsesStreamRejectsEmptyOrMalformedData(t *testing.T) {
 	for _, body := range []string{
 		"data:\n\n",
 		"data: \n\n",
-		"data: 42\n\n",
 		"data: [DONE] \n\n",
 		"data: {\"type\":\"response.created\",\"response\":{\"id\":\"x\"}}\n\ndata: garbage\n\n",
 		"data:",
@@ -495,4 +497,92 @@ func TestOpenAIResponsesStreamRejectsEmptyOrMalformedData(t *testing.T) {
 	if err := iterateResponsesEvents(context.Background(), strings.NewReader("data: [DONE]\n\n"), func(*responsesStreamEvent) {}); err != nil {
 		t.Fatalf("exact sentinel: %v", err)
 	}
+}
+
+// pi v1.10.0 (23b38e60d), openai core/streaming.mjs:106-130 and
+// api/openai-responses-shared.ts:843-845: the SDK parses every SSE payload
+// with JSON.parse; a truthy top-level `error` (and an `event: error` SSE
+// frame) throws an APIError whose message follows APIError.makeMessage, while
+// a flat error event reaches processResponsesStream and throws
+// `Error Code ${code}: ${message}`. The port decoded the fields into typed Go
+// structs and flattened the ResponseStream path instead.
+func TestResponsesErrorPayloadsMatchTheSDK(t *testing.T) {
+	process := func(t *testing.T, sse string) string {
+		t.Helper()
+		output := &AssistantMessage{StopReason: StopPending}
+		stream := NewAssistantMessageEventStream()
+		err := ProcessResponsesStream(context.Background(), strings.NewReader(sse),
+			output, stream, testResponsesModel(), &OpenAIResponsesOptions{}, nil)
+		if err == nil {
+			t.Fatalf("ProcessResponsesStream succeeded, stop=%s", output.StopReason)
+		}
+		return err.Error()
+	}
+	for _, test := range []struct {
+		name string
+		sse  string
+		want string
+	}{
+		{"nested empty object", "data: {\"type\":\"error\",\"error\":{}}\n\n", "{}"},
+		{"nested falsy message", "data: {\"type\":\"error\",\"error\":{\"code\":\"x\",\"message\":\"\"}}\n\n", `{"code":"x","message":""}`},
+		{"nested extra fields", "data: {\"type\":\"error\",\"error\":{\"foo\":1,\"code\":\"c\"}}\n\n", `{"foo":1,"code":"c"}`},
+		{"nested numeric message", "data: {\"type\":\"error\",\"error\":{\"message\":123}}\n\n", "123"},
+		{"nested object message", "data: {\"type\":\"error\",\"error\":{\"message\":{\"z\":1,\"a\":2}}}\n\n", `{"z":1,"a":2}`},
+		{"flat missing message", "data: {\"type\":\"error\",\"code\":\"server_error\"}\n\n", "Error Code server_error: undefined"},
+		{"flat null error", "data: {\"type\":\"error\",\"error\":null,\"message\":\"m\"}\n\n", "Error Code undefined: m"},
+		{"flat false error", "data: {\"type\":\"error\",\"error\":false}\n\n", "Error Code undefined: undefined"},
+		{"flat object message", "data: {\"type\":\"error\",\"message\":{\"z\":1,\"a\":2}}\n\n", "Error Code undefined: [object Object]"},
+		{"truthy string error", "data: {\"type\":\"error\",\"error\":\"boom\"}\n\n", `"boom"`},
+		{"truthy number error", "data: {\"type\":\"error\",\"error\":5}\n\n", "5"},
+		{"truthy array error", "data: {\"type\":\"error\",\"error\":[1,{\"a\":2}]}\n\n", `[1,{"a":2}]`},
+		{"truthy bool error", "data: {\"type\":\"error\",\"error\":true}\n\n", "true"},
+		{"truthy error on other event", "data: {\"type\":\"response.created\",\"error\":{\"message\":\"oops\"},\"response\":{\"id\":\"r\"}}\n\n", "oops"},
+		{"named error event", "event: error\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"r\"}}\n\n", `{"type":"response.created","response":{"id":"r"}}`},
+		{"named error event null nested", "event: error\ndata: {\"type\":\"error\",\"error\":null,\"message\":\"x\"}\n\n", "x"},
+		{"failed numeric error fields", "data: {\"type\":\"response.failed\",\"response\":{\"status\":\"failed\",\"error\":{\"code\":500,\"message\":\"boom\"}}}\n\n", "500: boom"},
+		{"failed object error fields", "data: {\"type\":\"response.failed\",\"response\":{\"status\":\"failed\",\"error\":{\"code\":{\"a\":1},\"message\":[1,2]}}}\n\n", "[object Object]: 1,2"},
+		{"failed string error", "data: {\"type\":\"response.failed\",\"response\":{\"status\":\"failed\",\"error\":\"oops\"}}\n\n", "unknown: no message"},
+		{"failed numeric incomplete reason", "data: {\"type\":\"response.failed\",\"response\":{\"status\":\"failed\",\"incomplete_details\":{\"reason\":123}}}\n\n", "incomplete: 123"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := process(t, test.sse); got != test.want {
+				t.Fatalf("error = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+// pi v1.10.0 (23b38e60d), openai core/streaming.mjs:106-131: JSON.parse accepts
+// every JSON value, not only objects. A scalar event is yielded and ignored by
+// processResponsesStream's type checks, so it must not fail the stream as
+// malformed JSON; null reaches `event.type` and throws a TypeError text.
+func TestResponsesStreamAcceptsValidNonObjectEvents(t *testing.T) {
+	completed := `data: {"type":"response.completed","response":{"id":"r","status":"completed","output":[]}}` + "\n\n"
+	t.Run("scalar alone", func(t *testing.T) {
+		output := &AssistantMessage{StopReason: StopPending}
+		err := ProcessResponsesStream(context.Background(), strings.NewReader("data: 42\n\n"),
+			output, NewAssistantMessageEventStream(), testResponsesModel(), &OpenAIResponsesOptions{}, nil)
+		if err == nil || err.Error() != "OpenAI Responses stream ended before a terminal response event" {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	for _, scalar := range []string{"42", "[1,2]", `"hi"`, "true"} {
+		t.Run("scalar before completed "+scalar, func(t *testing.T) {
+			output := &AssistantMessage{StopReason: StopPending}
+			err := ProcessResponsesStream(context.Background(),
+				strings.NewReader("data: "+scalar+"\n\n"+completed),
+				output, NewAssistantMessageEventStream(), testResponsesModel(), &OpenAIResponsesOptions{}, nil)
+			if err != nil || output.StopReason != StopStop {
+				t.Fatalf("err = %v stop = %q", err, output.StopReason)
+			}
+		})
+	}
+	t.Run("null event", func(t *testing.T) {
+		output := &AssistantMessage{StopReason: StopPending}
+		err := ProcessResponsesStream(context.Background(), strings.NewReader("data: null\n\n"),
+			output, NewAssistantMessageEventStream(), testResponsesModel(), &OpenAIResponsesOptions{}, nil)
+		if err == nil || err.Error() != "Cannot read properties of null (reading 'type')" {
+			t.Fatalf("err = %v", err)
+		}
+	})
 }

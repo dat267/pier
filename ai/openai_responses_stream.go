@@ -239,7 +239,8 @@ func (p *OpenAIResponsesParams) MarshalJSON() ([]byte, error) {
 type responsesStreamEvent struct {
 	Type string `json:"type"`
 	// Raw is the decoded event JSON, kept so dialects can rewrite it without
-	// losing fields the typed subset does not model.
+	// losing fields the typed subset does not model, and so error payloads are
+	// read with JavaScript truthiness instead of typed fields.
 	Raw         json.RawMessage `json:"-"`
 	Delta       string          `json:"delta,omitempty"`
 	Arguments   string          `json:"arguments,omitempty"`
@@ -247,36 +248,120 @@ type responsesStreamEvent struct {
 	OutputIndex int             `json:"output_index"`
 	Item        json.RawMessage `json:"item,omitempty"`
 	Response    json.RawMessage `json:"response,omitempty"`
-	Code        string          `json:"code,omitempty"`
-	Message     string          `json:"message,omitempty"`
-	// Error is the nested payload first-party OpenAI sends on an `error`
-	// event, which the SDK flattens before surfacing it
-	// (openai lib/responses/ResponseStream.ts).
-	Error *struct {
-		Type    string  `json:"type,omitempty"`
-		Code    string  `json:"code,omitempty"`
-		Message string  `json:"message,omitempty"`
-		Param   *string `json:"param,omitempty"`
-	} `json:"error,omitempty"`
+	// Error keeps the raw top-level error member: the SDK throws an APIError
+	// when it is truthy, whatever its JSON type.
+	Error json.RawMessage `json:"error,omitempty"`
 }
 
-// openAIResponsesErrorMessage mirrors the openai SDK's error-event handling
-// (lib/responses/ResponseStream.ts): first-party providers nest the payload, so
-// the nested error is flattened, and its message (else its JSON) becomes the
-// thrown error text. Flat events fall back to the event's own message/JSON.
-func openAIResponsesErrorMessage(event responsesStreamEvent) string {
-	if event.Error != nil {
-		if event.Error.Message != "" {
-			return event.Error.Message
+// schemaValueJSString renders a parsed JSON value the way a JavaScript template
+// literal renders it: undefined/null/booleans/numbers/strings, Array.join for
+// arrays, and [object Object] for objects.
+func schemaValueJSString(value *schemaValue) string {
+	switch {
+	case value == nil || value.IsUndefined:
+		return "undefined"
+	case value.Null:
+		return "null"
+	case value.IsBool:
+		if value.Bool {
+			return "true"
 		}
-		if encoded, err := MarshalJSON(event.Error); err == nil {
-			return string(encoded)
+		return "false"
+	case value.IsNumber:
+		return JSNumberToString(value.Number)
+	case value.IsBigInt:
+		return value.BigInt
+	case value.IsString:
+		return value.String
+	case value.IsArray:
+		parts := make([]string, len(value.Array))
+		for index, item := range value.Array {
+			// Array.prototype.join renders null and undefined as empty.
+			if item == nil || item.Null || item.IsUndefined {
+				continue
+			}
+			parts[index] = schemaValueJSString(item)
+		}
+		return strings.Join(parts, ",")
+	case value.Object != nil:
+		return "[object Object]"
+	default:
+		return ""
+	}
+}
+
+// responsesAPIErrorMessage mirrors openai core/error.js APIError.makeMessage
+// with no status: a truthy error uses its truthy message (a string as-is, else
+// JSON.stringify), otherwise JSON.stringify(error). An absent error has no
+// message at all.
+func responsesAPIErrorMessage(errorValue *schemaValue) string {
+	if schemaValueTruthy(errorValue) {
+		if errorValue.Object != nil {
+			if message, ok := errorValue.Object.get("message"); ok && schemaValueTruthy(message) {
+				if message.IsString {
+					return message.String
+				}
+				return string(encodeSchemaValue(message))
+			}
+		}
+		return string(encodeSchemaValue(errorValue))
+	}
+	return "(no status code or body)"
+}
+
+// responsesErrorEventMessage mirrors processResponsesStream's flat error-event
+// throw (openai-responses-shared.ts:843-844): JavaScript template-literal
+// coercion of code and message, including "undefined" for missing fields.
+func responsesErrorEventMessage(raw json.RawMessage) string {
+	value := decodeSchemaValue(raw)
+	code, message := "undefined", "undefined"
+	if value.Object != nil {
+		if field, ok := value.Object.get("code"); ok {
+			code = schemaValueJSString(field)
+		}
+		if field, ok := value.Object.get("message"); ok {
+			message = schemaValueJSString(field)
 		}
 	}
-	if event.Message != "" {
-		return event.Message
+	return "Error Code " + code + ": " + message
+}
+
+// responsesFailedMessage mirrors processResponsesStream's response.failed
+// message (openai-responses-shared.ts:848-854): JavaScript truthiness and
+// template-literal coercion of the raw error and incomplete_details fields.
+func responsesFailedMessage(raw json.RawMessage, output *AssistantMessage) string {
+	responseBody := decodeSchemaValue(raw)
+	var errorValue, detailsValue *schemaValue
+	if responseBody.Object != nil {
+		if field, ok := responseBody.Object.get("status"); ok && field.IsString {
+			status := field.String
+			output.RawStopReason = &status
+		}
+		if field, ok := responseBody.Object.get("error"); ok {
+			errorValue = field
+		}
+		if field, ok := responseBody.Object.get("incomplete_details"); ok {
+			detailsValue = field
+		}
 	}
-	return string(event.Raw)
+	if schemaValueTruthy(errorValue) {
+		code, message := "unknown", "no message"
+		if errorValue.Object != nil {
+			if field, ok := errorValue.Object.get("code"); ok && schemaValueTruthy(field) {
+				code = schemaValueJSString(field)
+			}
+			if field, ok := errorValue.Object.get("message"); ok && schemaValueTruthy(field) {
+				message = schemaValueJSString(field)
+			}
+		}
+		return code + ": " + message
+	}
+	if detailsValue != nil && detailsValue.Object != nil {
+		if reason, ok := detailsValue.Object.get("reason"); ok && schemaValueTruthy(reason) {
+			return "incomplete: " + schemaValueJSString(reason)
+		}
+	}
+	return "Unknown error (no error details in response)"
 }
 
 // responsesItem is the parsed subset of a Responses output item.
@@ -376,11 +461,7 @@ type responsesTerminalResponse struct {
 	// InputTransformations lists what the API changed in the replayed input, such
 	// as reasoning items it withheld; see recordReasoningRemovals.
 	InputTransformations []responsesInputTransformation `json:"input_transformations,omitempty"`
-	Error                *struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-	} `json:"error"`
-	Output []json.RawMessage `json:"output"`
+	Output               []json.RawMessage              `json:"output"`
 }
 
 // responsesOutputSlot tracks one in-flight output block.
@@ -727,6 +808,11 @@ func ProcessResponsesStream(
 		if options != nil && options.OnProviderStreamEvent != nil {
 			options.OnProviderStreamEvent(event.Raw, model)
 		}
+		if bytes.Equal(bytes.TrimSpace(event.Raw), []byte("null")) {
+			// The reference's loop reads event.type after the hook; a JSON null
+			// event throws this TypeError instead of being skipped.
+			panic(errors.New("Cannot read properties of null (reading 'type')"))
+		}
 		switch event.Type {
 		case "response.created":
 			// Upstream assigns output.responseId = event.response.id, so an
@@ -898,27 +984,10 @@ func ProcessResponsesStream(
 				finalizeResponse(&response)
 			}
 		case "error":
-			panic(errors.New(openAIResponsesErrorMessage(*event)))
+			panic(errors.New(responsesErrorEventMessage(event.Raw)))
 		case "response.failed":
 			sawTerminalResponseEvent = true
-			var response responsesTerminalResponse
-			_ = json.Unmarshal(event.Response, &response)
-			if response.Status != "" {
-				status := response.Status
-				output.RawStopReason = &status
-			}
-			var msg string
-			switch {
-			case response.Error != nil:
-				code := cmp.Or(response.Error.Code, "unknown")
-				message := cmp.Or(response.Error.Message, "no message")
-				msg = code + ": " + message
-			case response.IncompleteDetails != nil && response.IncompleteDetails.Reason != "":
-				msg = "incomplete: " + response.IncompleteDetails.Reason
-			default:
-				msg = "Unknown error (no error details in response)"
-			}
-			panic(errors.New(msg))
+			panic(errors.New(responsesFailedMessage(event.Response, output)))
 		}
 	})
 	if handlerErr != nil {
@@ -949,20 +1018,65 @@ func ProcessResponsesStream(
 
 // iterateResponsesEvents decodes the Responses SSE stream, stopping at
 // [DONE]. The `[DONE]` comparison and the JSON parse mirror the SDK's streaming
-// loop (openai/core/streaming.mjs:100-112, D753): no trim, and an empty or
-// malformed payload fails the response instead of being skipped.
+// loop (openai/core/streaming.mjs:100-130, D753): no trim, JSON.parse accepts
+// every JSON value, and a truthy top-level `error` (or an `event: error` frame)
+// throws the APIError.makeMessage text before any event is yielded.
 func iterateResponsesEvents(ctx context.Context, body io.Reader, emit func(event *responsesStreamEvent)) error {
 	scanner := newSSEScanner(body)
 	decoder := &SSEDecoder{}
-	send := func(data string) error {
+	send := func(eventName, data string) error {
 		if data == "[DONE]" {
 			return nil
 		}
+		raw := json.RawMessage(data)
+		if eventName == "error" {
+			if !json.Valid(raw) {
+				return errors.New("Error reading response: malformed server-sent event JSON.")
+			}
+			value := decodeSchemaValue(raw)
+			errorValue := value
+			if value.Object != nil {
+				if field, ok := value.Object.get("error"); ok && !field.Null {
+					errorValue = field
+				}
+			}
+			return errors.New(responsesAPIErrorMessage(errorValue))
+		}
 		var parsed responsesStreamEvent
-		if json.Unmarshal(json.RawMessage(data), &parsed) != nil {
+		if json.Unmarshal(raw, &parsed) == nil {
+			if len(parsed.Error) > 0 {
+				errorValue := decodeSchemaValue(parsed.Error)
+				if schemaValueTruthy(errorValue) {
+					return errors.New(responsesAPIErrorMessage(errorValue))
+				}
+			}
+			parsed.Raw = raw
+			emit(&parsed)
+			return nil
+		}
+		if !json.Valid(raw) {
 			return errors.New("Error reading response: malformed server-sent event JSON.")
 		}
-		parsed.Raw = json.RawMessage(data)
+		// JSON.parse accepts every JSON value, and the SDK reads event members
+		// without validating them, so a scalar or a wrong-typed sibling must not
+		// drop the event.
+		if trimmed := bytes.TrimSpace(raw); len(trimmed) == 0 || trimmed[0] != '{' {
+			parsed.Raw = raw
+			emit(&parsed)
+			return nil
+		}
+		if !decodeMembersTolerant(raw, &parsed) {
+			parsed.Raw = raw
+			emit(&parsed)
+			return nil
+		}
+		if len(parsed.Error) > 0 {
+			errorValue := decodeSchemaValue(parsed.Error)
+			if schemaValueTruthy(errorValue) {
+				return errors.New(responsesAPIErrorMessage(errorValue))
+			}
+		}
+		parsed.Raw = raw
 		emit(&parsed)
 		return nil
 	}
@@ -971,7 +1085,7 @@ func iterateResponsesEvents(ctx context.Context, body io.Reader, emit func(event
 			return ctxErr(ctx)
 		}
 		if event := decoder.decodeLine(scanner.Text()); event != nil {
-			if err := send(event.Data); err != nil {
+			if err := send(event.Event, event.Data); err != nil {
 				return err
 			}
 			if event.Data == "[DONE]" {
@@ -983,7 +1097,7 @@ func iterateResponsesEvents(ctx context.Context, body io.Reader, emit func(event
 		return err
 	}
 	if event := decoder.flush(); event != nil {
-		if err := send(event.Data); err != nil {
+		if err := send(event.Event, event.Data); err != nil {
 			return err
 		}
 	}
