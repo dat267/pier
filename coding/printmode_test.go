@@ -359,3 +359,25 @@ func TestMarshalJSONSessionEventDoesNotHTMLEscape(t *testing.T) {
 		t.Fatalf("event = %s", encoded)
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d modes/print-mode.ts runPrintMode checks
+// content.type === "text" on every content block. Go callers can hold a
+// *ai.TextContent in the interface slice; the value-only assertion dropped it.
+func TestPrintModeTextPrintsPointerTextBlocks(t *testing.T) {
+	assistant := createAssistantMessageT("")
+	assistant.Content = ai.ContentList{&ai.TextContent{Text: "pointer text"}}
+	session, sessions := newPrintSession(t, assistant)
+	var exitCode int
+	output := captureStdout(t, func() {
+		exitCode = RunPrintMode(session, sessions, PrintModeOptions{
+			Mode:           CLIModeText,
+			InitialMessage: "say hello",
+		})
+	})
+	if exitCode != 0 {
+		t.Fatalf("exit code = %d", exitCode)
+	}
+	if strings.TrimSpace(output) != "pointer text" {
+		t.Fatalf("output = %q, want pointer text", output)
+	}
+}

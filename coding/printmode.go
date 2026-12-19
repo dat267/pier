@@ -257,8 +257,13 @@ func RunPrintMode(session *AgentSession, sessions *SessionManager, options Print
 					return 1
 				}
 				for _, block := range assistant.Content {
-					if text, ok := block.(ai.TextContent); ok {
+					switch text := block.(type) {
+					case ai.TextContent:
 						out.writeLine(text.Text)
+					case *ai.TextContent:
+						if text != nil {
+							out.writeLine(text.Text)
+						}
 					}
 				}
 				if assistant.StopReason == ai.StopLength {
