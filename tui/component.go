@@ -151,13 +151,17 @@ func DispatchMouseEvent(component Component, event TuiMouseEvent) *TuiMouseDispa
 	if result == nil {
 		return nil
 	}
-	// Upstream returns a result untouched once it already carries a target
-	// ("if (\"target\" in result) return result"): nested dispatches own the
-	// target/focus resolution, outer levels must not re-stamp focus to
-	// themselves — that let a container claim keyboard focus after a press on
-	// the editor's autocomplete popup, and the container has no HandleInput,
-	// so keystrokes were dropped (fullscreen input box froze).
+	// A result that already carries a target was forwarded from a nested
+	// child. The target stays with that child, but a forwarding component that
+	// handles input keeps keyboard focus so focus does not stay on a child the
+	// host can remove (upstream dispatchMouseEvent, pi v1.10.0 23b38e60d).
 	if result.Target.Component != nil {
+		if result.Focus {
+			if _, ok := component.(InputHandler); ok {
+				result.FocusTarget = component
+				result.HasFocus = true
+			}
+		}
 		return result
 	}
 	if !result.Handled && !result.Capture && !result.Focus {

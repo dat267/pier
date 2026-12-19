@@ -46,6 +46,41 @@ func TestDispatchMouseEventPreservesNestedTarget(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d packages/tui/src/tui.ts dispatchMouseEvent: when a
+// component forwards a result that already has a target, a forwarding component
+// that handles input keeps keyboard focus (`forwarded.focus &&
+// component.handleInput ? { ...forwarded, focusTarget: component }`), so focus
+// does not remain on a child that the host can remove such as a closed settings
+// submenu. The target still names the nested child.
+type inputForwardingMouseProbe struct {
+	Component
+	result *TuiMouseDispatchResult
+}
+
+func (c *inputForwardingMouseProbe) HandleInput(string) {}
+func (c *inputForwardingMouseProbe) HandleMouse(TuiMouseEvent) *TuiMouseDispatchResult {
+	return c.result
+}
+
+func TestDispatchMouseEventForwardingInputOwnerKeepsFocus(t *testing.T) {
+	inner := &dispatchProbeComponent{result: &TuiMouseDispatchResult{Handled: true, Focus: true}}
+	nested := DispatchMouseEvent(inner, TuiMouseEvent{Width: 10, Height: 5})
+	if nested == nil || nested.FocusTarget != Component(inner) {
+		t.Fatal("nested dispatch did not stamp its focus target")
+	}
+	outer := &inputForwardingMouseProbe{result: nested}
+	result := DispatchMouseEvent(outer, TuiMouseEvent{Width: 10, Height: 5})
+	if result == nil {
+		t.Fatal("forwarded result was dropped")
+	}
+	if result.FocusTarget != Component(outer) {
+		t.Fatalf("focus target = %T, want forwarding input owner %T", result.FocusTarget, outer)
+	}
+	if result.Target.Component != Component(inner) {
+		t.Fatalf("target = %T, want nested child %T", result.Target.Component, inner)
+	}
+}
+
 // autocompleteMouseProvider feeds the editor popup.
 type autocompleteMouseProvider struct{}
 
