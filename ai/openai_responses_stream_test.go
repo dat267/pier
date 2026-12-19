@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -374,12 +375,12 @@ func TestProcessResponsesStreamFunctionCallAndErrors(t *testing.T) {
 // appendReasoningRemovals, v1.6.0).
 func TestResponsesRecordsReasoningRemovals(t *testing.T) {
 	output := &AssistantMessage{}
-	recordReasoningRemovals(output, []responsesInputTransformation{
-		{Type: "reasoning", ID: "rs_1", Action: "removed", Reason: "prefix_mismatch"},
-		{Type: "reasoning", ID: "rs_2", Action: "removed", Reason: "turn_boundary"},
-		{Type: "reasoning", ID: "rs_3", Action: "kept", Reason: "prefix_mismatch"},
-		{Type: "message", ID: "msg_1", Action: "removed", Reason: "prefix_mismatch"},
-	})
+	recordReasoningRemovals(output, json.RawMessage(`[
+		{"type":"reasoning","id":"rs_1","action":"removed","reason":"prefix_mismatch"},
+		{"type":"reasoning","id":"rs_2","action":"removed","reason":"turn_boundary"},
+		{"type":"reasoning","id":"rs_3","action":"kept","reason":"prefix_mismatch"},
+		{"type":"message","id":"msg_1","action":"removed","reason":"prefix_mismatch"}
+	]`))
 	if len(output.Diagnostics) != 1 {
 		t.Fatalf("diagnostics = %+v, want one", output.Diagnostics)
 	}
@@ -407,9 +408,9 @@ func TestResponsesRecordsReasoningRemovals(t *testing.T) {
 
 	// Nothing to report leaves no diagnostic.
 	clean := &AssistantMessage{}
-	recordReasoningRemovals(clean, []responsesInputTransformation{
-		{Type: "reasoning", ID: "rs_9", Action: "removed", Reason: "turn_boundary"},
-	})
+	recordReasoningRemovals(clean, json.RawMessage(`[
+		{"type":"reasoning","id":"rs_9","action":"removed","reason":"turn_boundary"}
+	]`))
 	if len(clean.Diagnostics) != 0 {
 		t.Fatalf("diagnostics = %+v, want none", clean.Diagnostics)
 	}
@@ -612,5 +613,51 @@ func TestResponsesStreamStopsReadingAfterHandlerError(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("ProcessResponsesStream kept reading after a handler error")
+	}
+}
+
+// pi v1.10.0 (23b38e60d), openai-responses-shared.ts:883-900: input_transformations
+// is only checked with Array.isArray, and each entry is read with optional
+// chaining, so a wrong-shaped field or malformed entry must not drop the
+// terminal response. The mapped entry literals `{type, id, action, reason}`
+// omit members whose source property is missing, as JSON.stringify drops
+// undefined, while present null/number values are kept verbatim.
+func TestResponsesFinalizeToleratesMalformedInputTransformations(t *testing.T) {
+	run := func(t *testing.T, transformations string) *AssistantMessage {
+		t.Helper()
+		body := fmt.Sprintf("data: {\"type\":\"response.completed\",\"response\":{\"id\":\"r\",\"status\":\"completed\",\"output\":[],%s}}\n\n", transformations)
+		output := &AssistantMessage{StopReason: StopPending}
+		if err := ProcessResponsesStream(context.Background(), strings.NewReader(body),
+			output, NewAssistantMessageEventStream(), testResponsesModel(), &OpenAIResponsesOptions{}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if output.StopReason != StopStop {
+			t.Fatalf("stop = %q", output.StopReason)
+		}
+		return output
+	}
+	for _, tc := range []struct {
+		name, transformations, details string
+	}{
+		{"primitive entries", `"input_transformations":[1,"x",null]`, ""},
+		{"non-array", `"input_transformations":{}`, ""},
+		{"missing fields omitted", `"input_transformations":[{"type":"reasoning","action":"removed"}]`,
+			`{"transformations":[{"type":"reasoning","action":"removed"}]}`},
+		{"present non-string fields kept", `"input_transformations":[{"type":"reasoning","id":5,"action":"removed","reason":null}]`,
+			`{"transformations":[{"type":"reasoning","id":5,"action":"removed","reason":null}]}`},
+		{"turn boundary skipped", `"input_transformations":[{"type":"reasoning","id":"rs","action":"removed","reason":"turn_boundary"}]`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			message := run(t, tc.transformations)
+			if tc.details == "" {
+				if len(message.Diagnostics) != 0 {
+					t.Fatalf("diagnostics = %+v, want none", message.Diagnostics)
+				}
+				return
+			}
+			if len(message.Diagnostics) != 1 || string(message.Diagnostics[0].Details) != tc.details {
+				t.Fatalf("diagnostics = %+v, want details %s", message.Diagnostics, tc.details)
+			}
+		})
 	}
 }

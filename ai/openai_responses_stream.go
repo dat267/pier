@@ -385,16 +385,6 @@ type responsesItem struct {
 	EncryptedContent *string `json:"encrypted_content,omitempty"`
 }
 
-// responsesTerminalResponse is the parsed terminal response payload.
-// responsesInputTransformation is one entry of a response's
-// `input_transformations`: what the API changed in the replayed input.
-type responsesInputTransformation struct {
-	Type   string `json:"type"`
-	ID     string `json:"id,omitempty"`
-	Action string `json:"action,omitempty"`
-	Reason string `json:"reason,omitempty"`
-}
-
 // recordReasoningRemovals stores the replayed reasoning items the API withheld,
 // with the reason for each: from GPT-6.2 on, OpenAI removes reasoning that follows
 // an edit of earlier input (`prefix_mismatch`) and reasoning created under another
@@ -402,32 +392,51 @@ type responsesInputTransformation struct {
 // a model that uses only current-turn reasoning reports every earlier turn's items
 // on every request, which would grow the session quadratically
 // (openai-responses-shared.ts appendReasoningRemovals, v1.6.0).
-func recordReasoningRemovals(output *AssistantMessage, transformations []responsesInputTransformation) {
+func recordReasoningRemovals(output *AssistantMessage, transformations json.RawMessage) {
+	// The reference only checks Array.isArray and reads each entry with optional
+	// chaining, so wrong-shaped fields and malformed entries are ignored rather
+	// than dropping the terminal response (openai-responses-shared.ts:883-900).
+	value := decodeSchemaValue(transformations)
+	if !value.IsArray {
+		return
+	}
 	// The reference builds each entry with the literal
 	// `({ type, id, action, reason }) => ({ type, id, action, reason })`
-	// (openai-responses-shared.ts:893), so the member order is fixed. A Go map
-	// marshals alphabetically and would lose it, and Details is a
-	// json.RawMessage that reaches the persisted session verbatim (D770).
+	// (openai-responses-shared.ts:893), so present members keep that fixed
+	// order while missing source members become undefined and are omitted by
+	// JSON.stringify. Details is a json.RawMessage that reaches the persisted
+	// session verbatim (D770).
 	var removals []string
-	for _, transformation := range transformations {
-		if transformation.Type != "reasoning" || transformation.Action != "removed" ||
-			transformation.Reason == "turn_boundary" {
+	for _, transformation := range value.Array {
+		if transformation == nil || transformation.Object == nil {
 			continue
 		}
-		fields := [4]string{transformation.Type, transformation.ID, transformation.Action, transformation.Reason}
-		names := [4]string{"type", "id", "action", "reason"}
+		typeValue, hasType := transformation.Object.get("type")
+		actionValue, hasAction := transformation.Object.get("action")
+		if !hasType || !hasAction || !typeValue.IsString || typeValue.String != "reasoning" ||
+			!actionValue.IsString || actionValue.String != "removed" {
+			continue
+		}
+		if reasonValue, hasReason := transformation.Object.get("reason"); hasReason &&
+			reasonValue.IsString && reasonValue.String == "turn_boundary" {
+			continue
+		}
 		var entry strings.Builder
 		entry.WriteByte('{')
-		for i, value := range fields {
-			encoded, err := MarshalJSON(value)
-			if err != nil {
-				return
+		written := 0
+		for _, name := range []string{"type", "id", "action", "reason"} {
+			field, ok := transformation.Object.get(name)
+			if !ok {
+				continue
 			}
-			if i > 0 {
+			if written > 0 {
 				entry.WriteByte(',')
 			}
-			entry.WriteString(`"` + names[i] + `":`)
-			entry.Write(encoded)
+			written++
+			key, _ := MarshalJSON(name)
+			entry.Write(key)
+			entry.WriteByte(':')
+			entry.Write(encodeSchemaValue(field))
 		}
 		entry.WriteByte('}')
 		removals = append(removals, entry.String())
@@ -439,6 +448,7 @@ func recordReasoningRemovals(output *AssistantMessage, transformations []respons
 	AppendAssistantMessageDiagnostic(output, CreateAssistantMessageDiagnostic("openai_input_transformations", nil, details))
 }
 
+// responsesTerminalResponse is the parsed terminal response payload.
 type responsesTerminalResponse struct {
 	ID          string  `json:"id"`
 	Status      string  `json:"status"`
@@ -460,8 +470,8 @@ type responsesTerminalResponse struct {
 	} `json:"incomplete_details"`
 	// InputTransformations lists what the API changed in the replayed input, such
 	// as reasoning items it withheld; see recordReasoningRemovals.
-	InputTransformations []responsesInputTransformation `json:"input_transformations,omitempty"`
-	Output               []json.RawMessage              `json:"output"`
+	InputTransformations json.RawMessage   `json:"input_transformations,omitempty"`
+	Output               []json.RawMessage `json:"output"`
 }
 
 // responsesOutputSlot tracks one in-flight output block.
