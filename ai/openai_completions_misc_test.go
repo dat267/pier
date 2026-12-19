@@ -272,6 +272,20 @@ func TestBuildChatTemplateValuesMatchesTheReference(t *testing.T) {
 			omitted: []string{"reasoning"},
 		},
 		{
+			name:   "mapped empty string is kept",
+			values: map[string]json.RawMessage{"reasoning": raw(`{"$var":"thinking.level"}`)},
+			levels: levels(map[ThinkingLevel]*string{ThinkHigh: mapped("")}),
+			effort: ThinkHigh,
+			want:   map[string]any{"reasoning": ""},
+		},
+		{
+			name:   "off mapped empty string is kept",
+			values: map[string]json.RawMessage{"reasoning": raw(`{"$var":"thinking.level"}`)},
+			levels: levels(map[ThinkingLevel]*string{ThinkOff: mapped("")}),
+			effort: "",
+			want:   map[string]any{"reasoning": ""},
+		},
+		{
 			name:   "off with a mapping uses it",
 			values: map[string]json.RawMessage{"reasoning": raw(`{"$var":"thinking.level"}`)},
 			levels: levels(map[ThinkingLevel]*string{ThinkOff: mapped("none")}),

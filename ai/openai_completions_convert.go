@@ -1269,17 +1269,16 @@ func buildChatTemplateValues(model *Model, options *OpenAICompletionsOptions, va
 			// mapping falls back to the requested level name, but when the
 			// request is off there is no level name (upstream's value is
 			// undefined), so an absent or null off mapping omits the key
-			// instead of sending the literal "off".
-			var effort string
+			// instead of sending the literal "off". An explicit empty-string
+			// mapping is a string value and is sent as "".
+			var effort *string
 			if reasoningEffort != "" {
-				if mapped := resolveLevelMapValue(model, reasoningEffort, true); mapped != nil {
-					effort = *mapped
-				}
-			} else if mapped := resolveLevelMapValue(model, ThinkOff, false); mapped != nil {
-				effort = *mapped
+				effort = resolveLevelMapValue(model, reasoningEffort, true)
+			} else {
+				effort = resolveLevelMapValue(model, ThinkOff, false)
 			}
-			if effort != "" {
-				resolved[key] = effort
+			if effort != nil {
+				resolved[key] = *effort
 			}
 		}
 	}
