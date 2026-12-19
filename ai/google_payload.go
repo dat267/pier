@@ -232,15 +232,10 @@ func googleSDKRequest(raw json.RawMessage, api Api) (string, []byte, error) {
 		}
 		body.set("systemInstruction", system)
 	}
-	for _, key := range []string{"tools", "toolConfig", "safetySettings", "cachedContent"} {
+	for _, key := range []string{"safetySettings", "tools", "toolConfig", "labels", "cachedContent"} {
 		if value, ok := payload.Config[key]; ok && strings.TrimSpace(string(value)) != "null" {
 			body.set(key, value)
 		}
-	}
-	// Both APIs accept labels; the SDK writes them after the tools block and
-	// before generationConfig. modelArmorConfig stays Vertex-only.
-	if value, ok := payload.Config["labels"]; ok && strings.TrimSpace(string(value)) != "null" {
-		body.set("labels", value)
 	}
 	if api == APIGoogleVertex {
 		if value, ok := payload.Config[googleModelArmorReplacement]; ok && strings.TrimSpace(string(value)) != "null" {
@@ -263,23 +258,21 @@ func googleSDKRequest(raw json.RawMessage, api Api) (string, []byte, error) {
 	}
 	if payload.Config != nil {
 		var generation orderedJSONFields
+		generationKeys := []string{"temperature", "topP", "topK", "candidateCount", "maxOutputTokens", "stopSequences", "responseLogprobs", "logprobs", "presencePenalty", "frequencyPenalty", "seed", "responseMimeType", "responseSchema", "responseJsonSchema"}
 		if api == APIGoogleVertex {
-			for _, key := range []string{"routingConfig", "modelSelectionConfig"} {
-				if value, ok := payload.Config[key]; ok && strings.TrimSpace(string(value)) != "null" {
-					if key == "modelSelectionConfig" {
-						key = "modelConfig"
-					}
-					generation.set(key, value)
-				}
-			}
+			generationKeys = append(generationKeys, "routingConfig", "modelSelectionConfig")
 		}
-		generationKeys := []string{"temperature", "topP", "topK", "candidateCount", "maxOutputTokens", "stopSequences", "responseLogprobs", "logprobs", "presencePenalty", "frequencyPenalty", "seed", "responseMimeType", "responseSchema", "responseJsonSchema", "responseModalities", "mediaResolution", "speechConfig"}
+		generationKeys = append(generationKeys, "responseModalities", "mediaResolution", "speechConfig")
 		if api == APIGoogleVertex {
 			generationKeys = append(generationKeys, "audioTimestamp")
 		}
 		generationKeys = append(generationKeys, "thinkingConfig", "audioTranscriptionConfig", "imageConfig")
 		for _, key := range generationKeys {
 			if value, ok := payload.Config[key]; ok && strings.TrimSpace(string(value)) != "null" {
+				outputKey := key
+				if key == "modelSelectionConfig" {
+					outputKey = "modelConfig"
+				}
 				if key == "imageConfig" {
 					if api == APIGoogleVertex {
 						value, err = googleVertexImageConfig(value)
@@ -290,7 +283,7 @@ func googleSDKRequest(raw json.RawMessage, api Api) (string, []byte, error) {
 						return "", nil, err
 					}
 				}
-				generation.set(key, value)
+				generation.set(outputKey, value)
 			}
 		}
 		if api == APIGoogleGenerativeAI {

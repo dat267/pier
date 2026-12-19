@@ -667,3 +667,48 @@ func TestGoogleVertexNonObjectImageConfigSerializesAsNoConfig(t *testing.T) {
 		t.Fatalf("null imageConfig: body = %s err = %v", body, err)
 	}
 }
+
+// pi v1.10.0 23b38e60d @google/genai generateContentConfigToMldev and
+// generateContentConfigToVertex emit safetySettings before tools/toolConfig,
+// labels before cachedContent, and Vertex routingConfig/modelSelectionConfig
+// after the sampling fields (including temperature) but before responseModalities.
+func TestGoogleSDKRequestKeepsSDKMemberOrder(t *testing.T) {
+	dev := json.RawMessage(`{"model":"gemini-3-pro","contents":[{"role":"user","parts":[{"text":"hi"}]}],"config":{` +
+		`"tools":[{"googleSearch":{}}],` +
+		`"safetySettings":[{"category":"HARM_CATEGORY_HATE_SPEECH","threshold":"BLOCK_NONE"}],` +
+		`"toolConfig":{"functionCallingConfig":{"mode":"AUTO"}}}}`)
+	_, body, err := googleSDKRequest(dev, APIGoogleGenerativeAI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"contents":[{"parts":[{"text":"hi"}],"role":"user"}],` +
+		`"safetySettings":[{"category":"HARM_CATEGORY_HATE_SPEECH","threshold":"BLOCK_NONE"}],` +
+		`"tools":[{"googleSearch":{}}],` +
+		`"toolConfig":{"functionCallingConfig":{"mode":"AUTO"}},"generationConfig":{}}`
+	if string(body) != want {
+		t.Fatalf("developer body = %s\nwant %s", body, want)
+	}
+
+	cached := json.RawMessage(`{"model":"gemini-3-pro","contents":[{"role":"user","parts":[{"text":"hi"}]}],` +
+		`"config":{"cachedContent":"cachedContents/audit","labels":{"audit":"enabled"}}}`)
+	_, body, err = googleSDKRequest(cached, APIGoogleGenerativeAI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = `{"contents":[{"parts":[{"text":"hi"}],"role":"user"}],` +
+		`"labels":{"audit":"enabled"},"cachedContent":"cachedContents/audit","generationConfig":{}}`
+	if string(body) != want {
+		t.Fatalf("labels/cached body = %s\nwant %s", body, want)
+	}
+
+	vertex := json.RawMessage(`{"model":"gemini-3-pro","contents":[{"role":"user","parts":[{"text":"hi"}]}],` +
+		`"config":{"routingConfig":{"autoMode":{}},"temperature":0.5}}`)
+	_, body, err = googleSDKRequest(vertex, APIGoogleVertex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = `{"contents":[{"parts":[{"text":"hi"}],"role":"user"}],"generationConfig":{"temperature":0.5,"routingConfig":{"autoMode":{}}}}`
+	if string(body) != want {
+		t.Fatalf("vertex routing body = %s\nwant %s", body, want)
+	}
+}
