@@ -42,6 +42,25 @@ func TestContextMessagesCarryTheEntryTimestamp(t *testing.T) {
 			}
 		})
 	}
+
+	// pi v1.10.0 23b38e60d core/messages.ts createCustomMessage,
+	// createCompactionSummaryMessage, createBranchSummaryMessage:
+	// new Date(timestamp).getTime() is 0 for an entry stamped exactly at the
+	// epoch, so the factories must keep that 0 rather than substituting "now".
+	for _, testCase := range cases {
+		t.Run("epoch "+testCase.name, func(t *testing.T) {
+			entry := testCase.entry
+			entry.Timestamp = "1970-01-01T00:00:00.000Z"
+			before := time.Now().UnixMilli()
+			messages := SessionEntryToContextMessages(&entry)
+			if len(messages) != 1 {
+				t.Fatalf("messages = %d, want 1", len(messages))
+			}
+			if custom := messages[0].(*ai.CustomMessage); custom.Timestamp != 0 {
+				t.Fatalf("epoch entry timestamp = %d, want 0 (not the projection time %d)", custom.Timestamp, before)
+			}
+		})
+	}
 }
 
 // A compaction records the system message its summary replaced (upstream

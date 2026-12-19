@@ -1586,9 +1586,6 @@ func CreateCustomMessage(customType string, content json.RawMessage, display boo
 // an entry written without one yields a message without the field (upstream
 // spreads entry.display, undefined and all).
 func createCustomMessage(customType string, content json.RawMessage, display *bool, details json.RawMessage, timestamp int64) *ai.CustomMessage {
-	if timestamp == 0 {
-		timestamp = time.Now().UnixMilli()
-	}
 	raw, _ := ai.MarshalJSON(customMessagePayload{
 		Role: "custom", CustomType: customType, Content: content, Display: display,
 		Details: details, Timestamp: timestamp,
@@ -1598,9 +1595,6 @@ func createCustomMessage(customType string, content json.RawMessage, display *bo
 
 // CreateCompactionSummaryMessage builds the compaction summary custom message.
 func CreateCompactionSummaryMessage(summary string, tokensBefore int64, timestamp int64) *ai.CustomMessage {
-	if timestamp == 0 {
-		timestamp = time.Now().UnixMilli()
-	}
 	raw, _ := ai.MarshalJSON(compactionSummaryPayload{
 		Role: RoleCompactionSummary, Summary: summary, TokensBefore: tokensBefore, Timestamp: timestamp,
 	})
@@ -1609,9 +1603,6 @@ func CreateCompactionSummaryMessage(summary string, tokensBefore int64, timestam
 
 // CreateBranchSummaryMessage builds the branch summary custom message.
 func CreateBranchSummaryMessage(summary string, fromID string, timestamp int64) *ai.CustomMessage {
-	if timestamp == 0 {
-		timestamp = time.Now().UnixMilli()
-	}
 	raw, _ := ai.MarshalJSON(branchSummaryPayload{
 		Role: RoleBranchSummary, Summary: summary, FromID: fromID, Timestamp: timestamp,
 	})

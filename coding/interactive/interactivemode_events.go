@@ -699,7 +699,7 @@ func (d *EventDispatcher) handleCompactionEnd(event *coding.SessionEvent) {
 				// refresh the editor border, repopulate the editor history.
 				d.Transcript.RenderSessionEntries(entries[1:], true, true)
 				d.Transcript.AddMessageToChat(coding.CreateCompactionSummaryMessage(
-					event.Result.Summary, event.Result.TokensBefore, 0), false)
+					event.Result.Summary, event.Result.TokensBefore, time.Now().UnixMilli()), false)
 				if event.Result.Usage != nil {
 					notice := CompactionCostNotice{
 						Type: "compaction_cost", Kind: "compaction", Usage: *event.Result.Usage,
