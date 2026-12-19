@@ -20,6 +20,9 @@ type writeHighlightCache struct {
 	rawContent       string
 	normalizedLines  []string
 	highlightedLines []string
+	// complete marks a full highlight for complete arguments; the streaming
+	// path leaves the tail line-highlighted until args complete.
+	complete bool
 }
 
 func highlightSingleLine(line string, lang string) string {
@@ -168,14 +171,22 @@ var writeRenderers = ToolRenderers{
 		if hasContent {
 			// upstream clears the streaming cache for a complete call and lets
 			// the component's CodeHighlighter memo serve repeated renders, so
-			// an unchanged complete call is highlighted once.
-			if cache := component.cache; context.ArgsComplete && cache != nil &&
+			// an unchanged complete call is highlighted once. A cached partial
+			// result is not equivalent: lines after the refreshed prefix were
+			// highlighted one line at a time, so the complete call must rebuild.
+			if cache := component.cache; context.ArgsComplete && cache != nil && cache.complete &&
 				cache.rawPath == rawPath && cache.rawContent == fileContent && cache.theme == CurrentTheme() {
 				// Reuse the highlighting of the same complete content.
 			} else if context.ArgsComplete {
 				component.cache = rebuildWriteHighlightCacheFull(rawPath, hasRawPath, fileContent)
+				if component.cache != nil {
+					component.cache.complete = true
+				}
 			} else {
 				component.cache = updateWriteHighlightCacheIncremental(component.cache, rawPath, hasRawPath, fileContent)
+				if component.cache != nil {
+					component.cache.complete = false
+				}
 			}
 		} else {
 			component.cache = nil
