@@ -110,6 +110,7 @@ func NewTheme(fgColors map[string]ColorValue, bgColors map[string]ColorValue, mo
 	}
 
 	colors := withThemeColorFallbacks(fgColors)
+	var concreteForegrounds []tui.Color
 	for _, key := range slices.Sorted(maps.Keys(colors)) {
 		ansi, concrete, isDefault, err := colorValueAnsi(colors[key], mode, false)
 		if err != nil {
@@ -120,9 +121,11 @@ func NewTheme(fgColors map[string]ColorValue, bgColors map[string]ColorValue, mo
 			theme.defaultForegroundTokens = append(theme.defaultForegroundTokens, key)
 		} else {
 			theme.concreteColors[key] = concrete
+			concreteForegrounds = append(concreteForegrounds, concrete)
 		}
 	}
 	backgrounds := withBackgroundFallbacks(bgColors)
+	var concreteBackgrounds []tui.Color
 	for _, key := range slices.Sorted(maps.Keys(backgrounds)) {
 		ansi, concrete, isDefault, err := colorValueAnsi(backgrounds[key], mode, true)
 		if err != nil {
@@ -133,8 +136,10 @@ func NewTheme(fgColors map[string]ColorValue, bgColors map[string]ColorValue, mo
 			theme.defaultBackgroundTokens = append(theme.defaultBackgroundTokens, key)
 		} else {
 			theme.concreteColors[key] = concrete
+			concreteBackgrounds = append(concreteBackgrounds, concrete)
 		}
 	}
+	theme.ownAppearance = detectAppearance(concreteForegrounds, concreteBackgrounds)
 	return theme
 }
 
@@ -791,7 +796,11 @@ func buildSystemTheme(mode ColorMode) *Theme {
 			bgColors[token] = ColorValue{Value: value}
 		}
 	}
-	return NewTheme(fgColors, bgColors, colorMode, SystemThemeName, "", generated.Dim...)
+	theme := NewTheme(fgColors, bgColors, colorMode, SystemThemeName, "", generated.Dim...)
+	// The system theme follows the live terminal appearance rather than caching
+	// the appearance detected when it was generated.
+	theme.ownAppearance = ""
+	return theme
 }
 
 func applyPierSystemAccent(colors map[string]any, appearance string) {

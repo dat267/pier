@@ -116,7 +116,10 @@ func TestThemeStyleLoadsOkhslValuesIncludingVars(t *testing.T) {
 }
 
 func TestThemeStyleDetectsAppearance(t *testing.T) {
-	t.Cleanup(func() { SetSystemTerminalColors(tui.TerminalColors{}) })
+	t.Cleanup(func() {
+		SetSystemTerminalColors(tui.TerminalColors{})
+		SetSystemTerminalColorScheme(nil)
+	})
 	if got := loadStyledTheme(t, "dark", nil).Appearance(); got != "dark" {
 		t.Errorf("dark appearance = %q", got)
 	}
@@ -152,6 +155,26 @@ func TestThemeStyleDetectsAppearance(t *testing.T) {
 	SetSystemTerminalColors(tui.TerminalColors{Background: &tui.RgbColor{R: 250, G: 250, B: 250}})
 	if got := paletteOnly.Appearance(); got != "light" {
 		t.Errorf("palette-only appearance after light background = %q", got)
+	}
+
+	// pi v1.10.0 (23b38e60d) theme.ts Theme constructor detects the appearance
+	// from the fg/bg colors when no explicit appearance option is given.
+	dark := TerminalThemeDark
+	SetSystemTerminalColors(tui.TerminalColors{})
+	SetSystemTerminalColorScheme(&dark)
+	directLight := NewTheme(
+		map[string]ColorValue{"text": {Value: "#000000"}},
+		map[string]ColorValue{"selectedBg": {Value: "#ffffff"}},
+		ColorModeTruecolor, "direct-light", "")
+	if got := directLight.Appearance(); got != "light" {
+		t.Errorf("direct NewTheme appearance = %q, want detected light", got)
+	}
+	directDark := NewTheme(
+		map[string]ColorValue{"text": {Value: "#ffffff"}},
+		map[string]ColorValue{"selectedBg": {Value: "#000000"}},
+		ColorModeTruecolor, "direct-dark", "")
+	if got := directDark.Appearance(); got != "dark" {
+		t.Errorf("direct NewTheme dark appearance = %q, want detected dark", got)
 	}
 }
 
