@@ -2,7 +2,6 @@ package interactive
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"os"
 	"slices"
@@ -132,7 +131,7 @@ type treeMessage struct {
 	StopReason   string          `json:"stopReason"`
 	ErrorMessage string          `json:"errorMessage"`
 	ToolCallID   string          `json:"toolCallId"`
-	ToolName     string          `json:"toolName"`
+	ToolName     *string         `json:"toolName"`
 	Command      string          `json:"command"`
 }
 
@@ -1042,7 +1041,10 @@ func (t *TreeList) getEntryDisplayText(id *flatNode, isSelected bool) string {
 					t.decodedToolCallArguments(message.ToolCallID, call),
 					t.decodedToolCallArgumentsText(message.ToolCallID, call)))
 			} else {
-				name := cmp.Or(message.ToolName, "tool")
+				name := "tool"
+				if message.ToolName != nil {
+					name = *message.ToolName
+				}
 				result = theme.Fg("muted", "["+tui.SanitizeUntrustedText(name)+"]")
 			}
 		case "bashExecution":

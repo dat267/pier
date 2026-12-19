@@ -969,3 +969,27 @@ func TestTreeSelectorSearchDecodesPrintableKeys(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 (23b38e60d) packages/coding-agent/src/modes/interactive/
+// components/tree-selector.ts getEntryDisplayText uses
+// `toolMsg.toolName ?? "tool"`: an explicit empty toolName stays empty while
+// a missing or null one falls back. Go's cmp.Or treated "" as absent.
+func TestTreeSelectorToolResultKeepsExplicitEmptyToolName(t *testing.T) {
+	InitTheme("dark", false)
+	cases := []struct {
+		name    string
+		message string
+		want    string
+	}{
+		{"empty", `{"role":"toolResult","toolCallId":"missing","toolName":"","content":[]}`, "[]"},
+		{"absent", `{"role":"toolResult","toolCallId":"missing","content":[]}`, "[tool]"},
+		{"null", `{"role":"toolResult","toolCallId":"missing","toolName":null,"content":[]}`, "[tool]"},
+	}
+	for _, tc := range cases {
+		entry := &coding.SessionTreeNode{Entry: coding.SessionEntry{Type: "message", Message: json.RawMessage(tc.message)}}
+		got := coding.StripAnsi((&TreeList{}).getEntryDisplayText(&flatNode{Node: entry}, false))
+		if got != tc.want {
+			t.Fatalf("%s tool name row = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
