@@ -56,10 +56,11 @@ func AnthropicAPIKeyAuth() *ai.ApiKeyAuth {
 			// Truthiness, like the reference's `if (authToken)`: an empty token
 			// would otherwise send `Authorization: Bearer ` and shadow a real
 			// API key behind it (D668).
-			if authToken, ok := input.Ctx.Env(AnthropicAuthTokenEnv); ok && authToken != "" {
-				if err := ctxErrOf(input.Ctx2); err != nil {
-					return nil, err
-				}
+			authToken, ok := input.Ctx.Env(AnthropicAuthTokenEnv)
+			if err := ctxErrOf(input.Ctx2); err != nil {
+				return nil, err
+			}
+			if ok && authToken != "" {
 				return &ai.AuthResult{
 					Auth:   ai.ModelAuth{Headers: ai.ProviderHeaders{"Authorization": new("Bearer " + authToken)}},
 					Source: AnthropicAuthTokenEnv,

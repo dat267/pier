@@ -1,6 +1,8 @@
 package providers
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/dat267/pier/ai"
@@ -122,5 +124,42 @@ func TestAnthropicAPIKeyAuthRequiresNonEmptyFederationIDs(t *testing.T) {
 	}
 	if _, ok := result.Env[ai.AnthropicWorkspaceIDEnv]; ok {
 		t.Fatalf("an empty workspace id was kept: %+v", result.Env)
+	}
+}
+
+// cancelOnEnvAuthContext cancels the resolve context during one env lookup.
+type cancelOnEnvAuthContext struct {
+	trigger string
+	cancel  context.CancelFunc
+	queries []string
+}
+
+func (c *cancelOnEnvAuthContext) Env(name string) (string, bool) {
+	c.queries = append(c.queries, name)
+	if name == c.trigger {
+		c.cancel()
+	}
+	return "", false
+}
+
+func (*cancelOnEnvAuthContext) FileExists(string) bool { return false }
+
+// pi v1.10.0 (23b38e60d) providers/anthropic.ts anthropicApiKeyAuth awaits
+// ctx.env("ANTHROPIC_AUTH_TOKEN") and then calls signal.throwIfAborted() before
+// testing the returned value. The cancelled lookup must fail immediately and
+// must not read the remaining auth variables.
+func TestAnthropicAPIKeyAuthStopsAfterCancelledAuthTokenLookup(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	env := &cancelOnEnvAuthContext{trigger: ai.AnthropicAuthTokenEnv, cancel: cancel}
+	result, err := AnthropicAPIKeyAuth().Resolve(ai.AuthResolveInput{Ctx: env, Ctx2: ctx})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if result != nil {
+		t.Fatalf("result = %+v, want nil", result)
+	}
+	if len(env.queries) != 1 || env.queries[0] != ai.AnthropicAuthTokenEnv {
+		t.Fatalf("queries = %v, want only %s", env.queries, ai.AnthropicAuthTokenEnv)
 	}
 }
