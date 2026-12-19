@@ -638,3 +638,31 @@ func TestStreamGoogleInteractionsNoBodyStatuses(t *testing.T) {
 		})
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d api/google-interactions.ts readSseEvents
+// parses each event with strict JSON.parse(data). The port used
+// ParseJSONWithRepair, so a malformed event such as a bad string escape was
+// repaired and streamed instead of failing the turn.
+func TestStreamGoogleInteractionsRejectsMalformedJSONEvent(t *testing.T) {
+	frames := []string{
+		googleInteractionsFrame("step.start", `{"event_type":"step.start","index":0,"step":{"type":"model_output","name":"bad\q"}}`),
+		googleInteractionsFrame("step.delta", `{"event_type":"step.delta","index":0,"delta":{"type":"text","text":"done"}}`),
+		googleInteractionsFrame("interaction.completed", `{"event_type":"interaction.completed","interaction":{"status":"completed"}}`),
+	}
+	server := googleInteractionsSSEServer(t, frames)
+	defer server.Close()
+	model := googleInteractionsTestModel()
+	model.BaseURL = server.URL
+	message, err := StreamGoogleInteractions(model, NormalizeContext(Context{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "Hi"}, Timestamp: 0},
+	}}), &GoogleInteractionsOptions{Headers: googleInteractionsTestHeaders()}).Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message.StopReason != StopError || message.ErrorMessage == nil {
+		t.Fatalf("stopReason = %q, message = %+v; want malformed event error", message.StopReason, message)
+	}
+	if len(message.Content) != 0 {
+		t.Fatalf("malformed event still produced content: %+v", message.Content)
+	}
+}

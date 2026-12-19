@@ -527,7 +527,7 @@ func IterateGoogleInteractionsEvents(ctx context.Context, body io.Reader, emit f
 			return nil
 		}
 		var event googleInteractionsSSEEvent
-		if err := ParseJSONWithRepair(data, &event); err != nil {
+		if err := json.Unmarshal([]byte(data), &event); err != nil {
 			return fmt.Errorf("Could not parse Google Interactions SSE event: %s; data=%s", err.Error(), data)
 		}
 		event.Raw = json.RawMessage(data)
