@@ -596,7 +596,7 @@ func StreamAnthropic(model *Model, context TranscriptContext, options *Anthropic
 				if rerr != nil {
 					return nil, rerr
 				}
-				if hresp.StatusCode >= 400 {
+				if hresp.StatusCode < 200 || hresp.StatusCode >= 300 {
 					body, _ := io.ReadAll(io.LimitReader(hresp.Body, 1<<20))
 					_ = hresp.Body.Close()
 					return nil, &ProviderError{

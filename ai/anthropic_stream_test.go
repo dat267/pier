@@ -752,6 +752,40 @@ func TestAnthropicInputTransformationDetailsKeepsAnEmptyString(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d, api/anthropic-messages.ts:800-806 sends through the
+// Anthropic SDK's `.asResponse()`, which throws APIError whenever
+// `!response.ok` (status outside 200-299), so a 300/304 is an HTTP error rather
+// than an SSE stream.
+func TestStreamAnthropicHTTPStatusRequires2xx(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		body   string
+		want   string
+	}{
+		{"300 with body", 300, "choose", "300 choose"},
+		{"304 without body", 304, "", "304 status code (no body)"},
+		{"201 accepted as success", 201, "", "Anthropic stream ended without a stop reason"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			model := testAnthropicModel()
+			model.BaseURL = server.URL
+			msg, _ := StreamAnthropic(model, NormalizeContext(Context{
+				Messages: []Message{&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1}},
+			}), &AnthropicOptions{APIKey: "k"}).Result(context.Background())
+			if msg.StopReason != StopError || msg.ErrorMessage == nil || *msg.ErrorMessage != tc.want {
+				t.Fatalf("message = stop %q error %v, want error %q", msg.StopReason, deref(msg.ErrorMessage), tc.want)
+			}
+		})
+	}
+}
+
 // TestAnthropicAPIErrorMessageMatchesTheSDK pins D811. The pinned
 // @anthropic-ai/sdk builds APIError's message in makeMessage
 // (core/error.mjs:10-32): `error?.message` when truthy, else
