@@ -357,41 +357,124 @@ func readLimitedText(reader io.Reader, limit int64) (string, error) {
 	return string(content), nil
 }
 
-// FederationTokenCache reuses an exchanged token across requests, refreshing
-// it before expiry (the SDK reuses one client so its token cache avoids an
-// exchange per request).
+// Refresh windows from the pinned Anthropic SDK's TokenCache
+// (lib/credentials/types.ts).
+const (
+	federationAdvisoryRefreshThresholdSeconds  = 120
+	federationMandatoryRefreshThresholdSeconds = 30
+	federationAdvisoryRefreshBackoffSeconds    = 5
+)
+
+// FederationTokenCache reuses an exchanged token across requests with the
+// pinned Anthropic SDK's TokenCache policy (lib/credentials/token-cache.ts):
+// beyond 120 seconds it serves the cached token; with 30-120 seconds left it
+// serves the cached token immediately and refreshes in the background; with
+// 30 seconds or less (or expired) it blocks on an exchange. Concurrent
+// refreshing callers share one exchange.
 type FederationTokenCache struct {
 	mu     sync.Mutex
 	config FederationConfig
 	token  *FederationToken
-	// RefreshBackoff is the advisory window before expiry, in seconds.
-	RefreshBackoff int64
+	// RefreshBackoff is the advisory refresh failure backoff, in seconds.
+	RefreshBackoff    int64
+	pending           *federationRefresh
+	lastAdvisoryError int64
+}
+
+type federationRefresh struct {
+	done  chan struct{}
+	token *FederationToken
+	err   error
 }
 
 // NewFederationTokenCache builds a cache over one federation config.
 func NewFederationTokenCache(config FederationConfig) *FederationTokenCache {
-	return &FederationTokenCache{config: config, RefreshBackoff: 5}
+	return &FederationTokenCache{config: config, RefreshBackoff: federationAdvisoryRefreshBackoffSeconds}
 }
 
-// Token returns a cached or freshly exchanged access token.
-func (c *FederationTokenCache) Token(ctx context.Context) (string, error) {
+func (c *FederationTokenCache) nowUnix() int64 {
 	now := time.Now
 	if c.config.Now != nil {
 		now = c.config.Now
 	}
+	return now().Unix()
+}
+
+// Token returns a cached or freshly exchanged access token.
+func (c *FederationTokenCache) Token(ctx context.Context) (string, error) {
 	c.mu.Lock()
-	if c.token != nil && saturatingAddUnixSeconds(now().Unix(), c.RefreshBackoff) < c.token.ExpiresAtUnix {
-		token := c.token.Token
-		c.mu.Unlock()
-		return token, nil
-	}
+	cached := c.token
 	c.mu.Unlock()
+	if cached == nil {
+		return c.refresh(ctx)
+	}
+	token := *cached
+	now := c.nowUnix()
+	if token.ExpiresAtUnix > saturatingAddUnixSeconds(now, federationAdvisoryRefreshThresholdSeconds) {
+		return token.Token, nil
+	}
+	if token.ExpiresAtUnix > saturatingAddUnixSeconds(now, federationMandatoryRefreshThresholdSeconds) {
+		c.backgroundRefresh(ctx)
+		return token.Token, nil
+	}
+	return c.refresh(ctx)
+}
+
+func (c *FederationTokenCache) backgroundRefresh(ctx context.Context) {
+	c.mu.Lock()
+	if c.pending != nil {
+		c.mu.Unlock()
+		return
+	}
+	if now := c.nowUnix(); now < saturatingAddUnixSeconds(c.lastAdvisoryError, c.RefreshBackoff) {
+		c.mu.Unlock()
+		return
+	}
+	refresh := &federationRefresh{done: make(chan struct{})}
+	c.pending = refresh
+	c.mu.Unlock()
+	go func() {
+		_, _ = c.runRefresh(context.WithoutCancel(ctx), refresh, true)
+	}()
+}
+
+func (c *FederationTokenCache) refresh(ctx context.Context) (string, error) {
+	c.mu.Lock()
+	if pending := c.pending; pending != nil {
+		c.mu.Unlock()
+		select {
+		case <-pending.done:
+			if pending.err != nil {
+				return "", pending.err
+			}
+			return pending.token.Token, nil
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	refresh := &federationRefresh{done: make(chan struct{})}
+	c.pending = refresh
+	c.mu.Unlock()
+	return c.runRefresh(ctx, refresh, false)
+}
+
+func (c *FederationTokenCache) runRefresh(ctx context.Context, refresh *federationRefresh, advisory bool) (string, error) {
 	exchanged, err := ExchangeFederationToken(ctx, c.config)
+	c.mu.Lock()
+	if err == nil {
+		c.token = &exchanged
+		refresh.token = &exchanged
+	} else {
+		refresh.err = err
+		if advisory {
+			c.lastAdvisoryError = c.nowUnix()
+		}
+	}
+	c.pending = nil
+	c.mu.Unlock()
+	close(refresh.done)
 	if err != nil {
 		return "", err
 	}
-	c.mu.Lock()
-	c.token = &exchanged
-	c.mu.Unlock()
 	return exchanged.Token, nil
 }

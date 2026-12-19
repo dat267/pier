@@ -292,7 +292,7 @@ func TestFederationTokenCache(t *testing.T) {
 	exchanges := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		exchanges++
-		_, _ = w.Write([]byte(`{"access_token":"tok` + strconv.Itoa(exchanges) + `","expires_in":100}`))
+		_, _ = w.Write([]byte(`{"access_token":"tok` + strconv.Itoa(exchanges) + `","expires_in":3600}`))
 	}))
 	defer server.Close()
 	now := time.Unix(1_000_000, 0)
@@ -309,7 +309,7 @@ func TestFederationTokenCache(t *testing.T) {
 		t.Fatalf("token = %q, exchanges = %d, %v", second, exchanges, err)
 	}
 	// Past expiry the cache re-exchanges.
-	now = now.Add(200 * time.Second)
+	now = now.Add(4000 * time.Second)
 	third, err := cache.Token(context.Background())
 	if err != nil || third != "tok2" || exchanges != 2 {
 		t.Fatalf("token = %q, exchanges = %d, %v", third, exchanges, err)
@@ -392,5 +392,115 @@ func TestExchangeFederationTokenRejectsAnEmptyIdentityToken(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "Failed to read identity token file at ") {
 		t.Fatalf("missing file error = %v, want the SDK's wording", err)
+	}
+}
+
+// Reference: pi v1.10.0 23b38e60d delegates Anthropic bearer minting to the
+// pinned Anthropic SDK's TokenCache (lib/credentials/token-cache.ts), which
+// proactively refreshes at 120 seconds (returning the cached token immediately
+// and refreshing in the background) and mandatorily blocks at 30 seconds. The
+// port reused a cached token until only five seconds remained and never
+// refreshed in the advisory window.
+func TestFederationTokenCacheUsesSDKRefreshWindows(t *testing.T) {
+	var exchanges atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := exchanges.Add(1)
+		_, _ = w.Write([]byte(`{"access_token":"tok` + strconv.FormatInt(n, 10) + `","expires_in":3600}`))
+	}))
+	defer server.Close()
+	now := time.Unix(1_000_000, 0)
+	cache := NewFederationTokenCache(FederationConfig{
+		IdentityTokenFile: writeIdentityToken(t, "jwt"), FederationRuleID: "r", OrganizationID: "o",
+		BaseURL: server.URL, Now: func() time.Time { return now },
+	})
+	ctx := context.Background()
+	if token, err := cache.Token(ctx); err != nil || token != "tok1" {
+		t.Fatalf("initial token = %q, %v", token, err)
+	}
+
+	// 100 seconds remain: the cached token is returned immediately while a
+	// background exchange starts.
+	now = now.Add(3500 * time.Second)
+	if token, err := cache.Token(ctx); err != nil || token != "tok1" {
+		t.Fatalf("advisory token = %q, %v", token, err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		token, err := cache.Token(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if token == "tok2" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("advisory background refresh did not replace %q (exchanges %d)", token, exchanges.Load())
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if got := exchanges.Load(); got != 2 {
+		t.Fatalf("advisory exchanges = %d, want 2", got)
+	}
+
+	// 20 seconds remain: the caller must wait for a mandatory exchange.
+	now = time.Unix(1_007_080, 0)
+	if token, err := cache.Token(ctx); err != nil || token != "tok3" {
+		t.Fatalf("mandatory token = %q, %v", token, err)
+	}
+	if got := exchanges.Load(); got != 3 {
+		t.Fatalf("mandatory exchanges = %d, want 3", got)
+	}
+}
+
+// Reference: the same SDK TokenCache coalesces concurrent refreshes into one
+// provider call (pendingRefresh), so two simultaneous first requests perform a
+// single token exchange.
+func TestFederationTokenCacheCoalescesConcurrentRefresh(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var exchanges atomic.Int64
+	var released atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := exchanges.Add(1)
+		if n == 1 {
+			close(started)
+		}
+		if released.CompareAndSwap(false, true) {
+			select {
+			case <-release:
+			case <-time.After(5 * time.Second):
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+		_, _ = w.Write([]byte(`{"access_token":"tok","expires_in":3600}`))
+	}))
+	defer server.Close()
+	cache := NewFederationTokenCache(FederationConfig{
+		IdentityTokenFile: writeIdentityToken(t, "jwt"), FederationRuleID: "r", OrganizationID: "o",
+		BaseURL: server.URL, Now: func() time.Time { return time.Unix(1_000_000, 0) },
+	})
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			token, err := cache.Token(context.Background())
+			if err == nil && token != "tok" {
+				err = errors.New("token = " + token)
+			}
+			results <- err
+		}()
+	}
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first exchange did not start")
+	}
+	close(release)
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := exchanges.Load(); got != 1 {
+		t.Fatalf("exchanges = %d, want 1 coalesced exchange", got)
 	}
 }
