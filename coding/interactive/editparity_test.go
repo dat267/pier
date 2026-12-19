@@ -262,3 +262,25 @@ func TestEditCallInvalidFilePathRendersInvalidArg(t *testing.T) {
 		t.Fatalf("header = %q, want invalid arg for non-string file_path", got)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) core/tools/renderers/edit.ts:
+// getRenderablePreviewInput falls back to file_path when path is not a string,
+// while formatEditCall always parses the raw arguments independently of whether
+// a preview is available.
+func TestEditPathParsingUsesRawArgumentTypes(t *testing.T) {
+	preview := getRenderablePreviewInput(map[string]any{
+		"path": 42, "file_path": "b.txt", "oldText": "x", "newText": "y",
+	})
+	if preview == nil || preview.Path != "b.txt" {
+		t.Fatalf("preview = %+v, want path fallback to file_path", preview)
+	}
+
+	theme := newRendererTestTheme(t)
+	component := editRenderers.RenderCall(map[string]any{
+		"file_path": 42, "oldText": "x", "newText": "y",
+	}, theme, &ToolRenderContext{Cwd: "/tmp"})
+	got := stripAnsiEscapes(strings.Join(component.Render(80), "\n"))
+	if !strings.Contains(got, "[invalid arg]") {
+		t.Fatalf("edit header = %q, want invalid arg for non-string file_path", got)
+	}
+}

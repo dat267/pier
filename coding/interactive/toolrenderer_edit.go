@@ -25,8 +25,11 @@ func getRenderablePreviewInput(args any) *editRenderArgs {
 	if decoded == nil {
 		return nil
 	}
-	path, hasPath := argString(decoded, "path", "file_path")
-	if !hasPath || path == "" {
+	path, ok := optionalStringArg(decoded, "path")
+	if !ok {
+		path, ok = optionalStringArg(decoded, "file_path")
+	}
+	if !ok || path == "" {
 		return nil
 	}
 	edits := parseEditArgs(decoded)
@@ -76,21 +79,58 @@ func parseEditArgs(decoded map[string]any) []coding.Edit {
 	return nil
 }
 
-func formatEditCall(args *editRenderArgs, theme *Theme, cwd string) string {
-	path := ""
-	if args != nil {
-		path = args.Path
-		if args.HasFilePath {
-			path = args.FilePath
-		}
+// optionalStringArg reads a key as a string when its JSON value has that type;
+// unlike argString it does not fall through to the next key for a non-string.
+func optionalStringArg(decoded map[string]any, key string) (string, bool) {
+	value, ok := decoded[key]
+	if !ok {
+		return "", false
 	}
-	var pathDisplay string
-	if args != nil && args.HasFilePath && args.FilePathInvalid {
-		pathDisplay = RenderToolPath(nil, theme, cwd, "")
-	} else {
-		pathDisplay = RenderToolPath(&path, theme, cwd, "")
+	text, ok := value.(string)
+	return text, ok
+}
+
+// editHeaderPath mirrors str(args?.file_path ?? args?.path): nil renders
+// invalidArgText, while an absent field yields the empty-path fallback.
+func editHeaderPath(args any) *string {
+	empty := ""
+	decoded := toolArgs(args)
+	if decoded == nil {
+		return &empty
 	}
+	raw, ok := decoded["file_path"]
+	if !ok || raw == nil {
+		raw, ok = decoded["path"]
+	}
+	if !ok || raw == nil {
+		return &empty
+	}
+	if text, ok := raw.(string); ok {
+		return &text
+	}
+	return nil
+}
+
+func formatEditCallHeader(rawPath *string, theme *Theme, cwd string) string {
+	pathDisplay := RenderToolPath(rawPath, theme, cwd, "")
 	return theme.Fg("toolTitle", theme.Bold("edit")) + " " + pathDisplay
+}
+
+func formatEditCall(args *editRenderArgs, theme *Theme, cwd string) string {
+	var rawPath *string
+	if args == nil {
+		empty := ""
+		rawPath = &empty
+	} else if args.HasFilePath {
+		if !args.FilePathInvalid {
+			path := args.FilePath
+			rawPath = &path
+		}
+	} else {
+		path := args.Path
+		rawPath = &path
+	}
+	return formatEditCallHeader(rawPath, theme, cwd)
 }
 
 func getEditHeaderBg(preview *editPreview, settledError bool, theme *Theme) func(string) string {
@@ -149,12 +189,12 @@ func (c *editCallComponent) snapshotPreview() *editPreview {
 	return &snapshot
 }
 
-func (c *editCallComponent) build(args *editRenderArgs, theme *Theme, cwd string, outputPad int) {
+func (c *editCallComponent) build(headerPath *string, theme *Theme, cwd string, outputPad int) {
 	c.SetBgFn(getEditHeaderBg(c.snapshotPreview(), c.settledError, theme))
 	// The reference's self shell applies the transcript padding on every build.
 	c.SetPaddingX(outputPad)
 	c.Clear()
-	c.AddChild(tui.NewText(formatEditCall(args, theme, cwd), 0, 0, nil))
+	c.AddChild(tui.NewText(formatEditCallHeader(headerPath, theme, cwd), 0, 0, nil))
 	preview := c.snapshotPreview()
 	if preview == nil {
 		return
@@ -225,7 +265,7 @@ var editRenderers = ToolRenderers{
 				component.setPreviewResult(requestKey, preview)
 			}()
 		}
-		component.build(previewInput, theme, context.Cwd, context.OutputPad)
+		component.build(editHeaderPath(args), theme, context.Cwd, context.OutputPad)
 		return component
 	},
 	RenderResult: func(result *SortToolResultContent, options ToolRenderResultOptions, theme *Theme, context *ToolRenderContext) tui.Component {
@@ -244,6 +284,7 @@ var editRenderers = ToolRenderers{
 				hasResultDiff = true
 			}
 		}
+		headerPath := editHeaderPath(context.Args)
 		if callComponent != nil {
 			changed := false
 			if hasResultDiff {
@@ -259,7 +300,7 @@ var editRenderers = ToolRenderers{
 				changed = true
 			}
 			if changed {
-				callComponent.build(previewInput, theme, context.Cwd, context.OutputPad)
+				callComponent.build(headerPath, theme, context.Cwd, context.OutputPad)
 			}
 		}
 		output := formatEditResult(previewInput, callComponent, result, theme, context.IsError)
