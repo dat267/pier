@@ -218,7 +218,7 @@ func readClipboardImageViaPowerShell(ctx context.Context, run clipboardImageRunn
 		if result == nil {
 			return nil, false
 		}
-		winPath = strings.TrimSpace(string(result))
+		winPath = ai.JSTrim(string(result))
 		if winPath == "" {
 			return nil, false
 		}
@@ -232,7 +232,7 @@ func readClipboardImageViaPowerShell(ctx context.Context, run clipboardImageRunn
 		"if ($img) { $img.Save($path, [System.Drawing.Imaging.ImageFormat]::Png); Write-Output 'ok' } else { Write-Output 'empty' }",
 	}, "; ")
 	result := run(ctx, "powershell.exe", []string{"-NoProfile", "-Command", script}, clipboardImagePowerShellTimeoutMS)
-	if result == nil || strings.TrimSpace(string(result)) != "ok" {
+	if result == nil || ai.JSTrim(string(result)) != "ok" {
 		return nil, false
 	}
 	bytes, err := os.ReadFile(tempFile)

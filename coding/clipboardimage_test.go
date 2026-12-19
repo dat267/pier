@@ -467,3 +467,75 @@ func TestClipboardImageMimeNormalizationMatchesJavaScript(t *testing.T) {
 		t.Fatalf("NEL-prefixed type selected %q, want image/jpeg", got)
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d utils/clipboard-image.ts
+// readClipboardImageViaPowerShell trims both wslpath output and the PowerShell
+// result with JavaScript String.trim (U+FEFF stripped, U+0085 kept).
+func TestReadClipboardImageViaPowerShellTrimsLikeJavaScript(t *testing.T) {
+	for _, testCase := range []struct {
+		name string
+		raw  string
+		path string
+	}{
+		{"BOM is whitespace", "\ufeffC:\\Temp\\x.png\r\n", "C:\\Temp\\x.png"},
+		{"NEL is not whitespace", "\u0085C:\\Temp\\x.png\r\n", "\u0085C:\\Temp\\x.png"},
+	} {
+		t.Run("wslpath/"+testCase.name, func(t *testing.T) {
+			var script string
+			run := func(_ context.Context, command string, args []string, _ int) []byte {
+				switch command {
+				case "wslpath":
+					return []byte(testCase.raw)
+				case "powershell.exe":
+					script = args[len(args)-1]
+					return []byte("empty")
+				}
+				return nil
+			}
+			if image, failed := readClipboardImageViaPowerShell(context.Background(), run, true); image != nil || failed {
+				t.Fatalf("image = %+v failed = %v", image, failed)
+			}
+			if !strings.Contains(script, "$path = '"+testCase.path+"'") {
+				t.Fatalf("script did not carry the JavaScript-trimmed path %q:\n%s", testCase.path, script)
+			}
+		})
+	}
+	for _, testCase := range []struct {
+		name      string
+		output    string
+		wantImage bool
+	}{
+		{"BOM result is ok", "\ufeffok\ufeff", true},
+		{"NEL result is not ok", "\u0085ok\n", false},
+	} {
+		t.Run("result/"+testCase.name, func(t *testing.T) {
+			run := func(_ context.Context, command string, args []string, _ int) []byte {
+				if command != "powershell.exe" {
+					return nil
+				}
+				script := args[len(args)-1]
+				const prefix = "$path = '"
+				start := strings.Index(script, prefix)
+				if start < 0 {
+					t.Fatalf("script has no path assignment: %s", script)
+				}
+				rest := script[start+len(prefix):]
+				end := strings.IndexByte(rest, '\'')
+				if end < 0 {
+					t.Fatalf("script path is unterminated: %s", script)
+				}
+				if err := os.WriteFile(rest[:end], []byte("PNGDATA"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				return []byte(testCase.output)
+			}
+			image, failed := readClipboardImageViaPowerShell(context.Background(), run, false)
+			if failed {
+				t.Fatal("failed must be false")
+			}
+			if (image != nil) != testCase.wantImage {
+				t.Fatalf("image = %+v, want present=%v", image, testCase.wantImage)
+			}
+		})
+	}
+}
