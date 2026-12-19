@@ -213,6 +213,10 @@ func StreamMistralConversations(model *Model, context TranscriptContext, options
 		}
 		defer func() { _ = resp.Body.Close() }()
 		reportResponse(options.OnResponse, resp, model)
+		if resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusResetContent {
+			fail(errors.New("Mistral response has no body"))
+			return
+		}
 		stream.Push(AssistantMessageEvent{Type: EventStart, Partial: output})
 
 		if err := consumeMistralChatStream(ctx, model, output, stream, resp.Body, options.OnProviderStreamEvent); err != nil {
@@ -358,7 +362,7 @@ func requestMistralStream(ctx ctxpkg.Context, model *Model, body []byte, options
 		}
 
 		resp, err = doFetchRequest(req)
-		if err == nil && resp.StatusCode >= 400 {
+		if err == nil && (resp.StatusCode < 200 || resp.StatusCode >= 300) {
 			reportResponse(options.OnResponse, resp, model)
 			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 			_ = resp.Body.Close()

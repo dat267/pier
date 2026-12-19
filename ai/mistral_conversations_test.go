@@ -243,6 +243,74 @@ func TestMistralStreamContentChunkTolerantFields(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) packages/ai/src/api/mistral-conversations.ts:322-335
+// checks response.ok (statuses 200-299) before returning the stream, and then
+// throws "Mistral response has no body" when fetch gives a null body (204/205),
+// before the caller pushes its start event. A 3xx non-ok response is a
+// MistralHttpError and the body is read into its message.
+func TestMistralHTTPStatusAndBodyChecks(t *testing.T) {
+	cases := []struct {
+		name        string
+		status      int
+		body        string
+		wantError   string
+		wantStarted bool
+	}{
+		{
+			name: "300 with body", status: 300, body: "choose",
+			wantError: "Mistral API error (300): choose", wantStarted: false,
+		},
+		{
+			name: "304 empty", status: 304,
+			wantError: "Mistral API error (304): Not Modified", wantStarted: false,
+		},
+		{
+			name: "204 no body", status: 204,
+			wantError: "Mistral response has no body", wantStarted: false,
+		},
+		{
+			name: "205 no body", status: 205,
+			wantError: "Mistral response has no body", wantStarted: false,
+		},
+		{
+			name: "201 empty stream", status: 201,
+			wantError: "Mistral stream ended without a finish reason", wantStarted: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+				if tc.body != "" {
+					_, _ = w.Write([]byte(tc.body))
+				}
+			}))
+			defer server.Close()
+			stream := StreamMistralConversations(mistralModel(server.URL), helloUserContext(), &MistralOptions{APIKey: "k"})
+			started := false
+			for {
+				event, ok := stream.Next(ctxpkg.Background())
+				if !ok {
+					break
+				}
+				if event.Type == EventStart {
+					started = true
+				}
+			}
+			message, err := stream.Result(ctxpkg.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if message.StopReason != StopError || message.ErrorMessage == nil || *message.ErrorMessage != tc.wantError {
+				t.Fatalf("message = %+v, want error %q", message, tc.wantError)
+			}
+			if started != tc.wantStarted {
+				t.Fatalf("started = %v, want %v", started, tc.wantStarted)
+			}
+		})
+	}
+}
+
 // pi v1.10.0 (23b38e60d) packages/ai/src/api/mistral-conversations.ts
 // toChatMessages iterates content blocks by their runtime `type` field, so a
 // user/assistant/tool-result content block held as a pointer in Go must convert
