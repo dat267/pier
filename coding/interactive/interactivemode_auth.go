@@ -5,7 +5,6 @@ import (
 	"errors"
 	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/dat267/pier/ai"
@@ -210,7 +209,7 @@ func (w *AuthWiring) FindLoginProviderOptions(providerRef string) []AuthSelector
 
 // HandleLoginCommand handles `/login [provider]`.
 func (w *AuthWiring) HandleLoginCommand(ctx context.Context, providerRef string) {
-	if strings.TrimSpace(providerRef) == "" {
+	if providerRef == "" {
 		w.ShowLoginAuthTypeSelector(ctx, nil)
 		return
 	}

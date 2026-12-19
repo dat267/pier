@@ -165,6 +165,23 @@ func TestAuthLoginCommandRouting(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 (23b38e60d) interactive-mode.ts handleLoginCommand
+// checks `if (!providerRef)`, not a trim. JavaScript trim leaves U+0085, so a
+// `/login` reference containing only U+0085 is a search term, not a blank.
+func TestAuthLoginCommandKeepsJSWhitespaceReference(t *testing.T) {
+	wiring, _ := newAuthTestWiring(t)
+	defer wiring.Slot.DisposeActiveSelector()
+
+	wiring.HandleLoginCommand(context.Background(), "\u0085")
+	providers, ok := wiring.Slot.ActiveSelectorComponent().(*OAuthSelectorComponent)
+	if !ok {
+		t.Fatalf("U+0085 reference opened %T, want the provider list", wiring.Slot.ActiveSelectorComponent())
+	}
+	if got := providers.searchInput.Value(); got != "\u0085" {
+		t.Fatalf("provider search = %q, want U+0085", got)
+	}
+}
+
 // TestAuthShowAuthPrompt covers the prompt mapping.
 func TestAuthShowAuthPrompt(t *testing.T) {
 	wiring, _ := newAuthTestWiring(t)
