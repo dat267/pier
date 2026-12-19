@@ -1,5 +1,7 @@
 package highlight
 
+import "unicode/utf8"
+
 // asciidocDelimitedEnd matches a multi-line delimited span whose reference begin
 // is `DD((A(?!D)|\\[^\n]|[^D\n\\])+\n)+(A(?!D)|\\[^\n]|[^D\n\\])*DD`:
 // one or more non-empty lines ending in a newline, then a final partial line,
@@ -39,6 +41,42 @@ func asciidocDelimitedEnd(s string, pos int, d byte) (int, bool) {
 		lines++
 		i++
 	}
+}
+
+// asciidocConstrainedEnd ports the constrained single-line rules
+// `\B\*(\S|\S[^\n]*?\S)\*(?!\w)` and `\b_(\S|\S[^\n]*?\S)_(?!\w)`.
+// The trailing negative lookahead can force the inner group to backtrack from
+// the single-character alternative to the longer one, which a post-hoc
+// BeginNotFollowedBy guard cannot do. Both boundary forms hold exactly when
+// the preceding character is not a word character.
+func asciidocConstrainedEnd(s string, pos int, delim byte) (int, bool) {
+	if pos >= len(s) || s[pos] != delim {
+		return 0, false
+	}
+	if pos > 0 && isWordByte(s[pos-1]) {
+		return 0, false
+	}
+	start := pos + 1
+	if start >= len(s) || jsSpaceWidth(s, start) != 0 {
+		return 0, false
+	}
+	for e := start + 1; e < len(s); e++ {
+		if s[e] == '\n' {
+			return 0, false
+		}
+		if s[e] != delim {
+			continue
+		}
+		_, width := utf8.DecodeLastRuneInString(s[:e])
+		if jsSpaceWidth(s, e-width) != 0 {
+			continue
+		}
+		if e+1 < len(s) && isWordByte(s[e+1]) {
+			continue
+		}
+		return e + 1, true
+	}
+	return 0, false
 }
 
 var (
@@ -114,11 +152,11 @@ func init() {
 	asciidocM22 = &Mode{Begin: "[:;}][*_`]", BeginNotFollowedBy: "[*_`]"}
 	asciidocM23 = &Mode{ClassName: "strong", Begin: "\\*{2}([^\\n]+?)\\*{2}"}
 	asciidocM24 = &Mode{ClassName: "strong", ManualBegin: func(s string, pos int) (int, bool) { return asciidocDelimitedEnd(s, pos, '*') }, ManualFirst: "*", HasRelevance: true, Relevance: 0}
-	asciidocM25 = &Mode{ClassName: "strong", Begin: "\\B\\*(\\S|\\S[^\\n]*?\\S)\\*", BeginNotFollowedBy: "\\w"}
+	asciidocM25 = &Mode{ClassName: "strong", ManualBegin: func(s string, pos int) (int, bool) { return asciidocConstrainedEnd(s, pos, '*') }, ManualFirst: "*"}
 	asciidocM26 = &Mode{ClassName: "strong", Begin: "\\*[^\\s]([^\\n]+\\n)+([^\\n]+)\\*"}
 	asciidocM27 = &Mode{ClassName: "emphasis", Begin: "_{2}([^\\n]+?)_{2}"}
 	asciidocM28 = &Mode{ClassName: "emphasis", ManualBegin: func(s string, pos int) (int, bool) { return asciidocDelimitedEnd(s, pos, '_') }, ManualFirst: "_", HasRelevance: true, Relevance: 0}
-	asciidocM29 = &Mode{ClassName: "emphasis", Begin: "\\b_(\\S|\\S[^\\n]*?\\S)_", BeginNotFollowedBy: "\\w"}
+	asciidocM29 = &Mode{ClassName: "emphasis", ManualBegin: func(s string, pos int) (int, bool) { return asciidocConstrainedEnd(s, pos, '_') }, ManualFirst: "_"}
 	asciidocM30 = &Mode{ClassName: "emphasis", Begin: "_[^\\s]([^\\n]+\\n)+([^\\n]+)_"}
 	asciidocM31 = &Mode{ClassName: "emphasis", Begin: "\\B'", BeginNotFollowedBy: "['\\s]", End: "(\\n{2}|')", HasRelevance: true, Relevance: 0}
 	asciidocM32 = &Mode{Begin: "\\\\'\\w", HasRelevance: true, Relevance: 0}

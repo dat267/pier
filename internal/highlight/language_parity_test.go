@@ -1351,3 +1351,35 @@ func TestPHPHaltCompilerIsCommentMode(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d languages/asciidoc.js constrained strong/emphasis
+// begin with a trailing `(?!\w)` after `\B\*(\S|\S[^\n]*?\S)\*` and
+// `\b_(\S|\S[^\n]*?\S)_`. The lookahead makes the regex backtrack to the
+// second alternative of the inner group, so `****` matches `***` and `____`
+// matches all four underscores. A post-hoc BeginNotFollowedBy check only sees
+// the first (shortest) alternative and rejects the whole match.
+func TestAsciiDocConstrainedFormattingLookaheadBacktracks(t *testing.T) {
+	for _, tc := range []struct {
+		code      string
+		want      string
+		relevance int
+	}{
+		{"****", `<span class="hljs-strong">***</span>*`, 1},
+		{"****a", `<span class="hljs-strong">***</span>*a`, 1},
+		{"*****", `<span class="hljs-strong">*****</span>`, 1},
+		{"*a*b*", `<span class="hljs-strong">*a*b*</span>`, 1},
+		{"*a*b*c", "*a*b*c", 0},
+		{"____", `<span class="hljs-emphasis">____</span>`, 1},
+		{"_a__", `<span class="hljs-emphasis">_a__</span>`, 1},
+		{"_a_b_", `<span class="hljs-emphasis">_a_b_</span>`, 1},
+		{"*a*_", "*a*_", 0},
+	} {
+		result, err := Highlight(tc.code, "asciidoc")
+		if err != nil {
+			t.Fatalf("%q: %v", tc.code, err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want || result.Relevance != tc.relevance {
+			t.Errorf("AsciiDoc %q: relevance %d HTML %q; want %d %q", tc.code, result.Relevance, got, tc.relevance, tc.want)
+		}
+	}
+}
