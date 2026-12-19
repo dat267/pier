@@ -15,6 +15,7 @@ import (
 // does before reading its components.
 func parseWHATWGURL(value string) (*url.URL, error) {
 	value = whatwgurl.StripWhitespace(value)
+	value = normalizeSpecialSchemeBackslashes(value)
 	// WHATWG decodes a percent-escaped host before validating it, so
 	// `http://loc%61lhost/` is `http://localhost/`; Go's url.Parse refuses any
 	// escape in the authority. Same fix D707 applied to parseMcpHTTPURL, now on

@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,7 +13,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/dat267/pier/internal/whatwgurl"
 
@@ -134,35 +132,59 @@ func loopback(hostname string) bool {
 // errHTTPURLNoHost rejects an http(s) URL without a host, such as "https:".
 var errHTTPURLNoHost = errors.New("HTTP URL has no host")
 
+// normalizeSpecialSchemeBackslashes applies the WHATWG special-scheme rule
+// that a backslash before the query or fragment is a path separator, while a
+// backslash inside the query or fragment stays literal. Without this, Go's
+// parser rejects or keeps `\` where `new URL` produces `/`.
+func normalizeSpecialSchemeBackslashes(value string) string {
+	colon := strings.IndexByte(value, ':')
+	if colon <= 0 {
+		return value
+	}
+	scheme := strings.ToLower(value[:colon])
+	if scheme != "http" && scheme != "https" {
+		return value
+	}
+	remainder := value[colon+1:]
+	end := len(remainder)
+	if index := strings.IndexAny(remainder, "?#"); index >= 0 {
+		end = index
+	}
+	if !strings.Contains(remainder[:end], `\`) {
+		return value
+	}
+	return value[:colon+1] + strings.ReplaceAll(remainder[:end], `\`, "/") + remainder[end:]
+}
+
 // parseHTTPURL parses an http(s) URL the way WHATWG URL does for the special
 // schemes, treating backslashes and missing slashes after the scheme as
 // separators.
 func parseHTTPURL(value string) (*url.URL, error) {
 	value = whatwgurl.StripWhitespace(value)
-	value, err := decodeURLHostEscapes(value)
+	colon := strings.IndexByte(value, ':')
+	if colon <= 0 {
+		return nil, errors.New("not an HTTP URL")
+	}
+	scheme := strings.ToLower(value[:colon])
+	if scheme != "http" && scheme != "https" {
+		return nil, errors.New("not an HTTP URL")
+	}
+	remainder := normalizeSpecialSchemeBackslashes(value)[colon+1:]
+	// A special scheme skips any run of `/` before the authority.
+	remainder = strings.TrimLeft(remainder, "/")
+	if remainder == "" || remainder[0] == '?' || remainder[0] == '#' {
+		return nil, errHTTPURLNoHost
+	}
+	repaired := scheme + "://" + remainder
+	decoded, ok := whatwgurl.DecodeHostEscapes(repaired)
+	if !ok {
+		return nil, errors.New("HTTP URL has a forbidden host character")
+	}
+	parsed, err := url.Parse(decoded)
 	if err != nil {
 		return nil, err
 	}
-	parsed, err := url.Parse(value)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-		return nil, errors.New("not an HTTP URL")
-	}
-	if parsed.Host == "" {
-		colon := strings.IndexByte(value, ':')
-		if colon < 0 {
-			return nil, errors.New("not an absolute HTTP URL")
-		}
-		remainder := strings.ReplaceAll(value[colon+1:], string('\\'), "/")
-		remainder = strings.TrimLeft(remainder, "/")
-		if remainder == "" {
-			return nil, errHTTPURLNoHost
-		}
-		parsed, err = url.Parse(parsed.Scheme + "://" + remainder)
-		if err != nil || parsed.Host == "" {
-			return nil, errHTTPURLNoHost
-		}
-	}
-	if parsed.Hostname() == "" {
+	if parsed.Host == "" || parsed.Hostname() == "" {
 		return nil, errHTTPURLNoHost
 	}
 	if port := parsed.Port(); port != "" {
@@ -179,90 +201,6 @@ func parseHTTPURL(value string) (*url.URL, error) {
 		}
 	}
 	return parsed, nil
-}
-
-// decodeURLHostEscapes percent-decodes the host of an absolute http(s) URL, as
-// WHATWG parsing does before it applies the forbidden host code points (D704).
-// Go's url.Parse refuses any escape in the authority, so `ex%41mple` — which
-// WHATWG decodes to `example` — could not be parsed at all. Userinfo and the
-// port are left alone: WHATWG does not decode them, and a colon or an `@` in a
-// password is legal there even though it is forbidden in a host.
-//
-// A decoded byte that WHATWG forbids in a host, or a second escape, reports an
-// error: `%2F` would be a path separator, `%00` a control byte, and `%2541` is a
-// doubly-encoded escape that WHATWG also refuses.
-func decodeURLHostEscapes(value string) (string, error) {
-	separator := strings.Index(value, "://")
-	if separator < 0 {
-		return value, nil
-	}
-	start := separator + 3
-	end := len(value)
-	for index := start; index < len(value); index++ {
-		if value[index] == '/' || value[index] == '?' || value[index] == '#' {
-			end = index
-			break
-		}
-	}
-	authority := value[start:end]
-	// Keep userinfo and port verbatim; only the hostname is percent-decoded.
-	hostStart := 0
-	if at := strings.LastIndexByte(authority, '@'); at >= 0 {
-		hostStart = at + 1
-	}
-	host := authority[hostStart:]
-	hostEnd := len(host)
-	if strings.HasPrefix(host, "[") {
-		if close := strings.IndexByte(host, ']'); close >= 0 {
-			hostEnd = close + 1
-		}
-	} else if colon := strings.LastIndexByte(host, ':'); colon >= 0 {
-		hostEnd = colon
-	}
-	if !strings.Contains(host[:hostEnd], "%") {
-		return value, nil
-	}
-	var builder strings.Builder
-	builder.Grow(hostEnd)
-	for index := 0; index < hostEnd; index++ {
-		if host[index] != '%' {
-			builder.WriteByte(host[index])
-			continue
-		}
-		if index+2 >= hostEnd {
-			return "", errors.New("HTTP URL has a malformed host escape")
-		}
-		decoded, decodeErr := hex.DecodeString(host[index+1 : index+3])
-		if decodeErr != nil {
-			return "", errors.New("HTTP URL has a malformed host escape")
-		}
-		// WHATWG rejects a forbidden host code point, and a second escape.
-		if decoded[0] <= 0x20 || decoded[0] == 0x7f || decoded[0] == '%' ||
-			decoded[0] == '/' || decoded[0] == '\\' || decoded[0] == '#' ||
-			decoded[0] == '?' || decoded[0] == '[' || decoded[0] == ']' ||
-			decoded[0] == '<' || decoded[0] == '>' || decoded[0] == '^' || decoded[0] == '|' ||
-			decoded[0] == '@' || decoded[0] == ':' {
-			return "", errors.New("HTTP URL has a forbidden host character")
-		}
-		// WHATWG lowercases the host after decoding, so a decoded `A` is `a`.
-		builder.WriteByte(asciiLowerByte(decoded[0]))
-		index += 2
-	}
-	decodedHost := builder.String()
-	// WHATWG decodes the host as UTF-8 and refuses an invalid sequence, so
-	// `%c3%a9` is `é` (then IDNA-encoded) while `%ff` and `%a0` are refused.
-	if !utf8.ValidString(decodedHost) {
-		return "", errors.New("HTTP URL has an invalid host encoding")
-	}
-	return value[:start+hostStart] + decodedHost + host[hostEnd:] + value[end:], nil
-}
-
-// asciiLowerByte lowercases an ASCII letter, leaving every other byte alone.
-func asciiLowerByte(value byte) byte {
-	if value >= 'A' && value <= 'Z' {
-		return value + ('a' - 'A')
-	}
-	return value
 }
 
 // deriveApplicationType applies MCP SEP-837 to OAuth redirect URIs: custom

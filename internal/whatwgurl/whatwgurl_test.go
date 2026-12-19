@@ -152,6 +152,12 @@ func TestDecodeHostEscapesOnlyDecodesTheHost(t *testing.T) {
 		{"http:example.com/foo?u=https://a%20b", "http:example.com/foo?u=https://a%20b", true},
 		{"https://ex%41mple.com/", "https://example.com/", true},
 		{"https://ex%20ample.com/", "", false},
+		// Port escapes belong to the port parser, so they stay untouched here
+		// (pi v1.10.0 23b38e60d packages/mcp/src/oauth/flow.ts new URL rejects
+		// https://a.example:%31/).
+		{"https://a.example:%31/", "https://a.example:%31/", true},
+		{"https://[::1]:%31/", "https://[::1]:%31/", true},
+		{"https://us%65r@ex%41mple.com:%31/", "https://us%65r@example.com:%31/", true},
 	} {
 		got, ok := DecodeHostEscapes(tc.in)
 		if ok != tc.ok || got != tc.want {

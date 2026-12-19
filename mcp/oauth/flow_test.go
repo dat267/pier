@@ -190,6 +190,15 @@ func TestParseHTTPURLMatchesWHATWGDiagnostics(t *testing.T) {
 		{in: "https://ex%c3%a9.test/", host: "ex\u00e9.test"},
 		{in: "https://ex%ffmple.test/", wantErr: true},
 		{in: "https://ex%a0.test/", wantErr: true},
+		// A special scheme treats backslashes as slashes and repairs any number
+		// of missing slashes after the colon before decoding the host. A query
+		// containing "://" and an escaped path separator must not be mistaken
+		// for the authority (pi v1.10.0 23b38e60d flow.ts secureEndpoint uses
+		// new URL).
+		{in: "https://example.com\\path%41?x", host: "example.com"},
+		{in: "https:example.com/foo?u=https://a%2Fb", host: "example.com"},
+		{in: "https:ex%41mple.com/foo", host: "example.com"},
+		{in: "http:\\\\ex%41mple.com\\foo?x=\\y", host: "example.com"},
 	} {
 		parsed, err := parseHTTPURL(tc.in)
 		if tc.wantErr {
@@ -230,6 +239,10 @@ func TestDeriveApplicationTypeFollowsSEP837(t *testing.T) {
 		{[]string{"http://127.0.0.01:8080/cb"}, "native"},
 		{[]string{"http://[0:0:0:0:0:0:0:1]:8080/cb"}, "native"},
 		{[]string{"http://loc%61lhost:8080/cb"}, "native"},
+		// A backslash in the authority/path is a slash for http(s), so the
+		// loopback host is reached before the path.
+		{[]string{"http://localhost\\cb"}, "native"},
+		{[]string{"https://127.0.0.1\\cb"}, "native"},
 		// Still web: a non-loopback address however it is spelled.
 		{[]string{"http://127.0.0.2:8080/cb"}, "web"},
 		{[]string{"http://2130706434:8080/cb"}, "web"},
@@ -481,5 +494,36 @@ func TestOAuthFlowResponsesAcceptUTF8BOM(t *testing.T) {
 	})
 	if err == nil || err.Error() != "HTTP 400: plain failure" {
 		t.Fatalf("error response = %v, want the BOM-free HTTP 400 text", err)
+	}
+}
+
+// pi v1.10.0 23b38e60d flow.ts secureEndpoint constructs a new URL: for the
+// special http(s) schemes a backslash before the query or fragment is a path
+// separator, while backslashes inside the query and fragment stay literal, and
+// a query's "://" never becomes the authority boundary. parseHTTPURL repaired
+// missing slashes only after treating the whole string as a potential host.
+func TestParseHTTPURLRepairsBackslashesAndKeepsQueryAndFragment(t *testing.T) {
+	for _, tc := range []struct {
+		in       string
+		host     string
+		path     string
+		query    string
+		fragment string
+	}{
+		{"https://example.com\\a?q=x\\y#f\\z", "example.com", "/a", "q=x\\y", "f\\z"},
+		{"http:\\\\ex%41mple.com\\foo?x=\\y", "example.com", "/foo", "x=\\y", ""},
+		{"https:example.com/foo?u=https://a%2Fb", "example.com", "/foo", "u=https://a%2Fb", ""},
+		{"https:ex%41mple.com/foo", "example.com", "/foo", "", ""},
+	} {
+		parsed, err := parseHTTPURL(tc.in)
+		if err != nil {
+			t.Errorf("%q: %v", tc.in, err)
+			continue
+		}
+		if parsed.Hostname() != tc.host || parsed.EscapedPath() != tc.path || parsed.RawQuery != tc.query || parsed.Fragment != tc.fragment {
+			t.Errorf("%q: host=%q path=%q query=%q fragment=%q; want %q %q %q %q",
+				tc.in, parsed.Hostname(), parsed.EscapedPath(), parsed.RawQuery, parsed.Fragment,
+				tc.host, tc.path, tc.query, tc.fragment)
+		}
 	}
 }

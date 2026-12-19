@@ -216,17 +216,30 @@ func DecodeHostEscapes(value string) (string, bool) {
 	if at := strings.LastIndexByte(value[start:end], '@'); at >= 0 {
 		hostStart = start + at + 1
 	}
-	if !strings.Contains(value[hostStart:end], "%") {
+	// The port follows the hostname and is not percent-decoded: WHATWG leaves
+	// escapes in the port for the port parser to refuse, while decoding inside
+	// the hostname. Split a bracketed IPv6 literal before looking for the port.
+	hostEnd := end
+	if hostStart < end {
+		if value[hostStart] == '[' {
+			if close := strings.IndexByte(value[hostStart:end], ']'); close >= 0 {
+				hostEnd = hostStart + close + 1
+			}
+		} else if colon := strings.LastIndexByte(value[hostStart:end], ':'); colon >= 0 {
+			hostEnd = hostStart + colon
+		}
+	}
+	if !strings.Contains(value[hostStart:hostEnd], "%") {
 		return value, true
 	}
 	var builder strings.Builder
-	builder.Grow(end - hostStart)
-	for index := hostStart; index < end; index++ {
+	builder.Grow(hostEnd - hostStart)
+	for index := hostStart; index < hostEnd; index++ {
 		if value[index] != '%' {
 			builder.WriteByte(value[index])
 			continue
 		}
-		if index+2 >= end {
+		if index+2 >= hostEnd {
 			return "", false
 		}
 		high, low := unhex(value[index+1]), unhex(value[index+2])
@@ -247,7 +260,7 @@ func DecodeHostEscapes(value string) (string, bool) {
 	if !utf8.ValidString(host) {
 		return "", false
 	}
-	return value[:hostStart] + host + value[end:], true
+	return value[:hostStart] + host + value[hostEnd:], true
 }
 
 // validScheme reports whether value matches the URL scheme grammar before its
