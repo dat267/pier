@@ -378,6 +378,20 @@ func CreateAgentSession(ctx context.Context, options *CreateAgentSessionOptions)
 				return sessionForTools.Model()
 			},
 		},
+		Bash: &BashToolOptions{
+			commandPrefixFunc: func() string {
+				if prefix := settingsManager.GetShellCommandPrefix(); prefix != nil {
+					return *prefix
+				}
+				return ""
+			},
+			shellPathFunc: func() string {
+				if path := settingsManager.GetShellPath(); path != nil {
+					return *path
+				}
+				return ""
+			},
+		},
 	})
 	toolOrder := append([]ToolName{}, AllToolNames...)
 	for _, extra := range options.ExtraTools {

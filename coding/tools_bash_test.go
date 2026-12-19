@@ -804,3 +804,59 @@ func TestBashSnapshotKeepsAnOverLongTailLine(t *testing.T) {
 		t.Fatal("snapshot reports zero output lines")
 	}
 }
+
+// pi v1.10.0 23b38e60d core/agent-session.ts _buildRuntime passes the
+// settings manager's shellCommandPrefix and shellPath to createAllToolDefinitions,
+// and reload rebuilds the registry from the current settings. The session's
+// built-in bash tool must use both.
+func TestSessionBashToolUsesShellSettings(t *testing.T) {
+	requirePosixShell(t)
+	tempAgentDir(t)
+	runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{
+		DisableModelsJSON: true,
+		RefreshOnCreate:   new(false),
+		Credentials:       newMemoryCredentialStore(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := NewInMemorySettingsManager(&Settings{}, SettingsManagerCreateOptions{})
+	prefix := "export PIER_PREFIX=from-settings"
+	settings.SetShellCommandPrefix(&prefix)
+	created, err := CreateAgentSession(context.Background(), &CreateAgentSessionOptions{
+		Cwd: t.TempDir(), ModelRuntime: runtime, SettingsManager: settings,
+		NoContextFiles: true, NoSkills: true, NoPromptTemplates: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer created.Session.Dispose()
+	tool := created.Session.GetToolDefinition("bash")
+	if tool == nil {
+		t.Fatal("bash tool missing from session registry")
+	}
+	result, err := tool.Execute(context.Background(), "c", json.RawMessage(`{"command":"printf '%s' \"$PIER_PREFIX\""}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := bashResultText(t, result, false); text != "from-settings" {
+		t.Fatalf("prefix output = %q, want from-settings", text)
+	}
+
+	prefix = "export PIER_PREFIX=after-update"
+	settings.SetShellCommandPrefix(&prefix)
+	result, err = tool.Execute(context.Background(), "c", json.RawMessage(`{"command":"printf '%s' \"$PIER_PREFIX\""}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := bashResultText(t, result, false); text != "after-update" {
+		t.Fatalf("updated prefix output = %q, want after-update", text)
+	}
+
+	missing := filepath.Join(t.TempDir(), "missing-shell")
+	settings.SetShellPath(&missing)
+	if _, err := tool.Execute(context.Background(), "c", json.RawMessage(`{"command":"echo hi"}`), nil); err == nil ||
+		!strings.Contains(err.Error(), "Custom shell path not found") {
+		t.Fatalf("shellPath setting error = %v, want missing shell error", err)
+	}
+}

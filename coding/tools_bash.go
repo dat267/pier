@@ -524,6 +524,10 @@ type BashToolOptions struct {
 	ExposeSessionEnvironment *bool
 	// SessionEnv carries the PI_* values to expose (host-provided).
 	SessionEnv map[string]string
+	// commandPrefixFunc and shellPathFunc let the session's tool read the
+	// current settings on each execution (upstream rebuilds on reload).
+	commandPrefixFunc func() string
+	shellPathFunc     func() string
 }
 
 // BashToolDetails carries bash output details.
@@ -605,6 +609,16 @@ func CreateShellTool(cwd string, config ShellToolConfig, options *BashToolOption
 		shellPath = options.ShellPath
 		sessionEnv = options.SessionEnv
 	}
+	commandPrefixOf := func() string { return commandPrefix }
+	shellPathOf := func() string { return shellPath }
+	if options != nil {
+		if options.commandPrefixFunc != nil {
+			commandPrefixOf = options.commandPrefixFunc
+		}
+		if options.shellPathFunc != nil {
+			shellPathOf = options.shellPathFunc
+		}
+	}
 
 	return agent.AgentTool{
 		Name:        config.Name,
@@ -635,14 +649,14 @@ func CreateShellTool(cwd string, config ShellToolConfig, options *BashToolOption
 				return agent.AgentToolResult{}, timeoutErr
 			}
 			command := input.Command
-			if commandPrefix != "" {
-				command = commandPrefix + "\n" + command
+			if prefix := commandPrefixOf(); prefix != "" {
+				command = prefix + "\n" + command
 			}
 			if config.TransformCommand != nil {
 				command = config.TransformCommand(command)
 			}
 
-			shellConfig, err := config.ResolveShell(shellPath)
+			shellConfig, err := config.ResolveShell(shellPathOf())
 			if err != nil {
 				return agent.AgentToolResult{}, err
 			}
