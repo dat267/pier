@@ -257,3 +257,14 @@ func TestGoogleInteractionsErrorBodyAcceptsOutOfRangeNumbers(t *testing.T) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
+
+// pi v1.10.0 23b38e60d api/google-interactions-errors.ts reads
+// headers.get("retry-after"); Fetch Headers combines repeated fields with
+// ", ", so two numeric values parse as NaN rather than as the first value.
+func TestGoogleInteractionsRetryAfterCombinesRepeatedHeaders(t *testing.T) {
+	headers := http.Header{"Retry-After": {"600", "600"}}
+	got := classifyGoogleUltra(429, "", headers, "")
+	if want := (GoogleInteractionsError{Message: "429", Final: false}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}

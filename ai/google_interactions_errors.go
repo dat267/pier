@@ -212,7 +212,7 @@ func googleInteractionsRetryAfter(headers http.Header) (float64, bool) {
 	if !ok || len(values) == 0 {
 		return 0, false
 	}
-	value := googleInteractionsJSNumber(values[0])
+	value := googleInteractionsJSNumber(strings.Join(values, ", "))
 	if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
 		return 0, false
 	}
