@@ -1648,11 +1648,12 @@ func SessionEntryToContextMessages(entry *SessionEntry) []ai.Message {
 // recordedSystemMessage reads the system message a compaction recorded. An
 // unreadable one is dropped; the summary is never lost with it.
 func recordedSystemMessage(entry *SessionEntry) *ai.SystemMessage {
-	if len(entry.SystemMessageJSON) == 0 {
+	raw := bytes.TrimSpace(entry.SystemMessageJSON)
+	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
 		return nil
 	}
 	message := &ai.SystemMessage{}
-	if err := json.Unmarshal(entry.SystemMessageJSON, message); err != nil {
+	if err := json.Unmarshal(raw, message); err != nil {
 		return nil
 	}
 	return message

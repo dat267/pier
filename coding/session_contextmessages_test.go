@@ -106,6 +106,14 @@ func TestCompactionContextCarriesTheRecordedSystemMessage(t *testing.T) {
 	if messages := SessionEntryToContextMessages(&broken); len(messages) != 1 {
 		t.Errorf("messages = %d, want the summary alone", len(messages))
 	}
+	// pi v1.10.0 23b38e60d core/session-manager.ts
+	// sessionEntryToContextMessages: entry.systemMessage is checked for
+	// truthiness, so a null systemMessage contributes no system message.
+	nullSystem := entry
+	nullSystem.SystemMessageJSON = []byte(`null`)
+	if messages := SessionEntryToContextMessages(&nullSystem); len(messages) != 1 {
+		t.Errorf("messages = %d, want the summary alone for a null systemMessage", len(messages))
+	}
 }
 
 // TestAppendCompactionDefaults pins appendCompaction's two fallbacks: a
