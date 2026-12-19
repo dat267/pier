@@ -342,9 +342,18 @@ func TestAppendOpenAIReasoningDetailPreservesKeyOrder(t *testing.T) {
 			want: `{"type":"reasoning.summary","index":7,"summary":"ab"}`,
 		},
 		{
-			name: "a falsy signature whose source has none drops the member",
+			// pi v1.10.0 (23b38e60d) api/openai-completions-reasoning.ts:169
+			// only runs `lastDetail.signature ||= detail.signature` when
+			// `detail.signature` is truthy, so a present empty signature stays.
+			name: "a falsy signature with no source signature is kept",
 			last: `{"type":"reasoning.text","text":"a","signature":""}`,
 			next: `{"type":"reasoning.text","text":"b"}`,
+			want: `{"type":"reasoning.text","text":"ab","signature":""}`,
+		},
+		{
+			name: "an empty source signature does not add a member",
+			last: `{"type":"reasoning.text","text":"a"}`,
+			next: `{"type":"reasoning.text","text":"b","signature":""}`,
 			want: `{"type":"reasoning.text","text":"ab"}`,
 		},
 		{

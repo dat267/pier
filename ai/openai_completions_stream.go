@@ -911,7 +911,9 @@ func appendOpenAIReasoningDetail(details []json.RawMessage, detail json.RawMessa
 	switch {
 	case newType == "reasoning.text" && lastType == "reasoning.text":
 		lastObj.set("text", &schemaValue{IsString: true, String: schemaString(lastObj, "text") + schemaString(newObj, "text")})
-		assignIfFalsy(lastObj, newObj, "signature")
+		if signature, ok := newObj.get("signature"); ok && schemaTruthy(signature) {
+			assignIfFalsy(lastObj, newObj, "signature")
+		}
 		fillMissingCommonReasoningDetailFields(lastObj, newObj)
 		details[len(details)-1] = encodeSchemaValue(lastValue)
 		return details
