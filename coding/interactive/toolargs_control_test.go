@@ -87,6 +87,22 @@ func TestTreeEntryTextCannotEmitTerminalControls(t *testing.T) {
 	if text := coding.StripAnsi(got); !strings.Contains(text, "helloworld") {
 		t.Fatalf("tree entry text lost: %q", text)
 	}
+
+	// D342: every session-sourced field rendered by the tree row is stripped,
+	// including the fallback role label and the label input's prefilled value.
+	roleMessage, _ := json.Marshal(map[string]any{"role": "evil\x1b[2Jrole", "content": []any{}})
+	roleEntry := &coding.SessionTreeNode{Entry: coding.SessionEntry{Type: "message", Message: roleMessage}}
+	gotRole := (&TreeList{}).getEntryDisplayText(&flatNode{Node: roleEntry}, false)
+	if strings.Contains(gotRole, "\x1b[2J") {
+		t.Fatalf("tree role control reached output: %q", gotRole)
+	}
+	if text := coding.StripAnsi(gotRole); !strings.Contains(text, "evilrole") {
+		t.Fatalf("tree role text lost: %q", text)
+	}
+	labelInput := NewLabelInput("e1", "bad\x1b[2Jlabel", true)
+	if rendered := strings.Join(labelInput.Render(80), "\n"); strings.Contains(rendered, "\x1b[2J") {
+		t.Fatalf("label input control reached output: %q", rendered)
+	}
 }
 
 // Compaction and branch summaries are model-generated text stored in the

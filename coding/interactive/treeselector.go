@@ -1048,7 +1048,7 @@ func (t *TreeList) getEntryDisplayText(id *flatNode, isSelected bool) string {
 		case "bashExecution":
 			result = theme.Fg("dim", "[bash]: "+normalize(message.Command))
 		default:
-			result = theme.Fg("dim", "["+message.Role+"]")
+			result = theme.Fg("dim", "["+tui.SanitizeUntrustedText(message.Role)+"]")
 		}
 	case "custom_message":
 		result = theme.Fg("customMessageLabel", "["+tui.SanitizeUntrustedText(entry.CustomType)+"]: ") + normalize(t.entryContent(entry.ID, entry.Content))
@@ -1761,7 +1761,9 @@ type LabelInput struct {
 func NewLabelInput(entryID string, currentLabel string, hasLabel bool) *LabelInput {
 	component := &LabelInput{input: tui.NewInput(tui.InputOptions{}), entryID: entryID}
 	if hasLabel {
-		component.input.SetValue(currentLabel)
+		// D342: Input renders its value verbatim, so the session's label is
+		// stripped of terminal controls before it reaches the editable field.
+		component.input.SetValue(tui.SanitizeUntrustedText(currentLabel))
 	}
 	return component
 }
