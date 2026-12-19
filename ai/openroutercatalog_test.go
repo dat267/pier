@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -61,5 +62,21 @@ func TestPersonalizeOpenRouterCatalogKeepsNonChatAndFallsBackOnAuthErrors(t *tes
 				t.Fatalf("fallback catalog = %+v", result)
 			}
 		})
+	}
+}
+
+// D867: malformed JSON reports encoding/json's decoder error, not the
+// invalid-response message used for valid JSON with the wrong shape.
+func TestPersonalizeOpenRouterCatalogMalformedJSONSurfacesDecoderError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`not json`))
+	}))
+	defer server.Close()
+	_, err := PersonalizeOpenRouterCatalog([]*Model{{ID: "m"}}, &RefreshModelsContext{
+		Credential: &Credential{Type: CredentialAPIKey, APIKey: &ApiKeyCredential{Key: "key"}},
+		BaseURL:    server.URL, Ctx: context.Background(),
+	})
+	if err == nil || !strings.Contains(err.Error(), "invalid character") || strings.Contains(err.Error(), "Invalid OpenRouter model list response") {
+		t.Fatalf("err = %v", err)
 	}
 }

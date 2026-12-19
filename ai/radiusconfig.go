@@ -238,6 +238,12 @@ func LoadRadiusGatewayConfig(ctx context.Context, gateway, apiKey string) (*Radi
 	if readErr != nil {
 		return nil, readErr
 	}
+	if !json.Valid(raw) {
+		// D867: malformed JSON surfaces the Go decoder error, not the
+		// invalid-config message used for valid JSON with the wrong shape.
+		var rawMessage json.RawMessage
+		return nil, json.Unmarshal(raw, &rawMessage)
+	}
 	var parsed map[string]any
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		// encoding/json rejects a document holding a number outside float64

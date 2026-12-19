@@ -6920,13 +6920,14 @@ Test: `TestOpenDesignUpstreamErrorIsRetryable`
 
 ### D867
 
-**Malformed classifier JSON carries the Go decoder message, not V8's.**
+**Malformed provider JSON carries the Go decoder message, not V8's.**
 
-`postJsonRequest` lets `response.json()` reject, so an unparseable classifier
-body reports the runtime `SyntaxError`; valid JSON that is not an object still
-reports `<label> returned an unexpected response`. Pier reports
-`encoding/json`'s message for the syntax failure instead (same class as D221 and
-D269).
+`postJsonRequest` and the Radius and OpenRouter catalogue fetches let
+`response.json()` reject, so an unparseable body reports the runtime
+`SyntaxError`; valid JSON with the wrong shape still reports the provider's
+invalid-response message. Pier reports `encoding/json`'s message for the syntax
+failure instead (same class as D221 and D269).
 
 Tests: `TestOpenAIDecisionsMalformedJSONSurfacesDecoderError`,
-`TestSystemOneMalformedJSONSurfacesDecoderError`
+`TestSystemOneMalformedJSONSurfacesDecoderError`, `TestLoadRadiusGatewayConfig`,
+`TestPersonalizeOpenRouterCatalogMalformedJSONSurfacesDecoderError`

@@ -76,6 +76,12 @@ func PersonalizeOpenRouterCatalog(catalog []*Model, refresh *RefreshModelsContex
 	if err != nil {
 		return nil, err
 	}
+	if !json.Valid(raw) {
+		// D867: malformed JSON surfaces the Go decoder error, not the
+		// invalid-response message used for valid JSON with the wrong shape.
+		var rawMessage json.RawMessage
+		return nil, json.Unmarshal(raw, &rawMessage)
+	}
 	if err := json.Unmarshal(raw, &body); err != nil || len(body.Data) == 0 || body.Data[0] != '[' {
 		return nil, errors.New("Invalid OpenRouter model list response")
 	}

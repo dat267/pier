@@ -186,13 +186,14 @@ func TestLoadRadiusGatewayConfig(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 
-	// Invalid JSON is reported.
+	// D867: malformed JSON reports the Go decoder error, not the invalid-config
+	// message used for valid JSON with the wrong shape.
 	badServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		_, _ = writer.Write([]byte("not json"))
 	}))
 	defer badServer.Close()
 	if _, err := LoadRadiusGatewayConfig(context.Background(), badServer.URL, ""); err == nil ||
-		!strings.Contains(err.Error(), "Invalid Radius config from") {
+		!strings.Contains(err.Error(), "invalid character") || strings.Contains(err.Error(), "Invalid Radius config from") {
 		t.Fatalf("err = %v", err)
 	}
 
