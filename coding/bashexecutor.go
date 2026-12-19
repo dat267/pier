@@ -249,20 +249,18 @@ func ExecuteBashWithOperations(ctx context.Context, command, cwd string, operati
 			return
 		}
 		rawBytes += len(data)
-		complete, pending := splitIncompleteAnsiSuffix(pendingAnsi + string(data))
+		complete, pending := splitIncompleteAnsiSuffix(pendingAnsi + decoder.decode(data, false))
 		pendingAnsi = pending
-		appendOutput(decoder.decode([]byte(complete), false))
+		appendOutput(complete)
 		mu.Unlock()
 		drainCallbacks()
 	}
 
 	flushPendingAnsi := func() {
 		mu.Lock()
-		if pendingAnsi != "" {
-			appendOutput(decoder.decode([]byte(pendingAnsi), false))
-			pendingAnsi = ""
-		}
-		appendOutput(decoder.decode(nil, true))
+		rest := pendingAnsi + decoder.decode(nil, true)
+		pendingAnsi = ""
+		appendOutput(rest)
 		mu.Unlock()
 		drainCallbacks()
 	}

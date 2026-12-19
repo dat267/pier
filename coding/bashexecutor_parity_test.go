@@ -170,6 +170,36 @@ func TestBashCancelKillsDescendantsHoldingThePipe(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d core/bash-executor.ts onData decodes each byte chunk with
+// TextDecoder({stream:true}) before splitIncompleteAnsiSuffix, so a U+009B CSI
+// split across a UTF-8 chunk boundary stays pending with the next chunk.
+func TestBashExecutorSplitsAnsiAfterStreamDecoding(t *testing.T) {
+	var chunks []string
+	result, err := ExecuteBashWithOperations(context.Background(), "fixture", t.TempDir(),
+		&rawChunkBashOperations{chunks: [][]byte{{0x61, 0xc2}, {0x9b}, []byte("XYZ")}},
+		&BashExecutorOptions{OnChunk: func(chunk string) { chunks = append(chunks, chunk) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantChunks := []string{"a", "\u009bXYZ"}
+	if !reflect.DeepEqual(chunks, wantChunks) {
+		t.Fatalf("chunks = %q, want %q", chunks, wantChunks)
+	}
+	if result.Output != "a\u009bXYZ" {
+		t.Fatalf("output = %q, want %q", result.Output, "a\u009bXYZ")
+	}
+}
+
+type rawChunkBashOperations struct{ chunks [][]byte }
+
+func (operations *rawChunkBashOperations) Exec(_ context.Context, _, _ string, options BashExecOptions) (*int, error) {
+	for _, chunk := range operations.chunks {
+		options.OnData(chunk)
+	}
+	code := 0
+	return &code, nil
+}
+
 // linesOnlyBashOperations emits a command's output in one chunk.
 type linesOnlyBashOperations struct {
 	output string
