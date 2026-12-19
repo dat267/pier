@@ -98,7 +98,7 @@ v1.2.0 `renderers/edit.ts`: `TestEditPreviewAppliesThroughOwnerPost`.
 
 ### D140
 
-**The hyper and commandcode provider extensions are compiled in.**
+**The hyper, commandcode and opendesign provider extensions are compiled in.**
 
 They are `providers.ExtensionProviders()`, not loaded from
 `~/.pi/agent/extensions` (D41).

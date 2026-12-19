@@ -3,6 +3,7 @@ package providers
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/dat267/pier/ai"
@@ -101,6 +102,13 @@ func TestExtensionProvidersRegistered(t *testing.T) {
 	if commandCode == nil || commandCode.Name != "Command Code" || commandCode.BaseURL != "https://api.commandcode.ai/provider/v1" {
 		t.Fatalf("commandcode = %+v", commandCode)
 	}
+	openDesign := byID["opendesign"]
+	if openDesign == nil || openDesign.Name != "OpenDesign" || openDesign.BaseURL != "https://amr-link.open-design.ai/v1" {
+		t.Fatalf("opendesign = %+v", openDesign)
+	}
+	if openDesign.Auth.APIKey == nil {
+		t.Fatalf("opendesign auth = %+v", openDesign.Auth)
+	}
 }
 
 // TestHyperCatalog covers the Charm Hyper catalog invariants.
@@ -189,8 +197,65 @@ func TestCommandCodeCatalog(t *testing.T) {
 	}
 }
 
-// Ground truth: ~/.pi/agent/extensions/providers/hyper/catalog.ts and
-// commandcode/catalog.ts (the sources this file ports). Both build models from
+// TestOpenDesignCatalog covers the OpenDesign routing and compat: Claude
+// models over anthropic-messages at the API origin, every other model over
+// openai-completions at /v1 (opendesign/catalog.ts toModel).
+func TestOpenDesignCatalog(t *testing.T) {
+	models := openDesignModels()
+	if len(models) != 55 {
+		t.Fatalf("opendesign models = %d, want 55", len(models))
+	}
+	byID := map[string]*ai.Model{}
+	for _, model := range models {
+		if model.Provider != "opendesign" {
+			t.Errorf("provider = %q", model.Provider)
+		}
+		if strings.HasPrefix(model.ID, "claude-") {
+			if model.API != ai.APIAnthropicMessages || model.BaseURL != "https://amr-link.open-design.ai" {
+				t.Errorf("%s routing = %s %s", model.ID, model.API, model.BaseURL)
+			}
+		} else if model.API != ai.APIOpenAICompletions || model.BaseURL != "https://amr-link.open-design.ai/v1" {
+			t.Errorf("%s routing = %s %s", model.ID, model.API, model.BaseURL)
+		}
+		byID[model.ID] = model
+	}
+	flash := byID["deepseek-v4.1-flash"]
+	if flash == nil {
+		t.Fatal("deepseek-v4.1-flash missing")
+	}
+	if flash.ContextWindow != 1_000_000 || flash.MaxTokens != 384_000 {
+		t.Fatalf("deepseek-v4.1-flash limits = %d/%d", flash.ContextWindow, flash.MaxTokens)
+	}
+	if flash.Cost.Input != 0.3 || flash.Cost.CacheRead != 0.006 {
+		t.Fatalf("deepseek-v4.1-flash cost = %+v", flash.Cost)
+	}
+	if len(flash.Input) != 2 || flash.Input[1] != "image" {
+		t.Fatalf("deepseek-v4.1-flash input = %v", flash.Input)
+	}
+	if flash.ThinkingLevelMap[ai.ThinkLow] == nil || flash.ThinkingLevelMap[ai.ThinkMedium] != nil ||
+		flash.ThinkingLevelMap[ai.ThinkHigh] == nil || flash.ThinkingLevelMap[ai.ThinkMax] == nil {
+		t.Fatalf("deepseek-v4.1-flash thinkingLevelMap = %+v", flash.ThinkingLevelMap)
+	}
+	claude := byID["claude-fable-5"]
+	if claude == nil {
+		t.Fatal("claude-fable-5 missing")
+	}
+	if claude.Compat == nil || claude.Compat.AnthropicMessages == nil ||
+		claude.Compat.AnthropicMessages.ForceAdaptiveThinking == nil ||
+		!*claude.Compat.AnthropicMessages.ForceAdaptiveThinking {
+		t.Fatalf("claude-fable-5 compat = %+v", claude.Compat)
+	}
+	plain := byID["qwen3.7-max"]
+	if plain == nil {
+		t.Fatal("qwen3.7-max missing")
+	}
+	if len(plain.Input) != 1 || plain.Input[0] != "text" {
+		t.Fatalf("qwen3.7-max input = %v", plain.Input)
+	}
+}
+
+// Ground truth: ~/.pi/agent/extensions/providers/{hyper,commandcode,opendesign}
+// catalog.ts (the sources this file ports). They build models from
 // a compact record whose compat object names only the fields that differ from
 // detection:
 //
@@ -236,10 +301,32 @@ func TestExtensionProviderCompatMatchesTheExtensionCatalog(t *testing.T) {
 			t.Errorf("%s: supportsDeveloperRole = true; the extension sets false", model.ID)
 		}
 	}
+	openDesign := OpenDesignProvider()
+	for _, model := range openDesign.GetModels() {
+		if model.API == ai.APIAnthropicMessages {
+			compat := ai.GetAnthropicCompat(model)
+			if compat.SupportsEagerToolInputStreaming || compat.SupportsLongCacheRetention || compat.SupportsCacheControlOnTools {
+				t.Errorf("%s: anthropic compat = %+v; the extension turns these off", model.ID, compat)
+			}
+			if model.Compat == nil || model.Compat.AnthropicMessages == nil ||
+				model.Compat.AnthropicMessages.ForceAdaptiveThinking == nil ||
+				!*model.Compat.AnthropicMessages.ForceAdaptiveThinking {
+				t.Errorf("%s: forceAdaptiveThinking is not set; the extension sets it for reasoning models", model.ID)
+			}
+			continue
+		}
+		compat := ai.GetOpenAICompletionsCompat(model)
+		if compat.ThinkingFormat != "openai" {
+			t.Errorf("%s: thinkingFormat = %q; the extension omits it and detection keeps openai", model.ID, compat.ThinkingFormat)
+		}
+		if compat.SupportsStore || compat.SupportsDeveloperRole || !compat.SupportsReasoningEffort || compat.MaxTokensField != "max_tokens" {
+			t.Errorf("%s: compat = %+v; the extension sets store/developerRole off, reasoningEffort on and max_tokens", model.ID, compat)
+		}
+	}
 }
 
 // extensionCatalogEntry is one record of the extension's compact catalogue
-// (~/.pi/agent/extensions/providers/{hyper,commandcode}/catalog.ts).
+// (~/.pi/agent/extensions/providers/{hyper,commandcode,opendesign}/catalog.ts).
 type extensionCatalogEntry struct {
 	ID            string         `json:"id"`
 	Name          string         `json:"name"`
@@ -347,6 +434,7 @@ func TestExtensionCatalogMatchesTheSources(t *testing.T) {
 	}
 	check("hyper", fixture.Catalogs["hyper"], hyperModels(), false)
 	check("commandcode", fixture.Catalogs["commandcode"], commandCodeModels(), true)
+	check("opendesign", fixture.Catalogs["opendesign"], openDesignModels(), false)
 
 	// EXCLUDED_IDS is UNAVAILABLE_IDS plus DOMINATED_IDS, and nothing else.
 	for id := range commandCodeExcludedIDs {

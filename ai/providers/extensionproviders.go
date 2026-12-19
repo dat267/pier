@@ -8,13 +8,16 @@ import "github.com/dat267/pier/ai"
 // the extension catalog sources named below.
 //
 // Port of hyper/catalog.ts + hyper/index.ts (Charm Hyper,
-// https://hyper.charm.land/v1, HYPER_API_KEY, openai-completions) and
+// https://hyper.charm.land/v1, HYPER_API_KEY, openai-completions),
 // commandcode/catalog.ts + commandcode/index.ts (Command Code,
 // https://api.commandcode.ai/provider/v1, COMMAND_CODE_API_KEY, Claude models
-// over anthropic-messages from the base URL minus /v1).
+// over anthropic-messages from the base URL minus /v1), and
+// opendesign/catalog.ts + opendesign/index.ts (OpenDesign,
+// https://amr-link.open-design.ai/v1, OPENDESIGN_API_KEY, Claude models over
+// anthropic-messages at the API origin without /v1).
 
 // ExtensionProviderIDs are the providers added beyond upstream's built-ins.
-var ExtensionProviderIDs = []string{"hyper", "commandcode"}
+var ExtensionProviderIDs = []string{"hyper", "commandcode", "opendesign"}
 
 // hyperModels is the static Charm Hyper catalog (hyper/catalog.ts buildModels).
 func hyperModels() []*ai.Model {
@@ -858,6 +861,728 @@ func commandCodeModels() []*ai.Model {
 	}
 }
 
+// openDesignModels is the static OpenDesign catalog (opendesign/catalog.ts
+// buildModels).
+func openDesignModels() []*ai.Model {
+	return []*ai.Model{
+		{
+			ID: "deepseek-v4.1-flash", Name: "DeepSeek V4.1 Flash", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: nil, ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.3, Output: 1.2, CacheRead: 0.006, CacheWrite: 0.0}},
+			ContextWindow:    1000000, MaxTokens: 384000,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "claude-fable-5", Name: "Claude Fable 5", API: ai.APIAnthropicMessages, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 10.0, Output: 50.0, CacheRead: 1.0, CacheWrite: 12.5}},
+			ContextWindow:    1000000, MaxTokens: 128000,
+			Compat: &ai.ModelCompat{
+				AnthropicMessages: &ai.AnthropicMessagesCompat{SupportsEagerToolInputStreaming: new(false), SupportsLongCacheRetention: new(false),
+					SupportsCacheControlOnTools: new(false), ForceAdaptiveThinking: new(true)},
+			},
+		},
+		{
+			ID: "claude-fable-5.1", Name: "Claude Fable 5.1", API: ai.APIAnthropicMessages, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 10.0, Output: 50.0, CacheRead: 0.25, CacheWrite: 12.5}},
+			ContextWindow:    1000000, MaxTokens: 128000,
+			Compat: &ai.ModelCompat{
+				AnthropicMessages: &ai.AnthropicMessagesCompat{SupportsEagerToolInputStreaming: new(false), SupportsLongCacheRetention: new(false),
+					SupportsCacheControlOnTools: new(false), ForceAdaptiveThinking: new(true)},
+			},
+		},
+		{
+			ID: "claude-fable-5.2", Name: "Claude Fable 5.2", API: ai.APIAnthropicMessages, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 8.0, Output: 40.0, CacheRead: 0.2, CacheWrite: 10.0}},
+			ContextWindow:    1000000, MaxTokens: 128000,
+			Compat: &ai.ModelCompat{
+				AnthropicMessages: &ai.AnthropicMessagesCompat{SupportsEagerToolInputStreaming: new(false), SupportsLongCacheRetention: new(false),
+					SupportsCacheControlOnTools: new(false), ForceAdaptiveThinking: new(true)},
+			},
+		},
+		{
+			ID: "claude-haiku-5.5", Name: "Claude Haiku 5.5", API: ai.APIAnthropicMessages, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.1, Output: 0.5, CacheRead: 0.01, CacheWrite: 0.125}},
+			ContextWindow:    1000000, MaxTokens: 128000,
+			Compat: &ai.ModelCompat{
+				AnthropicMessages: &ai.AnthropicMessagesCompat{SupportsEagerToolInputStreaming: new(false), SupportsLongCacheRetention: new(false),
+					SupportsCacheControlOnTools: new(false), ForceAdaptiveThinking: new(true)},
+			},
+		},
+		{
+			ID: "claude-opus-4.8", Name: "Claude Opus 4.8", API: ai.APIAnthropicMessages, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 5.0, Output: 25.0, CacheRead: 0.5, CacheWrite: 6.25}},
+			ContextWindow:    1000000, MaxTokens: 128000,
+			Compat: &ai.ModelCompat{
+				AnthropicMessages: &ai.AnthropicMessagesCompat{SupportsEagerToolInputStreaming: new(false), SupportsLongCacheRetention: new(false),
+					SupportsCacheControlOnTools: new(false), ForceAdaptiveThinking: new(true)},
+			},
+		},
+		{
+			ID: "claude-opus-5", Name: "Claude Opus 5", API: ai.APIAnthropicMessages, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 5.0, Output: 25.0, CacheRead: 0.5, CacheWrite: 6.25}},
+			ContextWindow:    1000000, MaxTokens: 128000,
+			Compat: &ai.ModelCompat{
+				AnthropicMessages: &ai.AnthropicMessagesCompat{SupportsEagerToolInputStreaming: new(false), SupportsLongCacheRetention: new(false),
+					SupportsCacheControlOnTools: new(false), ForceAdaptiveThinking: new(true)},
+			},
+		},
+		{
+			ID: "claude-opus-5.5", Name: "Claude Opus 5.5", API: ai.APIAnthropicMessages, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 4.0, Output: 20.0, CacheRead: 0.2, CacheWrite: 5.0}},
+			ContextWindow:    1000000, MaxTokens: 128000,
+			Compat: &ai.ModelCompat{
+				AnthropicMessages: &ai.AnthropicMessagesCompat{SupportsEagerToolInputStreaming: new(false), SupportsLongCacheRetention: new(false),
+					SupportsCacheControlOnTools: new(false), ForceAdaptiveThinking: new(true)},
+			},
+		},
+		{
+			ID: "claude-sonnet-5", Name: "Claude Sonnet 5", API: ai.APIAnthropicMessages, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 2.0, Output: 10.0, CacheRead: 0.2, CacheWrite: 2.5}},
+			ContextWindow:    1000000, MaxTokens: 128000,
+			Compat: &ai.ModelCompat{
+				AnthropicMessages: &ai.AnthropicMessagesCompat{SupportsEagerToolInputStreaming: new(false), SupportsLongCacheRetention: new(false),
+					SupportsCacheControlOnTools: new(false), ForceAdaptiveThinking: new(true)},
+			},
+		},
+		{
+			ID: "claude-sonnet-5.5", Name: "Claude Sonnet 5.5", API: ai.APIAnthropicMessages, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 2.0, Output: 10.0, CacheRead: 0.2, CacheWrite: 2.5}},
+			ContextWindow:    1000000, MaxTokens: 128000,
+			Compat: &ai.ModelCompat{
+				AnthropicMessages: &ai.AnthropicMessagesCompat{SupportsEagerToolInputStreaming: new(false), SupportsLongCacheRetention: new(false),
+					SupportsCacheControlOnTools: new(false), ForceAdaptiveThinking: new(true)},
+			},
+		},
+		{
+			ID: "deepseek-v4-flash", Name: "DeepSeek V4 Flash", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: nil, ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.44, Output: 1.32, CacheRead: 0.014, CacheWrite: 0.0}},
+			ContextWindow:    1048576, MaxTokens: 393216,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "deepseek-v4-flash-vision-exp", Name: "DeepSeek V4 Flash Vision Exp", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: nil, ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.44, Output: 1.32, CacheRead: 0.014, CacheWrite: 0.0}},
+			ContextWindow:    1048576, MaxTokens: 393216,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "deepseek-v4-pro", Name: "DeepSeek V4 Pro", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: nil, ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: new("max")},
+			Input:            []string{"text"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 1.32, Output: 3.96, CacheRead: 0.044, CacheWrite: 0.0}},
+			ContextWindow:    1048576, MaxTokens: 393216,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "deepseek-v4.1-flash-1214", Name: "DeepSeek V4.1 Flash 1214", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: nil, ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.3, Output: 1.2, CacheRead: 0.006, CacheWrite: 0.0}},
+			ContextWindow:    1000000, MaxTokens: 393216,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "deepseek-v4.1-flash-eco", Name: "DeepSeek V4.1 Flash Eco", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: nil, ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.3, Output: 1.2, CacheRead: 0.006, CacheWrite: 0.0}},
+			ContextWindow:    1000000, MaxTokens: 384000,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "deepseek-v4.1-flash-eco-1214", Name: "DeepSeek V4.1 Flash Eco 1214", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: nil, ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.3, Output: 1.2, CacheRead: 0.006, CacheWrite: 0.0}},
+			ContextWindow:    1000000, MaxTokens: 384000,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "gemini-3.7-flash", Name: "Gemini 3.7 Flash", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: nil},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 1.5, Output: 7.5, CacheRead: 0.15, CacheWrite: 0.083333333333}},
+			ContextWindow:    1048576, MaxTokens: 65536,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "gemini-3.8-flash", Name: "Gemini 3.8 Flash", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: nil},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 1.5, Output: 7.5, CacheRead: 0.15, CacheWrite: 0.083333333333}},
+			ContextWindow:    1048576, MaxTokens: 65536,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "gemini-4-argon", Name: "Gemini 4 Argon", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: nil},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 4.0, Output: 20.0, CacheRead: 0.2, CacheWrite: 0.0}},
+			ContextWindow:    1048576, MaxTokens: 32768,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "gemini-4-carbon", Name: "Gemini 4 Carbon", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: nil},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 4.0, Output: 20.0, CacheRead: 0.2, CacheWrite: 0.0}},
+			ContextWindow:    1048576, MaxTokens: 32768,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "gemini-4-hydrogen", Name: "Gemini 4 Hydrogen", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: nil},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 1.5, Output: 7.5, CacheRead: 0.075, CacheWrite: 0.0}},
+			ContextWindow:    1048576, MaxTokens: 65536,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "gemini-4-neon", Name: "Gemini 4 Neon", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: nil},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 3.0, Output: 15.0, CacheRead: 0.15, CacheWrite: 0.0}},
+			ContextWindow:    1048576, MaxTokens: 65536,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "glm-5.2", Name: "GLM-5.2", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: nil, ai.ThinkMedium: nil, ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: new("max")},
+			Input:            []string{"text"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 1.4, Output: 4.4, CacheRead: 0.26, CacheWrite: 0.0}},
+			ContextWindow:    1000000, MaxTokens: 131072,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "glm-5.3-flash", Name: "GLM-5.3-Flash", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: nil, ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.075, Output: 0.25, CacheRead: 0.015, CacheWrite: 0.0}},
+			ContextWindow:    1000000, MaxTokens: 131072,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "glm-5.3-flashx", Name: "GLM-5.3 Flash-X", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: nil, ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.37, Output: 1.25, CacheRead: 0.075, CacheWrite: 0.0}},
+			ContextWindow:    1000000, MaxTokens: 131072,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "glm-5.4", Name: "GLM-5.4", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: nil, ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 1.4, Output: 4.4, CacheRead: 0.26, CacheWrite: 0.0}},
+			ContextWindow:    1000000, MaxTokens: 131072,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "gpt-5.6-luna", Name: "GPT-5.6 Luna", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.2, Output: 1.2, CacheRead: 0.02, CacheWrite: 0.25}},
+			ContextWindow:    1050000, MaxTokens: 128000,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "gpt-5.6-sol", Name: "GPT-5.6 Sol", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 5.0, Output: 30.0, CacheRead: 0.5, CacheWrite: 6.25}},
+			ContextWindow:    1050000, MaxTokens: 128000,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "gpt-5.6-terra", Name: "GPT-5.6 Terra", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 2.0, Output: 12.0, CacheRead: 0.2, CacheWrite: 2.5}},
+			ContextWindow:    1050000, MaxTokens: 128000,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "gpt-6-astra", Name: "GPT-6 Astra", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 10.0, Output: 50.0, CacheRead: 1.0, CacheWrite: 12.5}},
+			ContextWindow:    1050000, MaxTokens: 128000,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "gpt-6-luna", Name: "GPT-6 Luna", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.1, Output: 0.5, CacheRead: 0.01, CacheWrite: 0.125}},
+			ContextWindow:    1050000, MaxTokens: 128000,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "gpt-6-sol", Name: "GPT-6 Sol", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 2.0, Output: 10.0, CacheRead: 0.2, CacheWrite: 2.5}},
+			ContextWindow:    1050000, MaxTokens: 128000,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "gpt-6.1-sol", Name: "GPT-6.1 Sol", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 2.0, Output: 10.0, CacheRead: 0.1, CacheWrite: 2.5}},
+			ContextWindow:    1050000, MaxTokens: 128000,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "gpt-6.1-terra", Name: "GPT-6.1 Terra", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 1.0, Output: 5.0, CacheRead: 0.05, CacheWrite: 1.25}},
+			ContextWindow:    1050000, MaxTokens: 128000,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "gpt-6.2-astra", Name: "GPT-6.2 Astra", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 8.0, Output: 40.0, CacheRead: 0.4, CacheWrite: 10.0}},
+			ContextWindow:    1050000, MaxTokens: 128000,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "gpt-6.2-sol", Name: "GPT-6.2 Sol", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 2.0, Output: 10.0, CacheRead: 0.1, CacheWrite: 2.5}},
+			ContextWindow:    1050000, MaxTokens: 128000,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "gpt-6.3-astra", Name: "GPT-6.3 Astra", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 8.0, Output: 40.0, CacheRead: 0.4, CacheWrite: 10.0}},
+			ContextWindow:    1050000, MaxTokens: 128000,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "grok-4.5", Name: "Grok 4.5", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: nil},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 2.0, Output: 6.0, CacheRead: 0.5, CacheWrite: 0.0}},
+			ContextWindow:    500000, MaxTokens: 500000,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "grok-4.6", Name: "Grok 4.6", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: nil},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 2.0, Output: 6.0, CacheRead: 0.5, CacheWrite: 0.0}},
+			ContextWindow:    500000, MaxTokens: 500000,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "grok-4.7", Name: "Grok 4.7", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: nil},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 2.0, Output: 6.0, CacheRead: 0.5, CacheWrite: 0.0}},
+			ContextWindow:    500000, MaxTokens: 500000,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "hy4", Name: "Hunyuan 4 Preview", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: nil, ai.ThinkMedium: nil, ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: nil},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.834, Output: 2.501, CacheRead: 0.042, CacheWrite: 0.0}},
+			ContextWindow:    1048576, MaxTokens: 65536,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "hy4-flash", Name: "Hunyuan 4 Flash", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: nil, ai.ThinkMedium: nil, ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: nil},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.07, Output: 0.281, CacheRead: 0.003, CacheWrite: 0.0}},
+			ContextWindow:    1048576, MaxTokens: 65536,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "kimi-k2.7-code", Name: "Kimi K2.7 Code", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: nil, ai.ThinkMedium: nil, ai.ThinkHigh: nil, ai.ThinkXHigh: nil, ai.ThinkMax: nil},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.95, Output: 4.0, CacheRead: 0.19, CacheWrite: 0.0}},
+			ContextWindow:    262144, MaxTokens: 262144,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "kimi-k3", Name: "Kimi K3", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: nil, ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 3.0, Output: 15.0, CacheRead: 0.3, CacheWrite: 0.0}},
+			ContextWindow:    1048576, MaxTokens: 1048576,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "kimi-k3.1-pro", Name: "Kimi K3.1 Pro", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: nil, ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 2.0, Output: 10.0, CacheRead: 0.2, CacheWrite: 0.0}},
+			ContextWindow:    1048576, MaxTokens: 1048576,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "mimo-v2.6-flash", Name: "MiMo V2.6 Flash", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: nil, ai.ThinkMedium: nil, ai.ThinkHigh: nil, ai.ThinkXHigh: nil, ai.ThinkMax: nil},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.14, Output: 0.28, CacheRead: 0.0028, CacheWrite: 0.0}},
+			ContextWindow:    1048576, MaxTokens: 131072,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "mimo-v2.6-pro", Name: "MiMo V2.6 Pro", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: nil, ai.ThinkMedium: nil, ai.ThinkHigh: nil, ai.ThinkXHigh: nil, ai.ThinkMax: nil},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.435, Output: 0.87, CacheRead: 0.0036, CacheWrite: 0.0}},
+			ContextWindow:    1048576, MaxTokens: 131072,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "minimax-m3.1-flash", Name: "MiniMax M3.1 Flash", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.15, Output: 0.6, CacheRead: 0.015, CacheWrite: 0.0}},
+			ContextWindow:    1000000, MaxTokens: 524288,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "minimax-m4", Name: "MiniMax M4", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.8, Output: 3.1, CacheRead: 0.05, CacheWrite: 0.0}},
+			ContextWindow:    1000000, MaxTokens: 262144,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "muse-ember-1.0", Name: "Muse Ember 1.0", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.1, Output: 0.5, CacheRead: 0.004, CacheWrite: 0.125}},
+			ContextWindow:    1048576, MaxTokens: 524288,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "muse-ember-1.1", Name: "Muse Ember 1.1", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 0.1, Output: 0.5, CacheRead: 0.004, CacheWrite: 0.125}},
+			ContextWindow:    1048576, MaxTokens: 524288,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "muse-spark-1.3", Name: "Muse Spark 1.3", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 1.25, Output: 4.25, CacheRead: 0.15, CacheWrite: 0.0}},
+			ContextWindow:    1048576, MaxTokens: 131072,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "muse-wonder", Name: "Muse Wonder", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: new("medium"), ai.ThinkHigh: new("high"), ai.ThinkXHigh: nil, ai.ThinkMax: new("max")},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 4.0, Output: 20.0, CacheRead: 0.2, CacheWrite: 0.0}},
+			ContextWindow:    1048576, MaxTokens: 131072,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "qwen3.7-max", Name: "Qwen3.7 Max", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: nil, ai.ThinkMedium: nil, ai.ThinkHigh: nil, ai.ThinkXHigh: nil, ai.ThinkMax: nil},
+			Input:            []string{"text"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 2.5, Output: 7.5, CacheRead: 0.5, CacheWrite: 3.125}},
+			ContextWindow:    1000000, MaxTokens: 131072,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+		{
+			ID: "qwen4-max", Name: "Qwen4 Max", API: ai.APIOpenAICompletions, Provider: "opendesign",
+			BaseURL:          "https://amr-link.open-design.ai/v1",
+			Reasoning:        true,
+			ThinkingLevelMap: ai.ThinkingLevelMap{ai.ThinkOff: nil, ai.ThinkMinimal: nil, ai.ThinkLow: new("low"), ai.ThinkMedium: nil, ai.ThinkHigh: new("high"), ai.ThinkXHigh: new("xhigh"), ai.ThinkMax: nil},
+			Input:            []string{"text", "image"},
+			Cost:             ai.ModelCost{ModelCostRates: ai.ModelCostRates{Input: 1.5, Output: 4.5, CacheRead: 0.075, CacheWrite: 1.875}},
+			ContextWindow:    1000000, MaxTokens: 262144,
+			Compat: &ai.ModelCompat{
+				OpenAICompletions: &ai.OpenAICompletionsCompat{SupportsStore: new(false), SupportsDeveloperRole: new(false),
+					SupportsReasoningEffort: new(true), MaxTokensField: new("max_tokens")},
+			},
+		},
+	}
+}
+
 // HyperProvider builds the Charm Hyper provider (hyper/index.ts
 // registerCharmHyper).
 func HyperProvider() *ai.Provider {
@@ -884,8 +1609,23 @@ func CommandCodeProvider() *ai.Provider {
 	})
 }
 
+// OpenDesignProvider builds the OpenDesign provider (opendesign/index.ts
+// registerOpenDesign): Claude models over anthropic-messages at the API
+// origin, every other model over openai-completions at /v1.
+func OpenDesignProvider() *ai.Provider {
+	return ai.CreateProvider(ai.CreateProviderOptions{
+		ID: "opendesign", Name: "OpenDesign", BaseURL: "https://amr-link.open-design.ai/v1",
+		Auth:   ai.ProviderAuth{APIKey: ai.EnvApiKeyAuth("OpenDesign API key", []string{"OPENDESIGN_API_KEY"})},
+		Models: openDesignModels(),
+		ByAPI: map[string]ai.ProviderStreams{
+			ai.APIOpenAICompletions: openaiCompletionsStreams{},
+			ai.APIAnthropicMessages: anthropicMessagesStreams{},
+		},
+	})
+}
+
 // ExtensionProviders builds every extension provider, in ExtensionProviderIDs
 // order.
 func ExtensionProviders() []*ai.Provider {
-	return []*ai.Provider{HyperProvider(), CommandCodeProvider()}
+	return []*ai.Provider{HyperProvider(), CommandCodeProvider(), OpenDesignProvider()}
 }

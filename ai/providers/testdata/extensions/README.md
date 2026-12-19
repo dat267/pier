@@ -1,6 +1,6 @@
 # Extension provider catalogue fixture
 
-`catalog.json` holds the two provider-extension catalogues this tree ports, so
+`catalog.json` holds the three provider-extension catalogues this tree ports, so
 `TestExtensionCatalogMatchesTheSources` can pin the Go catalogues against the
 sources they were translated from.
 
@@ -10,6 +10,7 @@ The sources are the user's installed extensions, not `./pi`:
 - `~/.pi/agent/extensions/providers/commandcode/catalog.ts` (`CATALOG`), plus
   the `UNAVAILABLE_IDS` and `DOMINATED_IDS` sets, which together are
   `EXCLUDED_IDS`.
+- `~/.pi/agent/extensions/providers/opendesign/catalog.ts` (`CATALOG`).
 
 Regenerate after the extension sources change. From this directory:
 
@@ -28,7 +29,7 @@ function extractArray(src, name) {
   return src.slice(open, i + 1);
 }
 const catalogs = {};
-for (const provider of ["hyper", "commandcode"]) {
+for (const provider of ["hyper", "commandcode", "opendesign"]) {
   const src = fs.readFileSync(dir + "/" + provider + "/catalog.ts", "utf8");
   catalogs[provider] = JSON.parse(
     extractArray(src, "CATALOG")
