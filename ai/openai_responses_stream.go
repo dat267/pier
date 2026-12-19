@@ -752,7 +752,7 @@ func ProcessResponsesStream(
 		if options != nil && options.ResolveServiceTier != nil {
 			serviceTier = options.ResolveServiceTier(response.ServiceTier, options.ServiceTier)
 		}
-		applyServiceTierPricing(&output.Usage, serviceTier, model)
+		applyResponsesServiceTierPricing(&output.Usage, serviceTier, model)
 		status := response.Status
 		incompleteReason := ""
 		if response.IncompleteDetails != nil {
@@ -1146,7 +1146,10 @@ func getServiceTierCostMultiplier(model *Model, serviceTier string) float64 {
 
 // applyServiceTierPricing scales the computed cost and recomputes the total.
 func applyServiceTierPricing(usage *Usage, serviceTier string, model *Model) {
-	multiplier := getServiceTierCostMultiplier(model, serviceTier)
+	scaleUsageCost(usage, getServiceTierCostMultiplier(model, serviceTier))
+}
+
+func scaleUsageCost(usage *Usage, multiplier float64) {
 	if multiplier == 1 {
 		return
 	}
@@ -1155,6 +1158,20 @@ func applyServiceTierPricing(usage *Usage, serviceTier string, model *Model) {
 	usage.Cost.CacheRead *= multiplier
 	usage.Cost.CacheWrite *= multiplier
 	usage.Cost.Total = usage.Cost.Input + usage.Cost.Output + usage.Cost.CacheRead + usage.Cost.CacheWrite
+}
+
+// applyResponsesServiceTierPricing applies the dialect's callback passed to
+// processResponsesStream: Azure passes none, Codex passes its own multiplier
+// (no "fast" case), and OpenAI passes the shared one including "fast".
+func applyResponsesServiceTierPricing(usage *Usage, serviceTier string, model *Model) {
+	switch model.API {
+	case APIAzureOpenAIResponses:
+		return
+	case APIOpenAICodexResponses:
+		scaleUsageCost(usage, CodexServiceTierMultiplier(model, serviceTier))
+	default:
+		applyServiceTierPricing(usage, serviceTier, model)
+	}
 }
 
 // StreamOpenAIResponses implements the openai-responses stream function.

@@ -444,6 +444,58 @@ func TestResponsesPricesTheReturnedServiceTier(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d): processResponsesStream applies pricing only when
+// the dialect passes applyServiceTierPricing. OpenAI passes it including the
+// "fast" multiplier; Codex passes its own multiplier (priority/flex only, no
+// "fast"); Azure passes none. The port's shared helper priced every dialect as
+// OpenAI.
+func TestResponsesServiceTierPricingFollowsDialect(t *testing.T) {
+	usageJSON := `"usage":{"input_tokens":3000000,"output_tokens":1000000,"total_tokens":4000000,"input_tokens_details":{"cached_tokens":1000000,"cache_write_tokens":1000000}}`
+	process := func(t *testing.T, api, provider, modelID, serviceTier string) float64 {
+		t.Helper()
+		model := testResponsesModel()
+		model.API = api
+		model.Provider = provider
+		model.ID = modelID
+		model.Cost = ModelCost{Input: 1, Output: 2, CacheRead: 3, CacheWrite: 4}
+		body := fmt.Sprintf("data: {\"type\":\"response.completed\",\"response\":{\"id\":\"r1\",\"status\":\"completed\",\"output\":[],\"service_tier\":%q,%s}}\n\n", serviceTier, usageJSON)
+		output := &AssistantMessage{StopReason: StopPending}
+		if err := ProcessResponsesStream(context.Background(), strings.NewReader(body),
+			output, NewAssistantMessageEventStream(), model, &OpenAIResponsesOptions{}, nil); err != nil {
+			t.Fatal(err)
+		}
+		return output.Usage.Cost.Total
+	}
+	if got := process(t, APIOpenAICodexResponses, "openai-codex", "gpt-5", "fast"); got != 10 {
+		t.Fatalf("codex fast cost = %v, want the unscaled 10", got)
+	}
+	if got := process(t, APIOpenAICodexResponses, "openai-codex", "gpt-5", "priority"); got != 20 {
+		t.Fatalf("codex priority cost = %v, want 20", got)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, "data: {\"type\":\"response.completed\",\"response\":{\"id\":\"r1\",\"status\":\"completed\",\"output\":[],\"service_tier\":\"flex\",%s}}\n\n", usageJSON)
+	}))
+	defer server.Close()
+	t.Setenv("AZURE_OPENAI_BASE_URL", "")
+	t.Setenv("AZURE_OPENAI_RESOURCE_NAME", "")
+	model := &Model{
+		ID: "gpt-5", API: APIAzureOpenAIResponses, Provider: "azure-openai-responses",
+		BaseURL: server.URL, ContextWindow: 128000, MaxTokens: 8192,
+		Cost: ModelCost{Input: 1, Output: 2, CacheRead: 3, CacheWrite: 4},
+	}
+	result, err := StreamAzureOpenAIResponses(model, TranscriptContext{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+	}}, &AzureOpenAIResponsesOptions{APIKey: "k"}).Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Usage.Cost.Total != 10 {
+		t.Fatalf("azure flex cost = %v, want the unscaled 10", result.Usage.Cost.Total)
+	}
+}
+
 // pi v1.4.0 api/openai-responses.ts plus openai-responses-shared.ts
 // (processResponsesStream), executed by the pinned module. Regenerate:
 //
