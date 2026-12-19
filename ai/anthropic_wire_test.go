@@ -694,6 +694,47 @@ func TestBuildAnthropicParamsMetadataUsesTypeofString(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d, api/anthropic-messages.ts:1497-1503: tool_choice is
+// only sent when options.toolChoice is truthy, so an empty string and null are
+// omitted while a non-empty string becomes {type}.
+func TestBuildAnthropicParamsToolChoiceSkipsFalsyValues(t *testing.T) {
+	model := testAnthropicModel()
+	ctx := NormalizeContext(Context{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+	}})
+	cases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"empty string omitted", `""`, ""},
+		{"null omitted", `null`, ""},
+		{"auto string", `"auto"`, `{"type":"auto"}`},
+		{"tool object", `{"type":"tool","name":"lookup"}`, `{"type":"tool","name":"lookup"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			params, err := BuildAnthropicParams(model, ctx, false, &AnthropicOptions{ToolChoice: json.RawMessage(tc.raw)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" {
+				if params.ToolChoice != nil {
+					t.Fatalf("tool_choice = %+v, want omitted", params.ToolChoice)
+				}
+				return
+			}
+			encoded, err := MarshalJSON(params.ToolChoice)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(encoded) != tc.want {
+				t.Fatalf("tool_choice = %s, want %s", encoded, tc.want)
+			}
+		})
+	}
+}
+
 // pi v1.10.0 23b38e60d, api/anthropic-messages.ts:1834-1842: the non-strict
 // legacy schema copies $schema between additionalProperties and $defs, and
 // copies each optional member whenever it is not undefined, so an explicit

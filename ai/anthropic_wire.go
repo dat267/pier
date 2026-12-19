@@ -1120,7 +1120,10 @@ func buildAnthropicParams(model *Model, context TranscriptContext, isOAuthToken 
 	if len(options.ToolChoice) > 0 {
 		var strChoice string
 		if err := json.Unmarshal(options.ToolChoice, &strChoice); err == nil {
-			params.ToolChoice = &AnthropicToolChoice{Type: strChoice}
+			// if (options.toolChoice): "" and JSON null are falsy.
+			if strChoice != "" {
+				params.ToolChoice = &AnthropicToolChoice{Type: strChoice}
+			}
 		} else {
 			var obj AnthropicToolChoice
 			if err := json.Unmarshal(options.ToolChoice, &obj); err == nil {
