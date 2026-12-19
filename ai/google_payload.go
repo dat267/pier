@@ -315,7 +315,11 @@ func googleSDKRequest(raw json.RawMessage, api Api) (string, []byte, error) {
 func googleVertexImageConfig(raw json.RawMessage) (json.RawMessage, error) {
 	source, err := decodeOrderedJSONFields(raw)
 	if err != nil {
-		return nil, err
+		var probe any
+		if json.Unmarshal(raw, &probe) != nil {
+			return nil, err
+		}
+		return (&orderedJSONFields{}).marshal()
 	}
 	var config orderedJSONFields
 	for _, key := range []string{"aspectRatio", "imageSize", "personGeneration"} {

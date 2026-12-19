@@ -645,3 +645,25 @@ func TestGoogleRequestForwardsContinuationStoreAndGenerationOutput(t *testing.T)
 		t.Fatalf("vertex body = %s\nwant %s", body, want)
 	}
 }
+
+// pi v1.10.0 23b38e60d @google/genai generateContentConfigToVertex and
+// imageConfigToVertex: a non-object imageConfig has no members to copy and
+// serializes as an empty config; the port returned a decode error.
+func TestGoogleVertexNonObjectImageConfigSerializesAsNoConfig(t *testing.T) {
+	for _, imageConfig := range []string{`[]`, `"s"`, `0`, `true`, `{}`} {
+		t.Run(imageConfig, func(t *testing.T) {
+			replacement := json.RawMessage(`{"model":"gemini-2.0-flash","contents":[{"role":"user","parts":[{"text":"hi"}]}],"config":{"imageConfig":` + imageConfig + `}}`)
+			_, body, err := googleSDKRequest(replacement, APIGoogleVertex)
+			if err != nil {
+				t.Fatalf("imageConfig %s rejected: %v", imageConfig, err)
+			}
+			if !strings.Contains(string(body), `"imageConfig":{}`) {
+				t.Fatalf("imageConfig %s body = %s, want an empty imageConfig", imageConfig, body)
+			}
+		})
+	}
+	nullConfig := json.RawMessage(`{"model":"gemini-2.0-flash","contents":[{"role":"user","parts":[{"text":"hi"}]}],"config":{"imageConfig":null}}`)
+	if _, body, err := googleSDKRequest(nullConfig, APIGoogleVertex); err != nil || strings.Contains(string(body), "imageConfig") {
+		t.Fatalf("null imageConfig: body = %s err = %v", body, err)
+	}
+}
