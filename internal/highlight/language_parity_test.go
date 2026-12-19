@@ -1277,3 +1277,31 @@ func TestRustRawStringRejectsNonLFTerminators(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.10.0 23b38e60d languages/php.js variables match
+// `\$+[a-zA-Z_\x7f-\xff][\w\x7f-\xff]*(?![A-Za-z0-9])(?![$])`. A trailing `$`
+// makes the greedy run backtrack; because the first lookahead excludes only
+// ASCII alphanumerics, it can stop before an underscore or U+007F-U+00FF.
+// The port's post-hoc guard rejected the whole match instead.
+func TestPHPVariableBacktracksForLookahead(t *testing.T) {
+	for _, tc := range []struct {
+		code      string
+		want      string
+		relevance int
+	}{
+		{"$a_$", `<span class="hljs-variable">$a</span>_$`, 1},
+		{"$a__$", `<span class="hljs-variable">$a_</span>_$`, 1},
+		{"$aé$", `<span class="hljs-variable">$a</span>é$`, 1},
+		{"$a$", `$a$`, 0},
+		{"$$foo", `<span class="hljs-variable">$$foo</span>`, 1},
+		{"$a_ ", `<span class="hljs-variable">$a_</span> `, 1},
+	} {
+		result, err := Highlight(tc.code, "php")
+		if err != nil {
+			t.Fatalf("%q: %v", tc.code, err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want || result.Relevance != tc.relevance {
+			t.Errorf("PHP %q: relevance %d HTML %q; want %d %q", tc.code, result.Relevance, got, tc.relevance, tc.want)
+		}
+	}
+}

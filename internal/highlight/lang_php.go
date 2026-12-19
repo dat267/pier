@@ -1,24 +1,65 @@
 package highlight
 
+import "unicode/utf8"
+
 func init() { RegisterLanguage("php", PHP()) }
+
+func phpVariableStartRune(r rune) bool {
+	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '_' || r >= 0x7f && r <= 0xff
+}
+
+func phpVariableContRune(r rune) bool {
+	return phpVariableStartRune(r) || r >= '0' && r <= '9'
+}
+
+func phpVariableLookaheadOK(b byte) bool {
+	return b != '$' && !(b >= 'A' && b <= 'Z') && !(b >= 'a' && b <= 'z') && !(b >= '0' && b <= '9')
+}
+
+// phpVariableBegin matches `\$+[a-zA-Z_\x7f-\xff][\w\x7f-\xff]*(?![A-Za-z0-9])(?![$])`,
+// including the greedy run's backtracking before the negative lookaheads.
+func phpVariableBegin(s string, pos int) (int, bool) {
+	if pos >= len(s) || s[pos] != '$' {
+		return 0, false
+	}
+	i := pos
+	for i < len(s) && s[i] == '$' {
+		i++
+	}
+	if i >= len(s) {
+		return 0, false
+	}
+	r, width := utf8.DecodeRuneInString(s[i:])
+	if !phpVariableStartRune(r) {
+		return 0, false
+	}
+	i += width
+	lastTrimEnd := -1
+	for i < len(s) {
+		r, width = utf8.DecodeRuneInString(s[i:])
+		if !phpVariableContRune(r) {
+			break
+		}
+		if r == '_' || r >= 0x7f && r <= 0xff {
+			lastTrimEnd = i
+		}
+		i += width
+	}
+	if i >= len(s) || phpVariableLookaheadOK(s[i]) {
+		return i, true
+	}
+	if lastTrimEnd >= 0 {
+		return lastTrimEnd, true
+	}
+	return 0, false
+}
 
 // PHP returns the PHP language definition (a port of languages/php.js).
 func PHP() *Language {
 	// The reference's `\$+[a-zA-Z_\x7f-\xff][\w\x7f-\xff]*(?![A-Za-z0-9])(?![$])`
-	// lookaheads become a post-match guard.
-	variable := &Mode{
-		ClassName: "variable",
-		Begin:     "\\$+[a-zA-Z_\\x7f-\\xff][a-zA-Z0-9_\\x7f-\\xff]*",
-	}
-	variable.beforeBegin = func(m *match, resp *Response) {
-		next := m.index + len(m.lexeme)
-		if next < len(m.input) {
-			b := m.input[next]
-			if isWordByte(b) || b == '$' {
-				resp.IgnoreMatch()
-			}
-		}
-	}
+	// lookaheads require the greedy run to backtrack; a post-hoc guard
+	// cannot express that, so scan the two branches by hand.
+	variable := &Mode{ClassName: "variable", ManualBegin: phpVariableBegin, ManualFirst: "$"}
 
 	preprocessor := &Mode{
 		ClassName: "meta",
