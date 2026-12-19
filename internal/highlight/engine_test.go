@@ -115,3 +115,22 @@ func TestConcurrentHighlightSharesTheMatcherCache(t *testing.T) {
 	wg.Wait()
 	t.Logf("highlighted %d languages x6 rounds", len(names))
 }
+
+// pi v1.10.0 (23b38e60d) highlight.js 10.7.3: languages/markdown.js begins a
+// setext heading with the lookahead `(?=^.+?\n[=-]{2,}$)`. At a leading U+2028
+// that lookahead fails, so the regex scan advances to the next line and opens
+// the section there. The port matches the zero-width `^` begin at byte 0 and
+// ignores it in the guard, then ResumableMultiRegex.exec falls back to the full
+// matcher at lastIndex+1, one JavaScript code unit (core.js); using one UTF-8
+// byte moved the scan into the terminator and lost the line start after it.
+func TestResumedScanFallbackAdvancesPastRune(t *testing.T) {
+	const code = "\u2028Title\n==="
+	result, err := Highlight(code, "markdown")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "\u2028<span class=\"hljs-section\">Title\n===</span>"
+	if got := RenderHTML(result.Nodes); got != want {
+		t.Errorf("HTML = %q; want %q", got, want)
+	}
+}

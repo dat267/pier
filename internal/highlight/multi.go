@@ -1111,7 +1111,12 @@ func (r *resumableMultiRegex) exec(s string, lastIndex, regexIndex int, jsLines 
 	if regexIndex != 0 {
 		if result == nil || result.index != lastIndex {
 			full := r.getMatcher(0)
-			result = full.exec(s, lastIndex+1, jsLines, ws)
+			fallbackLastIndex := lastIndex + 1
+			if lastIndex < len(s) {
+				_, width := utf8.DecodeRuneInString(s[lastIndex:])
+				fallbackLastIndex = lastIndex + width
+			}
+			result = full.exec(s, fallbackLastIndex, jsLines, ws)
 			// The fallback result comes from the full matcher, so its rule position
 			// is already absolute. Adding the partial index to it (what the
 			// reference does, relying on its shared rule objects) overshoots and
