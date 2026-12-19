@@ -889,15 +889,17 @@ func appendMistralToolCall(output *AssistantMessage, stream *AssistantMessageEve
 	}
 
 	argsDelta := "{}"
-	if arguments := bytes.TrimSpace(toolCall.Function.Arguments); len(arguments) > 0 && !bytes.Equal(arguments, []byte("null")) {
+	if arguments := bytes.TrimSpace(toolCall.Function.Arguments); len(arguments) > 0 {
 		var asString string
-		if err := json.Unmarshal(arguments, &asString); err == nil {
+		if arguments[0] == '"' && json.Unmarshal(arguments, &asString) == nil {
 			argsDelta = asString
-		} else if stringified, err := canonicalJavaScriptJSON(arguments); err == nil {
-			// Upstream JSON.stringify(arguments || {}) of the decoded value.
-			argsDelta = string(stringified)
-		} else {
-			argsDelta = string(arguments)
+		} else if jsJSONTruthy(arguments) {
+			if stringified, err := canonicalJavaScriptJSON(arguments); err == nil {
+				// Upstream JSON.stringify(arguments || {}) of the decoded value.
+				argsDelta = string(stringified)
+			} else {
+				argsDelta = string(arguments)
+			}
 		}
 	}
 	args := state.partialArgs[blockIndex]

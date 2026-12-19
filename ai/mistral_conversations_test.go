@@ -262,6 +262,48 @@ func TestMistralUsageKeepsTruthyTotalTokens(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) packages/ai/src/api/mistral-conversations.ts:674-677
+// builds argsDelta with `typeof arguments === "string" ? arguments :
+// JSON.stringify(arguments || {})`, so falsy non-string arguments (false, 0,
+// null) become "{}" rather than "false"/"0" and never trigger an argumentsError.
+func TestMistralToolArgumentsFalsyNonStringBecomesEmptyObject(t *testing.T) {
+	for _, raw := range []string{"false", "0"} {
+		t.Run(raw, func(t *testing.T) {
+			server := sseServer(t, []string{
+				"data: " + `{"id":"1","choices":[{"delta":{"tool_calls":[{"id":"call_1","index":0,"function":{"name":"bash","arguments":` + raw + `}}]}}]}` + "\n\n",
+				"data: " + `{"id":"1","choices":[{"delta":{},"finish_reason":"tool_calls"}]}` + "\n\n",
+				"data: [DONE]\n\n",
+			}, nil)
+			defer server.Close()
+			stream := StreamMistralConversations(mistralModel(server.URL), helloUserContext(), &MistralOptions{APIKey: "k"})
+			var delta string
+			for {
+				event, ok := stream.Next(ctxpkg.Background())
+				if !ok {
+					break
+				}
+				if event.Type == EventToolcallDelta {
+					delta += event.Delta
+				}
+			}
+			message, err := stream.Result(ctxpkg.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if delta != "{}" {
+				t.Fatalf("delta = %q, want {}", delta)
+			}
+			if message.StopReason != StopToolUse || len(message.Content) != 1 {
+				t.Fatalf("message = %+v", message)
+			}
+			call, ok := message.Content[0].(ToolCall)
+			if !ok || string(call.Arguments) != "{}" || call.ArgumentsError != "" {
+				t.Fatalf("toolCall = %+v, want arguments {} and no argumentsError", call)
+			}
+		})
+	}
+}
+
 // pi v1.10.0 (23b38e60d) packages/ai/src/api/mistral-conversations.ts:322-335
 // checks response.ok (statuses 200-299) before returning the stream, and then
 // throws "Mistral response has no body" when fetch gives a null body (204/205),
