@@ -342,3 +342,35 @@ func TestClipboardEmptyCopyStillIgnoresWriterOutput(t *testing.T) {
 		})
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d utils/clipboard.ts copyViaWindowsClipboard
+// trims the wslpath output with JavaScript String.trim, which strips U+FEFF
+// but keeps U+0085. Go's strings.TrimSpace does the opposite.
+func TestCopyViaWindowsClipboardTrimsLikeJavaScript(t *testing.T) {
+	for _, testCase := range []struct {
+		name string
+		raw  string
+		path string
+	}{
+		{"BOM is whitespace", "\xef\xbb\xbfC:\\Temp\\clip.txt\n", "C:\\Temp\\clip.txt"},
+		{"NEL is not whitespace", "\u0085C:\\Temp\\clip.txt\n", "\u0085C:\\Temp\\clip.txt"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			wantScript := "Set-Clipboard -Value ([System.IO.File]::ReadAllText('" + testCase.path + "', [System.Text.Encoding]::UTF8))"
+			run := func(_ context.Context, command string, args []string, _ clipboardCommandOptions) []byte {
+				switch command {
+				case "wslpath":
+					return []byte(testCase.raw)
+				case "powershell.exe":
+					if len(args) > 0 && args[len(args)-1] == wantScript {
+						return []byte{}
+					}
+				}
+				return nil
+			}
+			if !copyViaWindowsClipboard(context.Background(), run, "hello") {
+				t.Fatalf("copyViaWindowsClipboard did not pass the trimmed path %q to PowerShell", testCase.path)
+			}
+		})
+	}
+}

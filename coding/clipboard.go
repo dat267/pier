@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/internal/offloop"
 )
 
@@ -312,7 +313,7 @@ func copyViaWindowsClipboard(ctx context.Context, run clipboardCommandRunner, te
 	if output == nil {
 		return false
 	}
-	winPath := strings.TrimSpace(string(output))
+	winPath := ai.JSTrim(string(output))
 	if winPath == "" {
 		return false
 	}
