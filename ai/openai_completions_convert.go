@@ -878,8 +878,13 @@ func hasOpenAIToolHistory(messages []Message) bool {
 			return true
 		case *AssistantMessage:
 			for _, block := range m.Content {
-				if _, ok := block.(ToolCall); ok {
+				switch call := block.(type) {
+				case ToolCall:
 					return true
+				case *ToolCall:
+					if call != nil {
+						return true
+					}
 				}
 			}
 		}

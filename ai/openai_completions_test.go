@@ -770,3 +770,28 @@ func TestOpenAICompletionsVercelGatewayRoutingKeepsEmptyArrays(t *testing.T) {
 		})
 	}
 }
+
+// pi v1.10.0 (23b38e60d) packages/ai/src/api/openai-completions.ts:115-127:
+// hasToolHistory checks an assistant block by block.type === "toolCall". Go
+// callers can hold a *ai.ToolCall in the transcript, which must count too.
+func TestOpenAICompletionsRequiresToolsWithPointerToolHistory(t *testing.T) {
+	transcript := NormalizeContext(Context{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+		&AssistantMessage{Content: []Content{&ToolCall{ID: "call-1", Name: "lookup", Arguments: json.RawMessage(`{"value":"a"}`)}}, Timestamp: 2},
+	}})
+	model := v152CompletionsModel("https://example.test/v1", &OpenAICompletionsCompat{RequiresToolsWithToolHistory: new(true)})
+	resolved := GetOpenAICompletionsCompat(model)
+	params, err := BuildOpenAICompletionsParams(model, transcript, &OpenAICompletionsOptions{
+		CacheRetention: CacheRetentionNone,
+	}, &resolved, CacheRetentionNone, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := MarshalJSON(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), `"tools":[]`) {
+		t.Fatalf("tools not sent with pointer tool history: %s", encoded)
+	}
+}
