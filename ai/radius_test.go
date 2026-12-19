@@ -812,3 +812,37 @@ func TestRadiusCallbackServerDenialRejectsWait(t *testing.T) {
 		t.Fatalf("Wait error = %v, want Radius authorization failed: User refused", waitErr)
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) auth/oauth/radius.ts reads token and
+// device responses with response.json() (JSON.parse), so an out-of-range
+// number becomes Infinity instead of discarding the document (D840). The
+// token's expired lifetime saturates as D304 records.
+func TestRadiusOAuthResponsesTolerateOutOfRangeNumbers(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		switch request.URL.Path {
+		case "/v1/oauth/token":
+			_, _ = writer.Write([]byte(`{"access_token":"access-1","refresh_token":"refresh-2","expires_in":1e400,"scope":"gateway"}`))
+		case "/v1/oauth/device":
+			_, _ = writer.Write([]byte(`{"device_code":"device","user_code":"user","verification_uri":"https://gw.example/device","expires_in":600,"x_quota":1e400}`))
+		default:
+			writer.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	credential, err := RequestRadiusOAuthToken(context.Background(), server.URL, map[string]string{"grant_type": "refresh_token"})
+	if err != nil {
+		t.Fatalf("token response with an out-of-range expires_in: %v", err)
+	}
+	if credential.Access != "access-1" || credential.Expires != math.MaxInt64 {
+		t.Fatalf("credential = %+v, want access-1 with a saturated expiry", credential)
+	}
+	device, err := RequestRadiusDeviceAuthorization(context.Background(), server.URL)
+	if err != nil {
+		t.Fatalf("device response with an out-of-range unread field: %v", err)
+	}
+	if device.DeviceCode != "device" || device.ExpiresIn != 600 || device.VerificationURI != "https://gw.example/device" {
+		t.Fatalf("device = %+v", device)
+	}
+}

@@ -205,7 +205,41 @@ func RequestRadiusOAuthToken(ctx context.Context, gateway string, fields map[str
 		Scope        string  `json:"scope"`
 	}
 	if err := json.Unmarshal(raw, &payload); err != nil {
-		return nil, err
+		record, ok := parseJavaScriptRecord(raw)
+		if !ok {
+			return nil, err
+		}
+		// JSON.parse accepts numbers outside float64 range as Infinity, so
+		// read the typed fields from the tolerant record instead of discarding
+		// the token. A present field of the wrong type still fails as before.
+		if value, present := record["access_token"]; present {
+			text, isString := value.(string)
+			if !isString {
+				return nil, err
+			}
+			payload.AccessToken = text
+		}
+		if value, present := record["refresh_token"]; present {
+			text, isString := value.(string)
+			if !isString {
+				return nil, err
+			}
+			payload.RefreshToken = text
+		}
+		if value, present := record["scope"]; present {
+			text, isString := value.(string)
+			if !isString {
+				return nil, err
+			}
+			payload.Scope = text
+		}
+		if value, present := record["expires_in"]; present {
+			number, isNumber := value.(float64)
+			if !isNumber {
+				return nil, err
+			}
+			payload.ExpiresIn = number
+		}
 	}
 	extra := map[string]json.RawMessage{}
 	if payload.Scope != "" {
@@ -462,9 +496,13 @@ func RequestRadiusDeviceAuthorization(ctx context.Context, gateway string) (*Rad
 	if err != nil {
 		return nil, err
 	}
-	var payload map[string]any
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		return nil, err
+	payload, ok := parseJavaScriptRecord(raw)
+	if !ok {
+		var fallback map[string]any
+		if err := json.Unmarshal(raw, &fallback); err != nil {
+			return nil, err
+		}
+		payload = fallback
 	}
 	deviceCode, _ := payload["device_code"].(string)
 	userCode, _ := payload["user_code"].(string)
