@@ -135,6 +135,23 @@ func TestFauxMultipleModelsWithModelAwareFactories(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) providers/faux.ts passes definition.inputLimits onto
+// each constructed model; the port dropped the field from FauxModelDefinition.
+func TestFauxModelDefinitionCarriesInputLimits(t *testing.T) {
+	limits := &ai.ModelInputLimits{MaxRequestBytes: 4096, Images: &ai.ModelImageLimits{MaxPerMessage: 2}}
+	core := NewFauxCore(FauxOptions{Models: []FauxModelDefinition{
+		{ID: "limited", InputLimits: limits},
+		{ID: "unlimited"},
+	}})
+	limited := core.GetModel("limited")
+	if limited.InputLimits != limits {
+		t.Fatalf("limited inputLimits = %+v, want %+v", limited.InputLimits, limits)
+	}
+	if core.GetModel("unlimited").InputLimits != nil {
+		t.Fatalf("unlimited inputLimits = %+v, want nil", core.GetModel("unlimited").InputLimits)
+	}
+}
+
 func TestFauxRewritesAttribution(t *testing.T) {
 	core := NewFauxCore(FauxOptions{API: "faux:test", Provider: "faux-provider", Models: []FauxModelDefinition{{ID: "faux-model"}}})
 	core.SetResponses([]FauxResponseStep{{Message: FauxAssistantMessage("hello", FauxMessageOptions{})}})

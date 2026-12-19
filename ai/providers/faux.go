@@ -43,6 +43,7 @@ type FauxModelDefinition struct {
 	Name          string // defaults to ID
 	Reasoning     bool
 	Input         []string // defaults to ["text","image"]
+	InputLimits   *ai.ModelInputLimits
 	Cost          *ai.ModelCostRates
 	ContextWindow int64 // defaults to 128000
 	MaxTokens     int64 // defaults to 16384
@@ -170,7 +171,7 @@ func NewFauxCore(options FauxOptions) *FauxCore {
 		models = append(models, &ai.Model{
 			ID: def.ID, Name: name, API: api, Provider: provider,
 			BaseURL: fauxDefaultBaseURL, Reasoning: def.Reasoning,
-			Input: input, Cost: ai.ModelCost{ModelCostRates: *cost},
+			Input: input, InputLimits: def.InputLimits, Cost: ai.ModelCost{ModelCostRates: *cost},
 			ContextWindow: contextWindow, MaxTokens: maxTokens,
 			Rank: def.Rank, Label: def.Label,
 		})
