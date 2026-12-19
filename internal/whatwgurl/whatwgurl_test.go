@@ -165,3 +165,25 @@ func TestDecodeHostEscapesOnlyDecodesTheHost(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.10.0 (23b38e60d) uses new URL(value).href. The URL parser
+// resolves dot segments on the escaped path, so %2F is not a segment boundary
+// while %2e%2e is a dot segment, and it preserves the raw spelling of a kept
+// segment. Resolving the decoded Path split / within a %2F segment into two
+// segments, and clearing RawPath lost %2F from a kept segment.
+func TestSerializeResolvesDotSegmentsOnEscapedPath(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"https://x.y/a%2Fb/../c", "https://x.y/c"},
+		{"https://x.y/a%2Fb/./c", "https://x.y/a%2Fb/c"},
+		{"https://x.y/a/%2e%2e/b", "https://x.y/b"},
+		{"https://x.y/%7e", "https://x.y/%7e"},
+	} {
+		parsed, err := url.Parse(tc.in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := Serialize(parsed); got != tc.want {
+			t.Errorf("Serialize(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

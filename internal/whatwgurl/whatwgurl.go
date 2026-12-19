@@ -161,13 +161,51 @@ func Serialize(value *url.URL) string {
 	if serialized.Path == "" && serialized.RawPath == "" {
 		serialized.Path = "/"
 	}
-	// The parser keeps an escape it did not have to encode (`%7e` stays `%7e`),
-	// so the raw spelling is preserved when it still decodes to the same path.
-	if serialized.RawPath != "" && ResolvePath(serialized.Path) != serialized.Path {
-		serialized.RawPath = ""
+	if serialized.RawPath != "" {
+		// Resolve dot segments on the escaped path: %2F is not a segment
+		// boundary, while %2e%2e is a dot segment, and a kept segment keeps
+		// its raw spelling.
+		serialized.RawPath, serialized.Path = resolveRawPath(serialized.RawPath)
+	} else {
+		serialized.Path = ResolvePath(serialized.Path)
 	}
-	serialized.Path = ResolvePath(serialized.Path)
 	return serialized.String()
+}
+
+// resolveRawPath applies ResolvePath to an escaped path. A segment is
+// classified as . or .. after percent-decoding it, as the WHATWG path parser
+// does, but decoded slashes inside a segment never split it.
+func resolveRawPath(rawPath string) (string, string) {
+	segments := strings.Split(rawPath, "/")
+	out := make([]string, 0, len(segments))
+	for index, segment := range segments {
+		last := index == len(segments)-1
+		decoded := segment
+		if value, err := url.PathUnescape(segment); err == nil {
+			decoded = value
+		}
+		switch decoded {
+		case ".":
+			if last {
+				out = append(out, "")
+			}
+		case "..":
+			if len(out) > 1 {
+				out = out[:len(out)-1]
+			}
+			if last {
+				out = append(out, "")
+			}
+		default:
+			out = append(out, segment)
+		}
+	}
+	raw := strings.Join(out, "/")
+	decoded, err := url.PathUnescape(raw)
+	if err != nil {
+		decoded = raw
+	}
+	return raw, decoded
 }
 
 // compressIPv6 renders an IPv6 literal the way the parser serializes it, with a
