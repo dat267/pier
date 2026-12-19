@@ -102,6 +102,37 @@ func TestFilterInputSequenceForwardsAReassembledSplit(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 (23b38e60d) packages/tui/src/terminal.ts
+// readKeyboardProtocolNegotiationSequence flushes a stale buffered prefix to
+// the input handler when the next sequence does not extend it, then buffers
+// that sequence when it is itself a prefix. The port returned the flushed
+// fragment alongside the pending result, and both callers dropped it on the
+// pending path.
+func TestPrefixAfterStaleFragmentFlushesOldFragment(t *testing.T) {
+	raw := &ProcessTerminal{keyboardProtocolNegotiationBuffer: "\x1b[?"}
+	got := raw.filterInputSequence(nil, "\x1b[")
+	if len(got) != 1 || got[0] != "\x1b[?" {
+		t.Fatalf("raw filter dispatched %q, want the flushed fragment %q", got, "\x1b[?")
+	}
+	if raw.keyboardProtocolNegotiationBuffer != "\x1b[" || raw.negotiationDeadline.IsZero() {
+		t.Fatalf("raw state buffer=%q deadline=%v, want new prefix buffered", raw.keyboardProtocolNegotiationBuffer, raw.negotiationDeadline)
+	}
+
+	terminal := &ProcessTerminal{}
+	var delivered []string
+	terminal.setInputHandler(func(data string) { delivered = append(delivered, data) })
+	terminal.setupLegacyStdinBuffer()
+	onData := terminal.stdinBuffer.OnData
+	onData("\x1b[?")
+	onData("\x1b[")
+	if len(delivered) != 1 || delivered[0] != "\x1b[?" {
+		t.Fatalf("legacy callback delivered %q, want the flushed fragment %q", delivered, "\x1b[?")
+	}
+	if terminal.keyboardProtocolNegotiationBuffer != "\x1b[" || terminal.negotiationDeadline.IsZero() {
+		t.Fatalf("legacy state buffer=%q deadline=%v, want new prefix buffered", terminal.keyboardProtocolNegotiationBuffer, terminal.negotiationDeadline)
+	}
+}
+
 // pi v1.10.0 23b38e60d packages/tui/src/terminal.ts setupStdinBuffer:
 // readKeyboardProtocolNegotiationSequence flushes a stray buffered negotiation
 // fragment to the input handler as soon as a later sequence fails to extend it

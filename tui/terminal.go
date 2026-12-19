@@ -449,6 +449,9 @@ func (t *ProcessTerminal) setupLegacyStdinBuffer() {
 		}
 		negotiationSequence, pendingInput := t.readKeyboardProtocolNegotiationSequence(sequence)
 		if negotiationSequence.kind == "pending" {
+			if pendingInput != "" {
+				deliverInput(t.loadInputHandler(), pendingInput)
+			}
 			t.negotiationDeadline = time.Now().Add(keyboardProtocolResponseFragmentTimeoutMS * time.Millisecond)
 			return // Wait briefly for the rest of a split Kitty response.
 		}
@@ -538,6 +541,9 @@ func (t *ProcessTerminal) filterInputSequence(sequences []string, sequence strin
 	}
 	negotiationSequence, pendingInput := t.readKeyboardProtocolNegotiationSequence(sequence)
 	if negotiationSequence.kind == "pending" {
+		if pendingInput != "" {
+			sequences = append(sequences, pendingInput)
+		}
 		// Wait briefly for the rest of a split Kitty response.
 		t.negotiationDeadline = time.Now().Add(keyboardProtocolResponseFragmentTimeoutMS * time.Millisecond)
 		return sequences
