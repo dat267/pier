@@ -908,7 +908,7 @@ func validateChatTemplateKwarg(value any, path string, errors *[]validationError
 			return
 		}
 		text, ok := varRaw.(string)
-		if !ok || (text != "thinking.enabled" && text != "thinking.effort") {
+		if !ok || !slices.Contains([]string{"thinking.enabled", "thinking.effort", "thinking.budget"}, text) {
 			*errors = append(*errors, validationError{path: path + ".$var", message: "Expected union value"})
 		}
 		if omit, ok := typed["omitWhenOff"]; ok {

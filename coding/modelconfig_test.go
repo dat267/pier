@@ -378,6 +378,29 @@ func TestModelConfigErrors(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d providers/compat-schema.ts ChatTemplateKwargValueSchema
+// accepts thinking.budget alongside thinking.enabled and thinking.effort.
+func TestModelConfigAcceptsThinkingBudgetChatTemplateVar(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "models.json")
+	content := `{"providers":{"p":{"compat":{"chatTemplateKwargs":{"a":{"$var":"thinking.budget","omitWhenOff":true}}}}}}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config := LoadModelConfig(path)
+	if err := config.GetError(); err != "" {
+		t.Fatalf("thinking.budget chatTemplateKwargs rejected: %s", err)
+	}
+	provider := config.GetProvider("p")
+	if provider == nil || provider.Compat == nil {
+		t.Fatalf("provider = %+v", provider)
+	}
+	variable := provider.Compat.ChatTemplateKwargs["a"].Variable
+	if variable == nil || variable.Var != "thinking.budget" || variable.OmitWhenOff == nil || !*variable.OmitWhenOff {
+		t.Fatalf("kwarg a = %+v", provider.Compat.ChatTemplateKwargs["a"])
+	}
+}
+
 func TestModelConfigPathOrderAndComments(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "models.json")
