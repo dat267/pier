@@ -733,6 +733,7 @@ func StreamAnthropic(model *Model, context TranscriptContext, options *Anthropic
 								fallbackModel.ID = responseModel
 								fallbackModel.Cost = fallback.Cost
 								usageModel = &fallbackModel
+								break
 							}
 						}
 					}

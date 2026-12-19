@@ -786,6 +786,37 @@ func TestStreamAnthropicHTTPStatusRequires2xx(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d, api/anthropic-messages.ts:856-865:
+// `model.compat?.allowedFallbackModels?.find(...)` uses the first entry whose
+// provider and model match; later duplicates never override its cost.
+func TestStreamAnthropicFallbackModelUsesFirstMatchingCost(t *testing.T) {
+	events := []string{
+		"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"model\":\"fallback-x\",\"usage\":{\"input_tokens\":1,\"output_tokens\":0}}}\n\n",
+		"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":0}}\n\n",
+		"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+	}
+	server := sseServer(t, events, nil)
+	defer server.Close()
+	model := testAnthropicModel()
+	model.BaseURL = server.URL
+	model.Compat.AnthropicMessages.AllowedFallbackModels = []AnthropicAllowedFallbackModel{
+		{Provider: "anthropic", Model: "fallback-x", Cost: ModelCost{ModelCostRates: ModelCostRates{Input: 100}}},
+		{Provider: "anthropic", Model: "fallback-x", Cost: ModelCost{ModelCostRates: ModelCostRates{Input: 200}}},
+	}
+	result, err := StreamAnthropic(model, NormalizeContext(Context{
+		Messages: []Message{&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1}},
+	}), &AnthropicOptions{APIKey: "k"}).Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.ResponseModel == nil || *result.ResponseModel != "fallback-x" {
+		t.Fatalf("responseModel = %v", result.ResponseModel)
+	}
+	if got, want := result.Usage.Cost.Input, 100.0/1000000.0; got != want {
+		t.Fatalf("cost input = %v, want first fallback rate %v", got, want)
+	}
+}
+
 // TestAnthropicAPIErrorMessageMatchesTheSDK pins D811. The pinned
 // @anthropic-ai/sdk builds APIError's message in makeMessage
 // (core/error.mjs:10-32): `error?.message` when truthy, else
