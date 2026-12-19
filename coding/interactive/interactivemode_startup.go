@@ -315,9 +315,7 @@ func changelogEntryVersion(entry coding.ChangelogEntry) string {
 // GetMarkdownThemeWithSettings applies the code-block indent setting.
 func (w *StartupWiring) GetMarkdownThemeWithSettings(base tui.MarkdownTheme) tui.MarkdownTheme {
 	if w.Settings != nil {
-		if indent := w.Settings.GetCodeBlockIndent(); indent != "" {
-			base.CodeBlockIndent = indent
-		}
+		base.CodeBlockIndent = w.Settings.GetCodeBlockIndent()
 	}
 	return base
 }

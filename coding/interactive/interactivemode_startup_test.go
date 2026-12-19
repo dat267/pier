@@ -220,6 +220,15 @@ func TestStartupMarkdownTheme(t *testing.T) {
 	if got := wiring.GetMarkdownThemeWithSettings(base); got.CodeBlockIndent != "    " {
 		t.Fatalf("indent = %q", got.CodeBlockIndent)
 	}
+	// pi v1.10.0 23b38e60d interactive-mode.ts getMarkdownThemeWithSettings
+	// always assigns getCodeBlockIndent(); an explicit empty indent disables it.
+	empty := ""
+	wiring.Settings = coding.NewInMemorySettingsManager(&coding.Settings{
+		Markdown: &coding.SettingsMarkdown{CodeBlockIndent: &empty},
+	}, coding.SettingsManagerCreateOptions{})
+	if got := wiring.GetMarkdownThemeWithSettings(base); got.CodeBlockIndent != "" {
+		t.Fatalf("explicit empty indent = %q", got.CodeBlockIndent)
+	}
 }
 
 // TestStartupProviderCount covers the footer provider count.
