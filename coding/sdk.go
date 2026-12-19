@@ -366,6 +366,25 @@ func CreateAgentSession(ctx context.Context, options *CreateAgentSessionOptions)
 	// the pointer. AutoResizeImages takes the settings value as upstream does at
 	// tool-build time.
 	var sessionForTools *AgentSession
+	// sessionToolEnvironment is the PI_* environment upstream resolveSpawnContext
+	// builds from the tool context on every shell execution.
+	sessionToolEnvironment := func() map[string]string {
+		if sessionForTools == nil {
+			return nil
+		}
+		env := map[string]string{"PI_SESSION_ID": sessionForTools.SessionID()}
+		if file := sessionForTools.SessionFile(); file != "" {
+			env["PI_SESSION_FILE"] = file
+		}
+		if model := sessionForTools.Model(); model != nil {
+			env["PI_PROVIDER"] = model.Provider
+			env["PI_MODEL"] = model.ID
+		}
+		if level := sessionForTools.ThinkingLevel(); level != "" {
+			env["PI_REASONING_LEVEL"] = string(level)
+		}
+		return env
+	}
 	// The upstream tool registry is an insertion-ordered object; keep that order
 	// explicitly because Go map iteration would make wildcard selections unstable.
 	toolByName := CreateAllTools(cwd, &ToolsOptions{
@@ -391,7 +410,9 @@ func CreateAgentSession(ctx context.Context, options *CreateAgentSessionOptions)
 				}
 				return ""
 			},
+			sessionEnvFunc: sessionToolEnvironment,
 		},
+		PowerShell: &BashToolOptions{sessionEnvFunc: sessionToolEnvironment},
 	})
 	toolOrder := append([]ToolName{}, AllToolNames...)
 	for _, extra := range options.ExtraTools {

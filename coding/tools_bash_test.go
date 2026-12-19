@@ -860,3 +860,54 @@ func TestSessionBashToolUsesShellSettings(t *testing.T) {
 		t.Fatalf("shellPath setting error = %v, want missing shell error", err)
 	}
 }
+
+// pi v1.10.0 23b38e60d core/tools/bash.ts resolveSpawnContext exposes the
+// current session's PI_SESSION_ID, PI_SESSION_FILE, PI_PROVIDER, PI_MODEL and
+// PI_REASONING_LEVEL through the tool context. The build-in session bash tool
+// receives no tool context in the Go port, so its session environment must be
+// supplied from the live session.
+func TestSessionBashToolExposesSessionEnvironment(t *testing.T) {
+	requireShellEnvInjection(t)
+	tempAgentDir(t)
+	runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{
+		DisableModelsJSON: true,
+		RefreshOnCreate:   new(false),
+		Credentials:       newMemoryCredentialStore(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := NewInMemorySettingsManager(&Settings{}, SettingsManagerCreateOptions{})
+	model := &ai.Model{
+		ID: "m", Name: "m", API: ai.APIAnthropicMessages, Provider: "anthropic",
+		Reasoning: true, ContextWindow: 1000, MaxTokens: 100,
+	}
+	created, err := CreateAgentSession(context.Background(), &CreateAgentSessionOptions{
+		Cwd: t.TempDir(), ModelRuntime: runtime, SettingsManager: settings,
+		Model: model, ThinkingLevel: ai.ThinkHigh,
+		NoContextFiles: true, NoSkills: true, NoPromptTemplates: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer created.Session.Dispose()
+	session := created.Session
+	if session.Model() == nil || session.Model().ID != "m" {
+		t.Fatalf("session model = %+v, want m", session.Model())
+	}
+	if session.ThinkingLevel() != ai.ThinkHigh {
+		t.Fatalf("thinking level = %q, want high", session.ThinkingLevel())
+	}
+	tool := session.GetToolDefinition("bash")
+	if tool == nil {
+		t.Fatal("bash tool missing")
+	}
+	result, err := tool.Execute(context.Background(), "c", json.RawMessage(`{"command":"printf '%s|%s|%s|%s|%s' \"$PI_SESSION_ID\" \"$PI_SESSION_FILE\" \"$PI_PROVIDER\" \"$PI_MODEL\" \"$PI_REASONING_LEVEL\""}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := session.SessionID() + "|" + session.SessionFile() + "|anthropic|m|high"
+	if text := bashResultText(t, result, false); text != want {
+		t.Fatalf("session env = %q, want %q", text, want)
+	}
+}

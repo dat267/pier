@@ -528,6 +528,7 @@ type BashToolOptions struct {
 	// current settings on each execution (upstream rebuilds on reload).
 	commandPrefixFunc func() string
 	shellPathFunc     func() string
+	sessionEnvFunc    func() map[string]string
 }
 
 // BashToolDetails carries bash output details.
@@ -611,12 +612,16 @@ func CreateShellTool(cwd string, config ShellToolConfig, options *BashToolOption
 	}
 	commandPrefixOf := func() string { return commandPrefix }
 	shellPathOf := func() string { return shellPath }
+	sessionEnvOf := func() map[string]string { return sessionEnv }
 	if options != nil {
 		if options.commandPrefixFunc != nil {
 			commandPrefixOf = options.commandPrefixFunc
 		}
 		if options.shellPathFunc != nil {
 			shellPathOf = options.shellPathFunc
+		}
+		if options.sessionEnvFunc != nil {
+			sessionEnvOf = options.sessionEnvFunc
 		}
 	}
 
@@ -743,7 +748,7 @@ func CreateShellTool(cwd string, config ShellToolConfig, options *BashToolOption
 				onUpdate(agent.AgentToolResult{Content: nil, Details: nil})
 			}
 
-			args, stdin, env := prepareShellCommand(shellConfig, command, shellEnv(sessionEnv, exposeSessionEnv))
+			args, stdin, env := prepareShellCommand(shellConfig, command, shellEnv(sessionEnvOf(), exposeSessionEnv))
 			cmd := exec.Command(shellConfig.Shell, args...)
 			cmd.Dir = cwd
 			cmd.Env = env
