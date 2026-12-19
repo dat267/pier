@@ -1138,6 +1138,9 @@ type preparedStream struct {
 }
 
 func (r *ModelRuntime) prepareStreamRequest(model *ai.Model, options *ai.ModelsStreamOptions) (*preparedStream, error) {
+	if !ai.IsModelType(model, "chat") {
+		return nil, ai.NewModelsError(ai.ErrCodeProvider, fmt.Sprintf("Model %s/%s is not a chat model", model.Provider, model.ID), nil)
+	}
 	var requestOptions ai.StreamOptions
 	if options != nil {
 		requestOptions = options.StreamOptions

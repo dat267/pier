@@ -694,3 +694,64 @@ func TestCreateModelRuntimeClampsLargeRefreshTimeoutLikeNode(t *testing.T) {
 		t.Fatal("large model refresh timeout did not clamp to Node's 1ms timer")
 	}
 }
+
+// pi v1.10.0 23b38e60d core/model-runtime.ts stream/streamSimple/streamDeferred/
+// cancelDeferred call assertChatModel before preparing the request: a
+// classifier or image model never reaches a provider as a chat stream.
+func TestModelRuntimeChatEntrypointsRejectNonChatModels(t *testing.T) {
+	ctx := ctxpkg.Background()
+	called := false
+	provider := ai.CreateProvider(ai.CreateProviderOptions{
+		ID: "alpha", Name: "alpha provider", BaseURL: "https://alpha.example.com",
+		Auth: ai.ProviderAuth{APIKey: &ai.ApiKeyAuth{
+			Name: "alpha key",
+			Resolve: func(ai.AuthResolveInput) (*ai.AuthResult, error) {
+				return &ai.AuthResult{Auth: ai.ModelAuth{APIKey: "sk"}, Source: "test"}, nil
+			},
+		}},
+		Models: []*ai.Model{{
+			ID: "alpha-model", Name: "alpha model", API: ai.APIOpenAICompletions, Provider: "alpha",
+			Input: []string{"text"}, ContextWindow: 1000, MaxTokens: 100,
+		}},
+		Single: funcStreams{
+			stream: func(*ai.Model, ai.TranscriptContext, *ai.StreamOptions) *ai.AssistantMessageEventStream {
+				called = true
+				stream := ai.NewAssistantMessageEventStream()
+				msg := &ai.AssistantMessage{StopReason: ai.StopStop}
+				stream.End(&msg)
+				return stream
+			},
+			streamSimple: func(*ai.Model, ai.TranscriptContext, *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+				called = true
+				stream := ai.NewAssistantMessageEventStream()
+				msg := &ai.AssistantMessage{StopReason: ai.StopStop}
+				stream.End(&msg)
+				return stream
+			},
+		},
+	})
+	runtime := runtimeWithProviders(t, provider)
+	for _, modelType := range []string{"classifier", "image"} {
+		typed := &ai.Model{ID: "typed", API: ai.APIOpenAICompletions, Provider: "alpha", Type: modelType, Input: []string{"text"}}
+		want := "Model alpha/typed is not a chat model"
+
+		message, _ := runtime.Stream(typed, ai.Context{}, nil).Result(ctx)
+		if message.StopReason != ai.StopError || message.ErrorMessage == nil || *message.ErrorMessage != want {
+			t.Fatalf("%s Stream message = %+v, want %q", modelType, message, want)
+		}
+		message, _ = runtime.StreamSimple(typed, ai.Context{}, nil).Result(ctx)
+		if message.StopReason != ai.StopError || message.ErrorMessage == nil || *message.ErrorMessage != want {
+			t.Fatalf("%s StreamSimple message = %+v, want %q", modelType, message, want)
+		}
+		message, _ = runtime.StreamDeferred(typed, &ai.DeferredHandle{}, nil).Result(ctx)
+		if message.StopReason != ai.StopError || message.ErrorMessage == nil || *message.ErrorMessage != want {
+			t.Fatalf("%s StreamDeferred message = %+v, want %q", modelType, message, want)
+		}
+		if err := runtime.CancelDeferred(typed, &ai.DeferredHandle{}, nil); err == nil || err.Error() != want {
+			t.Fatalf("%s CancelDeferred error = %v, want %q", modelType, err, want)
+		}
+	}
+	if called {
+		t.Fatal("a provider stream ran for a non-chat model")
+	}
+}
