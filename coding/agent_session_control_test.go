@@ -409,6 +409,42 @@ func TestScopedModelsRevisionTracksReplacements(t *testing.T) {
 	}
 }
 
+// Upstream setAutoCompactionEnabled and setAutoRetryEnabled write the
+// settings manager toggles, and the enabled getters read them back
+// (agent-session.ts). The port kept separate control booleans, so a toggle
+// never reached the settings-backed compaction/retry policy or disk.
+func TestAutoTogglesUseSettingsManager(t *testing.T) {
+	dir := t.TempDir()
+	settings := NewSettingsManagerFromFiles(dir, dir, SettingsManagerCreateOptions{})
+	session := newControlSession(t, &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 100000, MaxTokens: 8192}, settings)
+	if !session.AutoCompactionEnabled() || !session.AutoRetryEnabled() {
+		t.Fatal("settings defaults should enable both toggles")
+	}
+	session.SetAutoCompactionEnabled(false)
+	if settings.GetCompactionEnabled() || session.AutoCompactionEnabled() {
+		t.Fatal("auto-compaction toggle did not update the settings manager")
+	}
+	if _, enabled := session.compactionSettings(); enabled {
+		t.Fatal("compaction still enabled after disabling the setting")
+	}
+	session.SetAutoRetryEnabled(false)
+	if settings.GetRetryEnabled() || session.AutoRetryEnabled() {
+		t.Fatal("auto-retry toggle did not update the settings manager")
+	}
+	reloaded := NewSettingsManagerFromFiles(dir, dir, SettingsManagerCreateOptions{})
+	if reloaded.GetCompactionEnabled() || reloaded.GetRetryEnabled() {
+		t.Fatal("both toggles must be persisted to settings.json")
+	}
+	settings.SetCompactionEnabled(true)
+	if !session.AutoCompactionEnabled() {
+		t.Fatal("enabled getter must read the settings manager")
+	}
+	settings.SetRetryEnabled(true)
+	if !session.AutoRetryEnabled() {
+		t.Fatal("retry getter must read the settings manager")
+	}
+}
+
 func TestSessionAutoTogglesAndBash(t *testing.T) {
 	session := newControlSession(t, &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic"}, nil)
 	if !session.AutoCompactionEnabled() || !session.AutoRetryEnabled() {

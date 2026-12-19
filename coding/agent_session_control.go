@@ -382,29 +382,45 @@ func (s *AgentSession) SkillDiagnostics() []ResourceDiagnostic {
 	return append([]ResourceDiagnostic{}, s.skillDiagnostics...)
 }
 
-// AutoCompactionEnabled reports the auto-compaction toggle.
+// AutoCompactionEnabled reports the auto-compaction toggle (upstream
+// get autoCompactionEnabled reads the settings manager).
 func (s *AgentSession) AutoCompactionEnabled() bool {
+	if s.control.Settings != nil {
+		return s.control.Settings.GetCompactionEnabled()
+	}
 	s.control.stateMu.Lock()
 	defer s.control.stateMu.Unlock()
 	return s.control.autoCompaction
 }
 
-// SetAutoCompactionEnabled toggles auto-compaction.
+// SetAutoCompactionEnabled toggles and persists auto-compaction (upstream
+// setAutoCompactionEnabled writes settingsManager.setCompactionEnabled).
 func (s *AgentSession) SetAutoCompactionEnabled(enabled bool) {
+	if s.control.Settings != nil {
+		s.control.Settings.SetCompactionEnabled(enabled)
+	}
 	s.control.stateMu.Lock()
 	s.control.autoCompaction = enabled
 	s.control.stateMu.Unlock()
 }
 
-// AutoRetryEnabled reports the auto-retry toggle.
+// AutoRetryEnabled reports the auto-retry toggle (upstream
+// get autoRetryEnabled reads the settings manager).
 func (s *AgentSession) AutoRetryEnabled() bool {
+	if s.control.Settings != nil {
+		return s.control.Settings.GetRetryEnabled()
+	}
 	s.control.stateMu.Lock()
 	defer s.control.stateMu.Unlock()
 	return s.control.autoRetry
 }
 
-// SetAutoRetryEnabled toggles auto-retry.
+// SetAutoRetryEnabled toggles and persists auto-retry (upstream
+// setAutoRetryEnabled writes settingsManager.setRetryEnabled).
 func (s *AgentSession) SetAutoRetryEnabled(enabled bool) {
+	if s.control.Settings != nil {
+		s.control.Settings.SetRetryEnabled(enabled)
+	}
 	s.control.stateMu.Lock()
 	s.control.autoRetry = enabled
 	s.control.stateMu.Unlock()
