@@ -683,3 +683,26 @@ func TestHighlightLanguageLoadInvalidatesOnTheOwnerLoop(t *testing.T) {
 		t.Fatal("the loader ran no work through Post")
 	}
 }
+
+// TestRunOfflineEnvironmentSkipsCatalogRefresh pins upstream run()'s
+// `if (!process.env.PI_OFFLINE)` guard around the catalog refresh
+// (interactive-mode.ts, pi v1.10.0 23b38e60d). The port's RunOptions.Offline
+// field only carries the CLI flag, so an environment-only offline mode still
+// launched the refresh.
+func TestRunOfflineEnvironmentSkipsCatalogRefresh(t *testing.T) {
+	t.Setenv("PI_OFFLINE", "1")
+	wiring := newRunTestWiring(t)
+	wiring.Startup = nil
+	wiring.Prompt = nil
+	refreshed := make(chan struct{}, 1)
+	wiring.RefreshModelCatalogs = func(context.Context) error {
+		refreshed <- struct{}{}
+		return nil
+	}
+	wiring.Run(context.Background(), InitOptions{QuietStartup: coding.QuietStartupSetting{Enabled: true}}, RunOptions{})
+	select {
+	case <-refreshed:
+		t.Fatal("catalog refresh ran while PI_OFFLINE is set")
+	case <-time.After(100 * time.Millisecond):
+	}
+}

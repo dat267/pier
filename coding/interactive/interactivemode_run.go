@@ -464,7 +464,7 @@ type InitOptions struct {
 func (w *RunWiring) Run(ctx context.Context, options InitOptions, runOptions RunOptions) {
 	w.Init(ctx, options.ScopedModels, options.RegisterSignals, options.Mount, options.QuietStartup)
 
-	if !runOptions.Offline && w.RefreshModelCatalogs != nil {
+	if !runOptions.Offline && os.Getenv("PI_OFFLINE") == "" && w.RefreshModelCatalogs != nil {
 		refreshCtx, cancel := context.WithCancel(ctx)
 		go func() {
 			defer cancel()
