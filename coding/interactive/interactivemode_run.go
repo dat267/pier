@@ -465,7 +465,7 @@ func (w *RunWiring) Run(ctx context.Context, options InitOptions, runOptions Run
 	w.Init(ctx, options.ScopedModels, options.RegisterSignals, options.Mount, options.QuietStartup)
 
 	if !runOptions.Offline && os.Getenv("PI_OFFLINE") == "" && w.RefreshModelCatalogs != nil {
-		refreshCtx, cancel := context.WithCancel(ctx)
+		refreshCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		go func() {
 			defer cancel()
 			_ = w.RefreshModelCatalogs(refreshCtx)

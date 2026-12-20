@@ -706,3 +706,47 @@ func TestRunOfflineEnvironmentSkipsCatalogRefresh(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 }
+
+// TestRunCatalogRefreshHasFifteenSecondTimeout pins upstream run()'s
+// AbortController timeout of 15_000 ms around refreshModelCatalogs
+// (interactive-mode.ts, pi v1.10.0 23b38e60d). The port derived only a
+// cancellable context, so a hung refresh never aborted.
+func TestRunCatalogRefreshHasFifteenSecondTimeout(t *testing.T) {
+	t.Setenv("PI_OFFLINE", "")
+	wiring := newRunTestWiring(t)
+	wiring.Startup = nil
+	wiring.Prompt = nil
+	deadlineCh := make(chan time.Time, 1)
+	returned := make(chan struct{})
+	wiring.RefreshModelCatalogs = func(ctx context.Context) error {
+		deadline, ok := ctx.Deadline()
+		if !ok {
+			close(returned)
+			return nil
+		}
+		deadlineCh <- deadline
+		<-ctx.Done()
+		close(returned)
+		return ctx.Err()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	wiring.Run(ctx, InitOptions{QuietStartup: coding.QuietStartupSetting{Enabled: true}}, RunOptions{})
+	select {
+	case deadline := <-deadlineCh:
+		remaining := time.Until(deadline)
+		if remaining < 14*time.Second || remaining > 16*time.Second {
+			t.Fatalf("refresh timeout deadline is %v, want about 15s", remaining)
+		}
+	case <-returned:
+		t.Fatal("catalog refresh context has no deadline")
+	case <-time.After(time.Second):
+		t.Fatal("catalog refresh did not start")
+	}
+	cancel()
+	select {
+	case <-returned:
+	case <-time.After(time.Second):
+		t.Fatal("catalog refresh did not stop on cancellation")
+	}
+}
