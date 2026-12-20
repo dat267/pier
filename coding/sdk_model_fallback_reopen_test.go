@@ -9,12 +9,11 @@ import (
 	"github.com/dat267/pier/ai"
 )
 
-// Reopening a session whose stored model is gone warns on every open: the
-// restore only formats a fallback message and never replaces the durable
-// model_change entry, so the next open sees the same missing model
-// (core/sdk.ts:222-250 in the pin: `getBranchSelection` reads the branch and
-// only `modelFallbackMessage` is built; nothing appends a change).
-func TestReopeningASessionWithAMissingModelWarnsAgain(t *testing.T) {
+// D869: when a session's stored model is gone, the fallback model is recorded
+// as a model_change so the warning appears once and reopening restores it.
+// Upstream core/sdk.ts:222-250 only builds modelFallbackMessage and appends
+// nothing, so the next open sees the same missing model and warns again.
+func TestMissingModelFallbackPersistsAcrossReopen(t *testing.T) {
 	tempAgentDir(t)
 	runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{
 		AuthPath:        filepath.Join(GetAgentDir(), "auth.json"),
@@ -58,18 +57,22 @@ func TestReopeningASessionWithAMissingModelWarnsAgain(t *testing.T) {
 	if first.ModelFallbackMessage == "" {
 		t.Fatal("first open did not report the missing model")
 	}
-	if after := countModelChanges(); after != before {
-		t.Fatalf("model_change entries = %d, want %d: the fallback must not be persisted", after, before)
+	fallback := first.Session.Model()
+	if fallback == nil {
+		t.Fatal("first open has no fallback model")
+	}
+	if after := countModelChanges(); after != before+1 {
+		t.Fatalf("model_change entries = %d, want %d after persisting the fallback", after, before+1)
 	}
 	second := open()
-	if second.ModelFallbackMessage == "" {
-		t.Fatal("second open did not warn again")
+	if second.ModelFallbackMessage != "" {
+		t.Fatalf("second open warned again: %q", second.ModelFallbackMessage)
 	}
-	if second.ModelFallbackMessage != first.ModelFallbackMessage {
-		t.Fatalf("second warning = %q, first = %q", second.ModelFallbackMessage, first.ModelFallbackMessage)
+	if restored := second.Session.Model(); restored == nil || restored.Provider != fallback.Provider || restored.ID != fallback.ID {
+		t.Fatalf("second open restored %+v, want %s/%s", restored, fallback.Provider, fallback.ID)
 	}
-	if after := countModelChanges(); after != before {
-		t.Fatalf("model_change entries = %d after two opens, want %d", after, before)
+	if after := countModelChanges(); after != before+1 {
+		t.Fatalf("model_change entries = %d after two opens, want %d", after, before+1)
 	}
 }
 

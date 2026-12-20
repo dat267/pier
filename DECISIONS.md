@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D868)
+# Deliberate divergences from pi (D1–D869)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -6943,3 +6943,15 @@ version check but gives an explicit `pier update` a 30-second release lookup
 budget so a slow GitHub connection does not fail after one timeout.
 
 Test: `TestRunUpdateReleaseLookupUsesLongerTimeout`
+
+### D869
+
+**A missing session model falls back once and persists the fallback.**
+
+Upstream `core/sdk.ts:222-250` formats `Could not restore model ...` and leaves
+the durable `model_change` entry untouched, so every reopen picks the same
+missing model and warns again. Pier appends a `model_change` entry for the
+fallback model when session creation selects one, so the warning appears once
+and the next open restores the fallback.
+
+Test: `TestMissingModelFallbackPersistsAcrossReopen`

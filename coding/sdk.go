@@ -687,6 +687,12 @@ func CreateAgentSession(ctx context.Context, options *CreateAgentSessionOptions)
 	// restore it.
 	if hasExistingSession {
 		session.Agent.SetMessages(existingSession.Messages)
+		// D869: record the model chosen when the stored selection could not be
+		// restored, so opening the session next time restores it without warning
+		// again.
+		if modelFallbackMessage != "" && model != nil {
+			sessionManager.AppendModelChange(model.Provider, model.ID)
+		}
 		if !hasThinkingEntry {
 			sessionManager.AppendThinkingLevelChange(thinkingLevel)
 		}
