@@ -322,7 +322,6 @@ func TestUIStateRebindPreservesInputListenerOrder(t *testing.T) {
 	const count = 64
 	var order []int
 	for id := range count {
-		id := id
 		state.AddExtensionTerminalInputListener(func(string) tui.TuiInputListenerResult {
 			order = append(order, id)
 			return tui.TuiInputListenerResult{}

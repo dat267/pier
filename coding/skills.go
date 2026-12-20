@@ -1473,10 +1473,7 @@ func canonicalizeIgnoreIntervals(intervals []ignoreRuneInterval) []ignoreRuneInt
 	canonical := make([]ignoreRuneInterval, 0, len(intervals))
 	var mapped []rune
 	for _, interval := range intervals {
-		bmpHigh := interval.high
-		if bmpHigh > 0xFFFF {
-			bmpHigh = 0xFFFF
-		}
+		bmpHigh := min(interval.high, 0xFFFF)
 		if interval.low <= bmpHigh {
 			mapped = mapped[:0]
 			for character := interval.low; character <= bmpHigh; character++ {
@@ -1487,10 +1484,7 @@ func canonicalizeIgnoreIntervals(intervals []ignoreRuneInterval) []ignoreRuneInt
 			}
 		}
 		if interval.high > 0xFFFF {
-			low := interval.low
-			if low < 0x10000 {
-				low = 0x10000
-			}
+			low := max(interval.low, 0x10000)
 			canonical = append(canonical, ignoreRuneInterval{low, interval.high})
 		}
 	}

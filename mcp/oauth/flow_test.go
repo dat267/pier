@@ -445,11 +445,9 @@ func TestOAuthFlowResponsesAcceptUTF8BOM(t *testing.T) {
 		}, nil
 	}
 	tokens, err := ExchangeAuthorizationCode(context.Background(), "https://auth.example", ExchangeOptions{
-		TokenRequestOptions: TokenRequestOptions{
-			ClientInformation: &OAuthClientInformationFull{ClientID: "client"},
-			Fetch:             tokenFetch,
-		},
-		Code: "code", CodeVerifier: "verifier", RedirectURL: "http://127.0.0.1/callback",
+		ClientInformation: &OAuthClientInformationFull{ClientID: "client"},
+		Fetch:             tokenFetch,
+		Code:              "code", CodeVerifier: "verifier", RedirectURL: "http://127.0.0.1/callback",
 	})
 	if err != nil {
 		t.Fatalf("BOM-prefixed token response rejected: %v", err)
@@ -486,11 +484,9 @@ func TestOAuthFlowResponsesAcceptUTF8BOM(t *testing.T) {
 		}, nil
 	}
 	_, err = ExchangeAuthorizationCode(context.Background(), "https://auth.example", ExchangeOptions{
-		TokenRequestOptions: TokenRequestOptions{
-			ClientInformation: &OAuthClientInformationFull{ClientID: "client"},
-			Fetch:             errorFetch,
-		},
-		Code: "code", CodeVerifier: "verifier", RedirectURL: "http://127.0.0.1/callback",
+		ClientInformation: &OAuthClientInformationFull{ClientID: "client"},
+		Fetch:             errorFetch,
+		Code:              "code", CodeVerifier: "verifier", RedirectURL: "http://127.0.0.1/callback",
 	})
 	if err == nil || err.Error() != "HTTP 400: plain failure" {
 		t.Fatalf("error response = %v, want the BOM-free HTTP 400 text", err)

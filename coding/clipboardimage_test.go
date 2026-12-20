@@ -515,11 +515,11 @@ func TestReadClipboardImageViaPowerShellTrimsLikeJavaScript(t *testing.T) {
 				}
 				script := args[len(args)-1]
 				const prefix = "$path = '"
-				start := strings.Index(script, prefix)
-				if start < 0 {
+				_, after, ok := strings.Cut(script, prefix)
+				if !ok {
 					t.Fatalf("script has no path assignment: %s", script)
 				}
-				rest := script[start+len(prefix):]
+				rest := after
 				end := strings.IndexByte(rest, '\'')
 				if end < 0 {
 					t.Fatalf("script path is unterminated: %s", script)

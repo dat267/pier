@@ -606,13 +606,11 @@ func TestImagesModelsAppliesAuthHeadersSessionAndTransform(t *testing.T) {
 	}))
 	var transformedInput ProviderHeaders
 	result := registry.GenerateImages(model, ImagesContext{}, &ImagesOptions{
-		StreamOptions: StreamOptions{
-			SessionID: "sess-1",
-			Headers:   ProviderHeaders{"x-request": new("from-request"), "x-model": new("from-request"), "X-ReMoVeD": nil},
-			TransformHeaders: func(headers ProviderHeaders) ProviderHeaders {
-				transformedInput = headers
-				return MergeHeaders(headers, ProviderHeaders{"x-transformed": new("done")})
-			},
+		SessionID: "sess-1",
+		Headers:   ProviderHeaders{"x-request": new("from-request"), "x-model": new("from-request"), "X-ReMoVeD": nil},
+		TransformHeaders: func(headers ProviderHeaders) ProviderHeaders {
+			transformedInput = headers
+			return MergeHeaders(headers, ProviderHeaders{"x-transformed": new("done")})
 		},
 	})
 	if result.StopReason == ImagesStopError {

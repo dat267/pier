@@ -374,7 +374,7 @@ func TestStreamAnthropicSimpleEmptyMappedEffortStaysEmpty(t *testing.T) {
 	model.BaseURL = server.URL
 	result, err := StreamAnthropicSimple(model, NormalizeContext(Context{
 		Messages: []Message{&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1}},
-	}), &SimpleStreamOptions{StreamOptions: StreamOptions{APIKey: "k"}, Reasoning: ThinkHigh}).Result(context.Background())
+	}), &SimpleStreamOptions{APIKey: "k", Reasoning: ThinkHigh}).Result(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

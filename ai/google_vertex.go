@@ -201,9 +201,9 @@ func googleVertexModelPath(model string) (string, error) {
 	if strings.HasPrefix(model, "publishers/") || strings.HasPrefix(model, "projects/") || strings.HasPrefix(model, "models/") {
 		return model, nil
 	}
-	if index := strings.IndexByte(model, '/'); index >= 0 {
-		publisher := model[:index]
-		name := model[index+1:]
+	if before, after, ok := strings.Cut(model, "/"); ok {
+		publisher := before
+		name := after
 		if next := strings.IndexByte(name, '/'); next >= 0 {
 			name = name[:next]
 		}

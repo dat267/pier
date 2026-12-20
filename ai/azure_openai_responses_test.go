@@ -445,9 +445,8 @@ func TestAzureResponsesRequiresAPIKeyAndOmitsChatGPTHints(t *testing.T) {
 		token := "Bearer token"
 		message, err := StreamAzureOpenAIResponses(model, TranscriptContext{Messages: []Message{
 			&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
-		}}, &AzureOpenAIResponsesOptions{StreamOptions: StreamOptions{
-			Headers: ProviderHeaders{"authorization": &token},
-		}}).Result(ctxpkg.Background())
+		}}, &AzureOpenAIResponsesOptions{
+			Headers: ProviderHeaders{"authorization": &token}}).Result(ctxpkg.Background())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -472,9 +471,8 @@ func TestAzureResponsesRequiresAPIKeyAndOmitsChatGPTHints(t *testing.T) {
 		}
 		message, err := StreamAzureOpenAIResponses(model, TranscriptContext{Messages: []Message{
 			&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
-		}}, &AzureOpenAIResponsesOptions{OpenAIResponsesOptions: OpenAIResponsesOptions{
-			StreamOptions: StreamOptions{APIKey: "k"},
-		}}).Result(ctxpkg.Background())
+		}}, &AzureOpenAIResponsesOptions{
+			APIKey: "k"}).Result(ctxpkg.Background())
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -400,14 +401,10 @@ func readAWSSharedProfiles(path string, configFile bool) map[string]map[string]s
 			name = normalized
 		}
 		if existing := profiles[name]; existing != nil {
-			for key, value := range values {
-				existing[key] = value
-			}
+			maps.Copy(existing, values)
 		} else {
 			copied := make(map[string]string, len(values))
-			for key, value := range values {
-				copied[key] = value
-			}
+			maps.Copy(copied, values)
 			profiles[name] = copied
 		}
 	}
@@ -453,12 +450,8 @@ func ResolveAWSProfileCredentials(profile string, env ProviderEnv) (AWSCredentia
 	}
 	credentialsPath, configPath := awsSharedConfigPaths(env)
 	merged := map[string]string{}
-	for key, value := range readAWSSharedProfiles(configPath, true)[profile] {
-		merged[key] = value
-	}
-	for key, value := range readAWSSharedProfiles(credentialsPath, false)[profile] {
-		merged[key] = value
-	}
+	maps.Copy(merged, readAWSSharedProfiles(configPath, true)[profile])
+	maps.Copy(merged, readAWSSharedProfiles(credentialsPath, false)[profile])
 	accessKeyID := merged["aws_access_key_id"]
 	secret := merged["aws_secret_access_key"]
 	if accessKeyID == "" || secret == "" {

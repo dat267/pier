@@ -273,13 +273,10 @@ func TestVirtualModelStreamSimpleRoutesDirectRequests(t *testing.T) {
 	callerEnv := ai.ProviderEnv{"CALLER": "1"}
 	message, _ := runtime.StreamSimple(virtual, ai.Context{
 		Messages: []ai.Message{&ai.UserMessage{Content: ai.StringOrBlocks{Text: "hi"}}},
-	}, &ai.ModelsSimpleStreamOptions{SimpleStreamOptions: ai.SimpleStreamOptions{
+	}, &ai.ModelsSimpleStreamOptions{
 		Reasoning: ai.ThinkHigh,
-		StreamOptions: ai.StreamOptions{
-			APIKey: "caller-key", APIKeySet: true, Headers: callerHeaders,
-			Env: callerEnv, MaxTokens: &maxTokens,
-		},
-	}}).Result(ctx)
+		APIKey:    "caller-key", APIKeySet: true, Headers: callerHeaders,
+		Env: callerEnv, MaxTokens: &maxTokens}).Result(ctx)
 	if message.StopReason != ai.StopStop {
 		t.Fatalf("message = %+v", message)
 	}
@@ -308,13 +305,10 @@ func TestVirtualModelStreamSimpleRoutesDirectRequests(t *testing.T) {
 	target, routeLevel = "beta", "off"
 	message, _ = runtime.StreamSimple(virtual, ai.Context{
 		Messages: []ai.Message{&ai.UserMessage{Content: ai.StringOrBlocks{Text: "hi"}}},
-	}, &ai.ModelsSimpleStreamOptions{SimpleStreamOptions: ai.SimpleStreamOptions{
+	}, &ai.ModelsSimpleStreamOptions{
 		Reasoning: ai.ThinkHigh,
-		StreamOptions: ai.StreamOptions{
-			APIKey: "caller-key", APIKeySet: true, Headers: callerHeaders,
-			Env: callerEnv, MaxTokens: &maxTokens,
-		},
-	}}).Result(ctx)
+		APIKey:    "caller-key", APIKeySet: true, Headers: callerHeaders,
+		Env: callerEnv, MaxTokens: &maxTokens}).Result(ctx)
 	if message.StopReason != ai.StopStop {
 		t.Fatalf("message = %+v", message)
 	}
