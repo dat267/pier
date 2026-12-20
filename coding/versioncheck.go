@@ -36,6 +36,12 @@ const PortReleasesPage = PortRepositoryURL + "/releases"
 // DefaultVersionCheckTimeoutMS bounds the version request.
 const DefaultVersionCheckTimeoutMS int64 = 10_000
 
+// DefaultUpdateReleaseLookupTimeoutMS bounds an explicit update's release lookup.
+// D868: upstream's explicit update uses the 10-second version-check default; pier
+// gives it a longer budget so a slow GitHub connection does not fail after one
+// timeout, while the automatic check keeps the 10-second limit.
+const DefaultUpdateReleaseLookupTimeoutMS int64 = 30_000
+
 // LatestRelease is the published release info. Upstream's feed carries notes as
 // well; a GitHub release carries the page URL of those notes instead.
 type LatestRelease struct {
@@ -298,6 +304,13 @@ func compareInts(left, right int) int {
 // redirect, whose Location names the tag. A server that answers without redirecting,
 // or whose Location names no tag, yields nothing rather than an error.
 func getLatestPortReleaseFrom(ctx context.Context, url, currentVersion string, client *http.Client) (*LatestRelease, error) {
+	return getLatestPortReleaseWithOptions(ctx, url, currentVersion, client, DefaultVersionCheckTimeoutMS, 0)
+}
+
+// getLatestPortReleaseWithOptions resolves the newest release with an explicit
+// lookup budget and retry count. The explicit updater retries twice like upstream
+// getLatestPiRelease(VERSION, { retry: true }) and uses D868's longer budget.
+func getLatestPortReleaseWithOptions(ctx context.Context, url, currentVersion string, client *http.Client, timeoutMS int64, maxRetries int) (*LatestRelease, error) {
 	if client == nil {
 		client = http.DefaultClient
 	}
@@ -311,10 +324,8 @@ func getLatestPortReleaseFrom(ctx context.Context, url, currentVersion string, c
 		return nil, err
 	}
 	request.Header.Set("User-Agent", PiUserAgent(currentVersion))
-	timeoutMS := DefaultVersionCheckTimeoutMS
-	noRetries := 0
 	response, err := FetchWithRetry(ctx, request, &noRedirect, FetchRetryOptions{
-		TimeoutMS: &timeoutMS, MaxRetries: &noRetries,
+		TimeoutMS: &timeoutMS, MaxRetries: &maxRetries,
 	})
 	if err != nil {
 		return nil, err

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,7 +13,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // withVersion sets the running version for a test (the update compares against
@@ -172,6 +175,85 @@ func TestRunUpdateInstallsTheReleaseAsset(t *testing.T) {
 	}
 	if server.assetHits("pier-linux-amd64.sha256") != 1 {
 		t.Fatalf("the checksum was not fetched: %d", server.assetHits("pier-linux-amd64.sha256"))
+	}
+}
+
+// pi v1.10.0 23b38e60d packages/coding-agent/src/package-manager-cli.ts
+// getSelfUpdatePlan calls getLatestPiRelease(VERSION, { retry: true }), so an
+// explicit update retries transient release-lookup failures.
+func TestRunUpdateRetriesTheReleaseLookup(t *testing.T) {
+	withVersion(t, "v0.0.1")
+	release := newUpdateServer(t, "v9.9.9", []byte("new binary\n"))
+	var attempts atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == "/releases/latest" && attempts.Add(1) <= 2 {
+			writer.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		release.Config.Handler.ServeHTTP(writer, request)
+	}))
+	defer server.Close()
+	target := tempTarget(t)
+
+	version, err := RunUpdate(context.Background(), UpdateOptions{
+		RepoURL: server.URL,
+		Client:  server.Client(),
+		Target:  target,
+		GOOS:    "linux",
+		GOARCH:  "amd64",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if version != "v9.9.9" {
+		t.Fatalf("version = %q", version)
+	}
+	if got := attempts.Load(); got != 3 {
+		t.Fatalf("release lookups = %d, want 3", got)
+	}
+}
+
+// deadlineTransport records the request deadline and returns a redirect to a
+// release without touching the network.
+type deadlineTransport struct{ deadlines chan<- time.Time }
+
+func (t deadlineTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if deadline, ok := request.Context().Deadline(); ok {
+		t.deadlines <- deadline
+	}
+	return &http.Response{
+		StatusCode: http.StatusFound,
+		Header:     http.Header{"Location": []string{"https://github.com/dat267/pier/releases/tag/v9.9.9"}},
+		Body:       io.NopCloser(strings.NewReader("")),
+		Request:    request,
+	}, nil
+}
+
+// D868: the explicit update uses a 30-second release lookup budget instead of
+// the upstream 10-second version-check default, so a slow GitHub connection can
+// recover within one command instead of failing after ten seconds.
+func TestRunUpdateReleaseLookupUsesLongerTimeout(t *testing.T) {
+	withVersion(t, "v9.9.9")
+	deadlines := make(chan time.Time, 1)
+	started := time.Now()
+
+	version, err := RunUpdate(context.Background(), UpdateOptions{
+		RepoURL: "https://example.invalid",
+		Client:  &http.Client{Transport: deadlineTransport{deadlines: deadlines}},
+		Target:  tempTarget(t),
+		GOOS:    "linux",
+		GOARCH:  "amd64",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if version != "" {
+		t.Fatalf("version = %q, want no update", version)
+	}
+	deadline := <-deadlines
+	remaining := deadline.Sub(started)
+	if remaining < 25*time.Second || remaining > 31*time.Second {
+		t.Fatalf("release lookup deadline after %v, want about 30s", remaining)
 	}
 }
 

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D867)
+# Deliberate divergences from pi (D1–D868)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -6931,3 +6931,15 @@ failure instead (same class as D221 and D269).
 Tests: `TestOpenAIDecisionsMalformedJSONSurfacesDecoderError`,
 `TestSystemOneMalformedJSONSurfacesDecoderError`, `TestLoadRadiusGatewayConfig`,
 `TestPersonalizeOpenRouterCatalogMalformedJSONSurfacesDecoderError`
+
+### D868
+
+**An explicit `pier update` allows 30 seconds to read the latest release.**
+
+Upstream `package-manager-cli.ts` `getSelfUpdatePlan` calls
+`getLatestPiRelease(VERSION, { retry: true })`, which keeps the 10-second
+version-check timeout. Pier keeps that 10-second budget for the automatic
+version check but gives an explicit `pier update` a 30-second release lookup
+budget so a slow GitHub connection does not fail after one timeout.
+
+Test: `TestRunUpdateReleaseLookupUsesLongerTimeout`

@@ -110,7 +110,7 @@ func updateAssetCandidates(goos, goarch string) []string {
 func RunUpdate(ctx context.Context, options UpdateOptions) (string, error) {
 	options.resolve()
 
-	release, err := getLatestPortReleaseFrom(ctx, latestReleaseURL(options.RepoURL), Version, options.Client)
+	release, err := getLatestPortReleaseWithOptions(ctx, latestReleaseURL(options.RepoURL), Version, options.Client, DefaultUpdateReleaseLookupTimeoutMS, 2)
 	if err != nil {
 		return "", &UpdateCommandError{Message: fmt.Sprintf("the newest release could not be read: %v", err)}
 	}
