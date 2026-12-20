@@ -573,6 +573,7 @@ coding/interactive/toolformatters_test.go
 coding/interactive/toolframe_bench_test.go
 coding/interactive/toolframe_test.go
 coding/interactive/toolframes_test.go
+coding/interactive/toolrenderer_background_test.go
 coding/interactive/toolrenderer_bash_count_test.go
 coding/interactive/toolrenderer_bash_expanded_test.go
 coding/interactive/toolrenderer_bash_preview_test.go

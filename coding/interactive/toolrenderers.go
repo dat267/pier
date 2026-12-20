@@ -30,6 +30,10 @@ var builtinToolRenderers = map[string]ToolRenderers{
 	// frame. They follow the goal tools' split: get_loop reads, set_loop writes.
 	"get_loop": loopGetRenderers,
 	"set_loop": loopSetRenderers,
+	// D871: the background task tools are pier-only too; their frames show the
+	// handle and task rows/output instead of raw JSON.
+	"get_background_task":    backgroundGetRenderers,
+	"cancel_background_task": backgroundCancelRenderers,
 }
 
 // BuiltinToolRendererNames lists the tools with built-in renderers.

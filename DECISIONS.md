@@ -6987,7 +6987,8 @@ returns that call's metadata and current output, bounded so a large file keeps
 both ends and the full file stays at its path. `cancel_background_task` triggers
 the displaced call's context cancel, which stops the tool and lets the ordinary
 completion notice arrive; a repeat or unknown handle is an error. Neither tool
-waits for completion.
+waits for completion. Their transcript frames show the handle in the call header
+and render task rows or one task's output as text rather than raw JSON.
 
 Tests: `TestCancelBackgroundCall`, `TestBackgroundToolsListGetAndCancel`,
-`TestBackgroundTaskOutputReadIsBounded`
+`TestBackgroundTaskOutputReadIsBounded`, `TestBackgroundToolRenderers`
