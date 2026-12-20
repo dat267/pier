@@ -504,6 +504,68 @@ func TestBackgroundCallsSnapshot(t *testing.T) {
 	}
 }
 
+// D871: the agent cancels one displaced call by its handle without disturbing
+// the others, and an unknown or absent registry reports false.
+func TestCancelBackgroundCall(t *testing.T) {
+	registry := newBackgroundRegistry()
+	cancelled := make(chan string, 2)
+	var agentInstance Agent
+	agentInstance.backgroundCalls = registry
+	first := &backgroundCall{
+		handle: ToolCallHandle{ID: "bg-1"},
+		cancel: func() {
+			// Taking the registry lock here would have deadlocked if cancel ran
+			// under it.
+			_ = registry.active()
+			cancelled <- "bg-1"
+		},
+	}
+	second := &backgroundCall{
+		handle: ToolCallHandle{ID: "bg-2"},
+		cancel: func() { cancelled <- "bg-2" },
+	}
+	if !registry.register(first) || !registry.register(second) {
+		t.Fatal("registry refused a call")
+	}
+	if !agentInstance.CancelBackgroundCall("bg-1") {
+		t.Fatal("cancel refused the running call")
+	}
+	select {
+	case got := <-cancelled:
+		if got != "bg-1" {
+			t.Fatalf("cancelled %q, want bg-1", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancel did not call the call's cancel function")
+	}
+	if agentInstance.CancelBackgroundCall("bg-1") {
+		t.Fatal("cancel accepted the same handle again")
+	}
+	// The first call is still registered until its goroutine unregisters it, and
+	// the sibling was not touched.
+	if registry.active() != 2 {
+		t.Fatalf("registry has %d calls, want both still registered", registry.active())
+	}
+	select {
+	case got := <-cancelled:
+		t.Fatalf("cancelling bg-1 also cancelled %q", got)
+	default:
+	}
+	if agentInstance.CancelBackgroundCall("bg-missing") {
+		t.Fatal("cancel accepted an unknown handle")
+	}
+	if !agentInstance.CancelBackgroundCall("bg-2") {
+		t.Fatal("cancel refused the second running call")
+	}
+	if got := <-cancelled; got != "bg-2" {
+		t.Fatalf("cancelled %q, want bg-2", got)
+	}
+	var empty Agent
+	if empty.CancelBackgroundCall("bg-1") {
+		t.Fatal("cancel succeeded without a registry")
+	}
+}
+
 // recordingSink collects the tool-result text a run produced.
 type recordingSink struct {
 	mu   sync.Mutex

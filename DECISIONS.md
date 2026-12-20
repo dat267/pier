@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D870)
+# Deliberate divergences from pi (D1–D871)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -6973,3 +6973,21 @@ instead.
 
 Test: `TestCommandTasks`, `TestBackgroundTasksSelector`,
 `TestAppScrollsToBackgroundTaskFrame`
+
+### D871
+
+**The agent can list, read and cancel running background calls with tools.**
+
+Backgrounding is pier-only (D538), so these session tools are too. A session
+with backgrounding configured registers `get_background_task` and
+`cancel_background_task` and adds them to its active set unless turned off in
+`/tools`, so an agent without a shell can still manage displaced calls. Without
+a handle, `get_background_task` lists the active calls as JSON; with a handle it
+returns that call's metadata and current output, bounded so a large file keeps
+both ends and the full file stays at its path. `cancel_background_task` triggers
+the displaced call's context cancel, which stops the tool and lets the ordinary
+completion notice arrive; a repeat or unknown handle is an error. Neither tool
+waits for completion.
+
+Tests: `TestCancelBackgroundCall`, `TestBackgroundToolsListGetAndCancel`,
+`TestBackgroundTaskOutputReadIsBounded`

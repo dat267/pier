@@ -662,6 +662,15 @@ func NewAgentSession(config *SessionConfig) (*AgentSession, error) {
 		s.setActiveToolsByNameLocked(s.withLoopToolsActive(s.GetActiveToolNames()))
 		s.toolsMu.Unlock()
 	}
+	// Background management tools are registered when backgrounding is enabled,
+	// so an agent without a shell can still list, read and cancel displaced calls
+	// (D871). They are ordinary session tools and /tools can turn them off.
+	if config.BackgroundToolCalls != nil {
+		s.registerBackgroundTools()
+		s.toolsMu.Lock()
+		s.setActiveToolsByNameLocked(s.withBackgroundToolsActive(s.GetActiveToolNames()))
+		s.toolsMu.Unlock()
+	}
 	// An active goal holds user follow-ups to the end of its run.
 	a.DeferFollowUp = s.deferGoalFollowUp
 	if controller := s.GoalController(); controller != nil {

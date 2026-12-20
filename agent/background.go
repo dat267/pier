@@ -51,6 +51,10 @@ type backgroundCall struct {
 	handle   ToolCallHandle
 	cancel   context.CancelFunc
 	finished chan struct{}
+	// cancelled marks a per-call cancel request, so cancelling the same handle
+	// twice reports false while the call is still winding down. Protected by the
+	// registry's mutex.
+	cancelled bool
 	// result is written before finished closes, and read only after.
 	result AgentToolResult
 	once   sync.Once
@@ -93,6 +97,19 @@ func (a *Agent) BackgroundCalls() []ToolCallHandle {
 	return registry.handles()
 }
 
+// CancelBackgroundCall cancels one running displaced call by its handle. It
+// reports false when the handle is not registered or was already cancelled, so
+// the agent's cancel tool can distinguish an unknown handle from a repeat.
+func (a *Agent) CancelBackgroundCall(id string) bool {
+	a.mu.Lock()
+	registry := a.backgroundCalls
+	a.mu.Unlock()
+	if registry == nil {
+		return false
+	}
+	return registry.cancel(id)
+}
+
 // CloseBackgroundCalls stops every displaced tool call. It is the session's job
 // to call it: a displaced call may outlive its turn and its run, never the
 // session.
@@ -127,6 +144,31 @@ func (r *backgroundRegistry) unregister(call *backgroundCall) {
 			return
 		}
 	}
+}
+
+// cancel requests cancellation of one call by handle, snapshotting the cancel
+// function under the lock and calling it after unlocking.
+func (r *backgroundRegistry) cancel(id string) bool {
+	r.mu.Lock()
+	var cancel context.CancelFunc
+	for _, call := range r.calls {
+		if call.handle.ID != id {
+			continue
+		}
+		if call.cancelled {
+			r.mu.Unlock()
+			return false
+		}
+		call.cancelled = true
+		cancel = call.cancel
+		break
+	}
+	r.mu.Unlock()
+	if cancel == nil {
+		return false
+	}
+	cancel()
+	return true
 }
 
 // close cancels every displaced call and refuses new ones. A backgrounded call
