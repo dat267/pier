@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -165,7 +166,7 @@ func NewLifecycle(options LifecycleOptions) *Lifecycle {
 		options.Now = time.Now
 	}
 	if options.Platform == "" {
-		options.Platform = "linux"
+		options.Platform = processPlatform(runtime.GOOS)
 	}
 	if options.LogDirectory == "" {
 		options.LogDirectory = coding.DefaultAgentDir()

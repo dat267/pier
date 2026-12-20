@@ -68,6 +68,31 @@ func TestAppComposition(t *testing.T) {
 	}
 }
 
+// pi v1.10.0 23b38e60d interactive-mode.ts checks process.platform === "win32"
+// in handleHotkeysCommand and handleCtrlZ; the port takes process.platform
+// through AppOptions.Platform, so NewApp must default it when the command does
+// not pass one, or Windows sees an empty platform and Linux loses "linux".
+func TestAppDefaultsPlatformFromRuntimeGOOS(t *testing.T) {
+	app, cleanup := newTestApp(t)
+	defer cleanup()
+	want := runtime.GOOS
+	if want == "windows" {
+		want = "win32"
+	}
+	if app.commands.Platform != want {
+		t.Fatalf("commands.Platform = %q, want %q", app.commands.Platform, want)
+	}
+	if app.lifecycle.options.Platform != want {
+		t.Fatalf("lifecycle platform = %q, want %q", app.lifecycle.options.Platform, want)
+	}
+	if got := processPlatform("windows"); got != "win32" {
+		t.Fatalf("processPlatform(windows) = %q, want win32", got)
+	}
+	if got := processPlatform("darwin"); got != "darwin" {
+		t.Fatalf("processPlatform(darwin) = %q, want darwin", got)
+	}
+}
+
 // TestAppEndToEndLoop drives the app's main input loop end to end: an input
 // queued from the editor reaches the session and the transcript.
 func TestAppEndToEndLoop(t *testing.T) {

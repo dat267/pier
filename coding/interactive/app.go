@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"regexp"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -277,7 +278,19 @@ type App struct {
 }
 
 // NewApp builds the interactive-mode object graph.
+// processPlatform maps runtime.GOOS to Node's process.platform value, which
+// the mode's Windows-only checks compare against ("win32").
+func processPlatform(goos string) string {
+	if goos == "windows" {
+		return "win32"
+	}
+	return goos
+}
+
 func NewApp(options AppOptions) *App {
+	if options.Platform == "" {
+		options.Platform = processPlatform(runtime.GOOS)
+	}
 	if options.AppName == "" {
 		options.AppName = coding.AppName
 	}
