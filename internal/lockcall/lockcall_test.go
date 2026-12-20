@@ -35,7 +35,6 @@ func TestFindReportsCallsThroughFuncValuesUnderALock(t *testing.T) {
 // allowed are the reviewed calls made under a lock on purpose, keyed by
 // "file function callee". Each one's lock exists to cover the call.
 var allowed = map[string]string{
-	"ai/federation.go (*FederationTokenCache).Token now":                      "an injectable clock",
 	"ai/models_runtime.go (*Models).publishProviderModels publication.Update": "the per-provider publication lock orders each publish, Update included",
 	"coding/authstorage.go (*InMemoryAuthStorageBackend).WithLock fn":         "WithLock's contract is to run fn under the lock",
 	"coding/bashexecutor.go (*killGate).runKill kill":                         "the gate serializes the kill with the wait's completion",
