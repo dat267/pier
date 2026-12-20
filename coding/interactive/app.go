@@ -1916,6 +1916,66 @@ func (a *App) applyMarkdownTheme() {
 	}
 }
 
+// scrollToBackgroundTask scrolls the fullscreen transcript so the tool frame
+// for toolCallID is at the top of the viewport and follow-end stays off (D870).
+func (a *App) scrollToBackgroundTask(toolCallID string) bool {
+	if a.events == nil || a.transcriptScrollView == nil {
+		return false
+	}
+	if TuiMode(a.ui) != "fullscreen" {
+		if a.transcript != nil {
+			a.transcript.ShowStatus("Switch to fullscreen to scroll to the tool call.")
+		}
+		return true
+	}
+	component := a.events.pendingTools[toolCallID]
+	if component == nil {
+		return false
+	}
+	offset, ok := a.transcriptComponentOffset(component)
+	if !ok {
+		return false
+	}
+	a.transcriptScrollView.ScrollTo(offset, tui.ScrollToRequest{DisableFollow: true})
+	a.ui.RequestRender(false)
+	return true
+}
+
+// transcriptComponentOffset returns the transcript line where target starts.
+// Both the chat container and the document container have a layout from the
+// last render; the chat sits in the document's last child at one line per row.
+func (a *App) transcriptComponentOffset(target tui.Component) (int, bool) {
+	if a.chat == nil || a.documentContainer == nil || len(a.documentContainer.Children) == 0 {
+		return 0, false
+	}
+	_, chatLayout := a.chat.MouseLayout()
+	chatOffset, ok := layoutChildOffset(chatLayout, target)
+	if !ok {
+		return 0, false
+	}
+	_, documentLayout := a.documentContainer.MouseLayout()
+	chat := a.documentContainer.Children[len(a.documentContainer.Children)-1]
+	documentOffset, ok := layoutChildOffset(documentLayout, chat)
+	if !ok {
+		return 0, false
+	}
+	return documentOffset + chatOffset, true
+}
+
+func layoutChildOffset(children []struct {
+	Component tui.Component
+	Height    int
+}, target tui.Component) (int, bool) {
+	offset := 0
+	for _, child := range children {
+		if tui.SameComponent(child.Component, target) {
+			return offset, true
+		}
+		offset += child.Height
+	}
+	return 0, false
+}
+
 // applyFullscreenScrollbarSetting applies the fullscreen scrollbar setting to the
 // transcript's scroll view.
 func (a *App) applyFullscreenScrollbarSetting() {

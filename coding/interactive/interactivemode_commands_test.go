@@ -88,6 +88,9 @@ func newCommandTestWiring(t *testing.T) (*CommandWiring, *commandTestSession, *c
 		runtime: runtime,
 	}
 	manager := coding.NewSessionManager("/tmp/proj", &coding.SessionManagerOptions{Persist: new(false)})
+	editor := tui.NewText("editor", 0, 0, nil)
+	editorContainer := &tui.Container{}
+	editorContainer.AddChild(editor)
 	wiring := &CommandWiring{
 		Chat:        &tui.Container{},
 		Settings:    settings,
@@ -95,6 +98,7 @@ func newCommandTestWiring(t *testing.T) (*CommandWiring, *commandTestSession, *c
 		SessionInfo: manager,
 		AppName:     "pi",
 		Platform:    "linux",
+		Slot:        NewSelectorSlot(nil, editorContainer, editor),
 	}
 	return wiring, session, settings
 }
@@ -338,8 +342,8 @@ func TestCommandSessionInfo(t *testing.T) {
 }
 
 // D870: pi v1.10.0 23b38e60d core/slash-commands.ts has no /tasks command and
-// its tool calls never move to the background (D538), so the active-task panel
-// is pier-only.
+// its tool calls never move to the background (D538), so the selector that
+// scrolls to an active tool call frame is pier-only.
 func TestCommandTasks(t *testing.T) {
 	wiring, session, _ := newCommandTestWiring(t)
 	statuses := []string{}
@@ -350,20 +354,43 @@ func TestCommandTasks(t *testing.T) {
 	if got := lastStatusMessage(t, statuses); got != "No background tasks are running." {
 		t.Fatalf("empty /tasks status = %q", got)
 	}
+	if wiring.Slot.HasActiveSelector() {
+		t.Fatal("empty /tasks opened a selector")
+	}
 
 	session.backgroundCalls = []coding.BackgroundCall{
 		{Handle: "bg-1a2b3c", ToolCallID: "c1", ToolName: "bash", OutputPath: "/tmp/pi-background-c1.log", StartedAt: now.Add(-65 * time.Second)},
 		{Handle: "bg-2", ToolCallID: "c2", ToolName: "github_search", StartedAt: now.Add(-500 * time.Millisecond)},
 	}
+	scrolled := []string{}
+	wiring.ScrollToBackgroundTask = func(toolCallID string) bool {
+		scrolled = append(scrolled, toolCallID)
+		return true
+	}
 	wiring.HandleTasksCommand(now)
-	lines := coding.StripAnsi(strings.Join(wiring.Chat.Render(120), "\n"))
+	if !wiring.Slot.HasActiveSelector() {
+		t.Fatal("/tasks did not open a selector")
+	}
+	selector, ok := wiring.Slot.ActiveSelectorComponent().(*BackgroundTasksSelectorComponent)
+	if !ok {
+		t.Fatalf("active selector = %T", wiring.Slot.ActiveSelectorComponent())
+	}
+	lines := coding.StripAnsi(strings.Join(selector.Render(120), "\n"))
 	for _, expected := range []string{
 		"Background Tasks", "bg-1a2b3c", "(bash)", "running for 1m 5s",
-		"Output: /tmp/pi-background-c1.log", "bg-2", "(github_search)", "running for 0.5s",
+		"/tmp/pi-background-c1.log", "bg-2", "(github_search)", "running for 0.5s",
 	} {
 		if !strings.Contains(lines, expected) {
 			t.Errorf("missing %q in:\n%s", expected, lines)
 		}
+	}
+	selector.HandleInput("\x1b[B")
+	selector.HandleInput("\r")
+	if len(scrolled) != 1 || scrolled[0] != "c2" {
+		t.Fatalf("scroll callback = %v, want [c2]", scrolled)
+	}
+	if wiring.Slot.HasActiveSelector() {
+		t.Fatal("selecting a task left the selector open")
 	}
 }
 

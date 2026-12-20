@@ -2,6 +2,7 @@ package interactive
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -657,4 +658,55 @@ func newTestAppWithGoalFeature(t *testing.T) (*App, func()) {
 	return newTestAppWithSessionSettings(t, false, func(settings *coding.SettingsManager) {
 		settings.SetGoalFeatureEnabled(true)
 	}, nil)
+}
+
+// D870: selecting a background task scrolls the fullscreen transcript to the
+// frame that is still ticking for that tool call.
+func TestAppScrollsToBackgroundTaskFrame(t *testing.T) {
+	app, cleanup := newTestAppB(t)
+	defer cleanup()
+	screen, ok := app.lifecycle.CurrentUI().(*tui.AltScreen)
+	if !ok {
+		t.Fatalf("UI = %T", app.lifecycle.CurrentUI())
+	}
+	screen.Start()
+
+	for range 40 {
+		app.chat.AddChild(tui.NewText("before the background call", 0, 0, nil))
+	}
+	frame := NewToolExecutionComponent("bash", "call-bg", json.RawMessage(`{}`), ToolExecutionOptions{}, nil, app.ui, "")
+	app.chat.AddChild(frame)
+	for range 60 {
+		app.chat.AddChild(tui.NewText("after the background call", 0, 0, nil))
+	}
+	app.events.pendingTools["call-bg"] = frame
+	app.ui.RenderNow(false)
+
+	want := 0
+	_, chatLayout := app.chat.MouseLayout()
+	for _, child := range chatLayout {
+		if tui.SameComponent(child.Component, frame) {
+			break
+		}
+		want += child.Height
+	}
+	_, documentLayout := app.documentContainer.MouseLayout()
+	lastDocument := app.documentContainer.Children[len(app.documentContainer.Children)-1]
+	for _, child := range documentLayout {
+		if tui.SameComponent(child.Component, lastDocument) {
+			break
+		}
+		want += child.Height
+	}
+
+	if !app.scrollToBackgroundTask("call-bg") {
+		t.Fatal("scrollToBackgroundTask did not find the frame")
+	}
+	scroll := app.transcriptScrollView
+	if got := scroll.ScrollTop(); got != want {
+		t.Fatalf("ScrollTop = %d, want %d", got, want)
+	}
+	if scroll.IsFollowingEnd() {
+		t.Fatal("scrolling to a background task left follow-end on")
+	}
 }

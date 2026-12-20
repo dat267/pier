@@ -123,17 +123,21 @@ func TestSessionInfoPanelCannotEmitTerminalControls(t *testing.T) {
 	}
 }
 
-// D342: the /tasks panel prints a tool name and output path that can come from
-// an MCP server or user path, so it strips terminal controls.
-func TestTasksPanelCannotEmitTerminalControls(t *testing.T) {
+// D342: the /tasks selector prints a tool name and output path that can come
+// from an MCP server or user path, so it strips terminal controls.
+func TestTasksSelectorCannotEmitTerminalControls(t *testing.T) {
 	wiring, session, _ := newCommandTestWiring(t)
 	now := time.Unix(1000, 0)
 	session.backgroundCalls = []coding.BackgroundCall{{
-		Handle: "bg-" + unsafeCursorHome, ToolName: "tool" + unsafeClearScreen,
+		Handle: "bg-" + unsafeCursorHome, ToolCallID: "c1", ToolName: "tool" + unsafeClearScreen,
 		OutputPath: "/tmp/" + unsafeClipboard + ".log", StartedAt: now,
 	}}
 	wiring.HandleTasksCommand(now)
-	rendered := strings.Join(wiring.Chat.Render(120), "\n")
+	selector, ok := wiring.Slot.ActiveSelectorComponent().(*BackgroundTasksSelectorComponent)
+	if !ok {
+		t.Fatalf("active selector = %T", wiring.Slot.ActiveSelectorComponent())
+	}
+	rendered := strings.Join(selector.Render(120), "\n")
 	for _, sequence := range []string{unsafeClearScreen, unsafeCursorHome, unsafeClipboard} {
 		if strings.Contains(rendered, sequence) {
 			t.Fatalf("untrusted control %q reached output: %q", sequence, rendered)
@@ -142,7 +146,7 @@ func TestTasksPanelCannotEmitTerminalControls(t *testing.T) {
 	text := coding.StripAnsi(rendered)
 	for _, expected := range []string{"bg-", "tool", "/tmp/.log"} {
 		if !strings.Contains(text, expected) {
-			t.Fatalf("sanitized tasks panel lost %q: %q", expected, text)
+			t.Fatalf("sanitized tasks selector lost %q: %q", expected, text)
 		}
 	}
 }

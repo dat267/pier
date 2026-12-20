@@ -6960,11 +6960,16 @@ Test: `TestMissingModelFallbackPersistsAcrossReopen`
 
 ### D870
 
-**The `/tasks` command lists running background tool calls.**
+**The `/tasks` command lists running background tool calls in a selector.**
 
 `/tasks` is pier-only like backgrounding itself (D538): pi v1.10.0
 `core/slash-commands.ts` has no such command because its tool calls never move
-to the background. Pier prints each active handle, tool name, elapsed time and
-output path; finished calls leave the listing and appear as notices instead.
+to the background. Pier opens a selection list in the editor slot, like the
+model list, with each active handle, tool name, elapsed time and output path.
+Selecting a row closes the selector and scrolls the fullscreen transcript so
+that call's tool frame is at the top of the viewport; in regular mode it says
+to switch to fullscreen. Finished calls leave the listing and appear as notices
+instead.
 
-Test: `TestCommandTasks`
+Test: `TestCommandTasks`, `TestBackgroundTasksSelector`,
+`TestAppScrollsToBackgroundTaskFrame`

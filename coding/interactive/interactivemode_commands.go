@@ -76,6 +76,10 @@ type CommandWiring struct {
 	// RunGoalCommand hands `/goal` arguments to the session's goal controller
 	// and reports false when there is none (the goal feature is off, D496).
 	RunGoalCommand func(args string) bool
+	// Slot shows selector dialogs over the editor, and ScrollToBackgroundTask
+	// scrolls the transcript to an active call's tool frame (D870).
+	Slot                   *SelectorSlot
+	ScrollToBackgroundTask func(toolCallID string) bool
 	// RequestRender requests a render.
 	RequestRender func()
 	// ClearStatusIndicator clears the active indicator.
@@ -918,7 +922,9 @@ func (w *CommandWiring) HandleGoalCommand(args string) {
 	}
 }
 
-// HandleTasksCommand lists the background tool calls still running (D870).
+// HandleTasksCommand opens a selector for the background tool calls still
+// running. Selecting one closes the selector and scrolls the transcript to that
+// call's tool frame (D870).
 func (w *CommandWiring) HandleTasksCommand(now time.Time) {
 	var tasks []coding.BackgroundCall
 	if w.Session != nil {
@@ -928,48 +934,25 @@ func (w *CommandWiring) HandleTasksCommand(now time.Time) {
 		w.showStatus("No background tasks are running.")
 		return
 	}
-	if w.Chat == nil {
-		noun := "tasks"
-		if len(tasks) == 1 {
-			noun = "task"
-		}
-		w.showStatus(fmt.Sprintf("%d background %s running.", len(tasks), noun))
+	if w.Slot == nil {
+		w.showError("The background task selector is not available in this session.")
 		return
 	}
-	w.Chat.AddChild(tui.NewSpacer(1))
-	w.Chat.AddChild(NewThemedText(func() string {
-		return formatBackgroundTasks(tasks, now)
-	}, 1, 0))
-	w.requestRender()
-}
-
-// formatBackgroundTasks renders a snapshot of running background calls. Tool
-// names and output paths can come from MCP servers or user paths, so they are
-// sanitized (D342).
-func formatBackgroundTasks(tasks []coding.BackgroundCall, now time.Time) string {
-	theme := ActiveTheme()
-	var text strings.Builder
-	text.WriteString(theme.Bold("Background Tasks"))
-	for _, task := range tasks {
-		text.WriteString("\n\n")
-		text.WriteString(theme.Bold(tui.SanitizeUntrustedText(task.Handle)))
-		if task.ToolName != "" {
-			text.WriteString(" ")
-			text.WriteString(theme.Fg("dim", "("+tui.SanitizeUntrustedText(task.ToolName)+")"))
-		}
-		text.WriteString(" running")
-		if !task.StartedAt.IsZero() {
-			elapsed := max(now.Sub(task.StartedAt), 0)
-			text.WriteString(" for ")
-			text.WriteString(formatDuration(float64(elapsed) / float64(time.Millisecond)))
-		}
-		if task.OutputPath != "" {
-			text.WriteString("\n")
-			text.WriteString(theme.Fg("dim", "Output: "))
-			text.WriteString(tui.SanitizeUntrustedText(task.OutputPath))
-		}
-	}
-	return text.String()
+	w.Slot.Show(func(done func()) CreatedSelector {
+		selector := NewBackgroundTasksSelectorComponent(tasks, now,
+			func(toolCallID string) {
+				done()
+				if w.ScrollToBackgroundTask == nil || !w.ScrollToBackgroundTask(toolCallID) {
+					w.showWarning("The tool call frame could not be shown.")
+				}
+				w.requestRender()
+			},
+			func() {
+				done()
+				w.requestRender()
+			})
+		return CreatedSelector{Component: selector, Focus: selector}
+	})
 }
 
 // HandleLoopCommand runs `/loop [start|pause|resume|status]`. `start` arms the
@@ -1390,16 +1373,18 @@ func WriteDebugLogFile(content string) error {
 // newCommandWiring assembles the CommandWiring (port of the corresponding InteractiveMode wiring).
 func newCommandWiring(app *App) *CommandWiring {
 	return &CommandWiring{
-		Chat:        app.chat,
-		UI:          app.ui,
-		Settings:    app.settings,
-		Session:     app.commandSession(),
-		SessionInfo: app.sessionMgr,
-		AppName:     app.options.AppName,
-		Platform:    app.options.Platform,
-		ShowStatus:  func(message string) { app.transcript.ShowStatus(message) },
-		ShowError:   func(message string) { app.showError(message) },
-		ShowWarning: func(message string) { app.showWarning(message) },
+		Chat:                   app.chat,
+		UI:                     app.ui,
+		Slot:                   app.slot,
+		ScrollToBackgroundTask: app.scrollToBackgroundTask,
+		Settings:               app.settings,
+		Session:                app.commandSession(),
+		SessionInfo:            app.sessionMgr,
+		AppName:                app.options.AppName,
+		Platform:               app.options.Platform,
+		ShowStatus:             func(message string) { app.transcript.ShowStatus(message) },
+		ShowError:              func(message string) { app.showError(message) },
+		ShowWarning:            func(message string) { app.showWarning(message) },
 		ReloadGoal: func() {
 			if controller := app.session.GoalController(); controller != nil {
 				controller.Start("reload")

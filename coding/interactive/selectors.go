@@ -695,6 +695,85 @@ func safeMessageRender(renderer MessageRenderer, message CustomMessagePayload, o
 	return renderer(message, options, theme)
 }
 
+// BackgroundTasksSelectorComponent lists the background tool calls still
+// running; selecting one hands its tool call id to onSelect so the transcript
+// can scroll to that call's frame (D870).
+type BackgroundTasksSelectorComponent struct {
+	*tui.Container
+
+	selectList *tui.SelectList
+}
+
+var backgroundTasksSelectListLayout = tui.SelectListLayoutOptions{
+	MinPrimaryColumnWidth: 18, HasMin: true,
+	MaxPrimaryColumnWidth: 36, HasMax: true,
+}
+
+// NewBackgroundTasksSelectorComponent creates the selector.
+func NewBackgroundTasksSelectorComponent(
+	tasks []coding.BackgroundCall,
+	now time.Time,
+	onSelect func(toolCallID string),
+	onCancel func(),
+) *BackgroundTasksSelectorComponent {
+	theme := ActiveTheme()
+	items := make([]tui.SelectItem, 0, len(tasks))
+	for _, task := range tasks {
+		label := tui.SanitizeUntrustedText(task.Handle)
+		if task.ToolName != "" {
+			label += " (" + tui.SanitizeUntrustedText(task.ToolName) + ")"
+		}
+		description := "running"
+		if !task.StartedAt.IsZero() {
+			elapsed := max(now.Sub(task.StartedAt), 0)
+			description += " for " + formatDuration(float64(elapsed)/float64(time.Millisecond))
+		}
+		if task.OutputPath != "" {
+			description += " · " + tui.SanitizeUntrustedText(task.OutputPath)
+		}
+		items = append(items, tui.SelectItem{
+			Value:       task.ToolCallID,
+			Label:       label,
+			Description: description,
+		})
+	}
+	selectList := tui.NewSelectList(items, 10, GetSelectListTheme(), backgroundTasksSelectListLayout)
+	selectList.OnSelect = func(item tui.SelectItem) {
+		if onSelect != nil {
+			onSelect(item.Value)
+		}
+	}
+	selectList.OnCancel = func() {
+		if onCancel != nil {
+			onCancel()
+		}
+	}
+
+	component := &BackgroundTasksSelectorComponent{
+		Container:  &tui.Container{},
+		selectList: selectList,
+	}
+	component.AddChild(NewDynamicBorder(nil))
+	component.AddChild(tui.NewText(theme.Bold(theme.Fg("accent", "Background Tasks")), 1, 0, nil))
+	component.AddChild(tui.NewSpacer(1))
+	component.AddChild(selectList)
+	component.AddChild(tui.NewSpacer(1))
+	component.AddChild(tui.NewText(theme.Fg("dim",
+		"  "+KeyDisplayText("tui.select.confirm")+" to scroll to the call · "+
+			KeyDisplayText("tui.select.cancel")+" to cancel"), 0, 0, nil))
+	component.AddChild(NewDynamicBorder(nil))
+	return component
+}
+
+// GetSelectList returns the underlying select list (test seam).
+func (c *BackgroundTasksSelectorComponent) GetSelectList() *tui.SelectList { return c.selectList }
+
+// HandleInput forwards input to the select list.
+func (c *BackgroundTasksSelectorComponent) HandleInput(data string) { c.selectList.HandleInput(data) }
+
+// CapturesViewportInput reports that the open selector owns page keys.
+func (c *BackgroundTasksSelectorComponent) CapturesViewportInput() bool { return true }
+
 // delayMillis sleeps for the given duration (the upstream setTimeout seam;
 // tests replace it).
 var delayMillis = timerSleep

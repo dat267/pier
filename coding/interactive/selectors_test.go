@@ -68,6 +68,51 @@ type selectorCorpus struct {
 	Custom       map[string]customSpec       `json:"custom"`
 }
 
+// D870: /tasks uses a select-list selector like the model list, showing each
+// running background call and selecting one by its tool call id.
+func TestBackgroundTasksSelector(t *testing.T) {
+	pinKeybindings(t)
+	SetCustomThemesDir(t.TempDir())
+	SetRegisteredThemes(nil)
+	SetTrueColorSupport(true)
+	SetStyleColorsEnabled(true)
+	InitTheme("dark", false)
+	now := time.Unix(1000, 0)
+	tasks := []coding.BackgroundCall{
+		{Handle: "bg-1a2b3c", ToolCallID: "c1", ToolName: "bash", OutputPath: "/tmp/one.log", StartedAt: now.Add(-65 * time.Second)},
+		{Handle: "bg-2", ToolCallID: "c2", ToolName: "github_search", StartedAt: now.Add(-500 * time.Millisecond)},
+	}
+	selected := ""
+	cancelled := false
+	component := NewBackgroundTasksSelectorComponent(tasks, now,
+		func(toolCallID string) { selected = toolCallID },
+		func() { cancelled = true })
+	if !component.CapturesViewportInput() {
+		t.Fatal("background tasks selector does not capture page keys")
+	}
+	lines := coding.StripAnsi(strings.Join(component.Render(120), "\n"))
+	for _, expected := range []string{
+		"Background Tasks", "bg-1a2b3c", "(bash)", "running for 1m 5s",
+		"/tmp/one.log", "bg-2", "(github_search)", "running for 0.5s",
+	} {
+		if !strings.Contains(lines, expected) {
+			t.Errorf("missing %q in:\n%s", expected, lines)
+		}
+	}
+	if item, ok := component.GetSelectList().GetSelectedItem(); !ok || item.Value != "c1" {
+		t.Fatalf("initial selection = %+v, %v", item, ok)
+	}
+	component.HandleInput("\x1b[B")
+	component.HandleInput("\r")
+	if selected != "c2" {
+		t.Fatalf("selected tool call = %q, want c2", selected)
+	}
+	component.HandleInput("\x1b")
+	if !cancelled {
+		t.Fatal("cancel did not call onCancel")
+	}
+}
+
 // TestSelectorsAgainstUpstreamGolden replays the upstream selector corpus.
 func TestSelectorsAgainstUpstreamGolden(t *testing.T) {
 	// The corpus drives Unix paths (/tmp/project) and the golden bakes in how

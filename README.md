@@ -63,8 +63,8 @@ hung command hands control back to the agent with its output so far.
 - **Background tools**: off by default; at the chosen threshold a running tool
   call moves to the background instead of freezing the turn. The agent gets a
   handle, the call keeps running with its output in a temporary file, and it is
-  told once when the call ends. `/tasks` lists the calls still running with
-  their handles, elapsed time and output paths.
+  told once when the call ends. `/tasks` opens a selector for the calls still
+  running; choose one to scroll the transcript back to its tool call frame.
 
 `/tools` turns each of the agent's tools on or off for the session, and typing
 there filters the list. Stdio RPC (`pier --mode rpc`) is documented in
