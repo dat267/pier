@@ -750,3 +750,47 @@ func TestRunCatalogRefreshHasFifteenSecondTimeout(t *testing.T) {
 		t.Fatal("catalog refresh did not stop on cancellation")
 	}
 }
+
+// TestRunDropsInitialImagesWithoutInitialMessage pins upstream run()'s
+// truthiness guard `if (initialMessage)` before passing initialImages to the
+// prompt (interactive-mode.ts, pi v1.10.0 23b38e60d). When the first CLI
+// message argument is empty but later messages exist, upstream prompts the
+// later messages without the @file images; the port attached them to the first
+// remaining message.
+func TestRunDropsInitialImagesWithoutInitialMessage(t *testing.T) {
+	wiring := newRunTestWiring(t)
+	var mu sync.Mutex
+	var got []ai.ImageContent
+	prompted := make(chan struct{})
+	wiring.Prompt = func(_ context.Context, _ string, images []ai.ImageContent) error {
+		mu.Lock()
+		got = append([]ai.ImageContent(nil), images...)
+		mu.Unlock()
+		close(prompted)
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	canceled := make(chan struct{})
+	go func() {
+		defer close(canceled)
+		select {
+		case <-prompted:
+		case <-time.After(2 * time.Second):
+		}
+		cancel()
+	}()
+	wiring.Run(ctx, InitOptions{QuietStartup: coding.QuietStartupSetting{Enabled: true}}, RunOptions{
+		InitialMessages: []string{"second"},
+		InitialImages:   []ai.ImageContent{{Data: "abc", MimeType: "image/png"}},
+	})
+	select {
+	case <-canceled:
+	case <-time.After(time.Second):
+		t.Fatal("prompt cancellation goroutine did not exit")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 0 {
+		t.Fatalf("the first remaining message carried %d initial images", len(got))
+	}
+}

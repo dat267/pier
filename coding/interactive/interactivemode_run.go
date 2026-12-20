@@ -525,12 +525,17 @@ func (w *RunWiring) Run(ctx context.Context, options InitOptions, runOptions Run
 	// submissions (upstream awaits them ahead of the input loop), so they are
 	// seeded as pending loop work rather than into the submission channel.
 	initial := make([]string, 0, 1+len(runOptions.InitialMessages))
+	initialImages := runOptions.InitialImages
 	if runOptions.InitialMessage != "" {
 		initial = append(initial, runOptions.InitialMessage)
+	} else {
+		// Upstream only prompts initialMessage under `if (initialMessage)`,
+		// so images without that message are dropped.
+		initialImages = nil
 	}
 	initial = append(initial, runOptions.InitialMessages...)
 
-	w.runLoop(ctx, initial, runOptions.InitialImages)
+	w.runLoop(ctx, initial, initialImages)
 }
 
 // renderTicks returns the active renderer's tick channel (nil when the
