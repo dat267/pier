@@ -154,6 +154,8 @@ type RunWiring struct {
 	WarnAnthropic func(ctx context.Context)
 	// RequestRender requests a render.
 	RequestRender func()
+	// UpdateEditorBorderColor refreshes the editor border after a theme change.
+	UpdateEditorBorderColor func()
 
 	initialized bool
 }
@@ -412,6 +414,9 @@ func (w *RunWiring) Init(ctx context.Context, scopedModels []coding.ScopedModel,
 		w.OnThemeChange(func() {
 			if w.UI != nil {
 				w.UI.Invalidate()
+			}
+			if w.UpdateEditorBorderColor != nil {
+				w.UpdateEditorBorderColor()
 			}
 			w.requestRender()
 		})
@@ -959,8 +964,9 @@ func newRunWiring(app *App) *RunWiring {
 		WarnAnthropic: func(ctx context.Context) {
 			app.startup.MaybeWarnAboutAnthropicSubscriptionAuth(ctx, app.session.Model())
 		},
-		RequestRender: func() { app.ui.RequestRender(false) },
-		OnStarted:     func() { app.theme.ProbeTerminalBackground(); app.theme.ProbeSystemColors() },
+		RequestRender:           func() { app.ui.RequestRender(false) },
+		UpdateEditorBorderColor: func() { app.updateEditorBorderColor() },
+		OnStarted:               func() { app.theme.ProbeTerminalBackground(); app.theme.ProbeSystemColors() },
 	}
 }
 

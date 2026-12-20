@@ -246,6 +246,10 @@ func TestRunInit(t *testing.T) {
 	wiring.RebindSession = func(context.Context) error { order = append(order, "rebind"); return nil }
 	wiring.RenderInitialMessages = func() { order = append(order, "messages") }
 	wiring.LoadHighlightLanguages = func() error { return nil }
+	var themeChanged func()
+	wiring.OnThemeChange = func(callback func()) func() { themeChanged = callback; return func() {} }
+	borderUpdates := 0
+	wiring.UpdateEditorBorderColor = func() { borderUpdates++ }
 	dispatcher := NewEventDispatcher(nil, nil, nil, nil, nil, nil, nil)
 	wiring.Events = dispatcher
 
@@ -274,6 +278,15 @@ func TestRunInit(t *testing.T) {
 	// message after the user's first submission.
 	if !dispatcher.Initialized {
 		t.Fatal("dispatcher not marked initialized during startup init")
+	}
+	// upstream interactive-mode.ts init onThemeChange: invalidate, refresh the
+	// editor border color (bash/thinking colors change with the theme), render.
+	if themeChanged == nil {
+		t.Fatal("theme watcher callback was not registered")
+	}
+	themeChanged()
+	if borderUpdates != 1 {
+		t.Fatalf("theme change border updates = %d, want 1", borderUpdates)
 	}
 }
 
