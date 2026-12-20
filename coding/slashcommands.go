@@ -29,6 +29,8 @@ var BuiltinSlashCommands = []BuiltinSlashCommand{
 	// D537: a recurring or self-paced prompt, pier-only; D577 gives it the same
 	// four words as /goal, and a bare /loop shows the loop.
 	{Name: "loop", Description: "Repeat a prompt on an interval: start, pause, resume or status", ArgumentHint: "start|pause|resume|status"},
+	// D870: pier-only like background tool calls (D538); lists what still runs.
+	{Name: "tasks", Description: "Show running background tasks"},
 	{Name: "hotkeys", Description: "Show all keyboard shortcuts"},
 	{Name: "fork", Description: "Create a new fork from a previous user message"},
 	{Name: "clone", Description: "Duplicate the current session at the current position"},

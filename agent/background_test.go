@@ -468,6 +468,42 @@ func TestBackgroundThroughARun(t *testing.T) {
 	}
 }
 
+// D870: the host can list the calls still running in the background, in the
+// order they were displaced, without sharing the registry's internal slice.
+func TestBackgroundCallsSnapshot(t *testing.T) {
+	registry := newBackgroundRegistry()
+	first := &backgroundCall{
+		handle: ToolCallHandle{ID: "bg-1", ToolCallID: "c1", ToolName: "bash", OutputPath: "/tmp/one.log", StartedAt: time.Unix(100, 0)},
+		cancel: func() {},
+	}
+	second := &backgroundCall{
+		handle: ToolCallHandle{ID: "bg-2", ToolCallID: "c2", ToolName: "slow", OutputPath: "/tmp/two.log", StartedAt: time.Unix(200, 0)},
+		cancel: func() {},
+	}
+	if !registry.register(first) || !registry.register(second) {
+		t.Fatal("registry refused a call")
+	}
+	var agentInstance Agent
+	agentInstance.backgroundCalls = registry
+	calls := agentInstance.BackgroundCalls()
+	if len(calls) != 2 || calls[0].ID != "bg-1" || calls[1].ID != "bg-2" ||
+		calls[0].ToolName != "bash" || calls[0].OutputPath != "/tmp/one.log" || !calls[0].StartedAt.Equal(time.Unix(100, 0)) {
+		t.Fatalf("BackgroundCalls = %+v", calls)
+	}
+	calls[0].ID = "mutated"
+	if again := agentInstance.BackgroundCalls(); len(again) != 2 || again[0].ID != "bg-1" {
+		t.Fatalf("snapshot aliases the registry: %+v", again)
+	}
+	registry.unregister(first)
+	if remaining := agentInstance.BackgroundCalls(); len(remaining) != 1 || remaining[0].ID != "bg-2" {
+		t.Fatalf("after unregister = %+v", remaining)
+	}
+	registry.unregister(second)
+	if empty := agentInstance.BackgroundCalls(); len(empty) != 0 {
+		t.Fatalf("after all finished = %+v", empty)
+	}
+}
+
 // recordingSink collects the tool-result text a run produced.
 type recordingSink struct {
 	mu   sync.Mutex

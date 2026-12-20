@@ -232,6 +232,7 @@ func TestAppWiringCompleteness(t *testing.T) {
 		{"Key.OnSessionTree", app.key.OnSessionTree != nil},
 		{"Key.OnExit", app.key.OnExit != nil},
 		{"Submit.Handlers.HandleDebugCommand", app.submit.Handlers.HandleDebugCommand != nil},
+		{"Submit.Handlers.HandleTasksCommand", app.submit.Handlers.HandleTasksCommand != nil},
 		{"Submit.Handlers.HandleReloadCommand", app.submit.Handlers.HandleReloadCommand != nil},
 		{"Submit.Handlers.HandleCompactCommand", app.submit.Handlers.HandleCompactCommand != nil},
 		{"Submit.Handlers.HandleExportCommand", app.submit.Handlers.HandleExportCommand != nil},

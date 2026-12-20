@@ -3,6 +3,7 @@ package interactive
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/coding"
@@ -118,6 +119,30 @@ func TestSessionInfoPanelCannotEmitTerminalControls(t *testing.T) {
 	for _, expected := range []string{"badname", "/tmp/file.jsonl", "id"} {
 		if !strings.Contains(text, expected) {
 			t.Fatalf("sanitized session panel lost %q: %q", expected, text)
+		}
+	}
+}
+
+// D342: the /tasks panel prints a tool name and output path that can come from
+// an MCP server or user path, so it strips terminal controls.
+func TestTasksPanelCannotEmitTerminalControls(t *testing.T) {
+	wiring, session, _ := newCommandTestWiring(t)
+	now := time.Unix(1000, 0)
+	session.backgroundCalls = []coding.BackgroundCall{{
+		Handle: "bg-" + unsafeCursorHome, ToolName: "tool" + unsafeClearScreen,
+		OutputPath: "/tmp/" + unsafeClipboard + ".log", StartedAt: now,
+	}}
+	wiring.HandleTasksCommand(now)
+	rendered := strings.Join(wiring.Chat.Render(120), "\n")
+	for _, sequence := range []string{unsafeClearScreen, unsafeCursorHome, unsafeClipboard} {
+		if strings.Contains(rendered, sequence) {
+			t.Fatalf("untrusted control %q reached output: %q", sequence, rendered)
+		}
+	}
+	text := coding.StripAnsi(rendered)
+	for _, expected := range []string{"bg-", "tool", "/tmp/.log"} {
+		if !strings.Contains(text, expected) {
+			t.Fatalf("sanitized tasks panel lost %q: %q", expected, text)
 		}
 	}
 }

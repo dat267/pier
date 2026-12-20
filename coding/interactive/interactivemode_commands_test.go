@@ -23,16 +23,17 @@ type commandTestSession struct {
 	compacting bool
 	stats      *coding.SessionStats
 	// statsBlock, when set, holds GetSessionStats (test seam: the panel's work).
-	statsBlock  chan struct{}
-	lastText    string
-	name        string
-	exported    []string
-	exportErr   error
-	compacted   []string
-	cacheStatus *coding.CacheWarmingStatus
-	runtime     *coding.ModelRuntime
-	model       *ai.Model
-	messages    []ai.Message
+	statsBlock      chan struct{}
+	lastText        string
+	name            string
+	exported        []string
+	exportErr       error
+	compacted       []string
+	cacheStatus     *coding.CacheWarmingStatus
+	runtime         *coding.ModelRuntime
+	model           *ai.Model
+	messages        []ai.Message
+	backgroundCalls []coding.BackgroundCall
 }
 
 func (s *commandTestSession) GetSessionStats() *coding.SessionStats {
@@ -60,6 +61,7 @@ func (s *commandTestSession) Messages() []ai.Message                            
 func (s *commandTestSession) ModelRuntime() *coding.ModelRuntime                { return s.runtime }
 func (s *commandTestSession) IsStreaming() bool                                 { return s.streaming }
 func (s *commandTestSession) IsCompacting() bool                                { return s.compacting }
+func (s *commandTestSession) BackgroundCalls() []coding.BackgroundCall          { return s.backgroundCalls }
 
 func newCommandTestWiring(t *testing.T) (*CommandWiring, *commandTestSession, *coding.SettingsManager) {
 	t.Helper()
@@ -329,6 +331,36 @@ func TestCommandSessionInfo(t *testing.T) {
 		"Total: 3", "User: 1", "Tools: 1 calls, 1 results", "Input: 450", "Cached: 300 (66.7%)",
 		"Uncached: 150 (50 written to cache)", "Output: 40", "Cache Warming", "Mode: streaming",
 		"Cache miss penalty: $0.010", "Refresh cost: $0.001", "Cost", "$0.500"} {
+		if !strings.Contains(lines, expected) {
+			t.Errorf("missing %q in:\n%s", expected, lines)
+		}
+	}
+}
+
+// D870: pi v1.10.0 23b38e60d core/slash-commands.ts has no /tasks command and
+// its tool calls never move to the background (D538), so the active-task panel
+// is pier-only.
+func TestCommandTasks(t *testing.T) {
+	wiring, session, _ := newCommandTestWiring(t)
+	statuses := []string{}
+	wiring.ShowStatus = func(message string) { statuses = append(statuses, message) }
+	now := time.Unix(1000, 0)
+
+	wiring.HandleTasksCommand(now)
+	if got := lastStatusMessage(t, statuses); got != "No background tasks are running." {
+		t.Fatalf("empty /tasks status = %q", got)
+	}
+
+	session.backgroundCalls = []coding.BackgroundCall{
+		{Handle: "bg-1a2b3c", ToolCallID: "c1", ToolName: "bash", OutputPath: "/tmp/pi-background-c1.log", StartedAt: now.Add(-65 * time.Second)},
+		{Handle: "bg-2", ToolCallID: "c2", ToolName: "github_search", StartedAt: now.Add(-500 * time.Millisecond)},
+	}
+	wiring.HandleTasksCommand(now)
+	lines := coding.StripAnsi(strings.Join(wiring.Chat.Render(120), "\n"))
+	for _, expected := range []string{
+		"Background Tasks", "bg-1a2b3c", "(bash)", "running for 1m 5s",
+		"Output: /tmp/pi-background-c1.log", "bg-2", "(github_search)", "running for 0.5s",
+	} {
 		if !strings.Contains(lines, expected) {
 			t.Errorf("missing %q in:\n%s", expected, lines)
 		}

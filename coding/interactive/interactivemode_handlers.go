@@ -194,6 +194,7 @@ type SubmitHandlers struct {
 	HandleChangelogCommand      func()
 	HandleGoalCommand           func(args string)
 	HandleLoopCommand           func(args string)
+	HandleTasksCommand          func()
 	HandleHotkeysCommand        func()
 	ShowUserMessageSelector     func()
 	HandleCloneCommand          func() error
@@ -357,6 +358,13 @@ func (w *SubmitWiring) HandleSubmit(ctx context.Context, text string) {
 		// A recurring or self-paced prompt for as long as the session is open.
 		if w.Handlers.HandleLoopCommand != nil {
 			w.Handlers.HandleLoopCommand(strings.TrimSpace(strings.TrimPrefix(text, "/loop")))
+		}
+		clearEditor()
+		return
+	case text == "/tasks":
+		// D870: what the harness moved to the background is still running.
+		if w.Handlers.HandleTasksCommand != nil {
+			w.Handlers.HandleTasksCommand()
 		}
 		clearEditor()
 		return
@@ -838,6 +846,7 @@ func newSubmitWiring(app *App) *SubmitWiring {
 			HandleLoopCommand: func(args string) {
 				app.commands.HandleLoopCommand(args)
 			},
+			HandleTasksCommand:      func() { app.commands.HandleTasksCommand(time.Now()) },
 			HandleHotkeysCommand:    app.commands.HandleHotkeysCommand,
 			ShowUserMessageSelector: func() { app.selectors.ShowUserMessageSelector(context.Background()) },
 			ShowTreeSelector:        func() { app.selectors.ShowTreeSelector(context.Background(), "", false) },

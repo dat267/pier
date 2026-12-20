@@ -81,6 +81,18 @@ func (a *Agent) BackgroundCallCount() int {
 	return registry.active()
 }
 
+// BackgroundCalls returns a snapshot of the displaced calls still running, in
+// the order they were backgrounded, so the host can list them (D870).
+func (a *Agent) BackgroundCalls() []ToolCallHandle {
+	a.mu.Lock()
+	registry := a.backgroundCalls
+	a.mu.Unlock()
+	if registry == nil {
+		return nil
+	}
+	return registry.handles()
+}
+
 // CloseBackgroundCalls stops every displaced tool call. It is the session's job
 // to call it: a displaced call may outlive its turn and its run, never the
 // session.
@@ -137,6 +149,21 @@ func (r *backgroundRegistry) active() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.calls)
+}
+
+// handles copies the active handles out under the lock; callers get a snapshot
+// and never touch the registry's slice.
+func (r *backgroundRegistry) handles() []ToolCallHandle {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.calls) == 0 {
+		return nil
+	}
+	handles := make([]ToolCallHandle, len(r.calls))
+	for index, call := range r.calls {
+		handles[index] = call.handle
+	}
+	return handles
 }
 
 // outputFilePath names the output file, tolerating a host that supplies no path

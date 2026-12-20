@@ -277,6 +277,73 @@ func TestBackgroundCompletionsBatchAtIdleWake(t *testing.T) {
 	}
 }
 
+// D870: the interactive /tasks command reads this snapshot from the session.
+func TestSessionBackgroundCallsSnapshot(t *testing.T) {
+	manager, dir := newTestSession(t)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseTool := func() { releaseOnce.Do(func() { close(release) }) }
+	defer releaseTool()
+	slow := agent.AgentTool{
+		Name: "slow", Label: "slow", Description: "slow", Parameters: json.RawMessage(`{"type":"object"}`),
+		Execute: func(ctx context.Context, _ string, _ json.RawMessage, _ func(agent.AgentToolResult)) (agent.AgentToolResult, error) {
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return agent.AgentToolResult{}, ctx.Err()
+			}
+			return agent.AgentToolResult{Content: []ai.Content{ai.TextContent{Text: "done"}}}, nil
+		},
+	}
+	script := []*ai.AssistantMessage{
+		{API: "anthropic-messages", Provider: "anthropic", Model: "m", StopReason: ai.StopToolUse,
+			Content: ai.ContentList{ai.ToolCall{ID: "call-slow", Name: "slow", Arguments: json.RawMessage(`{}`)}}},
+		{API: "anthropic-messages", Provider: "anthropic", Model: "m", StopReason: ai.StopStop,
+			Content: ai.ContentList{ai.TextContent{Text: "still running"}}},
+	}
+	next := 0
+	streamFn := func(_ *ai.Model, _ ai.TranscriptContext, _ *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+		stream := ai.NewAssistantMessageEventStream()
+		message := script[next]
+		if next < len(script)-1 {
+			next++
+		}
+		go func() {
+			stream.Push(ai.AssistantMessageEvent{Type: ai.EventDone, Reason: message.StopReason, Message: message})
+		}()
+		return stream
+	}
+	session, err := NewAgentSession(&SessionConfig{
+		Cwd: dir, Sessions: manager, StreamFn: streamFn, ConvertToLlm: ConvertToLlm,
+		Model:                &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 100000},
+		Tools:                []agent.AgentTool{slow},
+		BackgroundToolCalls:  func() time.Duration { return 10 * time.Millisecond },
+		BackgroundOutputPath: BackgroundToolOutputPath,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Dispose()
+	if err := session.PromptText(t.Context(), "go"); err != nil {
+		t.Fatalf("prompt: %v", err)
+	}
+	calls := session.BackgroundCalls()
+	if len(calls) != 1 || calls[0].Handle == "" || calls[0].ToolCallID != "call-slow" ||
+		calls[0].ToolName != "slow" || calls[0].OutputPath == "" || calls[0].StartedAt.IsZero() {
+		t.Fatalf("BackgroundCalls = %+v", calls)
+	}
+	outputPath := calls[0].OutputPath
+	defer os.Remove(outputPath)
+	releaseTool()
+	deadline := time.Now().Add(5 * time.Second)
+	for len(session.BackgroundCalls()) != 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("BackgroundCalls after finish = %+v", session.BackgroundCalls())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // backgroundNoticeText is a user message's text, or "" for any other message.
 func backgroundNoticeText(message ai.Message) string {
 	user, ok := message.(*ai.UserMessage)

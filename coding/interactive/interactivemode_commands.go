@@ -40,6 +40,7 @@ type CommandSession interface {
 	ModelRuntime() *coding.ModelRuntime
 	IsStreaming() bool
 	IsCompacting() bool
+	BackgroundCalls() []coding.BackgroundCall
 }
 
 // CommandWiring handles the slash commands.
@@ -915,6 +916,60 @@ func (w *CommandWiring) HandleGoalCommand(args string) {
 	if w.RunGoalCommand == nil || !w.RunGoalCommand(args) {
 		w.showError("The goal feature is off. Turn it on in /features.")
 	}
+}
+
+// HandleTasksCommand lists the background tool calls still running (D870).
+func (w *CommandWiring) HandleTasksCommand(now time.Time) {
+	var tasks []coding.BackgroundCall
+	if w.Session != nil {
+		tasks = append([]coding.BackgroundCall(nil), w.Session.BackgroundCalls()...)
+	}
+	if len(tasks) == 0 {
+		w.showStatus("No background tasks are running.")
+		return
+	}
+	if w.Chat == nil {
+		noun := "tasks"
+		if len(tasks) == 1 {
+			noun = "task"
+		}
+		w.showStatus(fmt.Sprintf("%d background %s running.", len(tasks), noun))
+		return
+	}
+	w.Chat.AddChild(tui.NewSpacer(1))
+	w.Chat.AddChild(NewThemedText(func() string {
+		return formatBackgroundTasks(tasks, now)
+	}, 1, 0))
+	w.requestRender()
+}
+
+// formatBackgroundTasks renders a snapshot of running background calls. Tool
+// names and output paths can come from MCP servers or user paths, so they are
+// sanitized (D342).
+func formatBackgroundTasks(tasks []coding.BackgroundCall, now time.Time) string {
+	theme := ActiveTheme()
+	var text strings.Builder
+	text.WriteString(theme.Bold("Background Tasks"))
+	for _, task := range tasks {
+		text.WriteString("\n\n")
+		text.WriteString(theme.Bold(tui.SanitizeUntrustedText(task.Handle)))
+		if task.ToolName != "" {
+			text.WriteString(" ")
+			text.WriteString(theme.Fg("dim", "("+tui.SanitizeUntrustedText(task.ToolName)+")"))
+		}
+		text.WriteString(" running")
+		if !task.StartedAt.IsZero() {
+			elapsed := max(now.Sub(task.StartedAt), 0)
+			text.WriteString(" for ")
+			text.WriteString(formatDuration(float64(elapsed) / float64(time.Millisecond)))
+		}
+		if task.OutputPath != "" {
+			text.WriteString("\n")
+			text.WriteString(theme.Fg("dim", "Output: "))
+			text.WriteString(tui.SanitizeUntrustedText(task.OutputPath))
+		}
+	}
+	return text.String()
 }
 
 // HandleLoopCommand runs `/loop [start|pause|resume|status]`. `start` arms the

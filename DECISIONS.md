@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D869)
+# Deliberate divergences from pi (D1–D870)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -6957,3 +6957,14 @@ fallback model when session creation selects one, so the warning appears once
 and the next open restores the fallback.
 
 Test: `TestMissingModelFallbackPersistsAcrossReopen`
+
+### D870
+
+**The `/tasks` command lists running background tool calls.**
+
+`/tasks` is pier-only like backgrounding itself (D538): pi v1.10.0
+`core/slash-commands.ts` has no such command because its tool calls never move
+to the background. Pier prints each active handle, tool name, elapsed time and
+output path; finished calls leave the listing and appear as notices instead.
+
+Test: `TestCommandTasks`

@@ -1329,6 +1329,35 @@ func (s *AgentSession) BackgroundCallCount() int {
 	return s.Agent.BackgroundCallCount()
 }
 
+// BackgroundCall is one displaced tool call as the UI lists it (D870).
+type BackgroundCall struct {
+	Handle     string
+	ToolCallID string
+	ToolName   string
+	OutputPath string
+	StartedAt  time.Time
+}
+
+// BackgroundCalls returns a snapshot of the session's running background calls,
+// so /tasks can show what is still running and where its output is (D870).
+func (s *AgentSession) BackgroundCalls() []BackgroundCall {
+	if s.Agent == nil {
+		return nil
+	}
+	handles := s.Agent.BackgroundCalls()
+	if len(handles) == 0 {
+		return nil
+	}
+	calls := make([]BackgroundCall, len(handles))
+	for index, handle := range handles {
+		calls[index] = BackgroundCall{
+			Handle: handle.ID, ToolCallID: handle.ToolCallID, ToolName: handle.ToolName,
+			OutputPath: handle.OutputPath, StartedAt: handle.StartedAt,
+		}
+	}
+	return calls
+}
+
 func (s *AgentSession) watchBackgroundCall(handle agent.ToolCallHandle) {
 	if s.Agent == nil {
 		return

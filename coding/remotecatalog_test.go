@@ -504,7 +504,7 @@ func TestBuiltinSlashCommands(t *testing.T) {
 	}
 	want := []string{
 		"settings", "model", "tree", "thinking", "scoped-models", "export", "import", "copy", "name", "session",
-		"changelog", "goal", "features", "tools", "loop", "hotkeys", "fork", "clone", "tail", "trust",
+		"changelog", "goal", "features", "tools", "loop", "tasks", "hotkeys", "fork", "clone", "tail", "trust",
 		"login", "logout", "new", "compact", "resume", "reload", "quit",
 	}
 	if !slices.Equal(names, want) {
