@@ -1570,6 +1570,16 @@ func summarizeFromPrefix(preparation *CompactionPreparation, options CompactionO
 			return "", nil, false
 		}
 	}
+	// D419: the update prompt rewrites the whole previous summary, so when the
+	// answer budget left after clamping to the window cannot even hold that
+	// summary, the replay can only end in a length stop before the stock path.
+	if preparation.PreviousSummary != "" && options.Model.MaxTokens > 0 {
+		context := ai.TranscriptContext{Messages: messages}
+		budget := ai.ClampMaxTokensToContext(options.Model, context, int(options.Model.MaxTokens))
+		if budget < ai.EstimateTextTokens(preparation.PreviousSummary) {
+			return "", nil, false
+		}
+	}
 
 	escalation := &summarizationEscalation{}
 	reasoning := prefix.Reasoning

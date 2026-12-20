@@ -224,6 +224,44 @@ func TestCompactSkipsThePrefixWhenTheWindowIsFull(t *testing.T) {
 	}
 }
 
+// D419: the update prompt requires the whole previous summary to be rewritten,
+// so a replay whose clamped answer budget cannot hold that summary is skipped.
+// Upstream core/compaction/compaction.ts:698-735 has only the stock serialized
+// path and never hits this cap. Skipping avoids two cached requests that both
+// end in a length stop before the stock path runs.
+func TestCompactSkipsThePrefixWhenTheAnswerCannotHoldThePreviousSummary(t *testing.T) {
+	previousSummary := "## Goal\n" + strings.Repeat("y", 40000)
+	for _, testCase := range []struct {
+		name       string
+		prefixText string
+		wantReplay bool
+	}{
+		{name: "answer budget below the previous summary", prefixText: strings.Repeat("x", 650000), wantReplay: false},
+		{name: "answer budget above the previous summary", prefixText: "short", wantReplay: true},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			model := &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 200000, MaxTokens: 16000}
+			var requests []summaryRequest
+			options := CompactionOptions{
+				Model: model, Ctx: context.Background(), StreamFn: summaryStreamFn(&requests, nil),
+				Prefix: &CompactionPrefix{Model: model, Messages: prefixUserTurns(testCase.prefixText), Reasoning: ai.ThinkOff},
+			}
+			preparation := prefixTestPreparation(t)
+			preparation.PreviousSummary = previousSummary
+
+			if _, err := Compact(preparation, options); err != nil {
+				t.Fatal(err)
+			}
+			if len(requests) != 1 {
+				t.Fatalf("requests = %d, want one", len(requests))
+			}
+			if gotReplay := !isStockSummarizationRequest(requests[0].context); gotReplay != testCase.wantReplay {
+				t.Fatalf("replayed prefix = %v, want %v", gotReplay, testCase.wantReplay)
+			}
+		})
+	}
+}
+
 // The cache_control marker a request carries depends on its retention, so a
 // replay that resolves a different retention than the turn did changes the
 // prefix and loses the cache read it exists for (D419).

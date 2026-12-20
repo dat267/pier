@@ -2598,7 +2598,8 @@ Upstream's summary request is a cold prefill of the transcript.
 `coding.requestPrefixCapture` records the last request, and `Compact` replays it
 with the appended context and the summary instruction, using the turn's session
 id, thinking level and cache retention. It falls back to the stock path when the
-prefix no longer matches, the model changed, it would not fit, or the answer is
+prefix no longer matches, the model changed, it would not fit, the clamped answer
+budget cannot hold the previous summary it must rewrite, or the answer is
 unusable (one no-thinking retry first). The capture is released on compaction,
 dispose and `NavigateTree`.
 
@@ -2608,6 +2609,7 @@ Tests: `TestCompactSummarizesFromTheCapturedPrefix`,
 `TestCompactFallsBackWhenThePrefixModelDiffers`,
 `TestCompactFallsBackWhenThePrefixSummaryDoesNotFit`,
 `TestCompactSkipsThePrefixWhenTheWindowIsFull`,
+`TestCompactSkipsThePrefixWhenTheAnswerCannotHoldThePreviousSummary`,
 `TestCompactPrefixInstructionFollowsTheConversation`,
 `TestCompactReplaysTheCapturedCacheRetention`,
 `TestSessionCompactionSkipsThePrefixAfterBranchNavigation`,
