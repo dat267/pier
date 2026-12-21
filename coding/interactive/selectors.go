@@ -707,6 +707,12 @@ type BackgroundTasksSelectorComponent struct {
 var backgroundTasksSelectListLayout = tui.SelectListLayoutOptions{
 	MinPrimaryColumnWidth: 18, HasMin: true,
 	MaxPrimaryColumnWidth: 36, HasMax: true,
+	TruncatePrimary: func(context tui.SelectListTruncatePrimaryContext) string {
+		return tui.TruncateToWidth(context.Text, context.MaxWidth, "…", false)
+	},
+	TruncateDescription: func(text string, maxWidth int) string {
+		return tui.TruncateToWidth(text, maxWidth, "…", false)
+	},
 }
 
 // NewBackgroundTasksSelectorComponent creates the selector.

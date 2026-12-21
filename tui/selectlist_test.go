@@ -283,6 +283,29 @@ func TestLoaderRenderAdvancesFrame(t *testing.T) {
 	}
 }
 
+func TestSelectListTruncateDescriptionHook(t *testing.T) {
+	items := []SelectItem{{
+		Value: "long", Label: "a-very-long-label-that-needs-truncation",
+		Description: "a-very-long-description-that-needs-truncation",
+	}}
+	layout := SelectListLayoutOptions{
+		TruncatePrimary: func(context SelectListTruncatePrimaryContext) string {
+			return TruncateToWidth(context.Text, context.MaxWidth, "…", false)
+		},
+		TruncateDescription: func(text string, maxWidth int) string {
+			return TruncateToWidth(text, maxWidth, "…", false)
+		},
+	}
+	rendered := strings.Join(NewSelectList(items, 5, plainSelectTheme(), layout).Render(60), "\n")
+	if count := strings.Count(rendered, "…"); count < 2 {
+		t.Fatalf("both clipped columns need ellipses, got %d in %q", count, rendered)
+	}
+	defaultRendered := strings.Join(NewSelectList(items, 5, plainSelectTheme(), SelectListLayoutOptions{}).Render(60), "\n")
+	if strings.Contains(defaultRendered, "…") {
+		t.Fatalf("default truncation must stay unchanged: %q", defaultRendered)
+	}
+}
+
 // TestSelectListSanitizesItemText pins the list against terminal control
 // injection from its items (D451). Reference: pi v1.5.0 f9a26365
 // components/select-list.ts renders `item.label || item.value` verbatim, while

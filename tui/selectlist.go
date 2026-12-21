@@ -72,6 +72,9 @@ type SelectListLayoutOptions struct {
 	MaxPrimaryColumnWidth int
 	HasMax                bool
 	TruncatePrimary       func(context SelectListTruncatePrimaryContext) string
+	// TruncateDescription, when set, replaces the default description cut. The
+	// text is already sanitized and single-line; maxWidth is the available width.
+	TruncateDescription func(text string, maxWidth int) string
 }
 
 // SelectList is a filtered, scrolling selection list.
@@ -295,6 +298,9 @@ func (s *SelectList) renderItem(item SelectItem, isSelected bool, width int, des
 
 		if remainingWidth > minDescriptionWidth {
 			truncatedDesc := TruncateToWidth(descriptionSingleLine, remainingWidth, "", false)
+			if s.layout.TruncateDescription != nil {
+				truncatedDesc = TruncateToWidth(s.layout.TruncateDescription(descriptionSingleLine, remainingWidth), remainingWidth, "", false)
+			}
 			if isSelected {
 				return s.theme.SelectedText(prefix + truncatedValue + spacing + truncatedDesc)
 			}

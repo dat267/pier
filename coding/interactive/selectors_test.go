@@ -114,6 +114,31 @@ func TestBackgroundTasksSelector(t *testing.T) {
 }
 
 // TestSelectorsAgainstUpstreamGolden replays the upstream selector corpus.
+// Long task rows end with an ellipsis instead of being silently cut, so a
+// clipped output path or tool name still reads as truncated.
+func TestBackgroundTasksSelectorEllipsis(t *testing.T) {
+	pinKeybindings(t)
+	SetCustomThemesDir(t.TempDir())
+	SetRegisteredThemes(nil)
+	SetTrueColorSupport(true)
+	SetStyleColorsEnabled(true)
+	InitTheme("dark", false)
+	now := time.Unix(1000, 0)
+	longTool := "github_search_with_a_very_long_tool_name"
+	longPath := "/tmp/" + strings.Repeat("a", 80) + ".log"
+	component := NewBackgroundTasksSelectorComponent([]coding.BackgroundCall{{
+		Handle: "bg-1a2b3c", ToolCallID: "c1", ToolName: longTool,
+		OutputPath: longPath, StartedAt: now.Add(-5 * time.Second),
+	}}, now, nil, nil)
+	rendered := coding.StripAnsi(strings.Join(component.Render(60), "\n"))
+	if strings.Contains(rendered, longTool) || strings.Contains(rendered, longPath) {
+		t.Fatalf("long task row was not clipped:\n%s", rendered)
+	}
+	if count := strings.Count(rendered, "…"); count < 2 {
+		t.Fatalf("clipped label and description need ellipses, got %d in:\n%s", count, rendered)
+	}
+}
+
 func TestSelectorsAgainstUpstreamGolden(t *testing.T) {
 	// The corpus drives Unix paths (/tmp/project) and the golden bakes in how
 	// they render, so the trust prompt's parent-folder label and the paths come
