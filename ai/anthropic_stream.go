@@ -575,14 +575,16 @@ func StreamAnthropic(model *Model, context TranscriptContext, options *Anthropic
 			return encoded, err
 		}
 		// A session that already had its strict tools rejected builds without
-		// them, so the rejection is not repeated (v1.5.2 api/strict-tool-limits.ts).
-		disablePreferredStrictTools := HasExceededStrictToolLimits(options.SessionID)
+		// them, so the rejection is not repeated (pi v1.11.0 0f4cef67b
+		// api/strict-tool-rejections.ts).
+		disablePreferredStrictTools := HaveStrictToolsBeenRejected(options.SessionID)
 		buildContext := normalizedContext
 		if disablePreferredStrictTools {
 			if downgraded, changed := downgradePreferredStrictAnthropicTools(normalizedContext); changed {
 				buildContext = downgraded
 			}
 		}
+		hasPreferredStrictTools := !disablePreferredStrictTools && hasPreferredStrictAnthropicTools(model, buildContext)
 
 		clientOpts := anthropicClientOptions{
 			APIKey:           options.APIKey,
@@ -653,16 +655,21 @@ func StreamAnthropic(model *Model, context TranscriptContext, options *Anthropic
 			return response, sent, err
 		}
 		resp, thread, requestErr := buildAndSend(buildContext)
-		if requestErr != nil && !disablePreferredStrictTools && ctxErr(ctx) == nil && hasPreferredStrictAnthropicTools(model, normalizedContext) {
-			fallbackContext, changed := downgradePreferredStrictAnthropicTools(normalizedContext)
-			if changed && isAnthropicStrictToolLimitError(requestErr) {
-				MarkStrictToolLimitsExceeded(options.SessionID)
-				output.Diagnostics = append(output.Diagnostics, AssistantMessageDiagnostic{
-					Type: "anthropic_strict_tools_fallback", Timestamp: time.Now().UnixMilli(),
-					Error:   &DiagnosticErrorInfo{Message: requestErr.Error()},
-					Details: json.RawMessage(`{"reason":"strict_tool_limits_exceeded"}`),
-				})
-				resp, thread, requestErr = buildAndSend(fallbackContext)
+		if requestErr != nil && !disablePreferredStrictTools && ctxErr(ctx) == nil && hasPreferredStrictTools {
+			if reason := anthropicStrictToolRejectionReason(requestErr); reason != "" {
+				if fallbackContext, changed := downgradePreferredStrictAnthropicTools(normalizedContext); changed {
+					disablePreferredStrictTools = true
+					MarkStrictToolsRejected(options.SessionID)
+					output.Diagnostics = append(output.Diagnostics, AssistantMessageDiagnostic{
+						Type: "anthropic_strict_tools_fallback", Timestamp: time.Now().UnixMilli(),
+						Error:   &DiagnosticErrorInfo{Message: requestErr.Error()},
+						Details: json.RawMessage(`{"reason":"` + reason + `"}`),
+					})
+					resp, thread, requestErr = buildAndSend(fallbackContext)
+					if requestErr == nil {
+						hasPreferredStrictTools = false
+					}
+				}
 			}
 		}
 		if requestErr != nil {
@@ -884,6 +891,17 @@ func StreamAnthropic(model *Model, context TranscriptContext, options *Anthropic
 			fail(errors.New("Anthropic stream ended without a stop reason"))
 			return
 		}
+		if output.RawStopReason != nil && *output.RawStopReason == strictToolSchemaEnforcementFailed && hasPreferredStrictTools {
+			// The reply is unusable and must be sent again (the error is
+			// retryable). Its preferred strict tools go non-strict from now on,
+			// so the next attempt cannot fail the same way (pi v1.11.0
+			// 0f4cef67b anthropic-messages.ts).
+			MarkStrictToolsRejected(options.SessionID)
+			output.Diagnostics = append(output.Diagnostics, AssistantMessageDiagnostic{
+				Type: "anthropic_strict_tools_fallback", Timestamp: time.Now().UnixMilli(),
+				Details: json.RawMessage(`{"reason":"schema_enforcement_failed"}`),
+			})
+		}
 		if output.StopReason == StopAborted || output.StopReason == StopError {
 			msg := "An unknown error occurred"
 			if output.ErrorMessage != nil {
@@ -982,10 +1000,13 @@ func downgradePreferredStrictAnthropicTools(context TranscriptContext) (Transcri
 	return fallback, changed
 }
 
-func isAnthropicStrictToolLimitError(err error) bool {
+// anthropicStrictToolRejectionReason reports why Anthropic's pre-stream 400
+// rejected the request's strict tools, or "" for any other error (pi v1.11.0
+// 0f4cef67b anthropic-messages.ts).
+func anthropicStrictToolRejectionReason(err error) string {
 	var providerErr *ProviderError
 	if !errors.As(err, &providerErr) || providerErr.Status != http.StatusBadRequest {
-		return false
+		return ""
 	}
 	var envelope struct {
 		Error struct {
@@ -994,12 +1015,9 @@ func isAnthropicStrictToolLimitError(err error) bool {
 		} `json:"error"`
 	}
 	if json.Unmarshal([]byte(providerErr.Body), &envelope) != nil || envelope.Error.Type != "invalid_request_error" {
-		return false
+		return ""
 	}
-	message := envelope.Error.Message
-	return strings.Contains(message, "The compiled grammar is too large") ||
-		strings.Contains(message, "Too many strict tools (") ||
-		strings.Contains(message, "Schemas contains too many parameters with union types (")
+	return strictToolRejectionReason(envelope.Error.Message)
 }
 
 // StreamAnthropicSimple maps simple reasoning levels onto the anthropic

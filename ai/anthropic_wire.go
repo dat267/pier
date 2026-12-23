@@ -1274,6 +1274,8 @@ func MapAnthropicStopReason(reason string, refusalExplanation string) (stopReaso
 		return StopStop, "", nil
 	case "sensitive":
 		return StopError, "Provider stopped with: sensitive", nil
+	case "schema_enforcement_failed":
+		return StopError, "Claude's output did not match a strict schema (schema_enforcement_failed); the request can be sent again", nil
 	default:
 		return "", "", fmt.Errorf("Unhandled stop reason: %s", reason)
 	}

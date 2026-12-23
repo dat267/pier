@@ -50,10 +50,11 @@ func RegisterSessionResourceCleanup(cleanup SessionResourceCleanup) func() {
 // cleanupSessionResources). Individual failures are collected and reported as
 // one aggregated error.
 func CleanupSessionResources(sessionID string) error {
-	// The strict-tool-limit latch lives in ai, which cannot import this
+	// The strict-tool-rejection latch lives in ai, which cannot import this
 	// registry; forget the session here where its resources are released
-	// (upstream registers it with cleanupSessionResources in packages/ai).
-	ai.ResetStrictToolLimits(sessionID)
+	// (upstream registers it with cleanupSessionResources in
+	// packages/ai/src/api/strict-tool-rejections.ts, pi v1.11.0 0f4cef67b).
+	ai.ResetStrictToolsRejected(sessionID)
 	ai.ResetAnthropicMessageThreads(sessionID)
 	sessionResourceMu.Lock()
 	cleanups := make([]SessionResourceCleanup, 0, len(sessionResourceList))

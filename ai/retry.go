@@ -602,6 +602,11 @@ var retryableProviderErrorPattern = buildProviderErrorPattern([]string{
 	// lookarounds consumes the boundary.
 	`(?:^|[^a-z0-9_])(?:ECONNRESET|ECONNABORTED|ECONNREFUSED|ETIMEDOUT|EPIPE)(?:[^a-z0-9_]|$)`,
 	`timed? out`, `timeout`, `terminated`,
+	// Claude 5.6 and later output that never matched a strict schema. The
+	// request is valid and a new attempt can succeed; Anthropic's adapter also
+	// sends the session's preferred strict tools non-strict (pi v1.11.0
+	// 0f4cef67b, utils/retry.ts).
+	`schema_enforcement_failed`,
 	`websocket.?closed`, `websocket.?error`,
 	// Codex 60-minute WebSocket lifetime limit, as code or text (pi v1.10.0
 	// 23b38e60d utils/retry.ts, #12124).

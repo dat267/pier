@@ -205,7 +205,7 @@ func newThreadTestHarness(t *testing.T) *threadTestHarness {
 		server.Close()
 		// Upstream's afterEach calls cleanupSessionResources().
 		ResetAnthropicMessageThreads("")
-		ResetStrictToolLimits("")
+		ResetStrictToolsRejected("")
 	})
 	routeThreadTestRequests(t, server.URL)
 	return h

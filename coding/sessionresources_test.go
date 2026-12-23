@@ -54,21 +54,22 @@ func TestSessionResourceCleanups(t *testing.T) {
 	}
 }
 
-// pi v1.5.2 (b4afdddf) api/strict-tool-limits.ts registers the latch's cleanup
-// with cleanupSessionResources, so ending a session forgets it. The latch lives
-// in ai here, and this is where the session's resources are released.
+// pi v1.11.0 (0f4cef67b) api/strict-tool-rejections.ts registers the latch's
+// cleanup with cleanupSessionResources, so ending a session forgets it. The
+// latch lives in ai here, and this is where the session's resources are
+// released.
 func TestCleanupSessionResourcesForgetsStrictToolLimitLatch(t *testing.T) {
-	t.Cleanup(func() { ai.ResetStrictToolLimits("") })
-	ai.MarkStrictToolLimitsExceeded("strict-session")
-	ai.MarkStrictToolLimitsExceeded("other-session")
+	t.Cleanup(func() { ai.ResetStrictToolsRejected("") })
+	ai.MarkStrictToolsRejected("strict-session")
+	ai.MarkStrictToolsRejected("other-session")
 
 	if err := CleanupSessionResources("strict-session"); err != nil {
 		t.Fatal(err)
 	}
-	if ai.HasExceededStrictToolLimits("strict-session") {
+	if ai.HaveStrictToolsBeenRejected("strict-session") {
 		t.Fatal("CleanupSessionResources kept the session's latch")
 	}
-	if !ai.HasExceededStrictToolLimits("other-session") {
+	if !ai.HaveStrictToolsBeenRejected("other-session") {
 		t.Fatal("CleanupSessionResources cleared another session's latch")
 	}
 
@@ -76,7 +77,7 @@ func TestCleanupSessionResourcesForgetsStrictToolLimitLatch(t *testing.T) {
 	if err := CleanupSessionResources(""); err != nil {
 		t.Fatal(err)
 	}
-	if ai.HasExceededStrictToolLimits("other-session") {
+	if ai.HaveStrictToolsBeenRejected("other-session") {
 		t.Fatal("an empty cleanup kept a latch")
 	}
 }

@@ -1503,8 +1503,8 @@ func StreamBedrockConverse(model *Model, context TranscriptContext, options *Bed
 		// without declaring those tools strict (pi v1.5.0
 		// bedrock-converse-stream.ts).
 		// A session that already had its strict tools rejected starts without
-		// them (pi v1.5.2 api/strict-tool-limits.ts).
-		disablePreferredStrictTools := HasExceededStrictToolLimits(options.SessionID)
+		// them (pi v1.11.0 0f4cef67b api/strict-tool-rejections.ts).
+		disablePreferredStrictTools := HaveStrictToolsBeenRejected(options.SessionID)
 		hasPreferredStrictTools := false
 		retryStrategy := newBedrockRetryStrategy(resolveBedrockRetryConfig(options))
 		var response *http.Response
@@ -1596,16 +1596,17 @@ func StreamBedrockConverse(model *Model, context TranscriptContext, options *Bed
 				return request, nil
 			})
 			if sendErr != nil {
-				if !disablePreferredStrictTools && hasPreferredStrictTools && ctxErr(ctx) == nil &&
-					isBedrockStrictToolLimitError(sendErr) {
-					disablePreferredStrictTools = true
-					MarkStrictToolLimitsExceeded(options.SessionID)
-					output.Diagnostics = append(output.Diagnostics, AssistantMessageDiagnostic{
-						Type: "bedrock_strict_tools_fallback", Timestamp: time.Now().UnixMilli(),
-						Error:   &DiagnosticErrorInfo{Message: sendErr.Error()},
-						Details: json.RawMessage(`{"reason":"strict_tool_limits_exceeded"}`),
-					})
-					continue
+				if !disablePreferredStrictTools && hasPreferredStrictTools && ctxErr(ctx) == nil {
+					if reason := bedrockStrictToolRejectionReason(sendErr); reason != "" {
+						disablePreferredStrictTools = true
+						MarkStrictToolsRejected(options.SessionID)
+						output.Diagnostics = append(output.Diagnostics, AssistantMessageDiagnostic{
+							Type: "bedrock_strict_tools_fallback", Timestamp: time.Now().UnixMilli(),
+							Error:   &DiagnosticErrorInfo{Message: sendErr.Error()},
+							Details: json.RawMessage(`{"reason":"` + reason + `"}`),
+						})
+						continue
+					}
 				}
 				status := 0
 				var headers http.Header
@@ -1653,17 +1654,15 @@ func StreamBedrockConverse(model *Model, context TranscriptContext, options *Bed
 	return stream
 }
 
-// isBedrockStrictToolLimitError reports Bedrock's pre-stream ValidationException
-// for request strict-tool limits (pi v1.5.0 constrained-sampling.ts).
-func isBedrockStrictToolLimitError(err error) bool {
+// bedrockStrictToolRejectionReason reports why Bedrock's pre-stream
+// ValidationException rejected the request's strict tools, or "" for any other
+// error (pi v1.11.0 0f4cef67b bedrock-converse-stream.ts).
+func bedrockStrictToolRejectionReason(err error) string {
 	var providerErr *ProviderError
 	if !errors.As(err, &providerErr) || providerErr.Status != http.StatusBadRequest || providerErr.Code != "ValidationException" {
-		return false
+		return ""
 	}
-	message := providerErr.Message
-	return strings.Contains(message, "The compiled grammar is too large") ||
-		strings.Contains(message, "Too many strict tools (") ||
-		strings.Contains(message, "Schemas contains too many parameters with union types (")
+	return strictToolRejectionReason(providerErr.Message)
 }
 
 func bedrockHTTPError(status int, headers http.Header, raw []byte) error {
