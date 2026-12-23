@@ -10,15 +10,17 @@ env:
   # deadlock helper used to test the SIGQUIT stack parser.
   GOTRACEBACK: all
 
-# Gates are split across jobs so a push finishes in about four and a half
-# minutes. The race suite and the isolated tests are each split into two
-# package shards balanced by top-level test count (scripts/ci_shard.sh); the
-# checks job keeps the static gates and golden fixtures, stress runs the
-# concurrent packages shuffled on one and four CPUs, and cross builds the six
-# targets in one job because a seven-target matrix lost jobs to runner
-# acquisition before. Measured on run 50032709233: 4m37s wall clock, with
-# test 3m33s/4m33s, stress 3m34s, checks 2m19s, isolated 2m00s/2m42s and
-# cross 3m50s.
+# Gates are split across jobs to keep wall clock short. The race suite and the
+# isolated tests are each split into two package shards balanced by top-level
+# test count (scripts/ci_shard.sh); the checks job keeps the static gates and
+# golden fixtures, stress runs the concurrent packages shuffled on one and four
+# CPUs, and cross builds the six targets in two groups of three because a
+# seven-target matrix lost jobs to runner acquisition before. Rolling native
+# and race build caches keep recompilation from repeating on every push: checks
+# saves the native cache and stress saves the race cache, both keyed by commit
+# with the previous commit restored as fallback. Measured on run 50718629182:
+# 5m07s wall clock, with test 3m41s/3m25s, stress 3m27s, checks 2m08s,
+# isolated 1m46s/2m59s and cross 5m02s.
 jobs:
   checks:
     runs-on: ubuntu-24.04
@@ -28,6 +30,14 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: "1.27"
+
+      - name: restore native build cache
+        id: go-build-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/go-build
+          key: go-build-native-${{ runner.os }}-${{ github.sha }}
+          restore-keys: go-build-native-${{ runner.os }}-
 
       - name: gofmt
         run: test -z "$(gofmt -l .)"
@@ -66,6 +76,13 @@ jobs:
         # here means the port drifted from the reference.
         run: just goldens
 
+      - name: save native build cache
+        if: success() && steps.go-build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/go-build
+          key: go-build-native-${{ runner.os }}-${{ github.sha }}
+
   isolated:
     strategy:
       fail-fast: false
@@ -78,6 +95,13 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: "1.27"
+
+      - name: restore native build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/go-build
+          key: go-build-native-${{ runner.os }}-${{ github.sha }}
+          restore-keys: go-build-native-${{ runner.os }}-
 
       # Each test alone in a fresh process, twice: shuffling rarely runs a
       # test first, so it misses one that relies on an earlier test's global
@@ -101,6 +125,13 @@ jobs:
         with:
           go-version: "1.27"
 
+      - name: restore race build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/go-build
+          key: go-build-race-${{ runner.os }}-${{ github.sha }}
+          restore-keys: go-build-race-${{ runner.os }}-
+
       - name: build pier (used by the real-binary PTY tests)
         run: go build -o pier .
 
@@ -123,6 +154,14 @@ jobs:
         with:
           go-version: "1.27"
 
+      - name: restore race build cache
+        id: go-build-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/go-build
+          key: go-build-race-${{ runner.os }}-${{ github.sha }}
+          restore-keys: go-build-race-${{ runner.os }}-
+
       - name: build pier (used by the real-binary PTY tests)
         run: go build -o pier .
 
@@ -136,7 +175,18 @@ jobs:
           PIER_TEST_BIN: ${{ github.workspace }}/pier
         run: go test -race -count=1 -cpu=1,4 -shuffle=on -timeout 900s ./agent ./coding ./coding/interactive ./mcp
 
+      - name: save race build cache
+        if: success() && steps.go-build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/go-build
+          key: go-build-race-${{ runner.os }}-${{ github.sha }}
+
   cross:
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [0, 1]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -153,7 +203,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for target in windows/amd64 windows/arm64 linux/arm64 android/arm64 darwin/arm64 darwin/amd64; do
+          case ${{ matrix.group }} in
+            0) targets=(windows/amd64 windows/arm64 linux/arm64) ;;
+            1) targets=(android/arm64 darwin/arm64 darwin/amd64) ;;
+          esac
+          for target in "${targets[@]}"; do
             export GOOS="${target%/*}" GOARCH="${target#*/}"
             echo "::group::$target"
             go build ./...
