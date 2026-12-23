@@ -243,6 +243,62 @@ func TestGetSessionNameStopsAtNewestSessionInfo(t *testing.T) {
 	}
 }
 
+// pi v1.11.0 (8577533cf) core/session-manager.ts getSessionName keeps its
+// answer for the entries it covered and walks only entries appended since.
+func TestGetSessionNameFollowsAppendsAfterCache(t *testing.T) {
+	m := InMemorySession(t.TempDir(), nil, nil)
+	if got := m.GetSessionName(); got != "" {
+		t.Fatalf("name = %q, want empty", got)
+	}
+	m.AppendModelChange("anthropic", "claude")
+	if got := m.GetSessionName(); got != "" {
+		t.Fatalf("name = %q, want empty", got)
+	}
+	m.AppendSessionInfo("first")
+	if got := m.GetSessionName(); got != "first" {
+		t.Fatalf("name = %q, want first", got)
+	}
+	m.AppendModelChange("anthropic", "claude-2")
+	if got := m.GetSessionName(); got != "first" {
+		t.Fatalf("name = %q, want first", got)
+	}
+	// An empty name clears the title.
+	m.AppendSessionInfo("  ")
+	if got := m.GetSessionName(); got != "" {
+		t.Fatalf("name = %q, want empty after clear", got)
+	}
+	m.AppendSessionInfo("second")
+	m.AppendModelChange("anthropic", "claude-3")
+	if got := m.GetSessionName(); got != "second" {
+		t.Fatalf("name = %q, want second", got)
+	}
+}
+
+// pi v1.11.0 (8577533cf) core/session-manager.ts getSessionName starts over
+// when the entry array is replaced, even when the replacement has the same
+// length as the cached one.
+func TestGetSessionNameResetsWhenSessionReplaced(t *testing.T) {
+	dir := t.TempDir()
+	m := InMemorySession(dir, nil, nil)
+	m.AppendSessionInfo("old")
+	if got := m.GetSessionName(); got != "old" {
+		t.Fatalf("name = %q, want old", got)
+	}
+	name := "named"
+	entries := []FileEntry{
+		{Header: &SessionHeader{Version: new(CurrentSessionVersion), ID: "named-session", Timestamp: "2026-01-01T00:00:00.000Z", Cwd: dir}},
+		{Entry: &SessionEntry{Type: "session_info", ID: "a1", Timestamp: "2026-01-01T00:00:01.000Z", Name: &name}},
+	}
+	m.loadEntries(entries, nil)
+	if got := m.GetSessionName(); got != "named" {
+		t.Fatalf("name = %q, want named after loading a replacement session", got)
+	}
+	m.NewSession(nil)
+	if got := m.GetSessionName(); got != "" {
+		t.Fatalf("name = %q, want empty for a new session", got)
+	}
+}
+
 // GetSessionName must read fileEntries directly, the way upstream's
 // getSessionName does ("the footer calls this on every frame, and getEntries()
 // copies the whole session"): the program-status reporter calls it on every

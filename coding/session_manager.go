@@ -68,6 +68,11 @@ type SessionManager struct {
 	writeErrorsReady chan struct{}
 
 	fileEntries []FileEntry
+	// sessionNameCache keeps the last getSessionName answer for the length of
+	// fileEntries it covered. The footer reads it every frame, and walking a
+	// large session with no session_info entry repeated the whole scan
+	// (pi v1.11.0 8577533cf).
+	sessionNameCache sessionNameCache
 
 	// payloads reads lazily loaded entries' lines back from the session file
 	// (nil for in-memory sessions and for fully decoded loads).
@@ -125,6 +130,13 @@ type SessionManager struct {
 	// (chosen explicitly or the default), so new/derived sessions harden it.
 	// A directory inherited from a file opened by path is the user's (M73).
 	sessionDirManaged bool
+}
+
+// sessionNameCache memoizes GetSessionName over an unchanged entry prefix.
+type sessionNameCache struct {
+	valid  bool
+	length int
+	name   string
 }
 
 // SessionManagerOptions are the constructor inputs.
@@ -225,6 +237,7 @@ func (m *SessionManager) NewSession(options *NewSessionOptions) string {
 		header.ParentSession = options.ParentSession
 	}
 	m.fileEntries = []FileEntry{{Header: &header}}
+	m.sessionNameCache = sessionNameCache{}
 	m.byID = map[string]*SessionEntry{}
 	m.labelsByID = map[string]string{}
 	m.labelTimestamps = map[string]string{}
@@ -419,6 +432,7 @@ func (m *SessionManager) loadEntries(entries []FileEntry, options *NewSessionOpt
 	}
 	if header != nil {
 		m.fileEntries = entries
+		m.sessionNameCache = sessionNameCache{}
 		m.sessionID = header.ID
 		if migrateToCurrentVersion(m.fileEntries) {
 			m.rewriteFile()
@@ -427,6 +441,7 @@ func (m *SessionManager) loadEntries(entries []FileEntry, options *NewSessionOpt
 	} else {
 		m.NewSession(options)
 		m.fileEntries = append(m.fileEntries, entries...)
+		m.sessionNameCache = sessionNameCache{}
 		m.invalidateConversationMemo()
 	}
 	m.buildIndex()
@@ -922,19 +937,29 @@ func (m *SessionManager) GetSessionName() string {
 	// entry (440 B each, ~84 MB at 40k entries) under m.mu was stalling the UI
 	// loop: 80 of 134 event-apply stall records caught it inside that copy, and
 	// 20 more waited for the lock in CacheMissFor.
-	for _, v := range slices.Backward(m.fileEntries) {
-		entry := v.Entry
+	entries := m.fileEntries
+	from := 0
+	name := ""
+	if m.sessionNameCache.valid && m.sessionNameCache.length <= len(entries) {
+		from = m.sessionNameCache.length
+		name = m.sessionNameCache.name
+	}
+	for i := len(entries) - 1; i >= from; i-- {
+		entry := entries[i].Entry
 		if entry == nil || entry.Type != "session_info" {
 			continue
 		}
 		// Upstream returns at the newest session_info entry even when its name
 		// is missing (`entry.name?.trim() || undefined`).
 		if entry.Name == nil {
-			return ""
+			name = ""
+		} else {
+			name = ai.JSTrim(*entry.Name)
 		}
-		return ai.JSTrim(*entry.Name)
+		break
 	}
-	return ""
+	m.sessionNameCache = sessionNameCache{valid: true, length: len(entries), name: name}
+	return name
 }
 
 // AppendCustomMessageEntry appends an LLM-context custom message entry.
@@ -1468,6 +1493,7 @@ func (m *SessionManager) CreateBranchedSession(leafID string) (string, error) {
 	}
 
 	m.fileEntries = append([]FileEntry{{Header: &header}}, newEntries...)
+	m.sessionNameCache = sessionNameCache{}
 	m.closePayloadsLocked()
 	// The branch replaced the entry list: drop the conversation memo the source
 	// session answered, or hasConversation below reports the source's answer and
