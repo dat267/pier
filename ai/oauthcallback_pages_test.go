@@ -15,7 +15,8 @@ import (
 // cache-control: no-store, answers a claimed or settled sign-in with 409, ends
 // the wait with a failure when the provider redirects with ?error=, and writes
 // "Signed in to <provider>. You may now close this page." on success. The Codex
-// and ChatGPT servers differed on all four.
+// and ChatGPT servers differed on all four. pi v1.11.0 cd55b232b makes the
+// ChatGPT server write "Signed in to ChatGPT." as well.
 func TestOAuthCallbackPagesMatchTheSharedServer(t *testing.T) {
 	fetch := func(t *testing.T, target string) (*http.Response, string) {
 		t.Helper()
@@ -80,7 +81,7 @@ func TestOAuthCallbackPagesMatchTheSharedServer(t *testing.T) {
 		defer server.Close()
 		response, body := fetch(t, OpenAIChatGPTRedirectURI()+"?code=the-code&state=st-chatgpt&client_id=oaiapp_x")
 		if response.StatusCode != http.StatusOK ||
-			!strings.Contains(body, "Signed in to OpenAI. You may now close this page.") {
+			!strings.Contains(body, "Signed in to ChatGPT. You may now close this page.") {
 			t.Fatalf("status %d body %q", response.StatusCode, body)
 		}
 		if got := response.Header.Get("cache-control"); got != "no-store" {

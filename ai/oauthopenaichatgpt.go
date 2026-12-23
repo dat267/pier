@@ -193,7 +193,7 @@ func StartOpenAIChatGPTCallbackServer(expectedState string) (*OpenAIChatGPTCallb
 			writeCallbackHTML(writer, http.StatusBadRequest, OAuthErrorHTML(err.Error(), ""))
 			return
 		}
-		writeCallbackHTML(writer, http.StatusOK, OAuthSuccessHTML("Signed in to OpenAI. You may now close this page."))
+		writeCallbackHTML(writer, http.StatusOK, OAuthSuccessHTML("Signed in to ChatGPT. You may now close this page."))
 		callback.settle(result)
 	})
 	callback.server = newOAuthCallbackHTTPServer(mux)

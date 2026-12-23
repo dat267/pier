@@ -217,37 +217,27 @@ func PollOAuthDeviceCodeFlow[T any](options OAuthDeviceCodePollOptions[T]) (T, e
 // mark from 233f17440).
 const oauthLogoSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" aria-hidden="true"><path fill="#F09082" d="M165.29 165.29H517.36V400H400V282.65H165.29Z"/><path fill="#4D9ABF" d="M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z"/><path fill="#F1BE58" d="M517.36 400H634.72V634.72H517.36Z"/></svg>`
 
-// OAuthSuccessHTML renders the success page (upstream oauthSuccessHtml).
-func OAuthSuccessHTML(message string) string {
-	return renderOAuthPage("Authentication successful", "Authentication successful", message, "")
-}
-
-// OAuthErrorHTML renders the failure page (upstream oauthErrorHtml).
-func OAuthErrorHTML(message, details string) string {
-	return renderOAuthPage("Authentication failed", "Authentication failed", message, details)
-}
-
-func renderOAuthPage(title, heading, message, details string) string {
-	detailBlock := ""
-	if details != "" {
-		detailBlock = `<div class="details">` + escapeOAuthHTML(details) + `</div>`
-	}
-	return `<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>` + escapeOAuthHTML(title) + `</title>
-  <style>
+// OAuthPageStyle is the landing page's inline stylesheet (light or dark as
+// the system is), exactly as it appears between <style> and </style>, so a
+// Content-Security-Policy can allow it by hash (upstream OAUTH_PAGE_STYLE,
+// pi v1.11.0 cd55b232b).
+const OAuthPageStyle = `
     :root {
-      --text: #fafafa;
-      --text-dim: #a1a1aa;
-      --page-bg: #09090b;
+      --text: #18181b;
+      --text-dim: #52525b;
+      --page-bg: #fafafa;
       --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
       --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
     }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --text: #fafafa;
+        --text-dim: #a1a1aa;
+        --page-bg: #09090b;
+      }
+    }
     * { box-sizing: border-box; }
-    html { color-scheme: dark; }
+    html { color-scheme: light dark; }
     body {
       margin: 0;
       min-height: 100vh;
@@ -295,17 +285,64 @@ func renderOAuthPage(title, heading, message, details string) string {
       white-space: pre-wrap;
       word-break: break-word;
     }
-  </style>
+  `
+
+// OAuthPageOptions are the texts of an OAuth landing page; all are escaped.
+type OAuthPageOptions struct {
+	Title   string
+	Heading string
+	Message string
+	// Details is shown below the message in a monospace font.
+	Details string
+}
+
+// OAuthPageHTML renders the OAuth landing page with Pi's logo and the given
+// texts (upstream oauthPageHtml, pi v1.11.0 cd55b232b).
+func OAuthPageHTML(options OAuthPageOptions) string {
+	title := escapeOAuthHTML(options.Title)
+	heading := escapeOAuthHTML(options.Heading)
+	message := escapeOAuthHTML(options.Message)
+	details := ""
+	if options.Details != "" {
+		details = `<div class="details">` + escapeOAuthHTML(options.Details) + `</div>`
+	}
+	return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>` + title + `</title>
+  <style>` + OAuthPageStyle + `</style>
 </head>
 <body>
   <main>
     <div class="logo">` + oauthLogoSVG + `</div>
-    <h1>` + escapeOAuthHTML(heading) + `</h1>
-    <p>` + escapeOAuthHTML(message) + `</p>
-    ` + detailBlock + `
+    <h1>` + heading + `</h1>
+    <p>` + message + `</p>
+    ` + details + `
   </main>
 </body>
 </html>`
+}
+
+// OAuthSuccessHTML renders the success page (upstream oauthSuccessHtml).
+func OAuthSuccessHTML(message string) string {
+	return OAuthPageHTML(OAuthPageOptions{
+		Title:   "Authentication successful",
+		Heading: "Authentication successful",
+		Message: message,
+	})
+}
+
+// OAuthErrorHTML renders the failure page (upstream oauthErrorHtml).
+func OAuthErrorHTML(message, details string) string {
+	return OAuthPageHTML(OAuthPageOptions{
+		Title:   "Authentication failed",
+		Heading: "Authentication failed",
+		Message: message,
+		Details: details,
+	})
 }
 
 var oauthHTMLEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "\"", "&quot;", "'", "&#39;")

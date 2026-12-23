@@ -118,6 +118,9 @@ func TestAbortableSleepAndDeviceFlow(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.11.0 (cd55b232b) utils/oauth-page.ts. The page follows
+// the system's light or dark appearance and exposes the exact stylesheet so
+// a Content-Security-Policy can allow it by hash.
 func TestOAuthPageHTML(t *testing.T) {
 	success := OAuthSuccessHTML("Done <now>")
 	if !strings.Contains(success, "Authentication successful") || !strings.Contains(success, "Done &lt;now&gt;") {
@@ -126,10 +129,28 @@ func TestOAuthPageHTML(t *testing.T) {
 	if !strings.Contains(success, oauthLogoSVG) {
 		t.Fatal("logo missing")
 	}
+	if !strings.Contains(success, `<meta name="color-scheme" content="light dark" />`) ||
+		!strings.Contains(success, `<style>`+OAuthPageStyle+`</style>`) {
+		t.Fatal("page does not embed the light/dark stylesheet")
+	}
+	if !strings.Contains(OAuthPageStyle, "--text: #18181b;") ||
+		!strings.Contains(OAuthPageStyle, "@media (prefers-color-scheme: dark)") ||
+		!strings.Contains(OAuthPageStyle, "--text: #fafafa;") ||
+		!strings.Contains(OAuthPageStyle, "html { color-scheme: light dark; }") {
+		t.Fatalf("style = %q", OAuthPageStyle)
+	}
 	failure := OAuthErrorHTML("Failed & bad", "code=1")
 	if !strings.Contains(failure, "Authentication failed") || !strings.Contains(failure, "Failed &amp; bad") ||
 		!strings.Contains(failure, `class="details"`) {
 		t.Fatalf("failure page = %q", failure)
+	}
+	custom := OAuthPageHTML(OAuthPageOptions{
+		Title: "T <x>", Heading: "H & y", Message: "M > z", Details: "D \"q\"",
+	})
+	for _, want := range []string{"<title>T &lt;x&gt;</title>", "<h1>H &amp; y</h1>", "<p>M &gt; z</p>", `<div class="details">D &quot;q&quot;</div>`} {
+		if !strings.Contains(custom, want) {
+			t.Fatalf("custom page missing %q: %q", want, custom)
+		}
 	}
 	// Details are omitted when absent.
 	if strings.Contains(OAuthSuccessHTML("x"), `class="details"`) {
