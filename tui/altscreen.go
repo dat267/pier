@@ -712,19 +712,19 @@ func (s *AltScreen) resetRenderStateLocked() {
 // ScrollBy scrolls the primary view by n lines.
 func (s *AltScreen) ScrollBy(lines int) {
 	s.getPrimaryScrollViewLocked().ScrollBy(lines)
-	s.RequestRender(false)
+	s.RequestViewRender()
 }
 
 // ScrollToTop scrolls to the start.
 func (s *AltScreen) ScrollToTop() {
 	s.getPrimaryScrollViewLocked().ScrollToStart()
-	s.RequestRender(false)
+	s.RequestViewRender()
 }
 
 // ScrollToBottom scrolls to the end.
 func (s *AltScreen) ScrollToBottom() {
 	s.getPrimaryScrollViewLocked().ScrollToEnd()
-	s.RequestRender(false)
+	s.RequestViewRender()
 }
 
 func (s *AltScreen) scrollToPromptLocked(direction int) {
@@ -742,7 +742,7 @@ func (s *AltScreen) scrollToPromptLocked(direction int) {
 			continue
 		}
 		scrollView.ScrollTo(row)
-		s.RequestRender(false)
+		s.RequestViewRender()
 		return
 	}
 }
@@ -1129,8 +1129,8 @@ func (s *AltScreen) handleViewportInput(data string) TuiInputListenerResult {
 		{"tui.altScreen.lineDown", func() { s.scrollByLocked(1) }},
 		{"tui.altScreen.previousPrompt", func() { s.scrollToPromptLocked(-1) }},
 		{"tui.altScreen.nextPrompt", func() { s.scrollToPromptLocked(1) }},
-		{"tui.altScreen.top", func() { s.getPrimaryScrollViewLocked().ScrollToStart(); s.RequestRender(false) }},
-		{"tui.altScreen.bottom", func() { s.getPrimaryScrollViewLocked().ScrollToEnd(); s.RequestRender(false) }},
+		{"tui.altScreen.top", func() { s.getPrimaryScrollViewLocked().ScrollToStart(); s.RequestViewRender() }},
+		{"tui.altScreen.bottom", func() { s.getPrimaryScrollViewLocked().ScrollToEnd(); s.RequestViewRender() }},
 	}
 	for _, action := range actions {
 		if keybindings.Matches(data, action.keybinding) {
@@ -1145,7 +1145,7 @@ func (s *AltScreen) handleViewportInput(data string) TuiInputListenerResult {
 
 func (s *AltScreen) scrollByLocked(lines int) {
 	s.getPrimaryScrollViewLocked().ScrollBy(lines)
-	s.RequestRender(false)
+	s.RequestViewRender()
 }
 
 func (s *AltScreen) decodeMouseButton(button int) TuiMouseButton {
@@ -1461,7 +1461,7 @@ func (s *AltScreen) routeWheelLocked(event altWheelEvent, delta int) {
 		primary.ScrollBy(remaining)
 	}
 	s.updateScrollbarHoverLocked(event.X, event.Y)
-	s.RequestRender(false)
+	s.RequestViewRender()
 }
 
 func parseSgrMouseEvent(data string) (sgrMouseEvent, bool) {
@@ -1834,7 +1834,7 @@ func (s *AltScreen) autoScrollSelection() {
 	if point, ok := s.getScrollSelectionPointLocked(scrollView, pointer.X, pointer.Y); ok {
 		s.updateSelectionFocusLocked(point)
 	}
-	s.RequestRender(false)
+	s.RequestViewRender()
 }
 
 func (s *AltScreen) stopSelectionAutoScrollLocked() {
@@ -2406,9 +2406,9 @@ func (s *AltScreen) doRender() {
 	if root == nil {
 		root = s.implicitScrollView
 	}
-	nextLayout := RenderLayoutFrame(root, width, height, func() { s.RequestRender(false) })
+	nextLayout := RenderLayoutFrame(root, width, height, func() { s.RequestViewRender() })
 	if s.refreshSearchLocked(nextLayout) {
-		nextLayout = RenderLayoutFrame(root, width, height, func() { s.RequestRender(false) })
+		nextLayout = RenderLayoutFrame(root, width, height, func() { s.RequestViewRender() })
 	}
 	screen := make([]string, 0, len(nextLayout.Lines))
 	for _, line := range nextLayout.Lines {

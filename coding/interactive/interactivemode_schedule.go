@@ -39,7 +39,16 @@ const animationScanBox = time.Second
 // minInteractiveFrameInterval bounds the coalesced render-tick paint rate
 // (60 fps). Input, resize and animation paints are not bounded: they are
 // already rare and latency-sensitive.
-const minInteractiveFrameInterval = 16 * time.Millisecond
+//
+// pi v1.11.0 daedfce41: a content frame waits twice the median cost of the last
+// five measured frames, measured from the previous frame's start, clamped to
+// [16 ms, 100 ms]. View-only frames render at the minimum interval and are not
+// measured.
+const (
+	minInteractiveFrameInterval = 16 * time.Millisecond
+	maxInteractiveFrameInterval = 100 * time.Millisecond
+	interactiveFrameCostSamples = 5
+)
 
 // D198: defer new paints at 256 KiB of committed output and resume at 128 KiB.
 // Already generated differential frames remain lossless. One frame may exceed
@@ -69,6 +78,10 @@ type loopHost interface {
 	// RenderTicks is the renderer's coalesced render-request channel: a pending
 	// tick means "a paint is wanted".
 	RenderTicks() <-chan struct{}
+	// TakeRenderRequest consumes what the pending tick asks for: a content
+	// change is measured for frame pacing, a view-only change uses the minimum
+	// interval and is not measured.
+	TakeRenderRequest() (content, view bool)
 }
 
 // outputBacklog is optional for terminals and schedule hosts. Reporting must
@@ -110,6 +123,16 @@ type loopSchedule struct {
 	lastPaint    time.Time
 	paintAt      time.Time
 	outputPaused bool
+
+	// pendingContent and pendingView accumulate coalesced requests until the
+	// frame they request is actually painted (a deferred paint keeps them).
+	pendingContent bool
+	pendingView    bool
+	// frameCosts holds the recent measured content frame durations in a ring;
+	// view-only frames are not recorded.
+	frameCosts     [interactiveFrameCostSamples]time.Duration
+	frameCostCount int
+	frameCostIndex int
 }
 
 func newLoopSchedule(host loopHost, paint func()) *loopSchedule {
@@ -218,9 +241,57 @@ func (s *loopSchedule) animationFired() { s.deadline = time.Time{} }
 // chunk per beat, like upstream's microtask cadence scaled to a frame).
 const beatWorkInterval = 16 * time.Millisecond
 
+// absorbRenderRequest folds the renderer's pending request flags into the
+// frame the schedule will paint.
+func (s *loopSchedule) absorbRenderRequest() {
+	content, view := s.host.TakeRenderRequest()
+	if content {
+		s.pendingContent = true
+	}
+	if view {
+		s.pendingView = true
+	}
+}
+
+// markContentRequest marks an externally triggered immediate paint (resize or
+// animation in the loop) as a measured content frame.
+func (s *loopSchedule) markContentRequest() { s.pendingContent = true }
+
+// renderInterval returns the wait from the previous frame's start for the next
+// content frame, or the minimum interval for a pending view change.
+func (s *loopSchedule) renderInterval() time.Duration {
+	if s.pendingView || s.frameCostCount == 0 {
+		return minInteractiveFrameInterval
+	}
+	var sorted [interactiveFrameCostSamples]time.Duration
+	copy(sorted[:], s.frameCosts[:s.frameCostCount])
+	for i := 1; i < s.frameCostCount; i++ {
+		for j := i; j > 0 && sorted[j] < sorted[j-1]; j-- {
+			sorted[j], sorted[j-1] = sorted[j-1], sorted[j]
+		}
+	}
+	interval := 2 * sorted[s.frameCostCount/2]
+	if interval < minInteractiveFrameInterval {
+		return minInteractiveFrameInterval
+	}
+	if interval > maxInteractiveFrameInterval {
+		return maxInteractiveFrameInterval
+	}
+	return interval
+}
+
+func (s *loopSchedule) recordFrameCost(cost time.Duration) {
+	s.frameCosts[s.frameCostIndex] = cost
+	s.frameCostIndex = (s.frameCostIndex + 1) % interactiveFrameCostSamples
+	if s.frameCostCount < interactiveFrameCostSamples {
+		s.frameCostCount++
+	}
+}
+
 // paintNow paints the current state and records when, so the next render tick
 // can be coalesced against it.
 func (s *loopSchedule) paintNow() {
+	s.absorbRenderRequest()
 	var pending int64
 	if host, ok := s.host.(outputBacklog); ok {
 		pending = host.PendingWriteBytes()
@@ -231,16 +302,27 @@ func (s *loopSchedule) paintNow() {
 		return
 	}
 	s.outputPaused = false
+	// A frame is measured unless it only changed the view (a scroll or
+	// selection); view-only frames reuse component output and would pull the
+	// median down.
+	measured := s.pendingContent || !s.pendingView
+	s.pendingContent = false
+	s.pendingView = false
+	frameStart := time.Now()
 	// No input-read bookkeeping belongs here: until 739a859d this paint released
 	// a pending markInputRead tag, and only the latch is gone. A paint is the
 	// first moment the keystroke's frame is built, so the deferred mark must not
 	// be re-added without its reader.
 	s.paint()
+	finished := time.Now()
 	// A paint is the only thing that can change a component's animation state,
 	// so it invalidates the cached walk: the next iteration re-walks and
 	// re-arms.
 	s.invalidateScan()
-	s.lastPaint = time.Now()
+	s.lastPaint = frameStart
+	if measured {
+		s.recordFrameCost(finished.Sub(frameStart))
+	}
 	if s.paintCh != nil {
 		s.paintTimer.Stop()
 		s.paintCh = nil
@@ -281,7 +363,8 @@ func (s *loopSchedule) armPaint(wait time.Duration) {
 // the last paint is inside the frame interval, so a burst of streaming updates
 // paints once rather than once per delta.
 func (s *loopSchedule) coalescePaint() {
-	if wait := minInteractiveFrameInterval - time.Since(s.lastPaint); wait > 0 {
+	s.absorbRenderRequest()
+	if wait := s.renderInterval() - time.Since(s.lastPaint); wait > 0 {
 		s.armPaint(wait)
 		return
 	}

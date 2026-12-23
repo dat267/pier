@@ -184,6 +184,10 @@ type Renderer struct {
 	// the owner renders on its own goroutine (there is no internal
 	// render timer — input and paints share the owner goroutine).
 	renderTicks chan struct{}
+	// renderRequest records what the coalesced tick asks for: a content change
+	// is measured for frame pacing, while a view-only change (a scroll or
+	// selection) renders at the minimum interval and is not measured.
+	renderRequest atomic.Uint32
 	// renderCount counts completed paints (test seam for coalescing).
 	renderCount atomic.Int64
 }
@@ -504,6 +508,31 @@ func (t *Renderer) RenderTicks() <-chan struct{} {
 	return t.renderTicks
 }
 
+const (
+	renderRequestContent uint32 = 1 << iota
+	renderRequestView
+)
+
+// RequestViewRender requests a frame for a change that leaves component output
+// unchanged, such as a scroll position (pi v1.11.0 daedfce41 requestViewRender).
+// It renders at the minimum interval, also when expensive content frames are
+// spaced out.
+func (t *Renderer) RequestViewRender() {
+	t.renderRequest.Or(renderRequestView)
+	t.signalRender()
+}
+
+// TakeRenderRequest consumes the pending request flags for the owner loop.
+func (t *Renderer) TakeRenderRequest() (content, view bool) {
+	bits := t.renderRequest.Swap(0)
+	return bits&renderRequestContent != 0, bits&renderRequestView != 0
+}
+
+func (t *Renderer) signalContentRender() {
+	t.renderRequest.Or(renderRequestContent)
+	t.signalRender()
+}
+
 // RenderCount reports completed paints (test seam).
 func (t *Renderer) RenderCount() int64 { return t.renderCount.Load() }
 
@@ -543,7 +572,7 @@ func (t *Renderer) RequestRender(force bool) {
 	if force {
 		t.resetRenderState()
 	}
-	t.signalRender()
+	t.signalContentRender()
 }
 
 // requestRender is RequestRender for internal callers, which never force.
@@ -730,7 +759,7 @@ func (t *Renderer) HandleTerminalInput(data string) {
 		handler.HandleInput(data)
 		// Keyboard input is latency-sensitive: the owner paints on the next
 		// tick (coalesced).
-		t.signalRender()
+		t.signalContentRender()
 	}
 }
 

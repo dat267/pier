@@ -157,6 +157,23 @@ func (r *TuiReference) NextAnimation() (bool, time.Duration) { return r.get().Ne
 // RequestRender requests a render.
 func (r *TuiReference) RequestRender(force bool) { r.get().RequestRender(force) }
 
+// RequestViewRender requests a view-only render through the active renderer.
+func (r *TuiReference) RequestViewRender() {
+	if v, ok := r.get().(interface{ RequestViewRender() }); ok {
+		v.RequestViewRender()
+		return
+	}
+	r.get().RequestRender(false)
+}
+
+// TakeRenderRequest consumes the active renderer's pending request flags.
+func (r *TuiReference) TakeRenderRequest() (content, view bool) {
+	if t, ok := r.get().(interface{ TakeRenderRequest() (bool, bool) }); ok {
+		return t.TakeRenderRequest()
+	}
+	return true, false
+}
+
 // SetTerminalColorSchemeNotifications forwards to the active renderer.
 func (r *TuiReference) SetTerminalColorSchemeNotifications(enabled bool) {
 	if q, ok := r.get().(interface{ SetTerminalColorSchemeNotifications(bool) }); ok {

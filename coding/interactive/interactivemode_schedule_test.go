@@ -6,6 +6,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/dat267/pier/tui"
 )
 
 // fakeLoopHost stands in for the renderer and the raw terminal: the four things
@@ -19,6 +21,8 @@ type fakeLoopHost struct {
 	renderTick  chan struct{}
 	beatWork    bool
 	outputBytes int64
+	contentTick bool
+	viewTick    bool
 }
 
 func (h *fakeLoopHost) PendingWriteBytes() int64 { return h.outputBytes }
@@ -39,7 +43,27 @@ func (h *fakeLoopHost) RenderTicks() <-chan struct{} {
 	}
 	return h.renderTick
 }
-func (h *fakeLoopHost) pushRenderTick() { h.RenderTicks(); h.renderTick <- struct{}{} }
+func (h *fakeLoopHost) pushRenderTick() {
+	h.contentTick = true
+	h.RenderTicks()
+	select {
+	case h.renderTick <- struct{}{}:
+	default:
+	}
+}
+func (h *fakeLoopHost) pushViewRenderTick() {
+	h.viewTick = true
+	h.RenderTicks()
+	select {
+	case h.renderTick <- struct{}{}:
+	default:
+	}
+}
+func (h *fakeLoopHost) TakeRenderRequest() (content, view bool) {
+	content, view = h.contentTick, h.viewTick
+	h.contentTick, h.viewTick = false, false
+	return content, view
+}
 
 type scheduleHarness struct {
 	host     *fakeLoopHost
@@ -324,5 +348,230 @@ func TestLoopScheduleFlushesAndPaintsOnAnimationFire(t *testing.T) {
 	}
 	if !h.armed() {
 		t.Fatal("the loop did not re-arm after the frame fired")
+	}
+}
+
+// pi v1.11.0 daedfce41 (packages/tui/test/tui-render.test.ts): content frames
+// wait twice the median cost of the last five, measured from the start of the
+// previous frame, capped at 100 ms.
+func TestLoopScheduleSpacesExpensiveContentFramesByMedianCost(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newScheduleHarness()
+		defer h.schedule.close()
+		cost := 40 * time.Millisecond
+		h.schedule.paint = func() {
+			h.paints++
+			if cost > 0 {
+				time.Sleep(cost)
+			}
+		}
+		var lastFrameStart time.Time
+		for range 5 {
+			lastFrameStart = time.Now()
+			h.schedule.paintNow()
+		}
+		h.host.pushRenderTick()
+		h.schedule.coalescePaint()
+		if h.paints != 5 {
+			t.Fatalf("expensive content frame painted without waiting (%d paints)", h.paints)
+		}
+		if h.schedule.paintChannel() == nil {
+			t.Fatal("expensive content frame was not deferred")
+		}
+		<-h.schedule.paintChannel()
+		frameAt := time.Now()
+		h.schedule.paintNow()
+		if elapsed := frameAt.Sub(lastFrameStart); elapsed < 75*time.Millisecond {
+			t.Fatalf("content frame after %v, want at least 75 ms", elapsed)
+		}
+	})
+}
+
+// pi v1.11.0 daedfce41: the median ignores a single slow frame. An average of
+// [160, 2, 2, 2, 2] ms would stretch the next frame to about 70 ms.
+func TestLoopScheduleMedianIgnoresASingleSlowContentFrame(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newScheduleHarness()
+		defer h.schedule.close()
+		cost := 160 * time.Millisecond
+		h.schedule.paint = func() {
+			h.paints++
+			if cost > 0 {
+				time.Sleep(cost)
+			}
+		}
+		costs := []time.Duration{160 * time.Millisecond, 2 * time.Millisecond, 2 * time.Millisecond, 2 * time.Millisecond, 2 * time.Millisecond}
+		var lastFrameStart time.Time
+		for _, c := range costs {
+			cost = c
+			lastFrameStart = time.Now()
+			h.schedule.paintNow()
+		}
+		h.host.pushRenderTick()
+		h.schedule.coalescePaint()
+		<-h.schedule.paintChannel()
+		frameAt := time.Now()
+		h.schedule.paintNow()
+		if elapsed := frameAt.Sub(lastFrameStart); elapsed >= 50*time.Millisecond {
+			t.Fatalf("content frame after %v, want under 50 ms (median, not average)", elapsed)
+		}
+	})
+}
+
+// pi v1.11.0 daedfce41: a view change renders at the minimum interval, even
+// after expensive content frames.
+func TestLoopScheduleViewChangeUsesMinimumInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newScheduleHarness()
+		defer h.schedule.close()
+		cost := 40 * time.Millisecond
+		h.schedule.paint = func() {
+			h.paints++
+			if cost > 0 {
+				time.Sleep(cost)
+			}
+		}
+		var lastFrameStart time.Time
+		for range 5 {
+			lastFrameStart = time.Now()
+			h.schedule.paintNow()
+		}
+		cost = 0
+		h.host.pushViewRenderTick()
+		h.schedule.coalescePaint()
+		var frameAt time.Time
+		if h.paints == 5 {
+			<-h.schedule.paintChannel()
+			frameAt = time.Now()
+			h.schedule.paintNow()
+		} else {
+			frameAt = time.Now()
+		}
+		if elapsed := frameAt.Sub(lastFrameStart); elapsed >= 75*time.Millisecond {
+			t.Fatalf("view frame after %v, want under 75 ms", elapsed)
+		}
+	})
+}
+
+// pi v1.11.0 daedfce41: a view change preempts a content frame waiting for its
+// longer interval.
+func TestLoopScheduleViewChangePreemptsDeferredContentFrame(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newScheduleHarness()
+		defer h.schedule.close()
+		cost := 40 * time.Millisecond
+		h.schedule.paint = func() {
+			h.paints++
+			if cost > 0 {
+				time.Sleep(cost)
+			}
+		}
+		var lastFrameStart time.Time
+		for range 5 {
+			lastFrameStart = time.Now()
+			h.schedule.paintNow()
+		}
+		cost = 0
+		h.host.pushRenderTick()
+		h.schedule.coalescePaint()
+		if h.paints != 5 || h.schedule.paintChannel() == nil {
+			t.Fatalf("content frame not deferred: paints=%d timer=%v", h.paints, h.schedule.paintChannel())
+		}
+		time.Sleep(10 * time.Millisecond)
+		h.host.pushViewRenderTick()
+		h.schedule.coalescePaint()
+		frameAt := time.Now()
+		if h.paints != 6 {
+			t.Fatalf("view change did not preempt the content timer (paints=%d)", h.paints)
+		}
+		if elapsed := frameAt.Sub(lastFrameStart); elapsed >= 75*time.Millisecond {
+			t.Fatalf("view frame after %v, want under 75 ms", elapsed)
+		}
+	})
+}
+
+// pi v1.11.0 daedfce41: view-only frames are not measured, or their cheap cost
+// would pull the median down and remove the spacing for content frames.
+func TestLoopScheduleViewOnlyFramesDoNotEnterFrameCosts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newScheduleHarness()
+		defer h.schedule.close()
+		cost := 40 * time.Millisecond
+		h.schedule.paint = func() {
+			h.paints++
+			if cost > 0 {
+				time.Sleep(cost)
+			}
+		}
+		for range 5 {
+			h.schedule.paintNow()
+		}
+		cost = 0
+		for range 5 {
+			h.schedule.lastPaint = time.Now().Add(-time.Hour)
+			h.host.pushViewRenderTick()
+			h.schedule.coalescePaint()
+		}
+		h.schedule.lastPaint = time.Now()
+		contentStarted := time.Now()
+		h.host.pushRenderTick()
+		h.schedule.coalescePaint()
+		if h.paints != 10 {
+			t.Fatalf("content frame painted without spacing after view frames (paints=%d)", h.paints)
+		}
+		if h.schedule.paintChannel() == nil {
+			t.Fatal("view-only frames pulled the content interval down")
+		}
+		<-h.schedule.paintChannel()
+		frameAt := time.Now()
+		h.schedule.paintNow()
+		if elapsed := frameAt.Sub(contentStarted); elapsed < 75*time.Millisecond {
+			t.Fatalf("content frame after %v following view frames, want at least 75 ms", elapsed)
+		}
+	})
+}
+
+// pi v1.11.0 daedfce41: the interval is capped at 100 ms from the previous
+// frame start so a slow rate cannot lag behind streamed text.
+func TestLoopScheduleCapsExpensiveContentIntervalAt100ms(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newScheduleHarness()
+		defer h.schedule.close()
+		cost := 80 * time.Millisecond
+		h.schedule.paint = func() {
+			h.paints++
+			if cost > 0 {
+				time.Sleep(cost)
+			}
+		}
+		var lastFrameStart time.Time
+		for range 5 {
+			lastFrameStart = time.Now()
+			h.schedule.paintNow()
+		}
+		h.host.pushRenderTick()
+		h.schedule.coalescePaint()
+		<-h.schedule.paintChannel()
+		frameAt := time.Now()
+		h.schedule.paintNow()
+		if elapsed := frameAt.Sub(lastFrameStart); elapsed < 99*time.Millisecond || elapsed > 105*time.Millisecond {
+			t.Fatalf("content frame after %v, want about 100 ms", elapsed)
+		}
+	})
+}
+
+// pi v1.11.0 daedfce41: the loop host reads the renderer's distinction between
+// a content request and a view-only request.
+func TestRunLoopHostTakesRendererRequestKind(t *testing.T) {
+	screen := tui.NewAltScreen(&fakeRendererTerminal{width: 20, height: 4}, false, t.TempDir(), tui.AltScreenOptions{})
+	host := runLoopHost{&RunWiring{UI: screen}}
+
+	screen.RequestViewRender()
+	if content, view := host.TakeRenderRequest(); content || !view {
+		t.Fatalf("view request = content:%v view:%v, want view only", content, view)
+	}
+	screen.RequestRender(false)
+	if content, view := host.TakeRenderRequest(); !content || view {
+		t.Fatalf("content request = content:%v view:%v, want content only", content, view)
 	}
 }

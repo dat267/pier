@@ -704,6 +704,15 @@ func (h runLoopHost) FlushPendingInput() {
 
 func (h runLoopHost) RenderTicks() <-chan struct{} { return h.w.renderTicks() }
 
+func (h runLoopHost) TakeRenderRequest() (content, view bool) {
+	if h.w.UI != nil {
+		if consumer, ok := h.w.UI.(interface{ TakeRenderRequest() (bool, bool) }); ok {
+			return consumer.TakeRenderRequest()
+		}
+	}
+	return true, false
+}
+
 func (h runLoopHost) HasPendingBeatWork() bool {
 	if h.w.PendingBeatWork == nil {
 		return false
@@ -826,6 +835,7 @@ func (w *RunWiring) runLoop(ctx context.Context, initialWork []string, initialIm
 				w.ResizeEvents = nil
 				continue
 			}
+			schedule.markContentRequest()
 			schedule.paintNow()
 		case sig, ok := <-w.SignalEvents:
 			if !ok {
@@ -840,6 +850,7 @@ func (w *RunWiring) runLoop(ctx context.Context, initialWork []string, initialIm
 			// here the animation deadline clears so the next iteration re-walks.
 			schedule.animationFired()
 			schedule.flushExpiredInput()
+			schedule.markContentRequest()
 			schedule.paintNow()
 		case <-w.renderTicks():
 			// Coalesce a bounded batch of ready events, then paint once. Any

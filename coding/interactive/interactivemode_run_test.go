@@ -467,6 +467,7 @@ func (h idleBeatHost) FlushPendingInput() {}
 func (h idleBeatHost) RenderTicks() <-chan struct{} {
 	return nil
 }
+func (h idleBeatHost) TakeRenderRequest() (content, view bool) { return false, false }
 func (h idleBeatHost) HasPendingBeatWork() bool {
 	return h.w.PendingBeatWork != nil && h.w.PendingBeatWork()
 }

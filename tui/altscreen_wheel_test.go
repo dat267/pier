@@ -109,3 +109,38 @@ func TestWheelEventTruncatesButtonToInt32(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.11.0 daedfce41 (packages/tui/src/tui-alt-screen.ts): scrolling moves
+// only the viewport, so scroll methods and the wheel request a view frame;
+// ordinary render requests stay content frames.
+func TestAltScreenScrollingRequestsViewOnlyFrames(t *testing.T) {
+	terminal := &recordingTerminal{width: 20, height: 4}
+	screen := NewAltScreen(terminal, false, t.TempDir(), AltScreenOptions{})
+	screen.AddChild(NewText("line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10", 0, 0, nil))
+	screen.Start()
+	defer screen.Stop(TuiStopOptions{})
+	screen.RenderNow(false)
+	screen.TakeRenderRequest() // the startup content paint is not under test
+
+	assertView := func(what string) {
+		t.Helper()
+		content, view := screen.TakeRenderRequest()
+		if content || !view {
+			t.Fatalf("%s requested content=%v view=%v, want a view-only frame", what, content, view)
+		}
+	}
+	screen.ScrollBy(1)
+	assertView("ScrollBy")
+	screen.ScrollToTop()
+	assertView("ScrollToTop")
+	screen.ScrollToBottom()
+	assertView("ScrollToBottom")
+	screen.HandleTerminalInput("\x1b[<64;1;1M")
+	assertView("wheel scroll")
+
+	screen.RequestRender(false)
+	content, view := screen.TakeRenderRequest()
+	if !content || view {
+		t.Fatalf("RequestRender requested content=%v view=%v, want a content frame", content, view)
+	}
+}
