@@ -18,9 +18,11 @@ env:
 # seven-target matrix lost jobs to runner acquisition before. Rolling native
 # and race build caches keep recompilation from repeating on every push: checks
 # saves the native cache and stress saves the race cache, both keyed by commit
-# with the previous commit restored as fallback. Measured on run 50718629182:
-# 5m07s wall clock, with test 3m41s/3m25s, stress 3m27s, checks 2m08s,
-# isolated 1m46s/2m59s and cross 5m02s.
+# with the previous commit restored as fallback. Measured on run 50718629182
+# before these changes: 5m07s wall clock, with test 3m41s/3m25s, stress 3m27s,
+# checks 2m08s, isolated 1m46s/2m59s and cross 5m02s. Run 51297387635 after:
+# 3m17s wall clock, with test 3m06s/2m06s, stress 3m16s, checks 1m16s,
+# isolated 1m46s/2m16s and cross 2m25s/1m54s.
 jobs:
   checks:
     runs-on: ubuntu-24.04
