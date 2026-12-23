@@ -360,3 +360,29 @@ func TestSessionReplacementDropsScheduledLoops(t *testing.T) {
 		t.Fatalf("scheduling after the switch: %v", err)
 	}
 }
+
+// pi v1.11.0 7c02f8a91 core/agent-session-runtime.ts apply: a session
+// replacement retires a model runtime it replaced; the shared runtime stays
+// usable because previous and next are the same object.
+func TestSessionReplacementRetiresReplacedModelRuntime(t *testing.T) {
+	app, cleanup := newTestApp(t)
+	defer cleanup()
+
+	oldRuntime := app.session.ModelRuntime()
+	if oldRuntime == nil {
+		t.Fatal("initial session has no model runtime")
+	}
+	// A replacement gets a distinct runtime when the app does not supply its
+	// shared one, as CreateAgentSession builds one on demand.
+	app.runtime = nil
+	target := makePersistedSession(t, app.options.Cwd, "from another session")
+	if _, err := app.switchSession(target.GetSessionFile(), ""); err != nil {
+		t.Fatalf("switchSession: %v", err)
+	}
+	if app.session.ModelRuntime() == oldRuntime {
+		t.Fatal("replacement kept the initial runtime; expected a distinct one")
+	}
+	if _, err := oldRuntime.GetAuth("anthropic", nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("retired runtime GetAuth error = %v, want context.Canceled", err)
+	}
+}

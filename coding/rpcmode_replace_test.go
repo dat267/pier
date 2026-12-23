@@ -6,8 +6,12 @@ package coding
 import (
 	"context"
 	"errors"
+	"io"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/dat267/pier/ai"
 )
@@ -303,5 +307,175 @@ func TestRPCForkKeepsTheRuntimeCwdOverTheHeaderCwd(t *testing.T) {
 	}
 	if builtCwd != cwdB {
 		t.Fatalf("forked session cwd = %q, want runtime cwd %q", builtCwd, cwdB)
+	}
+}
+
+// pi v1.11.0 7c02f8a91 core/agent-session-runtime.ts apply + dispose: a
+// session replacement retires only a model runtime it actually replaces, does
+// not wait for that runtime's in-flight OAuth refresh, and process exit waits
+// for its credential write to be saved.
+func TestRPCReplacementRetiresReplacedModelRuntime(t *testing.T) {
+	store := newMemoryCredentialStore()
+	seedExpiredOAuth(store, "alpha")
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseRefresh := func() { releaseOnce.Do(func() { close(release) }) }
+	defer releaseRefresh()
+	var refreshCalls atomic.Int32
+	provider := oauthRefreshTestProvider("alpha", func(context.Context, *ai.OAuthCredential) (*ai.OAuthCredential, error) {
+		close(started)
+		<-release
+		return &ai.OAuthCredential{Access: "new-access", Refresh: "new-refresh", Expires: time.Now().Add(time.Hour).UnixMilli()}, nil
+	}, &refreshCalls)
+	runtimeA := newOAuthDisposeTestRuntime(t, store, provider)
+	runtimeB, err := CreateModelRuntime(CreateModelRuntimeOptions{
+		DisableModelsJSON: true, RefreshOnCreate: new(false), Credentials: newMemoryCredentialStore(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cwd := t.TempDir()
+	persist := false
+	manager := NewSessionManager(cwd, &SessionManagerOptions{Persist: &persist})
+	sessionA, err := NewAgentSession(&SessionConfig{
+		Cwd: cwd, StreamFn: stubStreamFn, Sessions: manager,
+		Control: &AgentSessionControl{ModelRuntime: runtimeA},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	authDone := make(chan error, 1)
+	go func() {
+		_, err := runtimeA.GetAuth("alpha", nil)
+		authDone <- err
+	}()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("OAuth refresh did not start")
+	}
+
+	input, writer := io.Pipe()
+	output := make(rpcTestOutput, 128)
+	options := RPCModeOptions{
+		Input: input, Output: output,
+		ReplaceSession: func(_ context.Context, next *SessionManager) (*AgentSession, error) {
+			created, err := NewAgentSession(&SessionConfig{
+				Cwd: next.GetCwd(), StreamFn: stubStreamFn, Sessions: next,
+				Control: &AgentSessionControl{ModelRuntime: runtimeB},
+			})
+			if err != nil {
+				return nil, err
+			}
+			created.Agent.SetMessages(next.Projection().Messages)
+			return created, nil
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	var runErr error
+	go func() {
+		defer close(done)
+		runErr = RunRPCMode(ctx, sessionA, options)
+	}()
+	defer func() {
+		releaseRefresh()
+		cancel()
+		writer.Close()
+		select {
+		case <-done:
+		case <-time.After(6 * time.Second):
+			t.Error("RPC did not stop")
+		}
+	}()
+	client := &rpcTestClient{input: writer, output: output}
+	client.send(t, `{"id":"n","type":"new_session"}`)
+	response := client.until(t, byResponseID("n"))
+	if response["success"] != true {
+		t.Fatalf("new_session response = %+v", response)
+	}
+
+	// The replaced runtime is retired synchronously: no new refresh starts from
+	// getAuth or refresh while the earlier write is still in flight.
+	if _, err := runtimeA.GetAuth("alpha", nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("retired runtime GetAuth error = %v, want context.Canceled", err)
+	}
+	allowNetwork := true
+	result, err := runtimeA.Refresh(context.Background(), &ModelsRefreshCallOptions{AllowNetwork: &allowNetwork})
+	if err != nil {
+		t.Fatalf("retired runtime Refresh error = %v", err)
+	}
+	if !result.Aborted {
+		t.Fatal("retired runtime Refresh not aborted")
+	}
+	if got := refreshCalls.Load(); got != 1 {
+		t.Fatalf("OAuth refresh calls after replacement = %d, want 1", got)
+	}
+
+	// Exit waits for the retired runtime's credential write.
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+		t.Fatal("RPC exited before the retired runtime's credential write finished")
+	case <-time.After(100 * time.Millisecond):
+	}
+	releaseRefresh()
+	select {
+	case <-authDone:
+	case <-time.After(time.Second):
+		t.Fatal("GetAuth did not return after the refresh was released")
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("RPC did not finish after the retired credential write was saved")
+	}
+	if runErr != nil {
+		t.Fatalf("RunRPCMode error = %v", runErr)
+	}
+	credential, err := store.Read(context.Background(), "alpha")
+	if err != nil || credential == nil || credential.OAuth == nil || credential.OAuth.Refresh != "new-refresh" {
+		t.Fatalf("rotated credential = %+v, err = %v", credential, err)
+	}
+}
+
+// pi v1.11.0 7c02f8a91 core/agent-session-runtime.ts apply: a factory that
+// gives every session the same model runtime keeps it usable after replacement.
+func TestRPCReplacementKeepsSharedModelRuntimeUsable(t *testing.T) {
+	runtime := runtimeWithProviders(t, stubProvider("alpha"))
+	cwd := t.TempDir()
+	persist := false
+	manager := NewSessionManager(cwd, &SessionManagerOptions{Persist: &persist})
+	session, err := NewAgentSession(&SessionConfig{
+		Cwd: cwd, StreamFn: stubStreamFn, Sessions: manager,
+		Control: &AgentSessionControl{ModelRuntime: runtime},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := startRPCTestWith(t, session, RPCModeOptions{
+		ReplaceSession: func(_ context.Context, next *SessionManager) (*AgentSession, error) {
+			created, err := NewAgentSession(&SessionConfig{
+				Cwd: next.GetCwd(), StreamFn: stubStreamFn, Sessions: next,
+				Control: &AgentSessionControl{ModelRuntime: runtime},
+			})
+			if err != nil {
+				return nil, err
+			}
+			created.Agent.SetMessages(next.Projection().Messages)
+			return created, nil
+		},
+	})
+	client.send(t, `{"id":"n","type":"new_session"}`)
+	if response := client.until(t, byResponseID("n")); response["success"] != true {
+		t.Fatalf("new_session response = %+v", response)
+	}
+	if _, err := runtime.GetAuth("alpha", &ModelRuntimeAuthOverrides{APIKey: "sk-after", APIKeySet: true}); err != nil {
+		t.Fatalf("shared runtime was retired by replacement: %v", err)
 	}
 }

@@ -31,6 +31,32 @@ type AuthSession interface {
 	SetModel(ctx context.Context, model *ai.Model, options coding.ModelMutationOptions) error
 }
 
+// authSessionHandleProvider lets the shared AppSession wrapper tell a login
+// callback whether its embedded session was replaced; test sessions without it
+// fall back to identity of the AuthSession value itself.
+type authSessionHandleProvider interface {
+	AuthSessionHandle() *coding.AgentSession
+}
+
+func authSessionHandle(session AuthSession) *coding.AgentSession {
+	if provider, ok := session.(authSessionHandleProvider); ok {
+		return provider.AuthSessionHandle()
+	}
+	return nil
+}
+
+// sameAuthSession reports whether the wiring still holds the captured session.
+func sameAuthSession(current, captured AuthSession, capturedHandle *coding.AgentSession) bool {
+	if current != captured {
+		return false
+	}
+	currentHandle := authSessionHandle(current)
+	if capturedHandle != nil || currentHandle != nil {
+		return currentHandle == capturedHandle
+	}
+	return true
+}
+
 // AuthWiring wires the login/logout flows.
 type AuthWiring struct {
 	Slot            *SelectorSlot
@@ -781,6 +807,7 @@ func (w *AuthWiring) showAmbientAuthDialog(providerOption AuthSelectorProvider, 
 // CompleteProviderAuthentication finishes a login with model selection.
 func (w *AuthWiring) CompleteProviderAuthentication(ctx context.Context, providerID string, providerName string, authType string, previousModel *ai.Model) {
 	session := w.Session
+	sessionHandle := authSessionHandle(session)
 	runtime := session.ModelRuntime()
 	actionLabel := "Saved API key for " + providerName
 	if authType == "oauth" {
@@ -874,6 +901,11 @@ func (w *AuthWiring) CompleteProviderAuthentication(ctx context.Context, provide
 		cancelTimer()
 		// The warning/status mutations are marshaled onto the UI side.
 		w.UI.Post(func() {
+			// A session replacement retires the runtime and aborts its refresh; that
+			// is not a timeout (pi v1.11.0 7df308e0b interactive-mode.ts).
+			if !sameAuthSession(w.Session, session, sessionHandle) {
+				return
+			}
 			if err != nil {
 				w.showWarning(actionLabel + ", but its model catalog could not be refreshed: " + err.Error())
 				return
@@ -883,7 +915,7 @@ func (w *AuthWiring) CompleteProviderAuthentication(ctx context.Context, provide
 			} else if len(result.Errors) > 0 {
 				w.showWarning(actionLabel + ", but its model catalog could not be refreshed; using cached models.")
 			}
-			if deferSelection && w.Session == session && w.Session.Model() == previousModel {
+			if deferSelection && w.Session.Model() == previousModel {
 				finish()
 			}
 			if w.UpdateAvailableProviderCount != nil {

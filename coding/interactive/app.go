@@ -50,6 +50,11 @@ type AppSession struct {
 // scope (D41), so this resolves to the built-in renderers, and to the MCP
 // renderers for an MCP tool (extensions/mcp/tools.ts registers them with the
 // tool definition upstream).
+// AuthSessionHandle identifies the embedded coding session across a swap of
+// the shared AppSession wrapper, so a login refresh callback can detect a
+// session replacement (pi v1.11.0 7df308e0b interactive-mode.ts session identity).
+func (s *AppSession) AuthSessionHandle() *coding.AgentSession { return s.AgentSession }
+
 func (s *AppSession) GetToolRenderers(toolName string) *ToolRenderers {
 	if renderers := WithBuiltInRenderers(toolName, nil); renderers != nil {
 		return renderers
@@ -155,13 +160,17 @@ type App struct {
 	// swaps it on /tui switches and the exit replay.
 	initialUI tui.TUI
 
-	ui          tui.TUI
-	theme       *InteractiveThemeController
-	settings    *coding.SettingsManager
-	session     *AppSession
-	sessionMgr  *coding.SessionManager
-	runtime     *coding.ModelRuntime
-	keybindings *AppKeybindingsManager
+	ui         tui.TUI
+	theme      *InteractiveThemeController
+	settings   *coding.SettingsManager
+	session    *AppSession
+	sessionMgr *coding.SessionManager
+	runtime    *coding.ModelRuntime
+	// retiredCredentialWrites are the settlement channels of model runtimes a
+	// session replacement retired (pi v1.11.0 7c02f8a91 agent-session-runtime.ts
+	// retiredCredentialWrites).
+	retiredCredentialWrites []<-chan struct{}
+	keybindings             *AppKeybindingsManager
 
 	headerContainer          *tui.Container
 	loadedResourcesContainer *tui.Container
@@ -1207,11 +1216,19 @@ func (a *App) Close() {
 	// in-flight refresh may already have spent the single-use token (#11692,
 	// pi v1.5.2 agent-session-runtime.ts dispose). Bounded, because a wedged write
 	// must not keep the user's terminal open.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	if a.session != nil && a.session.ModelRuntime() != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		_ = a.session.ModelRuntime().SettleCredentialWrites(ctx)
-		cancel()
 	}
+settleRetired:
+	for _, done := range a.retiredCredentialWrites {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			break settleRetired
+		}
+	}
+	cancel()
 }
 
 // lifecycleCheckShutdown performs a requested shutdown.

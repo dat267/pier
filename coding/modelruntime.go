@@ -124,6 +124,10 @@ type ModelRuntime struct {
 	// cannot carry it, so GetError records it here (D619).
 	compositionOrder []string
 	virtualModels    map[string]map[string]*registeredVirtualModel
+	// lifetime is aborted by Dispose so a retired runtime starts no new OAuth
+	// refresh (pi v1.11.0 7c02f8a91 core/model-runtime.ts lifetime).
+	lifetime       context.Context
+	lifetimeCancel context.CancelFunc
 }
 
 // CreateModelRuntime builds the runtime.
@@ -158,7 +162,10 @@ func CreateModelRuntime(options CreateModelRuntimeOptions) (*ModelRuntime, error
 		modelsStore = NewInMemoryCodingAgentModelsStore()
 	}
 
+	lifetime, lifetimeCancel := context.WithCancel(context.Background())
 	runtime := &ModelRuntime{
+		lifetime:          lifetime,
+		lifetimeCancel:    lifetimeCancel,
 		creds:             credentials,
 		config:            config,
 		modelsPath:        modelsPath,
@@ -773,23 +780,63 @@ func (r *ModelRuntime) HasConfiguredAuth(providerID string) bool {
 	return r.snapshot.ConfiguredProviders[providerID]
 }
 
+// lifetimeContext combines ctx with the runtime lifetime so disposal aborts
+// catalog refreshes and auth resolution. The returned release detaches the
+// handler.
+func (r *ModelRuntime) lifetimeContext(ctx context.Context) (context.Context, func()) {
+	if r.lifetime == nil {
+		return ctx, func() {}
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if r.lifetime.Err() != nil {
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		return canceled, func() {}
+	}
+	merged, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(r.lifetime, cancel)
+	return merged, func() {
+		stop()
+		cancel()
+	}
+}
+
+// lifetimeAuthOverrides combines the override context with the runtime lifetime.
+func (r *ModelRuntime) lifetimeAuthOverrides(overrides *ModelRuntimeAuthOverrides) (*ModelRuntimeAuthOverrides, func()) {
+	var ctx context.Context
+	if overrides != nil {
+		ctx = overrides.Ctx
+	}
+	merged, release := r.lifetimeContext(ctx)
+	resolved := &ModelRuntimeAuthOverrides{}
+	if overrides != nil {
+		*resolved = *overrides
+	}
+	resolved.Ctx = merged
+	return resolved, release
+}
+
 // GetAuth resolves provider auth. For a model, configured model headers are
 // merged into the result.
 func (r *ModelRuntime) GetAuth(providerID string, overrides *ModelRuntimeAuthOverrides) (*ai.AuthResult, error) {
-	return r.models.GetAuth(providerID, authOverrides(overrides))
+	resolved, release := r.lifetimeAuthOverrides(overrides)
+	defer release()
+	return r.models.GetAuth(providerID, authOverrides(resolved))
 }
 
 // GetAuthForModel resolves model auth with configured model headers.
 func (r *ModelRuntime) GetAuthForModel(model *ai.Model, overrides *ModelRuntimeAuthOverrides) (*ai.AuthResult, error) {
-	resolution, err := r.models.GetAuthForModel(model, authOverrides(overrides))
+	resolved, release := r.lifetimeAuthOverrides(overrides)
+	defer release()
+	resolution, err := r.models.GetAuthForModel(model, authOverrides(resolved))
 	if err != nil || resolution == nil {
 		return resolution, err
 	}
 	env := map[string]string{}
 	maps.Copy(env, resolution.Env)
-	if overrides != nil {
-		maps.Copy(env, overrides.Env)
-	}
+	maps.Copy(env, resolved.Env)
 	configuredHeaders, err := ResolveConfiguredModelHeaders(model, r.providerConfig(model.Provider), env)
 	if err != nil {
 		return nil, err
@@ -827,6 +874,23 @@ func stringHeaders(headers map[string]string) ai.ProviderHeaders {
 		out[key] = &copied
 	}
 	return out
+}
+
+// Dispose retires this runtime: it aborts catalog refreshes and auth
+// resolution so no new OAuth refresh starts, and returns a channel that closes
+// when credential writes already in progress are saved (pi v1.11.0 7c02f8a91
+// core/model-runtime.ts dispose). The token endpoint may already have spent the
+// old refresh token, so the caller must wait for that channel before exit.
+func (r *ModelRuntime) Dispose() <-chan struct{} {
+	if r.lifetimeCancel != nil {
+		r.lifetimeCancel()
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = r.SettleCredentialWrites(context.Background())
+	}()
+	return done
 }
 
 // SettleCredentialWrites waits until the credential changes in flight finish
@@ -1279,6 +1343,17 @@ func (r *ModelRuntime) Refresh(ctx context.Context, options *ModelsRefreshCallOp
 	defer r.refreshMu.Unlock()
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	// A catalog refresh resolves (and so refreshes) expired OAuth credentials;
+	// a disposed runtime returns aborted at once, before reloading models.json
+	// (pi v1.11.0 7df308e0b core/model-runtime.ts refresh).
+	if r.lifetime != nil && r.lifetime.Err() != nil {
+		return ai.ModelsRefreshResult{Aborted: true, Errors: map[string]error{}}, nil
+	}
+	ctx, releaseLifetime := r.lifetimeContext(ctx)
+	defer releaseLifetime()
+	if r.lifetime != nil && r.lifetime.Err() != nil {
+		return ai.ModelsRefreshResult{Aborted: true, Errors: map[string]error{}}, nil
 	}
 	if options == nil {
 		options = &ModelsRefreshCallOptions{}

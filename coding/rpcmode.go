@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/dat267/pier/ai"
 )
@@ -94,15 +95,19 @@ type rpcRuntime struct {
 	// reportedDiagnostics are the diagnostic messages already written to stderr,
 	// so a replacement session repeats none of them.
 	reportedDiagnostics map[string]bool
-	packets             chan rpcPacket
-	outputMu            sync.Mutex
-	outputErr           error
-	workers             sync.WaitGroup
-	promptWorkers       sync.WaitGroup
-	runCtx              context.Context
-	runCancel           context.CancelFunc
-	admission           <-chan struct{}
-	promptSlots         chan struct{}
+	// retiredCredentialWrites are the settlement channels of model runtimes a
+	// session replacement retired (pi v1.11.0 7c02f8a91 agent-session-runtime.ts
+	// retiredCredentialWrites).
+	retiredCredentialWrites []<-chan struct{}
+	packets                 chan rpcPacket
+	outputMu                sync.Mutex
+	outputErr               error
+	workers                 sync.WaitGroup
+	promptWorkers           sync.WaitGroup
+	runCtx                  context.Context
+	runCancel               context.CancelFunc
+	admission               <-chan struct{}
+	promptSlots             chan struct{}
 }
 
 // RunRPCMode processes LF-delimited commands until EOF. It owns session
@@ -136,6 +141,7 @@ func RunRPCMode(ctx context.Context, session *AgentSession, options RPCModeOptio
 		runtime.unsubscribe()
 		runtime.session.Abort(context.Background())
 		runtime.session.Dispose()
+		runtime.settleCredentialWrites()
 		// Upstream's RPC shutdown kills tracked detached shell trees after
 		// disposal, including on stdin EOF.
 		KillTrackedShellChildren()
@@ -438,12 +444,18 @@ func (r *rpcRuntime) installSession(ctx context.Context, manager *SessionManager
 			manager = reopened
 		}
 	}
+	previousModelRuntime := r.session.ModelRuntime()
 	created, err := r.replaceSession(ctx, manager)
 	if err != nil {
 		// Creation failed: keep the (settled) old session bound so the client
 		// can continue, rather than leaving the runtime without a session.
 		r.bindSession()
 		return err
+	}
+	// A factory may give every session the same model runtime; only a replaced
+	// one is retired (pi v1.11.0 7c02f8a91 agent-session-runtime.ts apply).
+	if previousModelRuntime != nil && created.ModelRuntime() != previousModelRuntime {
+		r.retiredCredentialWrites = append(r.retiredCredentialWrites, previousModelRuntime.Dispose())
 	}
 	r.session.Dispose()
 	created.prompt()
@@ -453,6 +465,25 @@ func (r *rpcRuntime) installSession(ctx context.Context, manager *SessionManager
 	// not the protocol stream.
 	r.reportDiagnostics()
 	return nil
+}
+
+// settleCredentialWrites waits at shutdown for credential writes in progress,
+// including runtimes retired by earlier session replacements (pi v1.11.0
+// 7c02f8a91 agent-session-runtime.ts dispose). Bounded so a wedged write does
+// not keep the process open.
+func (r *rpcRuntime) settleCredentialWrites() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if current := r.session.ModelRuntime(); current != nil {
+		_ = current.SettleCredentialWrites(ctx)
+	}
+	for _, done := range r.retiredCredentialWrites {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 // newSessionManager mirrors upstream newSession: a fresh persisted manager in

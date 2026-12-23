@@ -807,3 +807,100 @@ func TestAuthLogoutOperationsUseCredentialTimeout(t *testing.T) {
 	store.mu.Unlock()
 	checkCredentialTimeoutDeadline(t, "delete", deleteDeadline)
 }
+
+// blockingRefreshStore holds the first credential read until release, so the
+// post-login catalog refresh stays in flight while the test replaces the
+// session.
+type blockingRefreshStore struct {
+	ai.CredentialStore
+	once    sync.Once
+	started chan struct{}
+	release chan struct{}
+}
+
+func (s *blockingRefreshStore) Read(ctx context.Context, providerID string) (*ai.Credential, error) {
+	s.once.Do(func() {
+		close(s.started)
+		<-s.release
+	})
+	return s.CredentialStore.Read(ctx, providerID)
+}
+
+// pi v1.11.0 7df308e0b modes/interactive/interactive-mode.ts
+// completeProviderAuthentication: a refresh callback of a replaced session
+// returns before reporting a timeout or touching the new session.
+func TestCompleteProviderAuthenticationIgnoresReplacedSession(t *testing.T) {
+	wiring, _ := newAuthTestWiring(t)
+	store := &blockingRefreshStore{
+		CredentialStore: ai.NewInMemoryCredentialStore(),
+		started:         make(chan struct{}),
+		release:         make(chan struct{}),
+	}
+	refresh := false
+	runtime, err := coding.CreateModelRuntime(coding.CreateModelRuntimeOptions{
+		Credentials: store, DisableModelsJSON: true, RefreshOnCreate: &refresh,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	previousModel := &ai.Model{Provider: "unknown", ID: "unknown", API: "unknown"}
+	makeSession := func() *coding.AgentSession {
+		dir := t.TempDir()
+		persist := false
+		session, err := coding.NewAgentSession(&coding.SessionConfig{
+			Cwd: dir, Model: previousModel,
+			StreamFn: func(*ai.Model, ai.TranscriptContext, *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+				return nil
+			},
+			Sessions: coding.NewSessionManager(dir, &coding.SessionManagerOptions{Persist: &persist}),
+			Control:  &coding.AgentSessionControl{ModelRuntime: runtime},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(session.Dispose)
+		return session
+	}
+	shared := &AppSession{AgentSession: makeSession()}
+	replacement := makeSession()
+	wiring.Session = shared
+
+	statuses := &messageRecorder{}
+	warnings := &messageRecorder{}
+	errorsShown := &messageRecorder{}
+	wiring.ShowStatus = statuses.add
+	wiring.ShowWarning = warnings.add
+	wiring.ShowError = errorsShown.add
+	wiring.ScheduleTimer = func(int, func()) func() { return func() {} }
+	inline := &inlinePostUI{TUI: wiring.UI, posted: make(chan struct{}, 1)}
+	wiring.UI = inline
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	wiring.CompleteProviderAuthentication(ctx, "anthropic", "Anthropic", "oauth", previousModel)
+	select {
+	case <-store.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("catalog refresh did not start")
+	}
+
+	// The shared AppSession wrapper stays the same object; only its embedded
+	// session is swapped, as bindSessionManager does on a replacement.
+	shared.AgentSession = replacement
+	cancel()
+	close(store.release)
+	select {
+	case <-inline.posted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("login refresh callback did not run")
+	}
+	if warnings.len() != 0 {
+		t.Fatalf("replaced session warning = %q, want none", warnings.last())
+	}
+	if errorsShown.len() != 0 {
+		t.Fatalf("replaced session error = %q, want none", errorsShown.last())
+	}
+	if statuses.len() != 1 {
+		t.Fatalf("statuses = %v, want only the initial refreshing status", statuses.messages)
+	}
+}

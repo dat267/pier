@@ -326,6 +326,7 @@ func (a *App) bindSessionManager(sessionManager *coding.SessionManager) (*Sessio
 		return nil, err
 	}
 
+	previousModelRuntime := a.session.ModelRuntime()
 	created, err := coding.CreateAgentSession(context.Background(), &coding.CreateAgentSessionOptions{
 		Cwd:             sessionManager.GetCwd(),
 		AgentDir:        a.options.AgentDir,
@@ -345,6 +346,12 @@ func (a *App) bindSessionManager(sessionManager *coding.SessionManager) (*Sessio
 		return nil, err
 	}
 
+	// A session gets the app's shared runtime; only a replacement that actually
+	// changed it retires the previous one (pi v1.11.0 7c02f8a91
+	// agent-session-runtime.ts apply).
+	if previousModelRuntime != nil && created.Session.ModelRuntime() != previousModelRuntime {
+		a.retiredCredentialWrites = append(a.retiredCredentialWrites, previousModelRuntime.Dispose())
+	}
 	// The *AppSession pointer is shared by every wiring, so swapping the
 	// embedded AgentSession rebinds them all at once.
 	a.session.AgentSession = created.Session
