@@ -5,9 +5,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
-	"sync"
 	"testing"
-	"unicode/utf8"
 )
 
 // compiledPattern mirrors one regex from highlight.js's compiled language
@@ -122,39 +120,16 @@ func TestJavaScriptWhitespaceSetAgreement(t *testing.T) {
 	if len(units) != len(jsSpaceUnits) {
 		t.Fatalf("jsSpaceUnits has %d entries but %d distinct", len(jsSpaceUnits), len(units))
 	}
-	const workers = 8
-	results := make([][]rune, workers)
-	var wg sync.WaitGroup
-	for w := range workers {
-		lo := rune(w * (0x110000) / workers)
-		hi := rune((w+1)*(0x110000)/workers - 1)
-		wg.Add(1)
-		go func(w int, lo, hi rune) {
-			defer wg.Done()
-			buf := make([]byte, 0, utf8.UTFMax)
-			var local []rune
-			for r := lo; r <= hi; r++ {
-				if r >= 0xd800 && r <= 0xdfff {
-					continue
-				}
-				buf = utf8.AppendRune(buf[:0], r)
-				if inClass := re.Match(buf); inClass != units[r] {
-					local = append(local, r)
-					if len(local) > 8 {
-						break
-					}
-				}
-			}
-			results[w] = local
-		}(w, lo, hi)
-	}
-	wg.Wait()
 	var mismatches []rune
-	for _, local := range results {
-		mismatches = append(mismatches, local...)
-		if len(mismatches) > 8 {
-			mismatches = mismatches[:9]
-			break
+	for r := rune(0); r <= 0x10ffff; r++ {
+		if r >= 0xd800 && r <= 0xdfff {
+			continue
+		}
+		if inClass := re.MatchString(string(r)); inClass != units[r] {
+			mismatches = append(mismatches, r)
+			if len(mismatches) > 8 {
+				break
+			}
 		}
 	}
 	if len(mismatches) > 0 {

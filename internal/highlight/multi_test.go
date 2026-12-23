@@ -5,7 +5,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"unicode/utf8"
 )
@@ -132,51 +131,46 @@ func TestAtLastIndexMatchesTheScan(t *testing.T) {
 		"re = /a+/g; return y / 2; // c\n",
 		"f(b) => { d }\r\n'h' + `${j}` é 日 \u2028 <a>x</a>",
 	}
-	var checked atomic.Int64
+	checked := 0
 	for _, name := range Languages() {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			lang, err := getCompiledLanguage(name)
-			if err != nil {
-				t.Fatal(err)
+		lang, err := getCompiledLanguage(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := map[*compiledMode]bool{}
+		var walk func(mode *compiledMode)
+		walk = func(mode *compiledMode) {
+			if mode == nil || seen[mode] {
+				return
 			}
-			seen := map[*compiledMode]bool{}
-			var walk func(mode *compiledMode)
-			walk = func(mode *compiledMode) {
-				if mode == nil || seen[mode] {
-					return
-				}
-				seen[mode] = true
-				if matcher := mode.matcher.getMatcher(0); matcher.atLastIndex {
-					for _, input := range inputs {
-						jsLines := nonLFLineEnds(input)
-						for pos := 0; pos <= len(input); pos++ {
-							if pos < len(input) && !utf8.RuneStart(input[pos]) {
-								continue // the engine advances by whole runes
-							}
-							want := matcher.execScan(input, pos, jsLines, nil)
-							got := matcher.execAtLastIndex(input, pos, jsLines, nil)
-							checked.Add(1)
-							if (want == nil) != (got == nil) || want != nil && (want.index != got.index ||
-								want.lexeme != got.lexeme || want.typ != got.typ || want.rule != got.rule) {
-								t.Fatalf("%s at %d of %q: anchored %+v, scan %+v", name, pos, input, got, want)
-							}
+			seen[mode] = true
+			if matcher := mode.matcher.getMatcher(0); matcher.atLastIndex {
+				for _, input := range inputs {
+					jsLines := nonLFLineEnds(input)
+					for pos := 0; pos <= len(input); pos++ {
+						if pos < len(input) && !utf8.RuneStart(input[pos]) {
+							continue // the engine advances by whole runes
+						}
+						want := matcher.execScan(input, pos, jsLines, nil)
+						got := matcher.execAtLastIndex(input, pos, jsLines, nil)
+						checked++
+						if (want == nil) != (got == nil) || want != nil && (want.index != got.index ||
+							want.lexeme != got.lexeme || want.typ != got.typ || want.rule != got.rule) {
+							t.Fatalf("%s at %d of %q: anchored %+v, scan %+v", name, pos, input, got, want)
 						}
 					}
 				}
-				for _, child := range mode.contains {
-					walk(child)
-				}
-				walk(mode.starts)
 			}
-			walk(lang.root)
-		})
-	}
-	t.Cleanup(func() {
-		if n := checked.Load(); n < 10000 {
-			t.Fatalf("only %d positions checked", n)
+			for _, child := range mode.contains {
+				walk(child)
+			}
+			walk(mode.starts)
 		}
-	})
+		walk(lang.root)
+	}
+	if checked < 10000 {
+		t.Fatalf("only %d positions checked", checked)
+	}
 }
 
 // TestBeginLineRuleKeepsTheDispatch guards D524. A rule set whose only
@@ -383,64 +377,59 @@ func TestResumeAtLastIndexMatchesTheScan(t *testing.T) {
 		"x <- f(a, 'b') # c\nHi\r\n\tif (y) { z = 1.5e3; } // d\n",
 		"* n\n  abs(m) \"s\" `t' $u /* v */\u2028<a h=\"w\">x</a>\u2029```\n",
 	}
-	var checked atomic.Int64
+	checked := 0
 	for _, name := range Languages() {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			lang, err := getCompiledLanguage(name)
-			if err != nil {
-				t.Fatal(err)
+		lang, err := getCompiledLanguage(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := map[*compiledMode]bool{}
+		var walk func(mode *compiledMode)
+		walk = func(mode *compiledMode) {
+			if mode == nil || seen[mode] {
+				return
 			}
-			seen := map[*compiledMode]bool{}
-			var walk func(mode *compiledMode)
-			walk = func(mode *compiledMode) {
-				if mode == nil || seen[mode] {
-					return
+			seen[mode] = true
+			var tails []int
+			if mode.matcher != nil && mode.matcher.count > 1 {
+				// Compiling every tail of every mode is most of the cost, so
+				// the first and the last tail stand for the rest.
+				tails = []int{1, mode.matcher.count - 1}
+			}
+			for _, k := range slices.Compact(tails) {
+				matcher := mode.matcher.getMatcher(k)
+				if !matcher.dispatch || matcher.atLastIndex {
+					continue
 				}
-				seen[mode] = true
-				var tails []int
-				if mode.matcher != nil && mode.matcher.count > 1 {
-					// Compiling every tail of every mode is most of the cost, so
-					// the first and the last tail stand for the rest.
-					tails = []int{1, mode.matcher.count - 1}
-				}
-				for _, k := range slices.Compact(tails) {
-					matcher := mode.matcher.getMatcher(k)
-					if !matcher.dispatch || matcher.atLastIndex {
-						continue
-					}
-					for _, input := range inputs {
-						jsLines := nonLFLineEnds(input)
-						for pos := 0; pos <= len(input); pos++ {
-							if pos < len(input) && !utf8.RuneStart(input[pos]) {
-								continue
-							}
-							want := matcher.exec(input, pos, jsLines, nil)
-							if want != nil && want.index != pos {
-								want = nil
-							}
-							got := matcher.execAt(input, pos, jsLines, nil)
-							checked.Add(1)
-							if (want == nil) != (got == nil) || want != nil && (want.lexeme != got.lexeme ||
-								want.position != got.position || want.typ != got.typ || !slices.Equal(want.groups, got.groups)) {
-								t.Fatalf("%s tail %d at %d of %q: execAt %+v, scan %+v", name, k, pos, input, got, want)
-							}
+				for _, input := range inputs {
+					jsLines := nonLFLineEnds(input)
+					for pos := 0; pos <= len(input); pos++ {
+						if pos < len(input) && !utf8.RuneStart(input[pos]) {
+							continue
+						}
+						want := matcher.exec(input, pos, jsLines, nil)
+						if want != nil && want.index != pos {
+							want = nil
+						}
+						got := matcher.execAt(input, pos, jsLines, nil)
+						checked++
+						if (want == nil) != (got == nil) || want != nil && (want.lexeme != got.lexeme ||
+							want.position != got.position || want.typ != got.typ || !slices.Equal(want.groups, got.groups)) {
+							t.Fatalf("%s tail %d at %d of %q: execAt %+v, scan %+v", name, k, pos, input, got, want)
 						}
 					}
 				}
-				for _, child := range mode.contains {
-					walk(child)
-				}
-				walk(mode.starts)
 			}
-			walk(lang.root)
-		})
-	}
-	t.Cleanup(func() {
-		if n := checked.Load(); n < 10000 {
-			t.Fatalf("only %d positions checked", n)
+			for _, child := range mode.contains {
+				walk(child)
+			}
+			walk(mode.starts)
 		}
-	})
+		walk(lang.root)
+	}
+	if checked < 10000 {
+		t.Fatalf("only %d positions checked", checked)
+	}
 }
 
 // D833/D834: a highlight must scan its input a bounded number of times, not
