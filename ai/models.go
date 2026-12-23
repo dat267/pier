@@ -139,6 +139,13 @@ type GoogleCompat struct {
 	// SupportsStrictMode overrides the model ID detection of Gemini 3+ strict
 	// tools, e.g. for Gemini models served under IDs without the version.
 	SupportsStrictMode *bool `json:"supportsStrictMode,omitempty"`
+	// ThinkingConfig selects the thinking control: "level" for Gemini 3+ and
+	// Gemma 4, "budget" for Gemini 2.5. Unset falls back to the model ID
+	// (pi v1.11.0, ab4f5645a).
+	ThinkingConfig *string `json:"thinkingConfig,omitempty"`
+	// RequiresToolCallID overrides whether function calls and responses carry
+	// the tool call ID. Unset falls back to the model ID (pi v1.11.0, ab4f5645a).
+	RequiresToolCallID *bool `json:"requiresToolCallId,omitempty"`
 }
 
 // MistralConversationsCompat holds compatibility settings for the Mistral
@@ -282,6 +289,9 @@ func (c *ModelCompat) UnmarshalJSON(data []byte) error {
 	case has("imageInput") || has("sendImageOptInHeader"):
 		c.SystemOne = new(SystemOneCompat)
 		return json.Unmarshal(data, c.SystemOne)
+	case has("thinkingConfig") || has("requiresToolCallId"):
+		c.Google = new(GoogleCompat)
+		return json.Unmarshal(data, c.Google)
 	default:
 		c.OpenAIResponses = new(OpenAIResponsesCompat)
 		return json.Unmarshal(data, c.OpenAIResponses)

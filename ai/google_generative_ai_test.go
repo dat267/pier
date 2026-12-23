@@ -88,13 +88,135 @@ func TestGoogleThinkingLevelHelpers(t *testing.T) {
 	}
 
 	// Tool call id requirements.
-	if !RequiresToolCallID("claude-sonnet-4") || !RequiresToolCallID("gemini-3-pro") ||
-		RequiresToolCallID("gemini-2.5-flash") {
+	if !RequiresToolCallID(&Model{ID: "claude-sonnet-4"}) || !RequiresToolCallID(&Model{ID: "gemini-3-pro"}) ||
+		RequiresToolCallID(&Model{ID: "gemini-2.5-flash"}) || RequiresToolCallID(&Model{ID: "gemini-helium"}) {
 		t.Fatal("tool call id requirements")
 	}
 	// Strict sampling only on Gemini 3+.
 	if !SupportsGoogleStrictToolSampling(&Model{ID: "gemini-3.1-pro-preview"}) || SupportsGoogleStrictToolSampling(&Model{ID: "gemini-2.5-flash"}) {
 		t.Fatal("strict sampling gate")
+	}
+}
+
+// pi v1.11.0 (ab4f5645a) api/google-shared.ts usesGoogleThinkingLevel and
+// requiresToolCallId: compat.thinkingConfig and compat.requiresToolCallId
+// override the model ID fallback, including for IDs without a version.
+func TestGoogleThinkingFlagsOverrideModelID(t *testing.T) {
+	level, budget := "level", "budget"
+	if !UsesGoogleThinkingLevel(&Model{ID: "gemini-helium", Compat: &ModelCompat{Google: &GoogleCompat{ThinkingConfig: &level}}}) {
+		t.Error("compat thinkingConfig level must select thinking levels for gemini-helium")
+	}
+	if UsesGoogleThinkingLevel(&Model{ID: "gemini-4-argon", Compat: &ModelCompat{Google: &GoogleCompat{ThinkingConfig: &budget}}}) {
+		t.Error("compat thinkingConfig budget must select token budgets for gemini-4-argon")
+	}
+	other := "other"
+	if UsesGoogleThinkingLevel(&Model{ID: "gemini-3-pro", Compat: &ModelCompat{Google: &GoogleCompat{ThinkingConfig: &other}}}) {
+		t.Error("only the literal level selects thinking levels")
+	}
+
+	requireID, noID := true, false
+	helium := &Model{
+		ID: "gemini-helium", Provider: "google",
+		Compat: &ModelCompat{Google: &GoogleCompat{RequiresToolCallID: &requireID}},
+	}
+	if !RequiresToolCallID(helium) {
+		t.Error("compat requiresToolCallId true must send tool call IDs for gemini-helium")
+	}
+	messages := []Message{
+		&AssistantMessage{
+			Content: ContentList{ToolCall{ID: "call|1", Name: "read", Arguments: json.RawMessage(`{}`)}},
+			API:     APIGoogleGenerativeAI, Provider: "google", Model: "gemini-helium",
+			StopReason: StopToolUse,
+		},
+		&ToolResultMessage{
+			ToolCallID: "call|1", ToolName: "read",
+			Content: UserContentList{TextContent{Text: "ok"}},
+		},
+	}
+	contents, err := ConvertGoogleMessages(helium, TranscriptContext{Messages: messages})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := contents[0].Parts[0].FunctionCall
+	if call == nil || call.ID != "call_1" {
+		t.Fatalf("functionCall = %+v, want normalized id call_1", call)
+	}
+	response := contents[1].Parts[0].FunctionResponse
+	if response == nil || response.ID != "call_1" {
+		t.Fatalf("functionResponse = %+v, want normalized id call_1", response)
+	}
+	if RequiresToolCallID(&Model{ID: "gemini-4-argon", Compat: &ModelCompat{Google: &GoogleCompat{RequiresToolCallID: &noID}}}) {
+		t.Error("compat requiresToolCallId false must drop tool call IDs for gemini-4-argon")
+	}
+}
+
+// pi v1.11.0 (ab4f5645a) api/google-shared.ts: the simple stream chooses
+// thinkingLevel or thinkingBudget from compat.thinkingConfig, not the model ID.
+func TestGoogleSimpleStreamHonorsCompatThinkingConfig(t *testing.T) {
+	level, budget := "level", "budget"
+	high := 1234
+	cases := []struct {
+		name       string
+		id         string
+		format     string
+		reasoning  ThinkingLevel
+		mapValue   ThinkingLevelMap
+		budgets    *ThinkingBudgets
+		wantLevel  string
+		wantBudget *int
+	}{
+		{name: "level on versionless id", id: "gemini-helium", format: level, reasoning: ThinkMinimal,
+			mapValue: ThinkingLevelMap{ThinkMinimal: new("minimal")}, wantLevel: "MINIMAL"},
+		{name: "budget on gemini 4", id: "gemini-4-argon", format: budget, reasoning: ThinkHigh,
+			budgets: &ThinkingBudgets{High: &high}, wantBudget: &high},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var capture map[string]any
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if err := json.NewDecoder(r.Body).Decode(&capture); err != nil {
+					t.Error(err)
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = w.Write([]byte(`data: {"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]},"finishReason":"STOP"}]}` + "\n\n"))
+			}))
+			defer server.Close()
+			model := &Model{
+				ID: tc.id, API: APIGoogleGenerativeAI, Provider: "google", BaseURL: server.URL,
+				Reasoning: true, MaxTokens: 4096, ContextWindow: 1000, ThinkingLevelMap: tc.mapValue,
+				Compat: &ModelCompat{Google: &GoogleCompat{ThinkingConfig: &tc.format}},
+			}
+			stream := StreamGoogleGenerativeAISimple(model, TranscriptContext{Messages: []Message{
+				&UserMessage{Content: StringOrBlocks{Text: "hello"}, Timestamp: 1},
+			}}, &SimpleStreamOptions{APIKey: "k", Reasoning: tc.reasoning, ThinkingBudgets: tc.budgets})
+			if _, err := stream.Result(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			config, ok := capture["generationConfig"].(map[string]any)
+			if !ok {
+				t.Fatalf("captured = %#v", capture)
+			}
+			thinking, ok := config["thinkingConfig"].(map[string]any)
+			if !ok {
+				t.Fatalf("thinkingConfig = %#v", config["thinkingConfig"])
+			}
+			if tc.wantLevel != "" {
+				if thinking["thinkingLevel"] != tc.wantLevel {
+					t.Fatalf("thinkingLevel = %#v, want %s", thinking["thinkingLevel"], tc.wantLevel)
+				}
+				if _, present := thinking["thinkingBudget"]; present {
+					t.Fatalf("thinkingBudget present with level: %#v", thinking)
+				}
+			}
+			if tc.wantBudget != nil {
+				if thinking["thinkingBudget"] != float64(*tc.wantBudget) {
+					t.Fatalf("thinkingBudget = %#v, want %d", thinking["thinkingBudget"], *tc.wantBudget)
+				}
+				if _, present := thinking["thinkingLevel"]; present {
+					t.Fatalf("thinkingLevel present with budget: %#v", thinking)
+				}
+			}
+		})
 	}
 }
 

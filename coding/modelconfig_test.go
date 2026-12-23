@@ -401,6 +401,40 @@ func TestModelConfigAcceptsThinkingBudgetChatTemplateVar(t *testing.T) {
 	}
 }
 
+// pi v1.11.0 (ab4f5645a) providers/compat-schema.ts GoogleCompatProperties
+// accepts thinkingConfig level|budget and requiresToolCallId.
+func TestModelConfigValidatesGoogleCompatFlags(t *testing.T) {
+	load := func(t *testing.T, providerCompat string) *ModelConfig {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "models.json")
+		content := `{"providers":{"p":{"api":"google-generative-ai",` + providerCompat + `}}}`
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return LoadModelConfig(path)
+	}
+	for _, invalid := range []struct{ compat, path string }{
+		{`"compat":{"thinkingConfig":"tokens"}`, "- providers.p.compat.thinkingConfig: Expected union value"},
+		{`"compat":{"thinkingConfig":true}`, "- providers.p.compat.thinkingConfig: Expected union value"},
+		{`"compat":{"requiresToolCallId":"yes"}`, "- providers.p.compat.requiresToolCallId: Expected boolean"},
+	} {
+		if message := load(t, invalid.compat).GetError(); !strings.Contains(message, invalid.path) {
+			t.Fatalf("%s: error = %q, want %q", invalid.compat, message, invalid.path)
+		}
+	}
+	for _, format := range []string{"level", "budget"} {
+		config := load(t, `"compat":{"thinkingConfig":"`+format+`","requiresToolCallId":true}`)
+		if message := config.GetError(); message != "" {
+			t.Fatalf("%s: unexpected error %q", format, message)
+		}
+		compat := config.GetProvider("p").Compat
+		if compat.ThinkingConfig == nil || *compat.ThinkingConfig != format ||
+			compat.RequiresToolCallID == nil || !*compat.RequiresToolCallID {
+			t.Fatalf("compat = %+v", compat)
+		}
+	}
+}
+
 // pi v1.10.0 23b38e60d core/model-config.ts ModelsConfigSchema declares
 // $schema as an optional string; a wrong type is a schema error.
 func TestModelConfigValidatesTopLevelSchemaProperty(t *testing.T) {

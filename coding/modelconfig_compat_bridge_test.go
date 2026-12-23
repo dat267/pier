@@ -76,6 +76,27 @@ func TestModelsJSONForwardsEveryCompatSchemaFlag(t *testing.T) {
 			},
 		},
 		{
+			name: "google",
+			api:  string(ai.APIGoogleGenerativeAI),
+			compat: `{"supportsStrictMode": false, "thinkingConfig": "level",
+				"requiresToolCallId": true}`,
+			check: func(t *testing.T, compat *ai.ModelCompat) {
+				c := compat.Google
+				if c == nil {
+					t.Fatal("no google compat")
+				}
+				if c.SupportsStrictMode == nil || *c.SupportsStrictMode {
+					t.Fatalf("supportsStrictMode = %v, want explicit false", c.SupportsStrictMode)
+				}
+				if c.ThinkingConfig == nil || *c.ThinkingConfig != "level" {
+					t.Fatalf("thinkingConfig = %v", c.ThinkingConfig)
+				}
+				if c.RequiresToolCallID == nil || !*c.RequiresToolCallID {
+					t.Fatalf("requiresToolCallId = %v", c.RequiresToolCallID)
+				}
+			},
+		},
+		{
 			name: "anthropic",
 			api:  string(ai.APIAnthropicMessages),
 			compat: `{"supportsMidConvoSystemMessages": true, "supportsMidConvoToolChanges": true,

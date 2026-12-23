@@ -203,11 +203,14 @@ type ModelsJSONCompat struct {
 	VercelGatewayRouting                        *ModelsJSONVercelGatewayRouting        `json:"vercelGatewayRouting,omitempty"`
 	SupportsOpenAIGrammarTools                  *bool                                  `json:"supportsOpenAIGrammarTools,omitempty"`
 	SupportsStrictMode                          *bool                                  `json:"supportsStrictMode,omitempty"`
-	SendSessionAffinityHeaders                  *bool                                  `json:"sendSessionAffinityHeaders,omitempty"`
-	SessionAffinityFormat                       *string                                `json:"sessionAffinityFormat,omitempty"`
-	SupportsLongCacheRetention                  *bool                                  `json:"supportsLongCacheRetention,omitempty"`
-	PromptCacheKeyMode                          *string                                `json:"promptCacheKeyMode,omitempty"`
-	VLLMPriority                                *float64                               `json:"vllmPriority,omitempty"`
+	// Google Generative AI and Vertex (compat-schema.ts GoogleCompatProperties).
+	ThinkingConfig             *string  `json:"thinkingConfig,omitempty"`
+	RequiresToolCallID         *bool    `json:"requiresToolCallId,omitempty"`
+	SendSessionAffinityHeaders *bool    `json:"sendSessionAffinityHeaders,omitempty"`
+	SessionAffinityFormat      *string  `json:"sessionAffinityFormat,omitempty"`
+	SupportsLongCacheRetention *bool    `json:"supportsLongCacheRetention,omitempty"`
+	PromptCacheKeyMode         *string  `json:"promptCacheKeyMode,omitempty"`
+	VLLMPriority               *float64 `json:"vllmPriority,omitempty"`
 	// Bedrock (compat-schema.ts:543).
 	SupportsReasoningReplay *bool `json:"supportsReasoningReplay,omitempty"`
 	// System One (compat-schema.ts:585,591).
@@ -789,6 +792,8 @@ var compatFields = []compatField{
 	{name: "vercelGatewayRouting", kind: compatVercelGatewayRouting},
 	{name: "supportsOpenAIGrammarTools", kind: compatBool},
 	{name: "supportsStrictMode", kind: compatBool},
+	{name: "thinkingConfig", kind: compatLiteral, literals: []string{"level", "budget"}},
+	{name: "requiresToolCallId", kind: compatBool},
 	{name: "sendSessionAffinityHeaders", kind: compatBool},
 	{name: "sessionAffinityFormat", kind: compatLiteral, literals: []string{"openai", "openai-nosession", "openrouter"}},
 	{name: "supportsLongCacheRetention", kind: compatBool},

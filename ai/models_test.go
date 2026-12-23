@@ -79,6 +79,7 @@ func TestModelJSONCompatUsesAPI(t *testing.T) {
 		// default (api/anthropic-messages.ts getAnthropicCompat).
 		{APIAnthropicMessages, `{"supportsMessageThreads":false}`, &ModelCompat{AnthropicMessages: &AnthropicMessagesCompat{SupportsMessageThreads: &no}}},
 		{APIBedrockConverse, `{"supportsStrictMode":false}`, &ModelCompat{Bedrock: &BedrockCompat{SupportsStrictMode: &no}}},
+		{APIGoogleGenerativeAI, `{"thinkingConfig":"level","requiresToolCallId":true,"supportsStrictMode":false}`, &ModelCompat{Google: &GoogleCompat{ThinkingConfig: new("level"), RequiresToolCallID: new(true), SupportsStrictMode: &no}}},
 		{APIMistralConversations, `{"supportsMidConvoSystemMessages":false}`, &ModelCompat{MistralConversations: &MistralConversationsCompat{SupportsMidConvoSystemMessages: &no}}},
 		{APIOpenAIResponses, `{"supportsMidConvoSystemMessages":false}`, &ModelCompat{OpenAIResponses: &OpenAIResponsesCompat{SupportsMidConvoSystemMessages: &no}}},
 		{APIAzureOpenAIResponses, `{"supportsMidConvoSystemMessages":false}`, &ModelCompat{OpenAIResponses: &OpenAIResponsesCompat{SupportsMidConvoSystemMessages: &no}}},

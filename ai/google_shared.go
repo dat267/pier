@@ -63,11 +63,21 @@ var (
 )
 
 // UsesGoogleThinkingLevel reports whether the model uses Gemini's discrete
-// thinkingLevel control instead of the token-based thinkingBudget.
+// thinkingLevel control instead of the token-based thinkingBudget. It follows
+// compat.thinkingConfig when set and falls back to the model ID otherwise
+// (pi v1.11.0 ab4f5645a google-shared.ts).
 func UsesGoogleThinkingLevel(model *Model) bool {
+	if model.Compat != nil && model.Compat.Google != nil && model.Compat.Google.ThinkingConfig != nil {
+		return *model.Compat.Google.ThinkingConfig == "level"
+	}
+	return usesThinkingLevelByID(model.ID)
+}
+
+// usesThinkingLevelByID is the model ID fallback for thinking controls.
+func usesThinkingLevelByID(modelID string) bool {
 	// JavaScript's toLowerCase, so a U+0130 in a model id does not fold onto the
 	// ASCII patterns below (D750).
-	id := JSLower(model.ID)
+	id := JSLower(modelID)
 	if googleThinkingLevelPattern.MatchString(id) ||
 		id == "gemini-flash-latest" ||
 		id == "gemini-flash-lite-latest" ||
@@ -156,11 +166,24 @@ func resolveThoughtSignature(isSameProviderAndModel bool, signature string) stri
 }
 
 // RequiresToolCallID reports whether the model needs explicit tool call ids.
-func RequiresToolCallID(modelID string) bool {
-	major, matched := getGeminiMajorVersion(modelID)
+// compat.requiresToolCallId overrides the model ID fallback (pi v1.11.0
+// ab4f5645a google-shared.ts).
+func RequiresToolCallID(model *Model) bool {
+	if model.Compat != nil && model.Compat.Google != nil && model.Compat.Google.RequiresToolCallID != nil {
+		return *model.Compat.Google.RequiresToolCallID
+	}
+	return requiresToolCallIDByID(model.ID)
+}
+
+func requiresToolCallIDByID(modelID string) bool {
 	return strings.HasPrefix(modelID, "claude-") ||
 		strings.HasPrefix(modelID, "gpt-oss-") ||
-		(matched && major >= 3)
+		isGemini3OrLaterByID(modelID)
+}
+
+func isGemini3OrLaterByID(modelID string) bool {
+	major, matched := getGeminiMajorVersion(modelID)
+	return matched && major >= 3
 }
 
 // getGeminiMajorVersion reports the version digit run and whether the pattern
@@ -363,7 +386,7 @@ func ConvertGoogleMessages(model *Model, context TranscriptContext) ([]GoogleCon
 	contents := []GoogleContent{}
 
 	normalizeToolCallID := func(id string, _ *Model, _ *AssistantMessage) string {
-		if !RequiresToolCallID(model.ID) {
+		if !RequiresToolCallID(model) {
 			return id
 		}
 		return JSSlice(sanitizeID(id), 0, 64)
@@ -438,7 +461,7 @@ func ConvertGoogleMessages(model *Model, context TranscriptContext) ([]GoogleCon
 						arguments = json.RawMessage(`{}`)
 					}
 					call := &GoogleFunctionCall{Name: b.Name, Args: arguments}
-					if RequiresToolCallID(model.ID) {
+					if RequiresToolCallID(model) {
 						call.ID = b.ID
 						call.idPresent = true
 					}
@@ -503,7 +526,7 @@ func ConvertGoogleMessages(model *Model, context TranscriptContext) ([]GoogleCon
 			if hasImages && modelSupportsMultimodal {
 				functionResponse.Parts = imageParts
 			}
-			if RequiresToolCallID(model.ID) {
+			if RequiresToolCallID(model) {
 				functionResponse.ID = m.ToolCallID
 				functionResponse.idPresent = true
 			}
@@ -705,8 +728,7 @@ func SupportsGoogleStrictToolSampling(model *Model) bool {
 	if model.Compat != nil && model.Compat.Google != nil && model.Compat.Google.SupportsStrictMode != nil {
 		return *model.Compat.Google.SupportsStrictMode
 	}
-	major, matched := getGeminiMajorVersion(model.ID)
-	return matched && major >= 3
+	return isGemini3OrLaterByID(model.ID)
 }
 
 // MapGoogleToolChoice maps a tool choice string to the Gemini mode.
