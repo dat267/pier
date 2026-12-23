@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D872)
+# Deliberate divergences from pi (D1–D871)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -1075,12 +1075,13 @@ Tests: `TestThinkingMarkdownKeepsStyledTextItalic`,
 **A summarization that runs out of answer room escalates instead of failing the
 compaction.**
 
-Like v1.4.0 (`6fcb48670`), upstream summaries send no `maxTokens`; D872 now
-bounds them. On a `length` stop the port retries without thinking, then splits
-the input at a boundary that keeps tool pairs together and merges halves
-through the update prompt, capped at 10 requests. Upstream fails the compaction.
+Like v1.4.0 (`6fcb48670`), summaries send no `maxTokens`. On a `length` stop
+the port retries without thinking, then splits the input at a boundary that
+keeps tool pairs together and merges halves through the update prompt, capped
+at 10 requests. Upstream fails the compaction.
 
-Tests: `TestSummarizationRetriesOnceWhenTheTokenCapIsHit`,
+Tests: `TestSummarizationSendsNoOutputLimit`,
+`TestSummarizationRetriesOnceWhenTheTokenCapIsHit`,
 `TestSummarizationRetryIsBoundedAndStillFailsLoudly`,
 `TestSummarizationDoesNotRetryWithoutALever`,
 `TestSummarizationSplitsTheInputWhenTheCapKeepsHitting`,
@@ -6992,19 +6993,3 @@ and render task rows or one task's output as text rather than raw JSON.
 
 Tests: `TestCancelBackgroundCall`, `TestBackgroundToolsListGetAndCancel`,
 `TestBackgroundTaskOutputReadIsBounded`, `TestBackgroundToolRenderers`
-
-### D872
-
-**Compaction summaries carry a token cap and a character budget.**
-
-A long session's update prompt asked the model to preserve every previous
-detail and allowed the provider's full output limit, so summaries grew to
-110k characters and one compaction streamed 64k tokens for five minutes. Pier
-caps each summary request at 16384 output tokens and asks the summary prompt
-to stay under 24,000 characters, dropping finished work; an oversized previous
-summary is flagged in the update prompt. The output cap uses the model cap when
-it is lower and clamps to context room; a length stop still goes through
-D264's escalation.
-
-Tests: `TestSummarizationSendsBoundedOutputLimit`,
-`TestSummarizationPromptKeepsSummaryBounded`

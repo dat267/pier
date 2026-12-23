@@ -1014,18 +1014,17 @@ Use this EXACT format:
 - [Any data, examples, or references needed to continue]
 - [Or "(none)" if not applicable]
 
-Keep the entire summary under 24,000 characters. Keep each section concise while preserving exact file paths, function names, and error messages needed to continue; drop details of finished work that no longer affect the next step.`
+Keep each section concise. Preserve exact file paths, function names, and error messages.`
 
 const updateSummarizationPrompt = `The messages above are NEW conversation messages to incorporate into the existing summary provided in <previous-summary> tags.
 
 Update the existing structured summary with new information. RULES:
-- PRESERVE only the goals, constraints, active work, unresolved blockers, decisions still in force, and context needed to continue
+- PRESERVE all existing information from the previous summary
 - ADD new progress, decisions, and context from the new messages
 - UPDATE the Progress section: move items from "In Progress" to "Done" when completed
 - UPDATE "Next Steps" based on what was accomplished
-- PRESERVE exact file paths, function names, and error messages needed to continue
-- DROP details of finished work, resolved issues, and superseded plans once they no longer affect the next step
-- If something is no longer relevant, remove it
+- PRESERVE exact file paths, function names, and error messages
+- If something is no longer relevant, you may remove it
 
 Use this EXACT format:
 
@@ -1033,11 +1032,11 @@ Use this EXACT format:
 [Preserve existing goals, add new ones if the task expanded]
 
 ## Constraints & Preferences
-- [Preserve existing constraints, add new ones discovered]
+- [Preserve existing, add new ones discovered]
 
 ## Progress
 ### Done
-- [x] [Keep only completed items still relevant to the current work; summarize or drop the rest]
+- [x] [Include previously done items AND newly completed items]
 
 ### In Progress
 - [ ] [Current work - update based on progress]
@@ -1046,15 +1045,15 @@ Use this EXACT format:
 - [Current blockers - remove if resolved]
 
 ## Key Decisions
-- **[Decision]**: [Brief rationale] (keep decisions still in force, add new ones)
+- **[Decision]**: [Brief rationale] (preserve all previous, add new)
 
 ## Next Steps
 1. [Update based on current state]
 
 ## Critical Context
-- [Keep only important context, add new if needed]
+- [Preserve important context, add new if needed]
 
-Keep the entire summary under 24,000 characters. Never let it grow from one update to the next: rewrite it concisely so it stays within the budget, keeping exact file paths, function names, and error messages only while they are needed to continue.`
+Keep each section concise. Preserve exact file paths, function names, and error messages.`
 
 const turnPrefixSummarizationPrompt = `The messages above are earlier context from an ongoing conversation. Later messages are stored separately and do not need to be reconstructed.
 
@@ -1069,48 +1068,7 @@ Create a concise checkpoint of the user's request and the progress shown above. 
 ## Context Needed to Continue
 - [Information from these messages needed to understand the later work]
 
-Only summarize information explicitly present above. Do not infer or recreate later messages. Keep the entire checkpoint under 12,000 characters.`
-
-const (
-	// summarizationOutputTokenLimit bounds one generated summary so a verbose
-	// update cannot stream 60k+ tokens and stall compaction for minutes (D872).
-	summarizationOutputTokenLimit = 16384
-	// summarizationCharBudget is the target stated in the prompt. It leaves
-	// headroom under the token limit and keeps the checkpoint usable after
-	// compaction.
-	summarizationCharBudget = 24000
-)
-
-// summarizationInstruction returns the summary instruction for a first or
-// update request, flagging an oversized previous summary so the model rewrites
-// it down to the budget instead of copying it forward (D872).
-func summarizationInstruction(previousSummary, customInstructions string) string {
-	instruction := summarizationPrompt
-	if previousSummary != "" {
-		instruction = updateSummarizationPrompt
-		if size := len([]rune(previousSummary)); size > summarizationCharBudget {
-			instruction += fmt.Sprintf("\n\nThe previous summary is %d characters, above the 24,000-character budget. Condense it aggressively while preserving what is needed to continue.", size)
-		}
-	}
-	if customInstructions != "" {
-		instruction = fmt.Sprintf("%s\n\nAdditional focus: %s", instruction, customInstructions)
-	}
-	return instruction
-}
-
-// summarizationOutputLimitFor returns the maxTokens for one summary request:
-// the model cap when it is lower than D872's limit, clamped to the context room
-// the same way simple calls are.
-func summarizationOutputLimitFor(model *ai.Model, context ai.TranscriptContext) int {
-	limit := summarizationOutputTokenLimit
-	if model != nil && model.MaxTokens > 0 && model.MaxTokens < int64(limit) {
-		limit = int(model.MaxTokens)
-	}
-	if model != nil {
-		limit = ai.ClampMaxTokensToContext(model, context, limit)
-	}
-	return limit
-}
+Only summarize information explicitly present above. Do not infer or recreate later messages.`
 
 // GetSummarizationFailure reports why a summarization response cannot safely
 // be persisted (a length stop holds partial text).
@@ -1590,7 +1548,13 @@ func summarizeFromPrefix(preparation *CompactionPreparation, options CompactionO
 			Text: "<previous-summary>\n" + escapePromptDelimiters(preparation.PreviousSummary) + "\n</previous-summary>",
 		}})
 	}
-	instruction := summarizationInstruction(preparation.PreviousSummary, options.CustomInstructions)
+	instruction := summarizationPrompt
+	if preparation.PreviousSummary != "" {
+		instruction = updateSummarizationPrompt
+	}
+	if options.CustomInstructions != "" {
+		instruction = fmt.Sprintf("%s\n\nAdditional focus: %s", instruction, options.CustomInstructions)
+	}
 	messages = append(messages, &ai.UserMessage{Content: ai.StringOrBlocks{Text: instruction}})
 
 	// The replay is the whole conversation plus the instruction, so it needs the
@@ -1708,7 +1672,14 @@ func conversationSummaryPrompt(messages []ai.Message, options CompactionOptions,
 	if previousSummary != "" {
 		promptText += "<previous-summary>\n" + escapePromptDelimiters(previousSummary) + "\n</previous-summary>\n\n"
 	}
-	return promptText + summarizationInstruction(previousSummary, options.CustomInstructions)
+	basePrompt := summarizationPrompt
+	if previousSummary != "" {
+		basePrompt = updateSummarizationPrompt
+	}
+	if options.CustomInstructions != "" {
+		basePrompt = fmt.Sprintf("%s\n\nAdditional focus: %s", basePrompt, options.CustomInstructions)
+	}
+	return promptText + basePrompt
 }
 
 // turnPrefixSummaryPrompt renders the split-turn prompt. A later chunk merges
@@ -1734,7 +1705,7 @@ func turnPrefixSummaryPrompt(messages []ai.Message, previousSummary, customInstr
 // Needed to Continue) differ from the conversation ones, so the conversation
 // update prompt cannot be reused here: it would restyle a checkpoint that
 // compact() prefixes as "* Turn prefix: ...".
-const turnPrefixMergeInstruction = `The summary in <previous-summary> was produced from earlier messages of this same turn. Merge it with the messages above: keep what it established, add what these messages show, keep the merged checkpoint under 12,000 characters, and use exactly the sections below.`
+const turnPrefixMergeInstruction = `The summary in <previous-summary> was produced from earlier messages of this same turn. Merge it with the messages above: keep everything it established, add what these messages show, and use exactly the sections below.`
 
 // summarizeConversation summarizes messages under one plan, escalating until the
 // answer fits (port of generateSummaryWithUsage with D264's escalation).
@@ -1961,8 +1932,6 @@ func requestSummarization(
 	if reasoningEnabled {
 		streamOptions.Reasoning = reasoning
 	}
-	limit := summarizationOutputLimitFor(model, context)
-	streamOptions.MaxTokens = &limit
 	escalation.requests++
 	response, err := CompleteSummarization(model, context, &streamOptions, options.StreamFn, options.Retry, options.Callbacks)
 	if response != nil {
