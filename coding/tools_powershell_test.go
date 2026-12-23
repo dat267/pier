@@ -3,12 +3,16 @@ package coding
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/dat267/pier/agent"
 	"github.com/dat267/pier/ai"
 )
 
@@ -192,8 +196,12 @@ func TestPowerShellToolMetadataAndExecFailure(t *testing.T) {
 		t.Fatalf("guidelines = %#v", PowerShellToolSystemPromptContribution.Guidelines)
 	}
 	// The UTF-8 prefix is prepended to every command.
-	if got := PowerShellShellToolConfig.TransformCommand("Get-Date"); got != utf8OutputPrefix+"Get-Date" {
+	if got := PowerShellShellToolConfig.TransformCommand("Get-Date", ShellConfig{Shell: "pwsh.exe"}); got != utf8OutputPrefix+"Get-Date" {
 		t.Fatalf("transformed = %q", got)
+	}
+	wantWindows := utf8OutputPrefix + "Get-Date" + windowsPowerShellExitSuffix
+	if got := PowerShellShellToolConfig.TransformCommand("Get-Date", ShellConfig{Shell: `C:\Program Files\WindowsPowerShell\v1.0\powershell.exe`}); got != wantWindows {
+		t.Fatalf("Windows PowerShell command = %q, want %q", got, wantWindows)
 	}
 	// The schema is the shared shell schema.
 	var schema map[string]any
@@ -631,6 +639,161 @@ func TestWindowsBashUsesEnvTransport(t *testing.T) {
 					t.Fatalf("%s: env[%d] = %q, want %q", tc.name, i, env[i], want)
 				}
 			}
+		}
+	}
+}
+
+// pi v1.11.0 (e89292e28) core/tools/powershell.ts: PowerShell 7 telemetry is
+// turned off for powershell tool commands unless the environment already sets
+// POWERSHELL_TELEMETRY_OPTOUT.
+func TestPowerShellCommandEnvDefaultsTelemetryOptOut(t *testing.T) {
+	env := powerShellCommandEnv([]string{"PATH=/bin"})
+	if want := []string{"PATH=/bin", "POWERSHELL_TELEMETRY_OPTOUT=1"}; !slices.Equal(env, want) {
+		t.Fatalf("env = %q, want %q", env, want)
+	}
+	for _, existing := range []string{
+		"POWERSHELL_TELEMETRY_OPTOUT=0",
+		"POWERSHELL_TELEMETRY_OPTOUT=",
+		"powershell_telemetry_optout=0",
+	} {
+		in := []string{"PATH=/bin", existing}
+		got := powerShellCommandEnv(append([]string(nil), in...))
+		if !slices.Equal(got, in) {
+			t.Fatalf("existing %q replaced: env = %q", existing, got)
+		}
+	}
+}
+
+func TestPowerShellToolAppliesTelemetryEnv(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX sh shell config")
+	}
+	old, had := os.LookupEnv("POWERSHELL_TELEMETRY_OPTOUT")
+	if err := os.Unsetenv("POWERSHELL_TELEMETRY_OPTOUT"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if had {
+			_ = os.Setenv("POWERSHELL_TELEMETRY_OPTOUT", old)
+		} else {
+			_ = os.Unsetenv("POWERSHELL_TELEMETRY_OPTOUT")
+		}
+	}()
+	config := PowerShellShellToolConfig
+	config.ResolveShell = func(string) (ShellConfig, error) {
+		return ShellConfig{Shell: "sh", Args: []string{"-c"}}, nil
+	}
+	config.TransformCommand = nil
+	dir := t.TempDir()
+	read := func(tool agent.AgentTool) string {
+		t.Helper()
+		result, err := tool.Execute(context.Background(), "c", json.RawMessage(`{"command":"printf %s \"$POWERSHELL_TELEMETRY_OPTOUT\""}`), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bashResultText(t, result, false)
+	}
+	if got := read(CreateShellTool(dir, config, nil)); got != "1" {
+		t.Fatalf("default telemetry opt-out = %q, want 1", got)
+	}
+	preserving := CreateShellTool(dir, config, &BashToolOptions{SessionEnv: map[string]string{"POWERSHELL_TELEMETRY_OPTOUT": "0"}})
+	if got := read(preserving); got != "0" {
+		t.Fatalf("explicit telemetry opt-out = %q, want 0", got)
+	}
+}
+
+// pi v1.11.0 (f710a8ba5) utils/shell.ts cacheShellConfig: Windows keeps the
+// resolved shell while its file exists, looks up again once it is gone, and
+// does not keep a failed lookup; other platforms resolve every time.
+func TestCacheShellConfig(t *testing.T) {
+	dir := t.TempDir()
+	shell := filepath.Join(dir, "shell")
+	if err := os.WriteFile(shell, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	resolve := func() (ShellConfig, error) {
+		calls++
+		return ShellConfig{Shell: shell, Args: []string{"-c"}}, nil
+	}
+	cached := cacheShellConfigFor("windows", resolve, shellPathExists)
+	first, err := cached()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := cached()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || first.Shell != second.Shell {
+		t.Fatalf("calls = %d while the shell exists, want 1", calls)
+	}
+	if err := os.Remove(shell); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cached(); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Fatalf("calls = %d after removal, want 2", calls)
+	}
+
+	existing := filepath.Join(dir, "existing-shell")
+	if err := os.WriteFile(existing, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	failedCalls := 0
+	failing := cacheShellConfigFor("windows", func() (ShellConfig, error) {
+		failedCalls++
+		if failedCalls == 1 {
+			return ShellConfig{}, errors.New("No shell found")
+		}
+		return ShellConfig{Shell: existing}, nil
+	}, shellPathExists)
+	if _, err := failing(); err == nil {
+		t.Fatal("first lookup must fail")
+	}
+	if _, err := failing(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := failing(); err != nil {
+		t.Fatal(err)
+	}
+	if failedCalls != 2 {
+		t.Fatalf("failedCalls = %d, want a retry only on the failed lookup", failedCalls)
+	}
+
+	pathCalls := 0
+	byPath := cacheShellConfigResolver("windows", func(shellPath string) (ShellConfig, error) {
+		pathCalls++
+		return ShellConfig{Shell: existing}, nil
+	}, shellPathExists)
+	if _, err := byPath(""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := byPath(""); err != nil {
+		t.Fatal(err)
+	}
+	if pathCalls != 1 {
+		t.Fatalf("same shell path calls = %d, want 1", pathCalls)
+	}
+	if _, err := byPath("/other/bash"); err != nil {
+		t.Fatal(err)
+	}
+	if pathCalls != 2 {
+		t.Fatalf("changed shell path calls = %d, want 2", pathCalls)
+	}
+
+	for _, platform := range []string{"linux", "darwin"} {
+		platformCalls := 0
+		plain := cacheShellConfigFor(platform, func() (ShellConfig, error) {
+			platformCalls++
+			return ShellConfig{Shell: shell}, nil
+		}, shellPathExists)
+		_, _ = plain()
+		_, _ = plain()
+		if platformCalls != 2 {
+			t.Fatalf("%s calls = %d, want a lookup every time", platform, platformCalls)
 		}
 	}
 }

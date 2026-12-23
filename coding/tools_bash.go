@@ -485,10 +485,15 @@ type ShellToolConfig struct {
 	// ResolveShell resolves the shell invocation at exec time (upstream's
 	// resolveShellConfig callback passed to createLocalShellOperations).
 	ResolveShell func(shellPath string) (ShellConfig, error)
-	// TransformCommand rewrites the command before execution. The powershell
-	// variant prepends the UTF-8 output prefix, which upstream applies inside
-	// its operations wrapper.
-	TransformCommand func(command string) string
+	// TransformCommand rewrites the command before execution, given the
+	// resolved shell config. The powershell variant prepends the UTF-8 output
+	// prefix and appends the Windows PowerShell exit suffix, which upstream
+	// applies inside its operations wrapper.
+	TransformCommand func(command string, shellConfig ShellConfig) string
+	// AugmentEnv adjusts the child environment before execution. The powershell
+	// variant sets POWERSHELL_TELEMETRY_OPTOUT unless the environment already
+	// has it (pi v1.11.0 e89292e28).
+	AugmentEnv func(env []string) []string
 }
 
 // BashToolSystemPromptContribution is the bash prompt contribution (upstream
@@ -625,6 +630,7 @@ func CreateShellTool(cwd string, config ShellToolConfig, options *BashToolOption
 		}
 	}
 
+	resolveShell := cacheShellConfigByPath(config.ResolveShell)
 	return agent.AgentTool{
 		Name:        config.Name,
 		Description: BashToolDescription(config.ShellName),
@@ -659,17 +665,16 @@ func CreateShellTool(cwd string, config ShellToolConfig, options *BashToolOption
 			if ctxErrOf(ctx) != nil {
 				return agent.AgentToolResult{}, errors.New("Command aborted")
 			}
+			shellConfig, err := resolveShell(shellPathOf())
+			if err != nil {
+				return agent.AgentToolResult{}, err
+			}
 			command := input.Command
 			if prefix := commandPrefixOf(); prefix != "" {
 				command = prefix + "\n" + command
 			}
 			if config.TransformCommand != nil {
-				command = config.TransformCommand(command)
-			}
-
-			shellConfig, err := config.ResolveShell(shellPathOf())
-			if err != nil {
-				return agent.AgentToolResult{}, err
+				command = config.TransformCommand(command, shellConfig)
 			}
 
 			// Working directory must exist.
@@ -754,7 +759,11 @@ func CreateShellTool(cwd string, config ShellToolConfig, options *BashToolOption
 				onUpdate(agent.AgentToolResult{Content: nil, Details: nil})
 			}
 
-			args, stdin, env := prepareShellCommand(shellConfig, command, shellEnv(sessionEnvOf(), exposeSessionEnv))
+			env := shellEnv(sessionEnvOf(), exposeSessionEnv)
+			if config.AugmentEnv != nil {
+				env = config.AugmentEnv(env)
+			}
+			args, stdin, env := prepareShellCommand(shellConfig, command, env)
 			cmd := exec.Command(shellConfig.Shell, args...)
 			cmd.Dir = cwd
 			cmd.Env = env

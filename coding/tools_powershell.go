@@ -65,15 +65,22 @@ var PowerShellShellToolConfig = ShellToolConfig{
 	ResolveShell: func(shellPath string) (ShellConfig, error) {
 		return GetPowerShellConfig()
 	},
-	TransformCommand: func(command string) string {
-		transformed := utf8OutputPrefix + command
-		// A failed resolution reports the Windows-only error when the tool
-		// resolves the shell, before any command runs.
-		if shellConfig, err := GetPowerShellConfig(); err == nil {
-			transformed += windowsPowerShellExitSuffixFor(shellConfig.Shell, command)
-		}
-		return transformed
+	TransformCommand: func(command string, shellConfig ShellConfig) string {
+		return utf8OutputPrefix + command + windowsPowerShellExitSuffixFor(shellConfig.Shell, command)
 	},
+	AugmentEnv: powerShellCommandEnv,
+}
+
+// powerShellCommandEnv sets POWERSHELL_TELEMETRY_OPTOUT=1 unless the environment
+// already has it (pi v1.11.0 e89292e28 core/tools/powershell.ts). An entry the
+// user or session set, even empty, is kept.
+func powerShellCommandEnv(env []string) []string {
+	for _, entry := range env {
+		if key, _, ok := strings.Cut(entry, "="); ok && strings.EqualFold(key, "POWERSHELL_TELEMETRY_OPTOUT") {
+			return env
+		}
+	}
+	return append(env, "POWERSHELL_TELEMETRY_OPTOUT=1")
 }
 
 // CreatePowerShellTool builds the PowerShell tool (upstream

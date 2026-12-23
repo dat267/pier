@@ -372,6 +372,41 @@ func indentLines(paths []string) string {
 	return builder.String()
 }
 
+// cacheShellConfigByPath wraps the shell tool's path-taking resolver the way
+// upstream utils/shell.ts cacheShellConfig does (pi v1.11.0 f710a8ba5): on
+// Windows the shell found is kept while its file exists, so a command pays one
+// access instead of a where/git lookup; elsewhere, and for a changed shell path,
+// the lookup runs as before.
+func cacheShellConfigByPath(resolve func(string) (ShellConfig, error)) func(string) (ShellConfig, error) {
+	return cacheShellConfigResolver(runtime.GOOS, resolve, shellPathExists)
+}
+
+func cacheShellConfigFor(goos string, resolve func() (ShellConfig, error), exists func(string) bool) func() (ShellConfig, error) {
+	cached := cacheShellConfigResolver(goos, func(string) (ShellConfig, error) { return resolve() }, exists)
+	return func() (ShellConfig, error) { return cached("") }
+}
+
+func cacheShellConfigResolver[K comparable](goos string, resolve func(K) (ShellConfig, error), exists func(string) bool) func(K) (ShellConfig, error) {
+	if goos != "windows" {
+		return resolve
+	}
+	var cached ShellConfig
+	var cachedKey K
+	haveCached := false
+	return func(key K) (ShellConfig, error) {
+		if !haveCached || key != cachedKey || !exists(cached.Shell) {
+			resolved, err := resolve(key)
+			if err != nil {
+				return ShellConfig{}, err
+			}
+			cached = resolved
+			cachedKey = key
+			haveCached = true
+		}
+		return cached, nil
+	}
+}
+
 // GetPowerShellConfig resolves PowerShell, preferring PowerShell 7 (upstream
 // getPowerShellConfig).
 func GetPowerShellConfig() (ShellConfig, error) {
