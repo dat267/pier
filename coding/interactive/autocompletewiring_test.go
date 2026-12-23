@@ -287,8 +287,11 @@ func TestModelArgumentCompletionEmptyPrefixReusesCachedScopeItems(t *testing.T) 
 	}
 	allocated := after.TotalAlloc - before.TotalAlloc
 	t.Logf("empty-prefix completion over %d cached models allocated %d bytes", modelCount, allocated)
-	if allocated > uint64(modelCount*55) {
-		t.Fatalf("empty-prefix completion allocated %d bytes, want less than %d", allocated, modelCount*55)
+	// Each returned tui.AutocompleteItem is 64 bytes after pi v1.11.0
+	// 7d0211f53 added its Trigger field; a cache miss also builds the cached
+	// items (~262 KiB more). Keep the bound just above the one result slice.
+	if allocated > uint64(modelCount*65) {
+		t.Fatalf("empty-prefix completion allocated %d bytes, want less than %d", allocated, modelCount*65)
 	}
 	if session.calls != 1 {
 		t.Fatalf("ScopedModels calls = %d for a cached empty-prefix completion, want 1", session.calls)
