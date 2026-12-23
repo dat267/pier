@@ -171,6 +171,7 @@ type RunToolCallOptions struct {
 	Signal           context.Context
 	BeforeToolCall   func(ctx context.Context, context *BeforeToolCallContext) (*BeforeToolCallResult, error)
 	AfterToolCall    func(ctx context.Context, context *AfterToolCallContext) (*AfterToolCallResult, error)
+	MissingToolError func(toolCall ai.ToolCall) *string
 	OnUpdate         func(result AgentToolResult)
 }
 
@@ -291,6 +292,10 @@ type AgentLoopConfig struct {
 	BeforeToolCall func(ctx context.Context, context *BeforeToolCallContext) (*BeforeToolCallResult, error)
 	// AfterToolCall runs after execution, before the end events.
 	AfterToolCall func(ctx context.Context, context *AfterToolCallContext) (*AfterToolCallResult, error)
+	// MissingToolError gives the error text of a call naming a tool not in the
+	// turn's tools; nil means the default `Tool <name> not found` (pi v1.11.0
+	// c97567e53 agent-loop.ts).
+	MissingToolError func(toolCall ai.ToolCall) *string
 }
 
 // ToolCallHandle names a tool call the harness moved to the background.

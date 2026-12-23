@@ -469,3 +469,37 @@ func TestFailureLifecycleListenerErrorReachesCaller(t *testing.T) {
 		t.Fatal("run not settled")
 	}
 }
+
+// pi v1.11.0 c97567e53 agent.ts copies missingToolError into the loop config.
+func TestAgentMissingToolErrorReachesTheLoop(t *testing.T) {
+	assistant := createAssistantMessage(ai.ContentList{
+		ai.ToolCall{ID: "tc1", Name: "hidden", Arguments: json.RawMessage(`{}`)},
+	}, ai.StopToolUse)
+	streamFn, _ := mockStreamFn(assistant, createAssistantMessage(ai.ContentList{ai.TextContent{Text: "done"}}, ai.StopStop))
+	a, err := NewAgent(&AgentOptions{
+		InitialState: &AgentInitialState{SystemPrompt: "sys", Tools: []AgentTool{makeTool("echo")}, Model: createModel()},
+		StreamFn:     streamFn,
+		MissingToolError: func(toolCall ai.ToolCall) *string {
+			if toolCall.Name == "hidden" {
+				message := "Call hidden from a script"
+				return &message
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.PromptText(context.Background(), "go"); err != nil {
+		t.Fatal(err)
+	}
+	var result *ai.ToolResultMessage
+	for _, message := range a.State().Messages {
+		if typed, ok := message.(*ai.ToolResultMessage); ok {
+			result = typed
+		}
+	}
+	if result == nil || !result.IsError || result.Content[0].(ai.TextContent).Text != "Call hidden from a script" {
+		t.Fatalf("tool result = %+v", result)
+	}
+}

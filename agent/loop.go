@@ -840,8 +840,14 @@ func prepareToolCallWithTools(
 		}
 	}
 	if tool == nil {
+		message := fmt.Sprintf("Tool %s not found", toolCall.Name)
+		if config != nil && config.MissingToolError != nil {
+			if custom := config.MissingToolError(toolCall); custom != nil {
+				message = *custom
+			}
+		}
 		return prepareOutcome{immediate: &immediateToolCallOutcome{
-			result: createErrorToolResult(fmt.Sprintf("Tool %s not found", toolCall.Name)), isError: true,
+			result: createErrorToolResult(message), isError: true,
 		}}
 	}
 
@@ -1206,8 +1212,9 @@ func RunToolCall(toolCall ai.ToolCall, options RunToolCallOptions) AgentToolCall
 	ctx := contextOrBackground(options.Signal)
 	currentContext := options.Context
 	config := &AgentLoopConfig{
-		BeforeToolCall: options.BeforeToolCall,
-		AfterToolCall:  options.AfterToolCall,
+		BeforeToolCall:   options.BeforeToolCall,
+		AfterToolCall:    options.AfterToolCall,
+		MissingToolError: options.MissingToolError,
 	}
 	preparation := prepareToolCallWithTools(ctx, &currentContext, options.Tools, options.AssistantMessage, toolCall, config)
 	if preparation.immediate != nil {

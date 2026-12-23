@@ -64,6 +64,7 @@ type AgentOptions struct {
 	OnProviderStreamEvent func(data json.RawMessage, model *ai.Model)
 	BeforeToolCall        func(ctx context.Context, context *BeforeToolCallContext) (*BeforeToolCallResult, error)
 	AfterToolCall         func(ctx context.Context, context *AfterToolCallContext) (*AfterToolCallResult, error)
+	MissingToolError      func(toolCall ai.ToolCall) *string
 	PrepareRequest        func(ctx context.Context, request *PrepareRequestContext) (*AgentRequestUpdate, error)
 	FinishTurn            func(ctx context.Context, turn *AgentTurnContext) (*AgentTurnDecision, error)
 	// DeferFollowUp keeps queued user follow-ups for a later run. See
@@ -319,6 +320,7 @@ type Agent struct {
 	OnProviderStreamEvent func(data json.RawMessage, model *ai.Model)
 	BeforeToolCall        func(ctx context.Context, context *BeforeToolCallContext) (*BeforeToolCallResult, error)
 	AfterToolCall         func(ctx context.Context, context *AfterToolCallContext) (*AfterToolCallResult, error)
+	MissingToolError      func(toolCall ai.ToolCall) *string
 	PrepareRequest        func(ctx context.Context, request *PrepareRequestContext) (*AgentRequestUpdate, error)
 	FinishTurn            func(ctx context.Context, turn *AgentTurnContext) (*AgentTurnDecision, error)
 	// DeferFollowUp keeps queued user follow-ups for a later run.
@@ -428,6 +430,7 @@ func NewAgent(options *AgentOptions) (*Agent, error) {
 		OnProviderStreamEvent:      options.OnProviderStreamEvent,
 		BeforeToolCall:             options.BeforeToolCall,
 		AfterToolCall:              options.AfterToolCall,
+		MissingToolError:           options.MissingToolError,
 		PrepareRequest:             options.PrepareRequest,
 		FinishTurn:                 options.FinishTurn,
 		DeferFollowUp:              options.DeferFollowUp,
@@ -868,6 +871,7 @@ func (a *Agent) createLoopConfig(skipInitialSteeringPoll bool) *AgentLoopConfig 
 	// dropped, leaving every call ungated.
 	config.BeforeToolCall = a.BeforeToolCall
 	config.AfterToolCall = a.AfterToolCall
+	config.MissingToolError = a.MissingToolError
 	// The backgrounding decision is the harness's, resolved once per run. With no
 	// threshold the policy stays nil and every call runs to completion, which is
 	// the reference's behaviour.

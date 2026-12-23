@@ -98,3 +98,31 @@ func TestRunToolCallHooksSeeCallerContextWithoutOptionsTools(t *testing.T) {
 		t.Fatalf("afterToolCall context tools = %+v, want caller context tools", afterTools)
 	}
 }
+
+// pi v1.11.0 c97567e53 packages/agent/src/agent-loop.ts: a call naming a tool
+// the loop does not have uses MissingToolError's text, else not found.
+func TestRunToolCallUsesMissingToolError(t *testing.T) {
+	assistant := createAssistantMessage(ai.ContentList{
+		ai.ToolCall{ID: "a", Name: "hidden", Arguments: json.RawMessage(`{}`)},
+		ai.ToolCall{ID: "b", Name: "missing", Arguments: json.RawMessage(`{}`)},
+	}, ai.StopToolUse)
+	options := RunToolCallOptions{
+		Tools:            []AgentTool{{Name: "echo", Parameters: json.RawMessage(`{"type":"object"}`)}},
+		AssistantMessage: assistant,
+		MissingToolError: func(toolCall ai.ToolCall) *string {
+			if toolCall.Name == "hidden" {
+				message := "Call hidden from a script"
+				return &message
+			}
+			return nil
+		},
+	}
+	hidden := RunToolCall(assistant.Content[0].(ai.ToolCall), options)
+	if !hidden.IsError || hidden.Result.Content[0].(ai.TextContent).Text != "Call hidden from a script" {
+		t.Fatalf("hidden outcome = %+v", hidden)
+	}
+	missing := RunToolCall(assistant.Content[1].(ai.ToolCall), options)
+	if !missing.IsError || missing.Result.Content[0].(ai.TextContent).Text != "Tool missing not found" {
+		t.Fatalf("missing outcome = %+v", missing)
+	}
+}
