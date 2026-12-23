@@ -197,3 +197,169 @@ func TestContainerAdoptsRebuiltEqualChildLines(t *testing.T) {
 		t.Fatal("container kept the old child line array after an equal rebuild")
 	}
 }
+
+// Port of packages/tui/test/container.test.ts "joins nested plain containers
+// once, at the outermost container" (pi v1.11.0 8016c2298): a nested plain
+// Container keeps its children's entries unjoined, so only the outermost
+// container builds the joined line array; rendering the inner one directly
+// still works.
+func TestContainerNestedPlainContainerJoinsOnce(t *testing.T) {
+	message := NewText("message", 0, 0, nil)
+	chat := &Container{}
+	chat.AddChild(message)
+	document := &Container{}
+	document.AddChild(NewText("header", 0, 0, nil))
+	document.AddChild(chat)
+
+	trim := func(lines []string) []string {
+		out := make([]string, len(lines))
+		for i, line := range lines {
+			out[i] = strings.TrimRight(line, " ")
+		}
+		return out
+	}
+	first := trim(document.Render(20))
+	message.SetText("changed")
+	changed := trim(document.Render(20))
+
+	if !slices.Equal(first, []string{"header", "message"}) {
+		t.Fatalf("first render = %q, want [header message]", first)
+	}
+	if !slices.Equal(changed, []string{"header", "changed"}) {
+		t.Fatalf("changed render = %q, want [header changed]", changed)
+	}
+	if document.joinCount != 2 {
+		t.Fatalf("outer joined %d times across two frames, want 2", document.joinCount)
+	}
+	if chat.joinCount != 0 {
+		t.Fatalf("inner plain container joined %d times while nested, want 0", chat.joinCount)
+	}
+	if got := trim(chat.Render(20)); !slices.Equal(got, []string{"changed"}) {
+		t.Fatalf("inner direct render = %q, want [changed]", got)
+	}
+	if chat.joinCount != 1 {
+		t.Fatalf("inner direct render joined %d times, want 1", chat.joinCount)
+	}
+}
+
+// pi v1.11.0 8016c2298 packages/tui/test/container.test.ts: an unchanged nested
+// container keeps the outer joined lines, and a later child change reaches the
+// frame.
+func TestContainerNestedUnchangedKeepsOuterLines(t *testing.T) {
+	chat := &Container{}
+	chat.AddChild(NewText("message", 0, 0, nil))
+	document := &Container{}
+	document.AddChild(chat)
+	document.AddChild(NewSpacer(1))
+	first := document.Render(20)
+	second := document.Render(20)
+	if len(first) == 0 || &first[0] != &second[0] {
+		t.Fatal("unchanged nested container rebuilt the outer joined lines")
+	}
+	chat.AddChild(NewText("next", 0, 0, nil))
+	got := []string{}
+	for _, line := range document.Render(20) {
+		got = append(got, strings.TrimRight(line, " "))
+	}
+	if !slices.Equal(got, []string{"message", "next", ""}) {
+		t.Fatalf("render after nested add = %q, want [message next empty]", got)
+	}
+}
+
+type prefixedNestedContainer struct{ *Container }
+
+func (p *prefixedNestedContainer) Render(width int) []string {
+	lines := p.Container.Render(width)
+	for i, line := range lines {
+		lines[i] = "> " + line
+	}
+	return lines
+}
+
+// pi v1.11.0 8016c2298 packages/tui/test/container.test.ts: a container
+// wrapper with its own Render is read through Render, not taken apart as a
+// plain container.
+func TestContainerNestedSubclassWithOwnRender(t *testing.T) {
+	quoted := &prefixedNestedContainer{Container: &Container{}}
+	quoted.AddChild(NewText("quoted", 0, 0, nil))
+	outer := &Container{}
+	outer.AddChild(quoted)
+	lines := outer.Render(20)
+	if len(lines) == 0 || strings.TrimRight(lines[0], " ") != "> quoted" {
+		t.Fatalf("outer render = %q, want [> quoted]", lines)
+	}
+}
+
+type nestedMouseTarget struct {
+	name string
+	hits *[]string
+}
+
+func (c *nestedMouseTarget) Render(int) []string { return []string{c.name} }
+func (*nestedMouseTarget) Invalidate()           {}
+func (c *nestedMouseTarget) HandleMouse(TuiMouseEvent) *TuiMouseDispatchResult {
+	*c.hits = append(*c.hits, c.name)
+	return &TuiMouseDispatchResult{Handled: true}
+}
+
+// pi v1.11.0 8016c2298 packages/tui/test/container.test.ts: mouse dispatch
+// reads nested plain container entry heights.
+func TestContainerNestedMouseDispatch(t *testing.T) {
+	var hits []string
+	inner := &Container{}
+	inner.AddChild(&nestedMouseTarget{name: "a", hits: &hits})
+	inner.AddChild(&nestedMouseTarget{name: "b", hits: &hits})
+	outer := &Container{}
+	outer.AddChild(&nestedMouseTarget{name: "top", hits: &hits})
+	outer.AddChild(inner)
+	outer.Render(20)
+	wheel := func(y int) TuiMouseEvent {
+		return TuiMouseEvent{Type: MouseWheel, HasWheel: true, WheelDelta: -1, Width: 20, Height: 3, Y: y}
+	}
+	outer.HandleMouse(wheel(2))
+	outer.HandleMouse(wheel(0))
+	if !slices.Equal(hits, []string{"b", "top"}) {
+		t.Fatalf("mouse hits = %q, want [b top]", hits)
+	}
+}
+
+// pi v1.11.0 8016c2298: nested plain containers still update their suffix when
+// a non-tail message changes or changes line count, including through more than
+// one nested container.
+func TestContainerNestedJoinUpdatesChangedMiddle(t *testing.T) {
+	trim := func(lines []string) []string {
+		out := make([]string, len(lines))
+		for i, line := range lines {
+			out[i] = strings.TrimRight(line, " ")
+		}
+		return out
+	}
+	first := NewText("first", 0, 0, nil)
+	middle := NewText("middle", 0, 0, nil)
+	last := NewText("last", 0, 0, nil)
+	group := &Container{}
+	group.AddChild(first)
+	group.AddChild(middle)
+	chat := &Container{}
+	chat.AddChild(last)
+	chat.AddChild(group)
+	document := &Container{}
+	document.AddChild(NewText("head", 0, 0, nil))
+	document.AddChild(chat)
+	document.AddChild(NewText("foot", 0, 0, nil))
+
+	if got := trim(document.Render(20)); !slices.Equal(got, []string{"head", "last", "first", "middle", "foot"}) {
+		t.Fatalf("initial render = %q", got)
+	}
+	middle.SetText("middle one\nmiddle two")
+	if got := trim(document.Render(20)); !slices.Equal(got, []string{"head", "last", "first", "middle one", "middle two", "foot"}) {
+		t.Fatalf("render after middle grew = %q", got)
+	}
+	middle.SetText("m")
+	if got := trim(document.Render(20)); !slices.Equal(got, []string{"head", "last", "first", "m", "foot"}) {
+		t.Fatalf("render after middle shrank = %q", got)
+	}
+	if document.joinCount != 3 || group.joinCount != 0 || chat.joinCount != 0 {
+		t.Fatalf("joins doc=%d group=%d chat=%d, want 3 0 0", document.joinCount, group.joinCount, chat.joinCount)
+	}
+}

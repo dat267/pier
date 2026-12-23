@@ -252,10 +252,14 @@ type Container struct {
 	// Reusing it keeps a warm frame off the heap: rebuilding it every paint
 	// allocated (and then garbage-collected) the whole transcript.
 	cacheLines []string
-	// cacheChildren holds each child's rendered lines from that pass, compared
-	// to decide whether cacheLines is still current.
+	// cacheChildren holds each leaf child's rendered lines from that pass; a
+	// nested plain container's entry is nil and its unjoined output is its own
+	// cache fields, referenced from cacheChildNested.
 	cacheChildren [][]string
-	cacheWidth    int
+	// cacheChildNested holds each nested plain container from that pass. Only
+	// the outermost plain container joins the nested entries into cacheLines.
+	cacheChildNested []*Container
+	cacheWidth       int
 	// cacheOffsets[i] is the line index in cacheLines where child i starts, so a
 	// tail change can rewrite only the changed suffix in place.
 	cacheOffsets []int
@@ -293,6 +297,13 @@ type Container struct {
 	// every child and every line.
 	childrenSnapshot []Component
 	childRenders     [][]string
+	childNested      []*Container
+	// outputsValid records that cacheChildren/cacheChildNested describe the last
+	// render; rawHeight is that output's line count. joinedValid records that
+	// cacheLines was joined from the current outputs at cacheWidth.
+	outputsValid bool
+	rawHeight    int
+	joinedValid  bool
 	// childVersions/childHasVersion hold each child's render revision read once
 	// during the render loop, so the first-changed scan and the cache refresh
 	// reuse that read instead of dispatching RenderVersion again.
@@ -305,6 +316,9 @@ type Container struct {
 	// opposed to serving the cached frame. Test seam for the warm-frame fast
 	// path.
 	renderWalks uint64
+	// joinCount counts frames that joined the child output into cacheLines.
+	// Test seam for nested plain containers joining once at the outermost one.
+	joinCount int
 
 	// childLinesSnapshot is the immutable child-lines view of the last rendered
 	// frame, used by ScrollView to anchor a scroll position across width
@@ -313,6 +327,72 @@ type Container struct {
 	childLinesSnapshot        *childLines
 	childLinesSnapshotVersion uint64
 	childLinesSnapshotWidth   int
+}
+
+// cachedChildHeight is the line count of cached child index.
+func (c *Container) cachedChildHeight(index int) int {
+	if index < len(c.cacheChildNested) {
+		if nested := c.cacheChildNested[index]; nested != nil {
+			return nested.rawHeight
+		}
+	}
+	return len(c.cacheChildren[index])
+}
+
+func (c *Container) appendCachedChildLines(dst []string, at int, index int) int {
+	if index < len(c.cacheChildNested) {
+		if nested := c.cacheChildNested[index]; nested != nil {
+			return nested.appendRawLines(dst, at)
+		}
+	}
+	return at + copy(dst[at:], c.cacheChildren[index])
+}
+
+func (c *Container) appendCachedChildLinesFrom(dst []string, at int, index int, skip int) int {
+	if index < len(c.cacheChildNested) {
+		if nested := c.cacheChildNested[index]; nested != nil {
+			return nested.appendRawLinesFrom(dst, at, skip)
+		}
+	}
+	lines := c.cacheChildren[index]
+	if skip >= len(lines) {
+		return at
+	}
+	return at + copy(dst[at:], lines[skip:])
+}
+
+// appendRawLines copies this container's cached child outputs into dst at at,
+// recursing through nested plain containers without building their joined
+// lines.
+func (c *Container) appendRawLines(dst []string, at int) int {
+	for index := range c.cacheChildren {
+		at = c.appendCachedChildLines(dst, at, index)
+	}
+	return at
+}
+
+// appendRawLinesFrom appends after skipping skip lines, which the caller keeps
+// from an unchanged prefix.
+func (c *Container) appendRawLinesFrom(dst []string, at int, skip int) int {
+	if skip <= 0 {
+		return c.appendRawLines(dst, at)
+	}
+	index, found := slices.BinarySearch(c.cacheOffsets, skip)
+	if found {
+		for ; index < len(c.cacheChildren); index++ {
+			at = c.appendCachedChildLines(dst, at, index)
+		}
+		return at
+	}
+	index--
+	if index < 0 {
+		index = 0
+	}
+	at = c.appendCachedChildLinesFrom(dst, at, index, skip-c.cacheOffsets[index])
+	for index++; index < len(c.cacheChildren); index++ {
+		at = c.appendCachedChildLines(dst, at, index)
+	}
+	return at
 }
 
 // childLinesEntry is one child's output in a container's childLines view: a
@@ -380,7 +460,7 @@ func countChildLineText(line string) int {
 // renderedChildLines builds or returns the immutable child-lines view of the
 // last render. It returns nil before the first render.
 func (c *Container) renderedChildLines() *childLines {
-	if c.cacheLines == nil {
+	if !c.outputsValid {
 		return nil
 	}
 	if c.childLinesSnapshot != nil &&
@@ -389,7 +469,7 @@ func (c *Container) renderedChildLines() *childLines {
 		return c.childLinesSnapshot
 	}
 	count := len(c.cacheChildren)
-	if count != len(c.cacheChildComponents) {
+	if count != len(c.cacheChildComponents) || (len(c.cacheChildNested) != 0 && len(c.cacheChildNested) != count) {
 		return nil
 	}
 	var previous *childLines
@@ -400,16 +480,16 @@ func (c *Container) renderedChildLines() *childLines {
 	entries := make([]childLinesEntry, count)
 	changed := previous == nil
 	height := 0
-	for index, lines := range c.cacheChildren {
+	for index := range c.cacheChildren {
 		component := c.cacheChildComponents[index]
 		var prev childLinesEntry
 		hasPrev := previous != nil
 		if hasPrev {
 			prev = previous.entries[index]
 		}
-		if plain, ok := component.(*Container); ok {
-			nested := plain.renderedChildLines()
-			if nested != nil && nested.width == c.cacheWidth && nested.height == len(lines) {
+		if index < len(c.cacheChildNested) && c.cacheChildNested[index] != nil {
+			nested := c.cacheChildNested[index].renderedChildLines()
+			if nested != nil && nested.width == c.cacheWidth && nested.height == c.cachedChildHeight(index) {
 				if hasPrev && prev.nested == nested && sameComponent(prev.component, component) {
 					entries[index] = prev
 				} else {
@@ -419,7 +499,9 @@ func (c *Container) renderedChildLines() *childLines {
 				height += nested.height
 				continue
 			}
+			return nil
 		}
+		lines := c.cacheChildren[index]
 		version, hasVersion := childRenderVersion(component)
 		if hasPrev && prev.nested == nil && sameComponent(prev.component, component) && prev.hasVersion == hasVersion && len(prev.counts) == len(lines) {
 			sameContent := false
@@ -458,7 +540,7 @@ func (c *Container) renderedChildLines() *childLines {
 		changed = true
 		height += len(lines)
 	}
-	if height != len(c.cacheLines) {
+	if height != c.rawHeight {
 		return nil
 	}
 	if !changed && previous != nil {
@@ -656,7 +738,11 @@ func (c *Container) Clear() {
 func (c *Container) dropRenderCache() {
 	c.cacheLines = nil
 	c.cacheChildren = nil
+	c.cacheChildNested = nil
 	c.cacheWidth = 0
+	c.outputsValid = false
+	c.rawHeight = 0
+	c.joinedValid = false
 	// Bump the revision on an explicit drop so a parent that skips unchanged
 	// versioned children (SkipUnchangedChildren) re-renders this container after
 	// a structural change or an explicit Invalidate, before Render has run.
@@ -729,6 +815,13 @@ func (c *Container) HandleMouse(event TuiMouseEvent) *TuiMouseDispatchResult {
 
 // Render renders every child and records the mouse layout.
 func (c *Container) Render(width int) []string {
+	return c.render(width, true)
+}
+
+// render updates the container's raw child outputs. When join is false (a
+// nested plain container rendered by its parent), it leaves cacheLines for a
+// direct Render so only the outermost plain container joins every line once.
+func (c *Container) render(width int, join bool) []string {
 	// The revision as of the frame's start. Caching this (not the value after
 	// the render) is what lets a child that bumps while rendering — the resize
 	// warm does — keep invalidating the next frame until it settles.
@@ -738,8 +831,15 @@ func (c *Container) Render(width int) []string {
 	// single child revision. This keeps a scroll-only frame off the O(children)
 	// walk on a long transcript.
 	if c.warmFrameValid(width) {
+		if join {
+			if !c.joinedValid {
+				return c.joinAllCachedLines()
+			}
+			c.lastChangedFrom = -1
+			return c.cacheLines
+		}
 		c.lastChangedFrom = -1
-		return c.cacheLines
+		return nil
 	}
 	// Fast path: when every child can serve its cached lines, the cached frame
 	// and mouse layout still describe the container. Reading each child's
@@ -748,8 +848,15 @@ func (c *Container) Render(width int) []string {
 	// revisions read here are reused by the walk below.
 	if c.allChildrenReusable(width) {
 		c.noteContentRevision(startRevision)
+		if join {
+			if !c.joinedValid {
+				return c.joinAllCachedLines()
+			}
+			c.lastChangedFrom = -1
+			return c.cacheLines
+		}
 		c.lastChangedFrom = -1
-		return c.cacheLines
+		return nil
 	}
 	c.renderWalks++
 
@@ -778,19 +885,56 @@ func (c *Container) Render(width int) []string {
 	c.childRenders = c.childRenders[:len(c.childrenSnapshot)]
 	// A child's Render can invalidate this container (for example, a rejected
 	// Markdown preparation requests another frame). Keep the admitted cached
-	// lines alive for this walk even if that callback clears cacheChildren.
+	// outputs alive for this walk even if that callback clears cacheLines.
 	cachedChildren := c.cacheChildren
+	cachedNested := c.cacheChildNested
+	var childNested []*Container
+	if len(cachedNested) == len(c.childrenSnapshot) {
+		if cap(c.childNested) < len(c.childrenSnapshot) {
+			c.childNested = make([]*Container, len(c.childrenSnapshot))
+		}
+		c.childNested = c.childNested[:len(c.childrenSnapshot)]
+		clear(c.childNested)
+		childNested = c.childNested
+	}
 	for i, child := range c.childrenSnapshot {
+		var height int
 		if c.childReusable[i] {
 			c.childRenders[i] = cachedChildren[i]
+			if len(c.childNested) > i {
+				c.childNested[i] = cachedNested[i]
+			}
+			if i < len(cachedNested) && cachedNested[i] != nil {
+				height = cachedNested[i].rawHeight
+			} else {
+				height = len(cachedChildren[i])
+			}
+		} else if plain, ok := child.(*Container); ok {
+			// A plain nested container keeps its children's entries unjoined; only
+			// the outermost plain container builds a joined line array.
+			plain.render(width, false)
+			c.childVersions[i], c.childHasVersion[i] = plain.version, true
+			c.childRenders[i] = nil
+			if childNested == nil {
+				if cap(c.childNested) < len(c.childrenSnapshot) {
+					c.childNested = make([]*Container, len(c.childrenSnapshot))
+				}
+				c.childNested = c.childNested[:len(c.childrenSnapshot)]
+				clear(c.childNested)
+				childNested = c.childNested
+			}
+			childNested[i] = plain
+			height = plain.rawHeight
 		} else {
 			childLines := child.Render(width)
 			// Read after Render: a container bumps its revision while rendering,
 			// and the parent must cache the post-render revision.
-			c.childVersions[i], c.childHasVersion[i] = childRenderVersion(child)
+			version, hasVersion := childRenderVersion(child)
+			c.childVersions[i], c.childHasVersion[i] = version, hasVersion
 			c.childRenders[i] = childLines
+			height = len(childLines)
 		}
-		c.mouseLayout = append(c.mouseLayout, mouseChild{component: child, height: len(c.childRenders[i])})
+		c.mouseLayout = append(c.mouseLayout, mouseChild{component: child, height: height})
 	}
 	if oldMouseLayoutLen > len(c.mouseLayout) {
 		clear(c.mouseLayout[len(c.mouseLayout):oldMouseLayoutLen])
@@ -798,53 +942,44 @@ func (c *Container) Render(width int) []string {
 	if oldChildRendersLen > len(c.childRenders) {
 		clear(c.childRenders[len(c.childRenders):oldChildRendersLen])
 	}
+	if childNested == nil {
+		clear(c.childNested)
+		c.childNested = c.childNested[:0]
+	}
 	c.mouseLayoutWidth = width
 
 	firstChanged := c.firstChangedChild(width)
 	if firstChanged < 0 {
+		if join {
+			if !c.joinedValid {
+				return c.joinAllCachedLines()
+			}
+			c.lastChangedFrom = -1
+			return c.cacheLines
+		}
 		c.lastChangedFrom = -1
-		return c.cacheLines
+		return nil
 	}
 	c.version++
-	if firstChanged < len(c.cacheOffsets) {
-		c.lastChangedFrom = c.cacheOffsets[firstChanged]
-	} else {
-		c.lastChangedFrom = 0
-	}
 
 	total := 0
-	for _, childLines := range c.childRenders {
-		total += len(childLines)
+	for index := range c.childRenders {
+		if index < len(c.childNested) && c.childNested[index] != nil {
+			total += c.childNested[index].rawHeight
+		} else {
+			total += len(c.childRenders[index])
+		}
 	}
 
-	// D209: reuse owner storage even when child zero changed. The revision
-	// and ChangedFrom contract make an in-place rewrite visible to parents.
-	if cap(c.cacheLines) < total {
-		grown := make([]string, len(c.cacheLines), max(total, total+total/8, 2*cap(c.cacheLines), 8))
-		copy(grown, c.cacheLines)
-		c.cacheLines = grown
-	}
-	lines := c.cacheLines[:total]
-	if lines == nil {
-		// An empty frame must cache a non-nil slice: firstChangedChild treats a
-		// nil cacheLines as "no cache yet" and reports a change every frame,
-		// which made an empty header/resources container bump its revision on
-		// every paint, and every ancestor then re-flattened the transcript.
-		lines = []string{}
-	}
-	position := 0
-	if firstChanged > 0 {
-		position = c.cacheOffsets[firstChanged]
-	}
-	for index := firstChanged; index < len(c.childRenders); index++ {
-		position += copy(lines[position:], c.childRenders[index])
-	}
-	if total < len(c.cacheLines) {
-		clear(c.cacheLines[total:])
-	}
-	c.cacheLines = lines
-
+	// Cache the current outputs before joining: nested containers copy through
+	// their own cached child entries.
 	c.cacheChildren = append(c.cacheChildren[:0], c.childRenders...)
+	if len(c.childNested) > 0 {
+		c.cacheChildNested = append(c.cacheChildNested[:0], c.childNested...)
+	} else {
+		clear(c.cacheChildNested)
+		c.cacheChildNested = c.cacheChildNested[:0]
+	}
 	oldCacheChildComponentsLen := len(c.cacheChildComponents)
 	if cap(c.cacheChildComponents) < len(c.childrenSnapshot) {
 		c.cacheChildComponents = make([]Component, len(c.childrenSnapshot))
@@ -863,9 +998,103 @@ func (c *Container) Render(width int) []string {
 		c.cacheChildVersions = append(c.cacheChildVersions, version)
 	}
 	c.cacheWidth = width
+	c.rawHeight = total
+	c.outputsValid = true
 	c.recomputeCacheOffsets()
+	changedFrom := 0
+	if firstChanged < len(c.childrenSnapshot) {
+		height := len(c.childRenders[firstChanged])
+		if firstChanged < len(c.childNested) && c.childNested[firstChanged] != nil {
+			height = c.childNested[firstChanged].rawHeight
+		}
+		if reporter, ok := c.childrenSnapshot[firstChanged].(changedFromReporter); ok {
+			if from, known := reporter.ChangedFrom(); known && from >= 0 && from < height {
+				changedFrom = from
+			}
+		}
+	}
+	if firstChanged < len(c.cacheOffsets) {
+		c.lastChangedFrom = c.cacheOffsets[firstChanged] + changedFrom
+	} else {
+		c.lastChangedFrom = 0
+	}
+
+	if join {
+		if !c.joinedValid {
+			// The joined cache did not describe the previous frame at this width
+			// (the container was rendered nested), so write every line.
+			c.writeJoinedAllCachedLines()
+			c.lastChangedFrom = 0
+		} else {
+			c.writeJoinedSuffix(firstChanged, changedFrom, total)
+		}
+		c.noteContentRevision(startRevision)
+		return c.cacheLines
+	}
+	c.joinedValid = false
 	c.noteContentRevision(startRevision)
+	return nil
+}
+
+// growCacheLines makes room for total joined lines, keeping the existing
+// backing array and its contents.
+func (c *Container) growCacheLines(total int) []string {
+	if cap(c.cacheLines) < total {
+		grown := make([]string, len(c.cacheLines), max(total, total+total/8, 2*cap(c.cacheLines), 8))
+		copy(grown, c.cacheLines)
+		c.cacheLines = grown
+	}
+	lines := c.cacheLines[:total]
+	if lines == nil {
+		// An empty frame must cache a non-nil slice: firstChangedChild treats a
+		// nil cacheLines as "no cache yet" and reports a change every frame,
+		// which made an empty header/resources container bump its revision on
+		// every paint, and every ancestor then re-flattened the transcript.
+		lines = []string{}
+	}
+	return lines
+}
+
+// joinAllCachedLines joins every cached child output after a fast path whose
+// previous frame was rendered nested and never joined.
+func (c *Container) joinAllCachedLines() []string {
+	c.writeJoinedAllCachedLines()
+	c.lastChangedFrom = 0
 	return c.cacheLines
+}
+
+func (c *Container) writeJoinedAllCachedLines() {
+	total := c.rawHeight
+	lines := c.growCacheLines(total)
+	position := 0
+	for index := range c.cacheChildren {
+		position = c.appendCachedChildLines(lines, position, index)
+	}
+	if total < len(c.cacheLines) {
+		clear(c.cacheLines[total:])
+	}
+	c.cacheLines = lines
+	c.joinCount++
+	c.joinedValid = true
+}
+
+func (c *Container) writeJoinedSuffix(firstChanged int, changedFrom int, total int) {
+	lines := c.growCacheLines(total)
+	position := 0
+	if firstChanged > 0 {
+		position = c.cacheOffsets[firstChanged]
+	}
+	position += changedFrom
+	position = c.appendCachedChildLinesFrom(lines, position, firstChanged, changedFrom)
+	for index := firstChanged + 1; index < len(c.cacheChildren); index++ {
+		position = c.appendCachedChildLines(lines, position, index)
+	}
+	if total < len(c.cacheLines) {
+		clear(c.cacheLines[total:])
+	}
+	c.cacheLines = lines
+	c.joinCount++
+	c.joinedValid = true
 }
 
 // warmFrameValid (D229) reports whether the cached frame is still current
@@ -874,14 +1103,16 @@ func (c *Container) Render(width int) []string {
 // frame was cached (an unrelated mutation costs one extra walk, never a stale
 // frame).
 func (c *Container) warmFrameValid(width int) bool {
-	if !c.SkipUnchangedChildren || !c.contentRevisionValid || c.cacheLines == nil {
+	if !c.SkipUnchangedChildren || !c.contentRevisionValid || !c.outputsValid {
 		return false
 	}
 	if c.cacheWidth != width || c.contentRevision != ContentRevision() {
 		return false
 	}
 	count := len(c.Children)
-	return count == len(c.cacheChildren) && count == len(c.cacheChildVersions) && count == len(c.cacheChildComponents)
+	return count == len(c.cacheChildren) &&
+		(len(c.cacheChildNested) == 0 || count == len(c.cacheChildNested)) &&
+		count == len(c.cacheChildVersions) && count == len(c.cacheChildComponents)
 }
 
 // noteContentRevision records the content revision the cached frame was built
@@ -955,9 +1186,10 @@ func (c *Container) allChildrenReusable(width int) bool {
 
 	// Reuse is only defined for a container that skips unchanged children and
 	// whose cache still matches the current width and child count.
-	if !c.SkipUnchangedChildren || c.cacheLines == nil || c.cacheWidth != width ||
-		count == 0 || count != len(c.cacheChildren) || count != len(c.cacheChildVersions) ||
-		count != len(c.cacheChildComponents) {
+	if !c.SkipUnchangedChildren || !c.outputsValid || c.cacheWidth != width ||
+		count == 0 || count != len(c.cacheChildren) ||
+		(len(c.cacheChildNested) != 0 && count != len(c.cacheChildNested)) ||
+		count != len(c.cacheChildVersions) || count != len(c.cacheChildComponents) {
 		for index := range c.Children {
 			c.childVersions[index], c.childHasVersion[index], c.childReusable[index] = 0, false, false
 		}
@@ -1013,7 +1245,8 @@ func (c *Container) childCacheState(index int, child Component) (version uint64,
 // the revisions the render loop already read (childVersions/childHasVersion)
 // rather than dispatching RenderVersion a second time.
 func (c *Container) firstChangedChild(width int) (first int) {
-	if c.cacheLines == nil || c.cacheWidth != width || len(c.cacheChildren) != len(c.childRenders) || len(c.cacheChildVersions) != len(c.childRenders) {
+	if !c.outputsValid || c.cacheWidth != width || len(c.cacheChildren) != len(c.childRenders) ||
+		len(c.cacheChildVersions) != len(c.childRenders) {
 		return 0
 	}
 	// A slice-backed child (the transcript's preparedFrameLines is one) makes a
@@ -1031,7 +1264,8 @@ func (c *Container) firstChangedChild(width int) (first int) {
 // firstChangedChildLocked is firstChangedChild's walk. A panic from comparing a
 // slice-backed child escapes to its caller, which turns it into "changed".
 func (c *Container) firstChangedChildLocked(width int) int {
-	for index, cached := range c.cacheChildren {
+	for index := range c.cacheChildren {
+		cachedLines := c.cacheChildren[index]
 		lines := c.childRenders[index]
 		// A replaced child can share a revision with the one it replaced (both
 		// start at 0), so identity decides before the revision does.
@@ -1045,17 +1279,20 @@ func (c *Container) firstChangedChildLocked(width int) int {
 			// Same revision means equal content; keep the newest slice so the
 			// next frame can compare by identity (pi v1.11.0 cd45ff1aa).
 			c.cacheChildren[index] = lines
+			if len(c.cacheChildNested) > index && index < len(c.childNested) {
+				c.cacheChildNested[index] = c.childNested[index]
+			}
 			continue
 		}
-		if len(cached) != len(lines) {
+		if len(cachedLines) != len(lines) {
 			return index
 		}
 		// A child that reuses its slice is unchanged by definition.
-		if len(lines) > 0 && &cached[0] == &lines[0] {
+		if len(lines) > 0 && &cachedLines[0] == &lines[0] {
 			continue
 		}
 		for lineIndex, line := range lines {
-			if cached[lineIndex] != line {
+			if cachedLines[lineIndex] != line {
 				return index
 			}
 		}
@@ -1068,17 +1305,17 @@ func (c *Container) firstChangedChildLocked(width int) int {
 
 // recomputeCacheOffsets records where each child starts in cacheLines.
 func (c *Container) recomputeCacheOffsets() {
-	needed := len(c.childRenders) + 1
+	needed := len(c.cacheChildren) + 1
 	if cap(c.cacheOffsets) < needed {
 		c.cacheOffsets = make([]int, needed)
 	}
 	c.cacheOffsets = c.cacheOffsets[:needed]
 	position := 0
-	for index, childLines := range c.childRenders {
+	for index := range c.cacheChildren {
 		c.cacheOffsets[index] = position
-		position += len(childLines)
+		position += c.cachedChildHeight(index)
 	}
-	c.cacheOffsets[len(c.childRenders)] = position
+	c.cacheOffsets[len(c.cacheChildren)] = position
 }
 
 // MouseLayout returns the layout recorded by the last Render.
