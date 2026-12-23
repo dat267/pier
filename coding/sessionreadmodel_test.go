@@ -88,7 +88,7 @@ func TestSessionReadToolResolvesItsModelPerCall(t *testing.T) {
 	if strings.Contains(string(read.Details), "imageUnsupportedByModel") {
 		t.Fatalf("the tool kept the old model's capability: %s", read.Details)
 	}
-	if !strings.Contains(text, "Read image file [image/png]") {
+	if !strings.Contains(text, "Read image file "+imagePath+" [image/png]") {
 		t.Fatalf("text = %q", text)
 	}
 }

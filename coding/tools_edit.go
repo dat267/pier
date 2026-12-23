@@ -243,30 +243,40 @@ func CreateEditTool(cwd string) agent.AgentTool {
 			if len(input.Edits) == 0 {
 				return agent.AgentToolResult{}, errors.New("Edit tool input is invalid. edits must contain at least one replacement.")
 			}
-			absolutePath := ResolveToCwd(input.Path, cwd)
-
+			// pi v1.11.0 (74be1a014, 0eff2eb14, b6ec42098, 53128d97f): queue
+			// on every place the path may name, then look the file up inside the
+			// queue; messages and the patch name the spelling found.
+			candidates := ReadCandidates(input.Path, cwd)
+			candidatePaths := make([]string, len(candidates))
+			for index, candidate := range candidates {
+				candidatePaths[index] = candidate.AbsolutePath
+			}
 			var resultValue agent.AgentToolResult
 			var resultErr error
-			err := WithFileMutationQueue(absolutePath, func() error {
+			err := WithFileMutationQueues(candidatePaths, func() error {
 				if ctxErrOf(ctx) != nil {
 					resultErr = errOperationAborted
 					return resultErr
 				}
-
-				// Check the file exists and is readable and writable, as upstream
-				// fsAccess(path, R_OK | W_OK) does before reading.
-				if err := checkFileAccess(absolutePath); err != nil {
-					resultErr = errors.New(EditFileErrorMessage(input.Path, err))
-					return resultErr
+				lookup, lookupErr := FindFile(ctx, candidates, checkFileAccess)
+				if lookupErr != nil {
+					resultErr = lookupErr
+					return lookupErr
 				}
 				if ctxErrOf(ctx) != nil {
 					resultErr = errOperationAborted
 					return resultErr
 				}
+				shown := lookup.Candidate.Spelling
+				if lookup.Kind == FileLookupFailed {
+					resultErr = errors.New(EditFileErrorMessage(shown, lookup.Error))
+					return resultErr
+				}
+				absolutePath := lookup.Candidate.AbsolutePath
 
 				data, err := os.ReadFile(absolutePath)
 				if err != nil {
-					resultErr = editFileRefusalError(input.Path, err)
+					resultErr = editFileRefusalError(shown, err)
 					return resultErr
 				}
 				if ctxErrOf(ctx) != nil {
@@ -278,7 +288,7 @@ func CreateEditTool(cwd string) agent.AgentTool {
 				// invisible BOM in oldText.
 				bom, content := SplitBom(rawContent)
 				normalizedContent := NormalizeToLF(content)
-				applied, err := ApplyEditsToNormalizedContent(normalizedContent, input.Edits, input.Path)
+				applied, err := ApplyEditsToNormalizedContent(normalizedContent, input.Edits, shown)
 				if err != nil {
 					resultErr = err
 					return err
@@ -293,7 +303,7 @@ func CreateEditTool(cwd string) agent.AgentTool {
 				// applyReplacementsToOriginal).
 				finalContent := bom + applyReplacementsToOriginal(content, applied.Replacements)
 				if err := os.WriteFile(absolutePath, []byte(finalContent), 0o644); err != nil {
-					resultErr = editFileRefusalError(input.Path, err)
+					resultErr = editFileRefusalError(shown, err)
 					return resultErr
 				}
 				if ctxErrOf(ctx) != nil {
@@ -303,7 +313,7 @@ func CreateEditTool(cwd string) agent.AgentTool {
 
 				// Diff only the window around the replacements: the cost follows
 				// the edit, not the file (D475).
-				editDiff := GenerateEditDiff(input.Path, applied.BaseContent, applied.NewContent, applied.Replacements, 4)
+				editDiff := GenerateEditDiff(shown, applied.BaseContent, applied.NewContent, applied.Replacements, 4)
 				details := EditToolDetails{Diff: editDiff.Diff, Patch: editDiff.Patch}
 				if editDiff.FirstChangedLine >= 0 {
 					firstChangedLine := editDiff.FirstChangedLine
@@ -311,7 +321,7 @@ func CreateEditTool(cwd string) agent.AgentTool {
 				}
 				detailsJSON, _ := ai.MarshalJSON(details)
 				resultValue = agent.AgentToolResult{
-					Content: []ai.Content{ai.TextContent{Text: fmt.Sprintf("Successfully replaced %d block(s) in %s.", len(input.Edits), input.Path)}},
+					Content: []ai.Content{ai.TextContent{Text: fmt.Sprintf("Successfully replaced %d block(s) in %s.", len(input.Edits), shown)}},
 					Details: detailsJSON,
 				}
 				return nil

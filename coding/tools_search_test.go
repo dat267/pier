@@ -707,3 +707,55 @@ exit 0
 		t.Fatalf("details = %s, want matchLimitReached before linesTruncated", result.Details)
 	}
 }
+
+// pi v1.11.0 (0eff2eb14, b6ec42098, 53128d97f) path-utils.ts readCandidates:
+// ls, find and grep find their path by the same rule; a dangling link named as
+// written wins over another spelling, and a missing spelling falls back.
+func TestSearchToolsPreferWrittenSpelling(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("asserts POSIX path semantics")
+	}
+	if _, err := exec.LookPath("fd"); err != nil {
+		if _, err := exec.LookPath("fdfind"); err != nil {
+			t.Skip("fd not installed")
+		}
+	}
+	requireBinary(t, "rg")
+	dir := t.TempDir()
+	// Fallback to the plain-space spelling when the Unicode-space spelling is absent.
+	if err := os.Mkdir(filepath.Join(dir, "search dir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "search dir", "needle.txt"), []byte("needle"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CreateFindTool(dir).Execute(context.Background(), "c", json.RawMessage(`{"pattern":"*.txt","path":"search\u3000dir"}`), nil); err != nil {
+		t.Fatalf("find fallback error = %v", err)
+	}
+	got, _ := searchToolText(t, CreateGrepTool(dir), `{"pattern":"needle","path":"search\u3000dir"}`)
+	if !strings.Contains(got, "needle.txt:1: needle") {
+		t.Fatalf("grep fallback = %q", got)
+	}
+	if err := os.Symlink("missing", filepath.Join(dir, "my\u3000dir")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "my dir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "my dir", "needle.txt"), []byte("needle"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for name, tool := range map[string]agent.AgentTool{
+		"ls":   CreateLsTool(dir),
+		"find": CreateFindTool(dir),
+		"grep": CreateGrepTool(dir),
+	} {
+		args := `{"path":"my\u3000dir","pattern":"needle"}`
+		if name == "ls" {
+			args = `{"path":"my\u3000dir"}`
+		}
+		if _, err := tool.Execute(context.Background(), "c", json.RawMessage(args), nil); err == nil {
+			t.Fatalf("%s accepted dangling link instead of failing on the written spelling", name)
+		}
+	}
+}

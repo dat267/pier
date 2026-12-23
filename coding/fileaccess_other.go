@@ -19,3 +19,12 @@ func checkFileAccess(path string) error {
 	}
 	return file.Close()
 }
+
+// checkReadAccess mirrors upstream fs.access(path, R_OK) in read.ts.
+func checkReadAccess(path string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	return file.Close()
+}

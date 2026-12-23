@@ -222,7 +222,7 @@ func TestReadToolImageDetection(t *testing.T) {
 		t.Fatalf("content = %+v, want image content after text", result.Content)
 	}
 	text := result.Content[0].(ai.TextContent).Text
-	if !strings.HasPrefix(text, "Read image file [image/png]") {
+	if !strings.HasPrefix(text, "Read image file img.png [image/png]") {
 		t.Fatalf("text = %q", text)
 	}
 	img, ok := result.Content[1].(ai.ImageContent)
@@ -332,8 +332,9 @@ func TestPathResolutionVariants(t *testing.T) {
 	if got := NormalizePath("~/x", PathInputOptions{}); !strings.HasPrefix(got, home) {
 		t.Fatalf("tilde = %q", got)
 	}
-	// @-prefix + unicode space folding.
-	if got := ExpandPath("@my\u00A0file.txt"); got != "my file.txt" {
+	// pi v1.11.0 (0eff2eb14, 53128d97f): @ and Unicode spaces are part of the
+	// path now, not prefixes or spacing to fold.
+	if got := ExpandPath("@my\u00A0file.txt"); got != "@my\u00A0file.txt" {
 		t.Fatalf("expandPath = %q", got)
 	}
 	// file:// URL.
@@ -539,5 +540,100 @@ func TestLsToolDetailsOrderMatchesUpstream(t *testing.T) {
 			preview = preview[:120]
 		}
 		t.Fatalf("details = %s, want entryLimitReached before truncation", preview)
+	}
+}
+
+// pi v1.11.0 (0eff2eb14, b6ec42098, 53128d97f) path-utils.ts readCandidates:
+// tools keep paths as written, try Unicode-space and macOS spellings only when
+// the written path names nothing, and name the spelling found.
+func TestFileToolsPreferWrittenSpelling(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("asserts POSIX path semantics")
+	}
+	dir := t.TempDir()
+	written := filepath.Join(dir, "meeting\u3000notes.md")
+	plain := filepath.Join(dir, "meeting notes.md")
+	if err := os.WriteFile(written, []byte("written"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(plain, []byte("plain"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	read := execTool(t, CreateReadTool(dir, nil), `{"path":"meeting\u3000notes.md"}`)
+	if text := read.Content[0].(ai.TextContent).Text; text != "written" {
+		t.Fatalf("read = %q, want the written spelling", text)
+	}
+	editResult := execTool(t, CreateEditTool(dir), `{"path":"meeting\u3000notes.md","edits":[{"oldText":"written","newText":"changed"}]}`)
+	if text := editResult.Content[0].(ai.TextContent).Text; text != "Successfully replaced 1 block(s) in meeting\u3000notes.md." {
+		t.Fatalf("edit text = %q", text)
+	}
+	if data, _ := os.ReadFile(written); string(data) != "changed" {
+		t.Fatalf("written file = %q", data)
+	}
+	if data, _ := os.ReadFile(plain); string(data) != "plain" {
+		t.Fatalf("plain file = %q", data)
+	}
+	// A fallback spelling is used and named when the written one is absent.
+	if err := os.Remove(written); err != nil {
+		t.Fatal(err)
+	}
+	read = execTool(t, CreateReadTool(dir, nil), `{"path":"meeting\u3000notes.md"}`)
+	if text := read.Content[0].(ai.TextContent).Text; text != "plain" {
+		t.Fatalf("fallback read = %q", text)
+	}
+
+	// ENOTDIR on the written path is not absence: no fallback to the other spelling.
+	if err := os.WriteFile(filepath.Join(dir, "my\u3000dir"), []byte("file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "my dir", "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "my dir", "sub", "x.md"), []byte("before"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := CreateEditTool(dir).Execute(context.Background(), "call",
+		[]byte(`{"path":"my\u3000dir/sub/x.md","edits":[{"oldText":"before","newText":"after"}]}`), nil)
+	if err == nil || !strings.Contains(err.Error(), "ENOTDIR") {
+		t.Fatalf("ENOTDIR edit error = %v", err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "my dir", "sub", "x.md")); string(data) != "before" {
+		t.Fatalf("fallback file changed: %q", data)
+	}
+
+	// A dangling link named as written wins over a usable other spelling.
+	if runtime.GOOS != "windows" {
+		if err := os.WriteFile(filepath.Join(dir, "linked notes.md"), []byte("sibling"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("missing-target", filepath.Join(dir, "linked\u3000notes.md")); err != nil {
+			t.Fatal(err)
+		}
+		read, readErr := CreateReadTool(dir, nil).Execute(context.Background(), "call",
+			[]byte(`{"path":"linked\u3000notes.md"}`), nil)
+		if readErr == nil {
+			t.Fatalf("dangling link read = %#v, want failure", read)
+		}
+	}
+}
+
+// pi v1.11.0 (53128d97f) path-utils.ts urlForms: a file URL varies its decoded
+// names and writes them back percent-encoded without splitting on a backslash,
+// hash, percent escape or tab in a name.
+func TestFileURLSpellingsRoundTrip(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("asserts POSIX path semantics")
+	}
+	dir := t.TempDir()
+	for _, given := range []string{"Q%20A\u3000B.md", "Q\\A\u3000B.md", "Q#A\u3000B.md"} {
+		expected := filepath.Join(dir, strings.Replace(given, "\u3000", " ", 1))
+		if err := os.WriteFile(expected, []byte("before"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		url := PathToFileURL(filepath.Join(dir, given))
+		execTool(t, CreateEditTool(dir), `{"path":`+quoteJSONForTest(t, url)+`,"edits":[{"oldText":"before","newText":"after"}]}`)
+		if data, _ := os.ReadFile(expected); string(data) != "after" {
+			t.Fatalf("%q through URL = %q", given, data)
+		}
 	}
 }

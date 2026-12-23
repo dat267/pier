@@ -90,7 +90,7 @@
 			"input": "@file",
 			"normalize": "@file",
 			"trimmed": "@file",
-			"spaces": "file",
+			"spaces": "@file",
 			"resolve": "/base/dir/@file",
 			"noTilde": "@file",
 			"cwdRelative": "@file"
@@ -99,7 +99,7 @@
 			"input": "@",
 			"normalize": "@",
 			"trimmed": "@",
-			"spaces": "",
+			"spaces": "@",
 			"resolve": "/base/dir/@",
 			"noTilde": "@",
 			"cwdRelative": "@"
@@ -108,7 +108,7 @@
 			"input": "@/abs/x",
 			"normalize": "@/abs/x",
 			"trimmed": "@/abs/x",
-			"spaces": "/abs/x",
+			"spaces": "@/abs/x",
 			"resolve": "/base/dir/@/abs/x",
 			"noTilde": "@/abs/x",
 			"cwdRelative": "@/abs/x"
@@ -185,7 +185,7 @@
 			"input": "a b",
 			"normalize": "a b",
 			"trimmed": "a b",
-			"spaces": "a b",
+			"spaces": "a b",
 			"resolve": "/base/dir/a b",
 			"noTilde": "a b",
 			"cwdRelative": "a b"

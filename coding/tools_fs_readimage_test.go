@@ -27,7 +27,7 @@ func TestReadToolResizesWideImages(t *testing.T) {
 		t.Fatalf("content = %#v, want text and image", result.Content)
 	}
 	text := result.Content[0].(ai.TextContent).Text
-	if !strings.HasPrefix(text, "Read image file [image/png]") {
+	if !strings.HasPrefix(text, "Read image file wide.png [image/png]") {
 		t.Errorf("text = %q", text)
 	}
 	if !strings.Contains(text, "[Image: original 2100x4, displayed at 2000x4.") {
@@ -91,7 +91,7 @@ func TestReadToolReportsUndecodableImages(t *testing.T) {
 		t.Fatalf("content = %#v, want the text only", result.Content)
 	}
 	text := result.Content[0].(ai.TextContent).Text
-	if !strings.Contains(text, "Read image file [image/webp]") {
+	if !strings.Contains(text, "Read image file shot.webp [image/webp]") {
 		t.Errorf("text = %q", text)
 	}
 	if !strings.Contains(text, "[Image omitted:") {
@@ -133,7 +133,7 @@ func TestReadToolHandlesSpacedImageNames(t *testing.T) {
 	if len(result.Content) != 2 {
 		t.Fatalf("content = %#v, want text and image", result.Content)
 	}
-	if text := result.Content[0].(ai.TextContent).Text; !strings.HasPrefix(text, "Read image file [image/png]") {
+	if text := result.Content[0].(ai.TextContent).Text; !strings.HasPrefix(text, "Read image file my screenshot 2026.png [image/png]") {
 		t.Errorf("text = %q", text)
 	}
 	if _, ok := result.Content[1].(ai.ImageContent); !ok {

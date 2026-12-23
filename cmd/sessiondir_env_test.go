@@ -160,8 +160,8 @@ func TestStartupSettingsReadTheProjectScopeLikeTheReference(t *testing.T) {
 
 // Reference: pi v1.10.0 (23b38e60d) main.ts expands the environment fallback
 // with expandTildePath, which calls normalizePath. It expands a leading tilde
-// but does not strip an @ prefix or fold non-breaking spaces; the port used
-// coding.ExpandPath, which does both.
+// but does not strip an @ prefix or fold non-breaking spaces; coding.ExpandPath
+// matches it since pi v1.11.0 (74be1a014).
 func TestResolveSessionDirectoryNormalizesTheEnvLikeNormalizePath(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

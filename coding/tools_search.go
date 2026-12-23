@@ -206,7 +206,19 @@ func CreateFindTool(cwd string) agent.AgentTool {
 					return agent.AgentToolResult{}, err
 				}
 			}
-			searchPath := ResolveToCwd(cmp.Or(input.Path, "."), cwd)
+			// pi v1.11.0 (0eff2eb14, b6ec42098, 53128d97f): find the search path
+			// among the given path's spellings, by lstat.
+			lookup, lookupErr := FindExisting(ctx, ReadCandidates(cmp.Or(input.Path, "."), cwd), LocalEntry)
+			if lookupErr != nil {
+				return agent.AgentToolResult{}, lookupErr
+			}
+			if lookup.Kind == PathLookupFailed {
+				return agent.AgentToolResult{}, LookupFailure(lookup.Candidate, lookup.Error)
+			}
+			if ctxErrOf(ctx) != nil {
+				return agent.AgentToolResult{}, errOperationAborted
+			}
+			searchPath := lookup.Candidate.AbsolutePath
 			effectiveLimit := float64(findDefaultLimit)
 			if input.Limit != nil {
 				effectiveLimit = *input.Limit
@@ -488,10 +500,28 @@ func CreateGrepTool(cwd string) agent.AgentTool {
 			if err != nil {
 				return agent.AgentToolResult{}, errors.New("ripgrep (rg) is not available and could not be downloaded")
 			}
-			searchPath := ResolveToCwd(cmp.Or(input.Path, "."), cwd)
+			// pi v1.11.0 (0eff2eb14, b6ec42098, 53128d97f): find the search path
+			// among the given path's spellings, by lstat.
+			lookup, lookupErr := FindExisting(ctx, ReadCandidates(cmp.Or(input.Path, "."), cwd), LocalEntry)
+			if lookupErr != nil {
+				return agent.AgentToolResult{}, lookupErr
+			}
+			if lookup.Kind == PathLookupFailed {
+				return agent.AgentToolResult{}, LookupFailure(lookup.Candidate, lookup.Error)
+			}
+			if ctxErrOf(ctx) != nil {
+				return agent.AgentToolResult{}, errOperationAborted
+			}
+			searchPath := lookup.Candidate.AbsolutePath
+			if lookup.Kind == PathLookupMissing {
+				return agent.AgentToolResult{}, fmt.Errorf("Path not found: %s", searchPath)
+			}
 			info, statErr := os.Stat(searchPath)
 			if statErr != nil {
-				return agent.AgentToolResult{}, fmt.Errorf("Path not found: %s", searchPath)
+				if IsAbsence(statErr) {
+					return agent.AgentToolResult{}, fmt.Errorf("Path not found: %s", searchPath)
+				}
+				return agent.AgentToolResult{}, LookupFailure(lookup.Candidate, statErr)
 			}
 			isDirectory := info.IsDir()
 

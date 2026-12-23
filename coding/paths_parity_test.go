@@ -65,7 +65,7 @@ func TestPathsMatchThePin(t *testing.T) {
 		if got := NormalizePath(testCase.Input, PathInputOptions{Trim: true, HomeDir: fixture.Home}); got != testCase.Trimmed {
 			t.Errorf("NormalizePath(%q, trim) = %q, want %q", testCase.Input, got, testCase.Trimmed)
 		}
-		if got := NormalizePath(testCase.Input, PathInputOptions{NormalizeUnicodeSpaces: true, StripAtPrefix: true, HomeDir: fixture.Home}); got != testCase.Spaces {
+		if got := NormalizePath(testCase.Input, PathInputOptions{HomeDir: fixture.Home}); got != testCase.Spaces {
 			t.Errorf("NormalizePath(%q, spaces) = %q, want %q", testCase.Input, got, testCase.Spaces)
 		}
 		if got := NormalizePath(testCase.Input, PathInputOptions{ExpandTilde: &noExpand, HomeDir: fixture.Home}); got != testCase.NoTilde {

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // Reference: pi v1.4.0 core/tools/file-mutation-queue.ts deletes a path's
@@ -81,5 +82,89 @@ func TestFileMutationQueueCanonicalizesMissingRelativePath(t *testing.T) {
 	key, err := getMutationQueueKey(relative)
 	if err != nil || key != absolute {
 		t.Fatalf("key=%q err=%v want=%q", key, err, absolute)
+	}
+}
+
+// pi v1.11.0 (74be1a014) file-mutation-queue.ts withFileMutationQueues: orders
+// mutations sharing any path, also after one fails, and runs disjoint ones at
+// once.
+func TestFileMutationQueuesOrderAndParallelism(t *testing.T) {
+	dir := t.TempDir()
+	a, b, c, d := filepath.Join(dir, "a"), filepath.Join(dir, "b"), filepath.Join(dir, "c"), filepath.Join(dir, "d")
+	keyA, _ := getMutationQueueKey(a)
+	keyB, _ := getMutationQueueKey(b)
+	keyC, _ := getMutationQueueKey(c)
+	waitFor := func(cond func() bool) {
+		t.Helper()
+		for deadline := 0; deadline < 2000; deadline++ {
+			mutationQueuesMu.Lock()
+			ok := cond()
+			mutationQueuesMu.Unlock()
+			if ok {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatal("timed out waiting for queue registration")
+	}
+	held := make(chan struct{})
+	order := make(chan int, 4)
+	type outcome struct {
+		index int
+		err   error
+	}
+	results := make(chan outcome, 3)
+	go func() {
+		results <- outcome{1, WithFileMutationQueues([]string{a, b, a}, func() error {
+			order <- 1
+			<-held
+			return errors.New("first failed")
+		})}
+	}()
+	if got := <-order; got != 1 {
+		t.Fatalf("first = %d", got)
+	}
+	mutationQueuesMu.Lock()
+	firstDone := mutationQueues[keyB].done
+	mutationQueuesMu.Unlock()
+	go func() {
+		results <- outcome{2, WithFileMutationQueues([]string{c, b}, func() error {
+			order <- 2
+			return nil
+		})}
+	}()
+	waitFor(func() bool { return mutationQueues[keyC] != nil && mutationQueues[keyB].done != firstDone })
+	go func() {
+		results <- outcome{3, WithFileMutationQueues([]string{a, c}, func() error {
+			order <- 3
+			return nil
+		})}
+	}()
+	waitFor(func() bool { return mutationQueues[keyA].done != firstDone && mutationQueues[keyC].done != firstDone })
+	if err := WithFileMutationQueues([]string{d}, func() error {
+		order <- 4
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-order; got != 4 {
+		t.Fatalf("next = %d, want disjoint 4 while first is held", got)
+	}
+	close(held)
+	var firstErr error
+	for range 3 {
+		result := <-results
+		if result.index == 1 {
+			firstErr = result.err
+		}
+	}
+	if firstErr == nil || firstErr.Error() != "first failed" {
+		t.Fatalf("first err = %v", firstErr)
+	}
+	if got := <-order; got != 2 {
+		t.Fatalf("second = %d, want 2", got)
+	}
+	if got := <-order; got != 3 {
+		t.Fatalf("third = %d, want 3", got)
 	}
 }

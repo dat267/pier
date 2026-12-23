@@ -92,10 +92,17 @@ func CreateReadTool(cwd string, options *ReadToolOptions) agent.AgentTool {
 			if err := json.Unmarshal(params, &input); err != nil {
 				return agent.AgentToolResult{}, err
 			}
-			absolutePath := ResolveReadPath(input.Path, cwd)
-			if _, err := os.Stat(absolutePath); err != nil {
-				return agent.AgentToolResult{}, err
+			// pi v1.11.0 (0eff2eb14, b6ec42098, 53128d97f): find the file among
+			// the path's spellings; messages name the spelling found.
+			lookup, lookupErr := FindFile(ctx, ReadCandidates(input.Path, cwd), checkReadAccess)
+			if lookupErr != nil {
+				return agent.AgentToolResult{}, lookupErr
 			}
+			if lookup.Kind == FileLookupFailed {
+				return agent.AgentToolResult{}, lookup.Error
+			}
+			absolutePath := lookup.Candidate.AbsolutePath
+			shown := lookup.Candidate.Spelling
 			// D315: synchronous filesystem calls cannot be interrupted, so sample
 			// cancellation at each boundary to prevent a late successful result.
 			if ctxErrOf(ctx) != nil {
@@ -110,7 +117,7 @@ func CreateReadTool(cwd string, options *ReadToolOptions) agent.AgentTool {
 				return agent.AgentToolResult{}, errOperationAborted
 			}
 			if mimeType != "" {
-				return readImageFile(ctx, absolutePath, mimeType, autoResize, modelFor)
+				return readImageFile(ctx, absolutePath, shown, mimeType, autoResize, modelFor)
 			}
 
 			startLine := 0.0
@@ -159,7 +166,7 @@ func CreateReadTool(cwd string, options *ReadToolOptions) agent.AgentTool {
 			if truncation.FirstLineExceedsLimit {
 				firstLineSize := FormatSize(int64(selection.firstLineBytes))
 				outputText = fmt.Sprintf("[Line %s is %s, exceeds %s limit. Use bash: sed -n '%sp' %s | head -c %d]",
-					formatToolNumber(startLineDisplay), firstLineSize, FormatSize(DefaultMaxBytes), formatToolNumber(startLineDisplay), input.Path, DefaultMaxBytes)
+					formatToolNumber(startLineDisplay), firstLineSize, FormatSize(DefaultMaxBytes), formatToolNumber(startLineDisplay), shown, DefaultMaxBytes)
 			} else if truncation.Truncated {
 				endLineDisplay := startLineDisplay + float64(truncation.OutputLines) - 1
 				nextOffset := endLineDisplay + 1
@@ -241,7 +248,7 @@ func imageResizeOptionsFor(model *ai.Model) ImageResizeOptions {
 // rather than Photon's Lanczos3) or reports an omission message; the processing
 // hints and the non-vision note are folded into the text, and the image content
 // is attached only when the processing succeeded.
-func readImageFile(ctx context.Context, absolutePath, mimeType string, autoResize bool, modelFor func() *ai.Model) (agent.AgentToolResult, error) {
+func readImageFile(ctx context.Context, absolutePath, shown, mimeType string, autoResize bool, modelFor func() *ai.Model) (agent.AgentToolResult, error) {
 	data, err := os.ReadFile(absolutePath)
 	if err != nil {
 		return agent.AgentToolResult{}, err
@@ -261,8 +268,10 @@ func readImageFile(ctx context.Context, absolutePath, mimeType string, autoResiz
 	if ctxErrOf(ctx) != nil {
 		return agent.AgentToolResult{}, errOperationAborted
 	}
+	// Name the file: after several reads the model cannot otherwise tell which
+	// image is which (read.ts, pi v1.11.0 d1c51309e).
 	if !processed.OK {
-		text := fmt.Sprintf("Read image file [%s]\n%s", mimeType, processed.Message)
+		text := fmt.Sprintf("Read image file %s [%s]\n%s", shown, mimeType, processed.Message)
 		return agent.AgentToolResult{
 			Content: []ai.Content{ai.TextContent{Text: text}},
 		}, nil
@@ -279,7 +288,7 @@ func readImageFile(ctx context.Context, absolutePath, mimeType string, autoResiz
 	if details.ImageUnsupportedByModel != nil {
 		detailsJSON, _ = ai.MarshalJSON(details)
 	}
-	text := fmt.Sprintf("Read image file [%s]", processed.MimeType)
+	text := fmt.Sprintf("Read image file %s [%s]", shown, processed.MimeType)
 	if len(processed.Hints) > 0 {
 		text += "\n" + strings.Join(processed.Hints, "\n")
 	}
@@ -393,12 +402,27 @@ func CreateLsTool(cwd string) agent.AgentTool {
 					return agent.AgentToolResult{}, err
 				}
 			}
-			dirPath := ResolveToCwd(cmp.Or(input.Path, "."), cwd)
+			// pi v1.11.0 (0eff2eb14, b6ec42098, 53128d97f): find the directory
+			// among the path's spellings; messages name the place checked.
+			lookup, lookupErr := FindExisting(ctx, ReadCandidates(cmp.Or(input.Path, "."), cwd), LocalEntry)
+			if lookupErr != nil {
+				return agent.AgentToolResult{}, lookupErr
+			}
+			if lookup.Kind == PathLookupFailed {
+				return agent.AgentToolResult{}, LookupFailure(lookup.Candidate, lookup.Error)
+			}
+			if ctxErrOf(ctx) != nil {
+				return agent.AgentToolResult{}, errOperationAborted
+			}
+			dirPath := lookup.Candidate.AbsolutePath
 			effectiveLimit := float64(lsDefaultLimit)
 			if input.Limit != nil {
 				// A fractional limit is floored and never below 1: a limit of 0 would
 				// list nothing and report an empty directory (pi v1.5.2 ls.ts).
 				effectiveLimit = math.Max(1, math.Floor(*input.Limit))
+			}
+			if lookup.Kind == PathLookupMissing || !PathExists(dirPath) {
+				return agent.AgentToolResult{}, fmt.Errorf("Path not found: %s", dirPath)
 			}
 
 			// D315: check after synchronous filesystem calls so cancellation cannot
@@ -408,7 +432,10 @@ func CreateLsTool(cwd string) agent.AgentTool {
 				return agent.AgentToolResult{}, errOperationAborted
 			}
 			if err != nil {
-				return agent.AgentToolResult{}, fmt.Errorf("Path not found: %s", dirPath)
+				if IsAbsence(err) {
+					return agent.AgentToolResult{}, fmt.Errorf("Path not found: %s", dirPath)
+				}
+				return agent.AgentToolResult{}, err
 			}
 			if !info.IsDir() {
 				return agent.AgentToolResult{}, fmt.Errorf("Not a directory: %s", dirPath)

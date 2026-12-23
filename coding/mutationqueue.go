@@ -39,34 +39,76 @@ func getMutationQueueKey(filePath string) (string, error) {
 	return "", err
 }
 
+// lexicalMutationQueueKey is the key of a spelling that does not resolve: its
+// lexical place, compared the platform's way.
+func lexicalMutationQueueKey(filePath string) string {
+	resolved, err := filepath.Abs(filePath)
+	if err != nil {
+		resolved = filePath
+	}
+	return PathComparisonKey(resolved)
+}
+
 type fileMutationQueue struct {
-	mu    sync.Mutex
-	users int // registered operations, including those waiting for mu
+	done chan struct{}
 }
 
 // WithFileMutationQueue serializes file mutation operations targeting the
 // same file.
 func WithFileMutationQueue(filePath string, fn func() error) error {
-	key, err := getMutationQueueKey(filePath)
-	if err != nil {
-		return err
+	return WithFileMutationQueues([]string{filePath}, fn)
+}
+
+// WithFileMutationQueues serializes a mutation with every mutation of any of
+// filePaths requested before it, in request order. The first is the path as
+// written; the others are places a lookup may pick, and one that does not
+// resolve is queued by its lexical place, so it never fails the mutation.
+// Mutations sharing none of these run in parallel.
+func WithFileMutationQueues(filePaths []string, fn func() error) error {
+	if len(filePaths) == 0 {
+		return fn()
 	}
+
 	mutationQueuesMu.Lock()
-	queue := mutationQueues[key]
-	if queue == nil {
-		queue = &fileMutationQueue{}
-		mutationQueues[key] = queue
+	keys := make([]string, 0, len(filePaths))
+	seen := make(map[string]bool, len(filePaths))
+	for index, filePath := range filePaths {
+		key, err := getMutationQueueKey(filePath)
+		if err != nil {
+			if index == 0 {
+				mutationQueuesMu.Unlock()
+				return err
+			}
+			key = lexicalMutationQueueKey(filePath)
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		keys = append(keys, key)
 	}
-	queue.users++
+	previous := make([]chan struct{}, 0, len(keys))
+	for _, key := range keys {
+		if queue := mutationQueues[key]; queue != nil {
+			previous = append(previous, queue.done)
+		}
+	}
+	done := make(chan struct{})
+	for _, key := range keys {
+		mutationQueues[key] = &fileMutationQueue{done: done}
+	}
 	mutationQueuesMu.Unlock()
 
-	queue.mu.Lock()
+	for _, prev := range previous {
+		<-prev
+	}
 	defer func() {
-		queue.mu.Unlock()
+		close(done)
 		mutationQueuesMu.Lock()
-		queue.users--
-		if queue.users == 0 {
-			delete(mutationQueues, key)
+		for _, key := range keys {
+			if queue := mutationQueues[key]; queue != nil && queue.done == done {
+				delete(mutationQueues, key)
+			}
 		}
 		mutationQueuesMu.Unlock()
 	}()

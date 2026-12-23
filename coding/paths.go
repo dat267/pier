@@ -2,6 +2,8 @@ package coding
 
 import (
 	"cmp"
+	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -9,6 +11,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	"github.com/dat267/pier/ai"
@@ -28,10 +31,6 @@ type PathInputOptions struct {
 	ExpandTilde *bool
 	// HomeDir overrides the home directory for ~ expansion.
 	HomeDir string
-	// StripAtPrefix strips a leading @ (CLI @file paths).
-	StripAtPrefix bool
-	// NormalizeUnicodeSpaces rewrites unicode space variants to spaces.
-	NormalizeUnicodeSpaces bool
 }
 
 // CanonicalizePath resolves to the canonical (real) form following symlinks,
@@ -81,19 +80,12 @@ func homeDir() string {
 	return home
 }
 
-// NormalizePath normalizes path input: trim, unicode-space folding, @-prefix
-// stripping, the Windows shell-path rewrite, ~ expansion, and file:// URLs
-// (port of normalizePath).
+// NormalizePath normalizes path input: trim, the Windows shell-path rewrite,
+// ~ expansion, and file:// URLs (port of normalizePath).
 func NormalizePath(input string, options PathInputOptions) string {
 	normalized := input
 	if options.Trim {
 		normalized = ai.JSTrim(normalized)
-	}
-	if options.NormalizeUnicodeSpaces {
-		normalized = unicodeSpaces.ReplaceAllString(normalized, " ")
-	}
-	if options.StripAtPrefix && strings.HasPrefix(normalized, "@") {
-		normalized = normalized[1:]
 	}
 	if runtime.GOOS == "windows" {
 		normalized = NormalizeWindowsShellPath(normalized)
@@ -389,24 +381,132 @@ func ResolvePath(input string, baseDir string, options PathInputOptions) string 
 	return filepath.Clean(resolved)
 }
 
-// ExpandPath normalizes with unicode-space folding and @-stripping
-// (port of expandPath).
+// ExpandPath returns filePath with ~ expanded, otherwise as written (port of
+// expandPath).
 func ExpandPath(filePath string) string {
-	return NormalizePath(filePath, PathInputOptions{
-		NormalizeUnicodeSpaces: true,
-		StripAtPrefix:          true,
-	})
+	return NormalizePath(filePath, PathInputOptions{})
 }
 
-// ResolveToCwd resolves a path relative to cwd (port of resolveToCwd).
+// ResolveToCwd resolves a path relative to cwd, as written: what write creates
+// (port of resolveToCwd).
 func ResolveToCwd(filePath string, cwd string) string {
-	return ResolvePath(filePath, cwd, PathInputOptions{
-		NormalizeUnicodeSpaces: true,
-		StripAtPrefix:          true,
-	})
+	return ResolvePath(filePath, cwd, PathInputOptions{})
 }
 
-// macOS filename fallbacks (port of path-utils.ts).
+// PathCandidate is one spelling of a path a tool was given and where it places.
+type PathCandidate struct {
+	// Spelling is the spelling as given, or one varied from it.
+	Spelling string
+	// AbsolutePath is where Spelling resolves against the tool's cwd.
+	AbsolutePath string
+}
+
+// ReadCandidates returns where a path given to a tool that needs an existing
+// entry may name one, in the order tried: the path as written, then its macOS
+// variants, then the path with its Unicode spaces as plain ones and that path's
+// variants. Deduplicated by place; the first is the path as written (port of
+// readCandidates).
+func ReadCandidates(filePath string, cwd string) []PathCandidate {
+	candidates := make([]PathCandidate, 0, 10)
+	seen := make(map[string]bool, 10)
+	for _, spelling := range pathSpellings(filePath) {
+		absolutePath := ResolveToCwd(spelling, cwd)
+		if seen[absolutePath] {
+			continue
+		}
+		seen[absolutePath] = true
+		candidates = append(candidates, PathCandidate{Spelling: spelling, AbsolutePath: absolutePath})
+	}
+	return candidates
+}
+
+func pathSpellings(filePath string) []string {
+	if strings.HasPrefix(filePath, "file://") {
+		return append([]string{filePath}, fileURLForms(filePath)...)
+	}
+	return pathForms(filePath)
+}
+
+// fileURLForms returns the changed spellings of a file URL: the forms of its
+// decoded path, name by name, each name written back percent-encoded, with a
+// drive's colon kept.
+func fileURLForms(href string) []string {
+	parsed, err := url.Parse(whatwgurl.StripWhitespace(href))
+	if err != nil || !strings.EqualFold(parsed.Scheme, "file") {
+		return nil
+	}
+	escaped := parsed.EscapedPath()
+	if escaped == "" {
+		escaped = "/"
+	}
+	rawNames := strings.Split(escaped, "/")
+	decodedNames := make([]string, len(rawNames))
+	names := make([][]string, len(rawNames))
+	for index, raw := range rawNames {
+		decoded, err := url.PathUnescape(raw)
+		if err != nil {
+			return nil
+		}
+		decodedNames[index] = decoded
+		names[index] = pathForms(decoded)
+	}
+	formCount := len(names[0])
+	changed := make([]string, 0, formCount-1)
+	seen := make(map[string]bool, formCount-1)
+	for form := 1; form < formCount; form++ {
+		allSame := true
+		for _, nameForms := range names {
+			if nameForms[form] != names[0][0] {
+				allSame = false
+				break
+			}
+		}
+		if allSame {
+			continue
+		}
+		encoded := make([]string, len(names))
+		joinedDecoded := make([]string, len(names))
+		for index, nameForms := range names {
+			if nameForms[form] == decodedNames[index] {
+				encoded[index] = rawNames[index]
+			} else {
+				encoded[index] = strings.ReplaceAll(encodeURIComponent(nameForms[form]), "%3A", ":")
+				encoded[index] = strings.ReplaceAll(encoded[index], "%3a", ":")
+			}
+			joinedDecoded[index] = nameForms[form]
+		}
+		varied := *parsed
+		varied.RawPath = strings.Join(encoded, "/")
+		varied.Path = strings.Join(joinedDecoded, "/")
+		// Keep the URL as parsed when RawPath is a valid encoding of Path.
+		if unescaped, err := url.PathUnescape(varied.RawPath); err != nil || unescaped != varied.Path {
+			varied.RawPath = ""
+			varied.Path = strings.Join(joinedDecoded, "/")
+		}
+		serialized := whatwgurl.Serialize(&varied)
+		if !seen[serialized] {
+			seen[serialized] = true
+			changed = append(changed, serialized)
+		}
+	}
+	return changed
+}
+
+// encodeURIComponent percent-encodes a UTF-8 string the way JavaScript's
+// encodeURIComponent does.
+func encodeURIComponent(value string) string {
+	var builder strings.Builder
+	for index := 0; index < len(value); index++ {
+		c := value[index]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+			strings.IndexByte("-_.!~*'()", c) >= 0 {
+			builder.WriteByte(c)
+			continue
+		}
+		fmt.Fprintf(&builder, "%%%02X", c)
+	}
+	return builder.String()
+}
 
 const narrowNoBreakSpace = "\u202F"
 
@@ -414,48 +514,180 @@ const narrowNoBreakSpace = "\u202F"
 // macOS screenshot file names join with a narrow no-break space.
 var macOSScreenshotTimeRegex = regexp.MustCompile(` (?i)(AM|PM)\.`)
 
-func tryMacOSScreenshotPath(filePath string) string {
-	return macOSScreenshotTimeRegex.ReplaceAllString(filePath, narrowNoBreakSpace+"$1.")
+func variants(filePath string) []string {
+	decomposed := norm.NFD.String(filePath)
+	return []string{
+		filePath,
+		macOSScreenshotTimeRegex.ReplaceAllString(filePath, narrowNoBreakSpace+"$1."),
+		decomposed,
+		strings.ReplaceAll(filePath, "'", "\u2019"),
+		strings.ReplaceAll(decomposed, "'", "\u2019"),
+	}
 }
 
-func tryNFDVariant(filePath string) string {
-	return norm.NFD.String(filePath)
+func pathForms(filePath string) []string {
+	first := variants(filePath)
+	plain := variants(unicodeSpaces.ReplaceAllString(filePath, " "))
+	return append(first, plain...)
 }
 
-func tryCurlyQuoteVariant(filePath string) string {
-	return strings.ReplaceAll(filePath, "'", "\u2019")
+// PathLookup kinds.
+const (
+	PathLookupUnchecked = "unchecked"
+	PathLookupFound     = "found"
+	PathLookupMissing   = "missing"
+	PathLookupFailed    = "failed"
+)
+
+// PathProbe asks whether a place names an entry. It returns (answer, true, nil)
+// for a hit, (_, false, nil) or a syscall.ENOENT error for absence, and any
+// other error to end the lookup.
+type PathProbe[T any] func(absolutePath string) (answer T, present bool, err error)
+
+// PathLookup is what FindExisting found.
+type PathLookup[T any] struct {
+	Kind      string
+	Candidate PathCandidate
+	Answer    T
+	Error     error
+	Absence   error
 }
 
-// ResolveReadPath resolves a read path, trying macOS filename variants when
-// the resolved path does not exist (port of resolveReadPath).
+// IsAbsence reports whether an error says a path names nothing: ENOENT, not
+// ENOTDIR (a file where a folder was expected is an entry).
+func IsAbsence(err error) bool {
+	return errors.Is(err, syscall.ENOENT)
+}
+
+// FindExisting returns the first candidate the probe says names an entry, asked
+// one at a time in order. It stops with errOperationAborted once ctx aborts,
+// before and after every probe (port of findExisting).
+func FindExisting[T any](ctx context.Context, candidates []PathCandidate, probe PathProbe[T]) (PathLookup[T], error) {
+	written := candidates[0]
+	if len(candidates) == 1 {
+		return PathLookup[T]{Kind: PathLookupUnchecked, Candidate: written}, nil
+	}
+	var absence error
+	for _, candidate := range candidates {
+		if ctxErrOf(ctx) != nil {
+			return PathLookup[T]{}, errOperationAborted
+		}
+		answer, present, err := probe(candidate.AbsolutePath)
+		if err != nil {
+			if ctxErrOf(ctx) != nil {
+				return PathLookup[T]{}, errOperationAborted
+			}
+			if !IsAbsence(err) {
+				return PathLookup[T]{Kind: PathLookupFailed, Candidate: candidate, Error: err}, nil
+			}
+			if absence == nil {
+				absence = err
+			}
+			present = false
+		}
+		if ctxErrOf(ctx) != nil {
+			return PathLookup[T]{}, errOperationAborted
+		}
+		if present {
+			return PathLookup[T]{Kind: PathLookupFound, Candidate: candidate, Answer: answer}, nil
+		}
+	}
+	return PathLookup[T]{Kind: PathLookupMissing, Candidate: written, Absence: absence}, nil
+}
+
+// LocalEntry probes the local filesystem by lstat, so a folder or a dangling
+// link named as written wins over another spelling.
+func LocalEntry(absolutePath string) (string, bool, error) {
+	if _, err := os.Lstat(absolutePath); err != nil {
+		return "", false, err
+	}
+	return "entry", true, nil
+}
+
+// Existing probes a check that reports whether the path exists.
+func Existing(check func(absolutePath string) bool) PathProbe[string] {
+	return func(absolutePath string) (string, bool, error) {
+		if check(absolutePath) {
+			return "exists", true, nil
+		}
+		return "", false, nil
+	}
+}
+
+// Accessible probes an access check whose rejection with ENOENT means absence.
+func Accessible(check func(absolutePath string) error) PathProbe[string] {
+	return func(absolutePath string) (string, bool, error) {
+		if err := check(absolutePath); err != nil {
+			if IsAbsence(err) {
+				return "", false, err
+			}
+			return "", false, err
+		}
+		return "accessible", true, nil
+	}
+}
+
+// FileLookup is the file a tool that opens one works on, or what failed.
+type FileLookup struct {
+	Kind      string
+	Candidate PathCandidate
+	Error     error
+}
+
+const (
+	FileLookupOK     = "ok"
+	FileLookupFailed = "failed"
+)
+
+// FindFile finds the file read, edit and edit's preview work on: the first
+// candidate that names a local entry, checked with access unless that was the
+// probe (local only; port of findFile's local half).
+func FindFile(ctx context.Context, candidates []PathCandidate, access func(absolutePath string) error) (FileLookup, error) {
+	lookup, err := FindExisting(ctx, candidates, LocalEntry)
+	if err != nil {
+		return FileLookup{}, err
+	}
+	if ctxErrOf(ctx) != nil {
+		return FileLookup{}, errOperationAborted
+	}
+	if lookup.Kind == PathLookupFailed {
+		return FileLookup{Kind: FileLookupFailed, Candidate: lookup.Candidate, Error: lookup.Error}, nil
+	}
+	if lookup.Kind == PathLookupMissing {
+		absence := lookup.Absence
+		if absence == nil {
+			absence = os.ErrNotExist
+		}
+		return FileLookup{Kind: FileLookupFailed, Candidate: lookup.Candidate, Error: absence}, nil
+	}
+	if err := access(lookup.Candidate.AbsolutePath); err != nil {
+		return FileLookup{Kind: FileLookupFailed, Candidate: lookup.Candidate, Error: err}, nil
+	}
+	return FileLookup{Kind: FileLookupOK, Candidate: lookup.Candidate}, nil
+}
+
+// LookupFailure is the error a tool reports when asking about candidate failed
+// for another reason than its absence.
+func LookupFailure(candidate PathCandidate, err error) error {
+	reason := ""
+	if err != nil {
+		reason = err.Error()
+	}
+	return fmt.Errorf("Could not check %s: %s", candidate.AbsolutePath, reason)
+}
+
+// ResolveReadPath returns the first place of filePath in cwd that names a local
+// entry, else the path as written (port of resolveReadPath). For the CLI's
+// @file arguments, which then check it themselves.
 func ResolveReadPath(filePath string, cwd string) string {
-	resolved := ResolveToCwd(filePath, cwd)
-
-	if PathExists(resolved) {
-		return resolved
+	candidates := ReadCandidates(filePath, cwd)
+	for _, candidate := range candidates {
+		_, err := os.Lstat(candidate.AbsolutePath)
+		if err == nil || !IsAbsence(err) {
+			return candidate.AbsolutePath
+		}
 	}
-
-	amPmVariant := tryMacOSScreenshotPath(resolved)
-	if amPmVariant != resolved && PathExists(amPmVariant) {
-		return amPmVariant
-	}
-
-	nfdVariant := tryNFDVariant(resolved)
-	if nfdVariant != resolved && PathExists(nfdVariant) {
-		return nfdVariant
-	}
-
-	curlyVariant := tryCurlyQuoteVariant(resolved)
-	if curlyVariant != resolved && PathExists(curlyVariant) {
-		return curlyVariant
-	}
-
-	nfdCurlyVariant := tryCurlyQuoteVariant(nfdVariant)
-	if nfdCurlyVariant != resolved && PathExists(nfdCurlyVariant) {
-		return nfdCurlyVariant
-	}
-
-	return resolved
+	return candidates[0].AbsolutePath
 }
 
 // GetCwdRelativePath returns the path relative to cwd when inside it
