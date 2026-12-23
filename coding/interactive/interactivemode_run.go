@@ -357,6 +357,21 @@ func (w *RunWiring) Init(ctx context.Context, scopedModels []coding.ScopedModel,
 	if mount != nil {
 		mount()
 	}
+	// Before the UI and extensions start: a dialog opened during startup would
+	// otherwise miss a theme file change, since cached Box output only follows
+	// a theme change through invalidate() (pi v1.11.0 a8dce15a0
+	// interactive-mode.ts registers onThemeChange before ui.start).
+	if w.OnThemeChange != nil {
+		w.OnThemeChange(func() {
+			if w.UI != nil {
+				w.UI.Invalidate()
+			}
+			if w.UpdateEditorBorderColor != nil {
+				w.UpdateEditorBorderColor()
+			}
+			w.requestRender()
+		})
+	}
 	if w.UI != nil {
 		w.UI.Start()
 	}
@@ -410,17 +425,6 @@ func (w *RunWiring) Init(ctx context.Context, scopedModels []coding.ScopedModel,
 	}
 
 	// Watchers.
-	if w.OnThemeChange != nil {
-		w.OnThemeChange(func() {
-			if w.UI != nil {
-				w.UI.Invalidate()
-			}
-			if w.UpdateEditorBorderColor != nil {
-				w.UpdateEditorBorderColor()
-			}
-			w.requestRender()
-		})
-	}
 	if w.OnBranchChange != nil {
 		w.OnBranchChange(func() { w.requestRender() })
 	}

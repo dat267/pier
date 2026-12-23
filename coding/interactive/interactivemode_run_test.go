@@ -247,7 +247,11 @@ func TestRunInit(t *testing.T) {
 	wiring.RenderInitialMessages = func() { order = append(order, "messages") }
 	wiring.LoadHighlightLanguages = func() error { return nil }
 	var themeChanged func()
-	wiring.OnThemeChange = func(callback func()) func() { themeChanged = callback; return func() {} }
+	wiring.OnThemeChange = func(callback func()) func() {
+		order = append(order, "theme")
+		themeChanged = callback
+		return func() {}
+	}
 	borderUpdates := 0
 	wiring.UpdateEditorBorderColor = func() { borderUpdates++ }
 	dispatcher := NewEventDispatcher(nil, nil, nil, nil, nil, nil, nil)
@@ -259,7 +263,7 @@ func TestRunInit(t *testing.T) {
 	if !wiring.initialized {
 		t.Fatal("not initialized")
 	}
-	want := []string{"signals", "mount", "keys", "submit", "rebind", "messages"}
+	want := []string{"signals", "mount", "theme", "keys", "submit", "rebind", "messages"}
 	if !slices.Equal(order, want) {
 		t.Fatalf("order = %v, want %v", order, want)
 	}

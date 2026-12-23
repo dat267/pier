@@ -81,6 +81,11 @@ func (s *SelectorSlot) Show(create func(done func()) CreatedSelector) {
 		}
 		s.activeToken = nil
 		s.activeDispose = nil
+		// The editor missed invalidations while the selector replaced it, such
+		// as a theme change (pi v1.11.0 a8dce15a0 interactive-mode.ts).
+		if s.Editor != nil {
+			s.Editor.Invalidate()
+		}
 		if s.EditorContainer != nil {
 			s.EditorContainer.Clear()
 			if s.Editor != nil {

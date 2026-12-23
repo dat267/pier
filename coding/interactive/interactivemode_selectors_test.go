@@ -119,6 +119,40 @@ func TestSelectorSlotStaleDoneDoesNotDisposeReplacement(t *testing.T) {
 	}
 }
 
+// invalidatingComponent counts editor invalidations while selector coverage
+// hides the editor from the owner loop.
+type invalidatingComponent struct {
+	*tui.Text
+	invalidates int
+}
+
+func (c *invalidatingComponent) Invalidate() {
+	c.invalidates++
+	c.Text.Invalidate()
+}
+
+// pi v1.11.0 a8dce15a0 modes/interactive/interactive-mode.ts selector done:
+// the editor missed invalidations while a selector replaced it, so restoring
+// it invalidates it first.
+func TestSelectorRestoreInvalidatesEditor(t *testing.T) {
+	editor := &invalidatingComponent{Text: tui.NewText("editor", 0, 0, nil)}
+	container := &tui.Container{}
+	container.AddChild(editor)
+	slot := NewSelectorSlot(nil, container, editor)
+	var done func()
+	slot.Show(func(finish func()) CreatedSelector {
+		done = finish
+		return CreatedSelector{Component: tui.NewText("selector", 0, 0, nil)}
+	})
+	done()
+	if editor.invalidates != 1 {
+		t.Fatalf("editor invalidations = %d, want 1 when the selector closes", editor.invalidates)
+	}
+	if len(container.Children) != 1 || container.Children[0] != tui.Component(editor) {
+		t.Fatal("editor not restored after selector closed")
+	}
+}
+
 // TestSelectorSlot covers the editor-replacement plumbing.
 func TestSelectorSlot(t *testing.T) {
 	wiring, _, container, editor := newSelectorTestWiring(t)

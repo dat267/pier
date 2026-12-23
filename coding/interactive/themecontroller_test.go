@@ -549,6 +549,47 @@ func TestThemeSettingAppliesOnTheQueue(t *testing.T) {
 	}
 }
 
+// pi v1.11.0 a8dce15a0 theme-controller.ts preview: a failed theme load still
+// installs the system theme, so the preview invalidates and renders regardless.
+func TestThemePreviewFailureStillInvalidates(t *testing.T) {
+	for _, queued := range []bool{false, true} {
+		name := "sync"
+		if queued {
+			name = "queued"
+		}
+		t.Run(name, func(t *testing.T) {
+			SetCustomThemesDir(t.TempDir())
+			SetRegisteredThemes(nil)
+			t.Cleanup(func() { InitTheme("dark", false) })
+			ui := &fakeThemeUI{}
+			queue := offloop.New()
+			if queued {
+				defer queue.Stop()
+			}
+			options := ThemeControllerOptions{
+				UI: ui, TimeoutMS: 1, Env: func(string) string { return "" },
+			}
+			if queued {
+				options.ThemeQueue = queue
+				options.Marshal = func(fn func()) { fn() }
+			}
+			controller := NewInteractiveThemeController(options)
+			defer controller.Dispose()
+			ui.mu.Lock()
+			before := ui.invalidates
+			ui.mu.Unlock()
+			controller.Preview("theme-that-does-not-exist")
+			controller.ThemeQueueFlushForTest()
+			ui.mu.Lock()
+			after := ui.invalidates
+			ui.mu.Unlock()
+			if after <= before {
+				t.Fatalf("failed preview invalidates = %d, want more than %d", after, before)
+			}
+		})
+	}
+}
+
 // TestThemeControllerDoesNotProbeWithoutAutoSync pins that the OSC 11 probe is
 // only written when an auto (light/dark) theme is active: a fixed theme has no
 // use for the terminal background.

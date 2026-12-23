@@ -359,18 +359,19 @@ func (c *InteractiveThemeController) Preview(themeSettingOrName string) {
 		return
 	}
 	if c.themeQueue == nil {
-		if success, _ := SetTheme(themeName, true); success {
-			if c.ui != nil {
-				c.ui.Invalidate()
-				c.ui.RequestRender()
-			}
+		// A failed load installs the system theme, which changes colors too
+		// (pi v1.11.0 a8dce15a0 theme-controller.ts).
+		SetTheme(themeName, true)
+		if c.ui != nil {
+			c.ui.Invalidate()
+			c.ui.RequestRender()
 		}
 		return
 	}
 	// D201: previews share the newest-pending theme slot with settings switches.
 	c.themeQueue.GoLatestContext("theme", func(ctx context.Context) {
-		success, _ := setThemeContext(ctx, themeName, true, c.loadTheme)
-		if success && ctx.Err() == nil {
+		_, _ = setThemeContext(ctx, themeName, true, c.loadTheme)
+		if ctx.Err() == nil {
 			c.onUI(func() {
 				if ctx.Err() != nil {
 					return
