@@ -128,6 +128,51 @@ func TestModelsApplyAuthPreservesExplicitEmptyAPIKey(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.11.0 a777bd5ff models.ts forwards the app's redirect
+// catcher to the login flow, bound to the app's interaction.
+func TestModelsLoginForwardsCatchRedirect(t *testing.T) {
+	models := CreateModels(nil)
+	seen := make([]bool, 0, 2)
+	models.SetProvider(&Provider{
+		ID: "p", Name: "provider",
+		Auth: ProviderAuth{OAuth: &OAuthAuth{
+			Login: func(interaction *AuthInteraction) (*OAuthCredential, error) {
+				seen = append(seen, interaction.CatchRedirect != nil)
+				if interaction.CatchRedirect != nil {
+					if _, err := interaction.CatchRedirect(AuthRedirectRequest{
+						Accepts: AuthRedirectAccepts{Type: AuthRedirectAcceptLoopback},
+						Ctx:     interaction.Ctx,
+					}); err != nil {
+						return nil, err
+					}
+				}
+				return &OAuthCredential{}, nil
+			},
+		}},
+	})
+	var requests []AuthRedirectRequest
+	app := &AuthInteraction{
+		Prompt: func(AuthPrompt) (string, error) { return "unused", nil },
+		Notify: func(AuthEvent) {},
+		CatchRedirect: func(request AuthRedirectRequest) (*AuthRedirect, error) {
+			requests = append(requests, request)
+			return nil, nil
+		},
+	}
+	if _, err := models.Login("p", AuthTypeOAuth, app); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := models.Login("p", AuthTypeOAuth, &AuthInteraction{Prompt: app.Prompt, Notify: app.Notify}); err != nil {
+		t.Fatal(err)
+	}
+	if len(requests) != 1 || requests[0].Accepts != (AuthRedirectAccepts{Type: AuthRedirectAcceptLoopback}) {
+		t.Fatalf("requests = %+v", requests)
+	}
+	if len(seen) != 2 || !seen[0] || seen[1] {
+		t.Fatalf("seen = %v, want [true false]", seen)
+	}
+}
+
 func TestModelsLoginForwardsApplicationName(t *testing.T) {
 	var received string
 	models := CreateModels(nil)

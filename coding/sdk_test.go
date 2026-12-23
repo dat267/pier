@@ -228,7 +228,7 @@ func newRadiusStartupRuntime(t *testing.T, providerID, name, gatewayURL string, 
 	}
 	store := ai.NewInMemoryModelsStore()
 	if len(stored) > 0 {
-		if err := store.Write(ctxpkg.Background(), providerID, &ai.ModelsStoreEntry{Models: stored}); err != nil {
+		if err := store.Write(ctxpkg.Background(), providerID, &ai.ModelsStoreEntry{Models: stored, Source: gatewayURL}); err != nil {
 			t.Fatal(err)
 		}
 	}

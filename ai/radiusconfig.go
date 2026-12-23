@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/dat267/pier/internal/jsnum"
+	"github.com/dat267/pier/internal/whatwgurl"
 )
 
 // Port of providers/radius-config.ts and providers/radius.ts.
@@ -41,7 +43,45 @@ type RadiusGatewayConfig struct {
 // gateway config (upstream RadiusOAuthCredential.gatewayConfig).
 const RadiusCredentialConfigKey = "gatewayConfig"
 
+// RadiusCredentialGatewayKey is the credential extra field holding the origin
+// of the gateway that issued the tokens (upstream RadiusOAuthCredential.gateway).
+const RadiusCredentialGatewayKey = "gateway"
+
 // NormalizeRadiusGatewayURL normalizes a gateway URL.
+// radiusGatewayOrigin returns the gateway's origin as URL.origin does.
+func radiusGatewayOrigin(gateway string) string {
+	parsed, err := url.Parse(gateway)
+	if err != nil {
+		return ""
+	}
+	return whatwgurl.Origin(parsed)
+}
+
+// AssertRadiusCredentialGateway refuses a credential issued by another gateway
+// than gateway, so its tokens are never sent to this one. A credential without
+// a recorded gateway passes: it predates the record.
+func AssertRadiusCredentialGateway(credential *OAuthCredential, gateway string) error {
+	if credential == nil {
+		return errCredentialRequired
+	}
+	raw, present := credential.Extra[RadiusCredentialGatewayKey]
+	if !present {
+		return nil
+	}
+	issuer := string(raw)
+	var text string
+	if err := json.Unmarshal(raw, &text); err == nil {
+		issuer = text
+	} else if string(raw) == "null" {
+		issuer = "null"
+	}
+	origin := radiusGatewayOrigin(gateway)
+	if issuer != origin {
+		return fmt.Errorf("This Radius sign-in is from %s, not %s. Sign in to Radius again.", issuer, origin)
+	}
+	return nil
+}
+
 func NormalizeRadiusGatewayURL(value string) string {
 	withScheme := value
 	if !strings.HasPrefix(strings.ToLower(value), "http://") && !strings.HasPrefix(strings.ToLower(value), "https://") {
@@ -272,6 +312,9 @@ type RadiusProviderOptions struct {
 	ID      string
 	Name    string
 	Gateway string
+	// Product is the app signing in, as Radius names its products (pi-roam);
+	// Radius decides what its new accounts are offered.
+	Product string
 	// Streams supplies the pi-messages API implementation; nil leaves the
 	// provider without streams, so the caller must supply one.
 	Streams ProviderStreams
@@ -307,7 +350,7 @@ func RadiusProvider(options RadiusProviderOptions) *Provider {
 		Name: name,
 		Auth: ProviderAuth{
 			APIKey: EnvApiKeyAuth("Radius API key", []string{"RADIUS_API_KEY"}),
-			OAuth:  CreateRadiusOAuth(RadiusOAuthOptions{Name: name, Gateway: gateway}),
+			OAuth:  CreateRadiusOAuth(RadiusOAuthOptions{Name: name, Gateway: gateway, Product: options.Product}),
 		},
 		getModels:         func() []*Model { return cache.get(baselineModels) },
 		GetDefaultModelID: cache.getDefaultModelID,
@@ -367,8 +410,9 @@ func (c *radiusModelCache) set(models []*Model, defaultModel string) {
 
 // refreshRadiusModels implements the provider's dynamic catalogue refresh.
 func refreshRadiusModels(id, gateway string, cache *radiusModelCache, refresh *RefreshModelsContext) error {
+	origin := radiusGatewayOrigin(gateway)
 	var restored []*Model
-	restore := refresh.Stored != nil
+	restore := refresh.Stored != nil && refresh.Stored.Source == origin
 	if restore {
 		for _, model := range refresh.Stored.Models {
 			if model.Provider == id {
@@ -381,27 +425,17 @@ func refreshRadiusModels(id, gateway string, cache *radiusModelCache, refresh *R
 		return nil
 	}
 
-	// Import catalogues cached by the pre-ModelsStore Radius implementation.
-	if refresh.Stored == nil && refresh.Credential != nil && refresh.Credential.Type == CredentialOAuth {
-		legacy := GetRadiusModels(id, refresh.Credential.OAuth)
-		if len(legacy) > 0 {
-			models := legacy
-			checkedAt := time.Now().UnixMilli()
-			if !refresh.Publish(ModelsPublication{
-				Persist: &ModelsStoreEntry{Models: models, CheckedAt: &checkedAt},
-				Update:  func() { cache.start(models, true) },
-			}) {
-				return nil
-			}
-		}
-	}
-
 	if !refresh.AllowNetwork {
 		return nil
 	}
 	ctx := refresh.Ctx
 	if ctx != nil && ctx.Err() != nil {
 		return nil
+	}
+	if refresh.Credential != nil && refresh.Credential.Type == CredentialOAuth {
+		if err := AssertRadiusCredentialGateway(refresh.Credential.OAuth, gateway); err != nil {
+			return NewModelsError(ErrCodeOAuth, fmt.Sprintf("Model refresh failed for %s", id), err)
+		}
 	}
 	apiKey := ""
 	if refresh.Credential != nil {
@@ -424,7 +458,7 @@ func refreshRadiusModels(id, gateway string, cache *radiusModelCache, refresh *R
 	refreshed := GetRadiusModelsFromConfig(id, config)
 	checkedAt := time.Now().UnixMilli()
 	refresh.Publish(ModelsPublication{
-		Persist: &ModelsStoreEntry{Models: refreshed, CheckedAt: &checkedAt},
+		Persist: &ModelsStoreEntry{Models: refreshed, CheckedAt: &checkedAt, Source: origin},
 		Update:  func() { cache.set(refreshed, config.DefaultModel) },
 	})
 	return nil

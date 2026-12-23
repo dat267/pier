@@ -63,7 +63,8 @@ func (m *Models) Login(providerID string, authType AuthType, interaction *AuthIn
 	credential, err := raceWithContext(ctx, func() (*Credential, error) {
 		return login(&AuthInteraction{
 			Ctx: ctx, Prompt: interaction.Prompt, Notify: interaction.Notify,
-			GetDeviceID: interaction.GetDeviceID, AgentName: interaction.AgentName,
+			CatchRedirect: interaction.CatchRedirect,
+			GetDeviceID:   interaction.GetDeviceID, AgentName: interaction.AgentName,
 		})
 	})
 	if err != nil {

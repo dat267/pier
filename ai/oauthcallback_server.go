@@ -1,7 +1,12 @@
 package ai
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 )
@@ -152,4 +157,218 @@ func shutdownCallbackServer(server *http.Server) {
 	// request. Close is what makes this prompt; Shutdown before it would already
 	// be blocking on the very connection that has to go.
 	_ = server.Close()
+}
+
+// AppOAuthRedirectOptions configure an app's redirect catcher (upstream
+// AppOAuthRedirectOptions).
+type AppOAuthRedirectOptions[T any] struct {
+	// ProviderName is used in error messages, for example "Radius".
+	ProviderName string
+	Accepts      AuthRedirectAccepts
+	// State is the expected state parameter; nil when the provider sends none.
+	State *string
+	// Complete finishes the sign-in with the code and the app's redirect URI.
+	Complete func(code, redirectURI string) (T, error)
+}
+
+type caughtOAuthOutcome[T any] struct {
+	value    T
+	hasValue bool
+	err      error
+}
+
+// CaughtOAuthRedirect is a redirect the app catches for a login flow. It
+// behaves as a callback server, so a pasted redirect URL can race it.
+type CaughtOAuthRedirect[T any] struct {
+	redirectURI string
+	ctx         context.Context
+	stop        context.CancelFunc
+
+	mu      sync.Mutex
+	claimed bool
+	settled bool
+	outcome caughtOAuthOutcome[T]
+	done    chan struct{}
+}
+
+// CatchOAuthRedirectInApp asks the app to catch the browser's redirect
+// (AuthInteraction.CatchRedirect). It returns nil when the app has no catcher
+// or cannot catch this request; the flow then starts its own callback server.
+// The request's context aborts once the flow no longer waits: the redirect was
+// handled, the code was pasted, or the login ended.
+func CatchOAuthRedirectInApp[T any](interaction *AuthInteraction, options AppOAuthRedirectOptions[T]) (*CaughtOAuthRedirect[T], error) {
+	if interaction == nil || interaction.CatchRedirect == nil {
+		return nil, nil
+	}
+	ctx := interaction.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	stopCtx, stop := context.WithCancel(ctx)
+	state := ""
+	if options.State != nil {
+		state = *options.State
+	}
+	redirect, err := interaction.CatchRedirect(AuthRedirectRequest{Accepts: options.Accepts, State: options.State, Ctx: stopCtx})
+	if err != nil {
+		stop()
+		return nil, err
+	}
+	if redirect == nil {
+		stop()
+		return nil, nil
+	}
+	caught := &CaughtOAuthRedirect[T]{
+		redirectURI: redirect.URI,
+		ctx:         ctx,
+		stop:        stop,
+		done:        make(chan struct{}),
+	}
+	go func() {
+		address, waitErr := redirect.Wait()
+		if waitErr != nil {
+			caught.settle(caughtOAuthOutcome[T]{err: mapCaughtWaitError(ctx, stopCtx, waitErr)})
+			return
+		}
+		caught.mu.Lock()
+		caught.claimed = true
+		caught.mu.Unlock()
+		code, codeErr := AuthorizationCodeFromRedirect(address, options.ProviderName, state)
+		if codeErr != nil {
+			caught.settle(caughtOAuthOutcome[T]{err: codeErr})
+			return
+		}
+		if options.Complete == nil {
+			caught.settle(caughtOAuthOutcome[T]{err: errors.New("OAuth redirect did not complete")})
+			return
+		}
+		value, completeErr := options.Complete(code, redirect.URI)
+		if completeErr != nil {
+			caught.settle(caughtOAuthOutcome[T]{err: completeErr})
+			return
+		}
+		caught.settle(caughtOAuthOutcome[T]{value: value, hasValue: true})
+	}()
+	go func() {
+		select {
+		case <-ctx.Done():
+			caught.settle(caughtOAuthOutcome[T]{err: errLoginCancelled})
+		case <-stopCtx.Done():
+			if ctx.Err() != nil {
+				caught.settle(caughtOAuthOutcome[T]{err: errLoginCancelled})
+			} else {
+				caught.settle(caughtOAuthOutcome[T]{err: errors.New("OAuth redirect closed")})
+			}
+		case <-caught.done:
+		}
+	}()
+	return caught, nil
+}
+
+func mapCaughtWaitError(ctx, stopCtx context.Context, waitErr error) error {
+	if ctx.Err() != nil {
+		return errLoginCancelled
+	}
+	if stopCtx.Err() != nil {
+		return errors.New("OAuth redirect closed")
+	}
+	return waitErr
+}
+
+// RedirectURI is the address the flow puts into the authorization request.
+func (c *CaughtOAuthRedirect[T]) RedirectURI() string { return c.redirectURI }
+
+func (c *CaughtOAuthRedirect[T]) settle(outcome caughtOAuthOutcome[T]) {
+	c.mu.Lock()
+	if c.settled {
+		c.mu.Unlock()
+		return
+	}
+	c.settled = true
+	c.outcome = outcome
+	c.mu.Unlock()
+	// Abort the app's catcher before waking waiters, so they observe the closed
+	// request signal.
+	c.stop()
+	c.mu.Lock()
+	close(c.done)
+	c.mu.Unlock()
+}
+
+// Cancel hands the login over to manual code entry. It does nothing once the
+// caught redirect has arrived.
+func (c *CaughtOAuthRedirect[T]) Cancel() {
+	c.mu.Lock()
+	if c.claimed || c.settled {
+		c.mu.Unlock()
+		return
+	}
+	c.settled = true
+	c.outcome = caughtOAuthOutcome[T]{}
+	c.mu.Unlock()
+	c.stop()
+	c.mu.Lock()
+	close(c.done)
+	c.mu.Unlock()
+}
+
+// Close stops the app's catcher; a pending wait fails with "OAuth redirect closed".
+func (c *CaughtOAuthRedirect[T]) Close() {
+	c.stop()
+}
+
+// Wait resolves with the caught redirect's result, no value after Cancel, or an
+// error.
+func (c *CaughtOAuthRedirect[T]) Wait() (T, bool, error) {
+	<-c.done
+	c.mu.Lock()
+	outcome := c.outcome
+	c.mu.Unlock()
+	return outcome.value, outcome.hasValue, outcome.err
+}
+
+// AuthorizationCodeFromRedirect reads the authorization code in the address
+// the browser was sent back to, caught by the app or pasted by the user. It
+// reports an address in another state (when state is set), the provider's
+// error, or a missing code.
+func AuthorizationCodeFromRedirect(address, providerName, state string) (string, error) {
+	value := JSTrim(address)
+	parsed, ok := parseAbsoluteRedirectURL(value)
+	if !ok {
+		return "", errors.New("Expected the full address from the browser's address bar")
+	}
+	if state != "" && urlSearchParamsGet(parsed.RawQuery, "state") != state {
+		return "", errors.New("State mismatch")
+	}
+	if providerError := urlSearchParamsGet(parsed.RawQuery, "error"); providerError != "" {
+		description := providerError
+		if urlSearchParamsHas(parsed.RawQuery, "error_description") {
+			description = urlSearchParamsGet(parsed.RawQuery, "error_description")
+		}
+		return "", fmt.Errorf("%s authorization failed: %s", providerName, description)
+	}
+	code := urlSearchParamsGet(parsed.RawQuery, "code")
+	if code == "" {
+		return "", errMissingAuthorizationCode
+	}
+	return code, nil
+}
+
+// parseAbsoluteRedirectURL mirrors `new URL(value)`: special http(s) URLs are
+// normalized and need a host; other schemes need a non-empty scheme.
+func parseAbsoluteRedirectURL(value string) (*url.URL, bool) {
+	if normalized, _, ok := normalizeOAuthHTTPURL(value); ok {
+		return normalized, true
+	}
+	parsed, err := url.Parse(value)
+	if err != nil || parsed.Scheme == "" {
+		return nil, false
+	}
+	if parsed.Scheme == "http" || parsed.Scheme == "https" {
+		return nil, false
+	}
+	if strings.HasPrefix(value, "//") {
+		return nil, false
+	}
+	return parsed, true
 }

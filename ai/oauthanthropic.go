@@ -120,6 +120,21 @@ func urlSearchParamsGet(query, name string) string {
 	return ""
 }
 
+// urlSearchParamsHas reports whether the query names a parameter at all (even
+// one without "="), matching URLSearchParams.has.
+func urlSearchParamsHas(query, name string) bool {
+	for pair := range strings.SplitSeq(query, "&") {
+		if pair == "" {
+			continue
+		}
+		key, _, _ := strings.Cut(pair, "=")
+		if urlSearchParamsDecode(key) == name {
+			return true
+		}
+	}
+	return false
+}
+
 // urlSearchParamsDecode replaces `+` with a space and decodes each `%XX` whose
 // two following bytes are hex, leaving every other `%` sequence as written.
 func urlSearchParamsDecode(text string) string {
@@ -629,6 +644,7 @@ func AnthropicOAuth() *OAuthAuth {
 					{ID: AnthropicBrowserLogin, Label: "Browser login (default)"},
 					{ID: AnthropicCopyCodeLogin, Label: "Copy code login (headless)"},
 				},
+				Default: AnthropicBrowserLogin,
 			})
 			if err != nil {
 				return nil, err

@@ -59,6 +59,9 @@ func radiusGatewayEndpointURL(gateway, endpoint string) (string, error) {
 type RadiusOAuthOptions struct {
 	Name    string
 	Gateway string
+	// Product is the app signing in, as Radius names its products (pi-roam);
+	// Radius decides what its new accounts are offered.
+	Product string
 }
 
 // RadiusOAuthDiscovery is the gateway's discovery document.
@@ -245,6 +248,10 @@ func RequestRadiusOAuthToken(ctx context.Context, gateway string, fields map[str
 	if payload.Scope != "" {
 		extra["scope"] = jsonRawString(payload.Scope)
 	}
+	// The issuer, so another configured gateway later never gets these tokens.
+	if origin := radiusGatewayOrigin(gateway); origin != "" {
+		extra[RadiusCredentialGatewayKey] = jsonRawString(origin)
+	}
 	return &OAuthCredential{
 		Access:  payload.AccessToken,
 		Refresh: payload.RefreshToken,
@@ -257,6 +264,8 @@ func RequestRadiusOAuthToken(ctx context.Context, gateway string, fields map[str
 type RadiusCallbackServer struct {
 	server      *http.Server
 	unavailable bool
+	redirectURI string
+	complete    func(code, redirectURI string) (*OAuthCredential, error)
 
 	mu          sync.Mutex
 	claimed     bool
@@ -264,26 +273,35 @@ type RadiusCallbackServer struct {
 	done        chan struct{}
 	code        string
 	credential  *OAuthCredential
+	hasValue    bool
 	waitErr     error
 	stopAbort   func() bool
 	stopAbortMu sync.Once
 }
 
-// StartRadiusCallbackServer serves the fixed-port OAuth callback. complete runs
-// the code exchange before the browser page is sent, as upstream's callback
-// server does, so a failure shows on the page and ends the wait with it.
-func StartRadiusCallbackServer(ctx context.Context, expectedState string, complete func(code string) (*OAuthCredential, error)) *RadiusCallbackServer {
-	callback := &RadiusCallbackServer{done: make(chan struct{})}
-	listener, err := net.Listen("tcp", fmt.Sprintf("%s:%d", radiusCallbackHost, oauthCallbackPort(RadiusCallbackPort)))
+// newRadiusCallbackServer binds one loopback port and serves the callback.
+func newRadiusCallbackServer(ctx context.Context, port int, expectedState string, complete func(code, redirectURI string) (*OAuthCredential, error)) (*RadiusCallbackServer, error) {
+	if ctx != nil && ctx.Err() != nil {
+		return nil, errLoginCancelled
+	}
+	listener, err := net.Listen("tcp", fmt.Sprintf("%s:%d", radiusCallbackHost, port))
 	if err != nil {
-		// Settled already: the deferred Close must not close done again.
-		callback.unavailable = true
-		callback.settled = true
-		close(callback.done)
-		return callback
+		return nil, err
+	}
+	boundPort := port
+	if address, ok := listener.Addr().(*net.TCPAddr); ok {
+		boundPort = address.Port
+	}
+	redirectURI := fmt.Sprintf("http://%s:%d%s", radiusCallbackHost, boundPort, RadiusCallbackPath)
+	callback := &RadiusCallbackServer{
+		done:        make(chan struct{}),
+		redirectURI: redirectURI,
+		complete:    complete,
 	}
 	if ctx != nil {
-		callback.stopAbort = context.AfterFunc(ctx, func() { callback.finish("") })
+		callback.stopAbort = context.AfterFunc(ctx, func() {
+			callback.settle("", nil, false, errLoginCancelled)
+		})
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc(RadiusCallbackPath, func(writer http.ResponseWriter, request *http.Request) {
@@ -312,7 +330,7 @@ func StartRadiusCallbackServer(ctx context.Context, expectedState string, comple
 			// The shared handler's denial page names the provider and puts the
 			// description in the details block (callback-server.ts).
 			sendPage(http.StatusBadRequest, OAuthErrorHTML("Radius authorization failed.", description))
-			callback.settle("", nil, errors.New("Radius authorization failed: "+description))
+			callback.settle("", nil, false, errors.New("Radius authorization failed: "+description))
 			return
 		}
 		code := query.Get("code")
@@ -326,19 +344,35 @@ func StartRadiusCallbackServer(ctx context.Context, expectedState string, comple
 		}
 		var credential *OAuthCredential
 		var exchangeErr error
-		if complete != nil {
-			credential, exchangeErr = complete(code)
+		if callback.complete != nil {
+			credential, exchangeErr = callback.complete(code, redirectURI)
 		}
 		if exchangeErr != nil {
 			sendPage(http.StatusBadGateway, OAuthErrorHTML("Radius sign-in failed.", exchangeErr.Error()))
-			callback.settle(code, nil, exchangeErr)
+			callback.settle(code, nil, false, exchangeErr)
 			return
 		}
 		sendPage(http.StatusOK, OAuthSuccessHTML("Signed in to Radius. You may now close this page."))
-		callback.settle(code, credential, nil)
+		callback.settle(code, credential, credential != nil, nil)
 	})
 	callback.server = newOAuthCallbackHTTPServer(mux)
 	go func() { _ = callback.server.Serve(listener) }()
+	return callback, nil
+}
+
+// StartRadiusCallbackServer serves the fixed-port OAuth callback. complete runs
+// the code exchange before the browser page is sent, as upstream's callback
+// server does, so a failure shows on the page and ends the wait with it.
+func StartRadiusCallbackServer(ctx context.Context, expectedState string, complete func(code string) (*OAuthCredential, error)) *RadiusCallbackServer {
+	var completeWithURI func(code, redirectURI string) (*OAuthCredential, error)
+	if complete != nil {
+		completeWithURI = func(code, _ string) (*OAuthCredential, error) { return complete(code) }
+	}
+	callback, err := newRadiusCallbackServer(ctx, oauthCallbackPort(RadiusCallbackPort), expectedState, completeWithURI)
+	if err != nil {
+		// Settled already: the deferred Close must not close done again.
+		return &RadiusCallbackServer{unavailable: true, settled: true, done: make(chan struct{})}
+	}
 	return callback
 }
 
@@ -360,11 +394,7 @@ func (s *RadiusCallbackServer) claim() bool {
 	return true
 }
 
-func (s *RadiusCallbackServer) finish(code string) {
-	s.settle(code, nil, nil)
-}
-
-func (s *RadiusCallbackServer) settle(code string, credential *OAuthCredential, waitErr error) {
+func (s *RadiusCallbackServer) settle(code string, credential *OAuthCredential, hasValue bool, waitErr error) {
 	s.mu.Lock()
 	if s.settled {
 		s.mu.Unlock()
@@ -373,21 +403,41 @@ func (s *RadiusCallbackServer) settle(code string, credential *OAuthCredential, 
 	s.settled = true
 	s.code = code
 	s.credential = credential
+	s.hasValue = hasValue
 	s.waitErr = waitErr
 	s.mu.Unlock()
 	close(s.done)
 }
 
-// Wait returns the exchange result, the exchange error, or nil when the wait
-// was cancelled or the listener was unavailable.
-func (s *RadiusCallbackServer) Wait() (*OAuthCredential, error) {
+// cancelWait hands the login over to manual code entry. It does nothing once
+// a callback has claimed the exchange.
+func (s *RadiusCallbackServer) cancelWait() {
+	s.mu.Lock()
+	if s.claimed || s.settled {
+		s.mu.Unlock()
+		return
+	}
+	s.settled = true
+	s.hasValue = false
+	s.mu.Unlock()
+	close(s.done)
+}
+
+func (s *RadiusCallbackServer) waitResult() (*OAuthCredential, bool, error) {
 	if s.unavailable {
-		return nil, nil
+		return nil, false, nil
 	}
 	<-s.done
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.credential, s.waitErr
+	return s.credential, s.hasValue, s.waitErr
+}
+
+// Wait returns the exchange result, the exchange error, or nil when the wait
+// was cancelled or the listener was unavailable.
+func (s *RadiusCallbackServer) Wait() (*OAuthCredential, error) {
+	credential, _, waitErr := s.waitResult()
+	return credential, waitErr
 }
 
 // WaitForCode waits for the callback; ok is false when unavailable or
@@ -407,15 +457,119 @@ func (s *RadiusCallbackServer) WaitForCode() (string, bool) {
 
 // Close releases the server and its context registration.
 func (s *RadiusCallbackServer) Close() {
-	s.finish("")
+	s.settle("", nil, false, errors.New("OAuth callback server closed"))
 	if s.stopAbort != nil {
 		s.stopAbortMu.Do(func() { _ = s.stopAbort() })
 	}
 	shutdownCallbackServer(s.server)
 }
 
+// radiusLoginCallback is the callback half shared by a caught redirect and
+// this flow's own loopback server.
+type radiusLoginCallback interface {
+	redirectURI() string
+	wait() (*OAuthCredential, bool, error)
+	cancel()
+	close()
+}
+
+type caughtRadiusLoginCallback struct {
+	caught *CaughtOAuthRedirect[*OAuthCredential]
+}
+
+func (c caughtRadiusLoginCallback) redirectURI() string { return c.caught.RedirectURI() }
+func (c caughtRadiusLoginCallback) wait() (*OAuthCredential, bool, error) {
+	return c.caught.Wait()
+}
+func (c caughtRadiusLoginCallback) cancel() { c.caught.Cancel() }
+func (c caughtRadiusLoginCallback) close()  { c.caught.Close() }
+
+type serverRadiusLoginCallback struct {
+	server *RadiusCallbackServer
+}
+
+func (s serverRadiusLoginCallback) redirectURI() string { return s.server.redirectURI }
+func (s serverRadiusLoginCallback) wait() (*OAuthCredential, bool, error) {
+	return s.server.waitResult()
+}
+func (s serverRadiusLoginCallback) cancel() { s.server.cancelWait() }
+func (s serverRadiusLoginCallback) close()  { s.server.Close() }
+
+// waitForRadiusCallbackOrManualInput waits for the browser callback or a pasted
+// redirect URL. A prompt error is reported even when the callback also settled.
+func waitForRadiusCallbackOrManualInput(ctx context.Context, interaction *AuthInteraction, callback radiusLoginCallback) (*OAuthCredential, string, bool, error) {
+	manualCtx, stopManual := context.WithCancel(ctx)
+	defer stopManual()
+	type manualOutcome struct {
+		input string
+		err   error
+	}
+	manualCh := make(chan manualOutcome, 1)
+	go func() {
+		if interaction.Prompt == nil {
+			callback.cancel()
+			manualCh <- manualOutcome{err: errAuthInteractionRequired}
+			return
+		}
+		input, err := interaction.Prompt(AuthPrompt{
+			Type:        AuthPromptManualCode,
+			Ctx:         manualCtx,
+			Message:     "Continue in your browser. If the browser is on another machine, paste the final address from its address bar here:",
+			Placeholder: callback.redirectURI(),
+		})
+		callback.cancel()
+		manualCh <- manualOutcome{input: input, err: err}
+	}()
+	credential, hasValue, waitErr := callback.wait()
+	if waitErr != nil {
+		return nil, "", false, waitErr
+	}
+	var manual manualOutcome
+	hasManual := false
+	tryManual := func() bool {
+		if hasManual {
+			return true
+		}
+		select {
+		case manual = <-manualCh:
+			hasManual = true
+			return true
+		default:
+			return false
+		}
+	}
+	if tryManual() && manual.err != nil {
+		if ctx.Err() != nil {
+			return nil, "", false, errLoginCancelled
+		}
+		return nil, "", false, manual.err
+	}
+	if hasValue {
+		return credential, "", false, nil
+	}
+	if !hasManual {
+		select {
+		case manual = <-manualCh:
+			hasManual = true
+		case <-ctx.Done():
+			return nil, "", false, errLoginCancelled
+		}
+	}
+	if manual.err != nil {
+		if ctx.Err() != nil {
+			return nil, "", false, errLoginCancelled
+		}
+		return nil, "", false, manual.err
+	}
+	return nil, manual.input, true, nil
+}
+
 // LoginRadiusWithBrowser runs the browser sign-in (upstream loginWithBrowser).
 func LoginRadiusWithBrowser(interaction *AuthInteraction, gateway, authorizationEndpoint string) (*OAuthCredential, error) {
+	return loginRadiusWithBrowser(interaction, gateway, authorizationEndpoint, "")
+}
+
+func loginRadiusWithBrowser(interaction *AuthInteraction, gateway, authorizationEndpoint, product string) (*OAuthCredential, error) {
 	if interaction == nil {
 		return nil, errAuthInteractionRequired
 	}
@@ -428,54 +582,90 @@ func LoginRadiusWithBrowser(interaction *AuthInteraction, gateway, authorization
 	if err != nil {
 		return nil, err
 	}
+	ctx := interaction.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	exchange := func(code, redirectURI string) (*OAuthCredential, error) {
+		return RequestRadiusOAuthToken(ctx, gateway, map[string]string{
+			"grant_type":    "authorization_code",
+			"client_id":     RadiusOAuthClientID,
+			"redirect_uri":  redirectURI,
+			"code":          code,
+			"code_verifier": pkce.Verifier,
+		})
+	}
+	listen := func(port int) (*RadiusCallbackServer, error) {
+		return newRadiusCallbackServer(ctx, port, state, exchange)
+	}
+	caught, err := CatchOAuthRedirectInApp(interaction, AppOAuthRedirectOptions[*OAuthCredential]{
+		ProviderName: "Radius",
+		Accepts:      AuthRedirectAccepts{Type: AuthRedirectAcceptLoopback},
+		State:        &state,
+		Complete:     exchange,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var callback radiusLoginCallback
+	if caught != nil {
+		callback = caughtRadiusLoginCallback{caught: caught}
+	} else {
+		server, listenErr := listen(oauthCallbackPort(RadiusCallbackPort))
+		if listenErr != nil {
+			server, listenErr = listen(0)
+			if listenErr != nil {
+				return nil, listenErr
+			}
+		}
+		callback = serverRadiusLoginCallback{server: server}
+	}
+	defer callback.close()
+	redirectURI := callback.redirectURI()
+
 	query := parsed.Query()
 	query.Set("response_type", "code")
 	query.Set("client_id", RadiusOAuthClientID)
-	query.Set("redirect_uri", radiusRedirectURI())
+	query.Set("redirect_uri", redirectURI)
 	query.Set("scope", RadiusOAuthScope)
 	query.Set("code_challenge", pkce.Challenge)
 	query.Set("code_challenge_method", "S256")
 	query.Set("handoff", "url")
 	query.Set("state", state)
+	if product != "" {
+		query.Set("product", product)
+	}
 	parsed.RawQuery = query.Encode()
 
-	ctx := interaction.Ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	callbackServer := StartRadiusCallbackServer(ctx, state, func(code string) (*OAuthCredential, error) {
-		return RequestRadiusOAuthToken(ctx, gateway, map[string]string{
-			"grant_type":    "authorization_code",
-			"client_id":     RadiusOAuthClientID,
-			"redirect_uri":  radiusRedirectURI(),
-			"code":          code,
-			"code_verifier": pkce.Verifier,
-		})
-	})
-	if interaction.Notify != nil {
+	if caught == nil && interaction.Notify != nil {
 		interaction.Notify(AuthEvent{
 			Type:    AuthEventProgress,
-			Message: "Listening for OAuth callback on " + radiusRedirectURI(),
+			Message: "Listening for OAuth callback on " + redirectURI,
 		})
+	}
+	if interaction.Notify != nil {
 		interaction.Notify(AuthEvent{
 			Type:         AuthEventAuthURL,
 			URL:          parsed.String(),
 			Instructions: "Continue in your browser.",
 		})
 	}
-	defer callbackServer.Close()
 
-	credential, waitErr := callbackServer.Wait()
+	credential, manualInput, fromManual, waitErr := waitForRadiusCallbackOrManualInput(ctx, interaction, callback)
 	if waitErr != nil {
 		return nil, waitErr
 	}
-	if credential == nil {
-		if ctx.Err() != nil {
-			return nil, errLoginCancelled
-		}
-		return nil, errors.New("OAuth callback did not complete.")
+	if !fromManual {
+		return credential, nil
 	}
-	return credential, nil
+	code, err := AuthorizationCodeFromRedirect(manualInput, "Radius", state)
+	if err != nil {
+		return nil, err
+	}
+	if interaction.Notify != nil {
+		interaction.Notify(AuthEvent{Type: AuthEventProgress, Message: "Exchanging authorization code for tokens..."})
+	}
+	return exchange(code, redirectURI)
 }
 
 // RadiusDeviceAuthorization is one device authorization response.
@@ -489,9 +679,16 @@ type RadiusDeviceAuthorization struct {
 
 // RequestRadiusDeviceAuthorization starts the device authorization.
 func RequestRadiusDeviceAuthorization(ctx context.Context, gateway string) (*RadiusDeviceAuthorization, error) {
+	return requestRadiusDeviceAuthorization(ctx, gateway, "")
+}
+
+func requestRadiusDeviceAuthorization(ctx context.Context, gateway, product string) (*RadiusDeviceAuthorization, error) {
 	form := url.Values{}
 	form.Set("client_id", RadiusOAuthClientID)
 	form.Set("scope", RadiusOAuthScope)
+	if product != "" {
+		form.Set("product", product)
+	}
 	raw, err := postRadiusGatewayForm(ctx, gateway, "/v1/oauth/device", form, "Radius OAuth device authorization failed")
 	if err != nil {
 		return nil, err
@@ -528,6 +725,10 @@ func RequestRadiusDeviceAuthorization(ctx context.Context, gateway string) (*Rad
 
 // LoginRadiusWithDeviceCode runs the device-code sign-in.
 func LoginRadiusWithDeviceCode(interaction *AuthInteraction, gateway string) (*OAuthCredential, error) {
+	return loginRadiusWithDeviceCode(interaction, gateway, "")
+}
+
+func loginRadiusWithDeviceCode(interaction *AuthInteraction, gateway, product string) (*OAuthCredential, error) {
 	if interaction == nil {
 		return nil, errAuthInteractionRequired
 	}
@@ -535,7 +736,7 @@ func LoginRadiusWithDeviceCode(interaction *AuthInteraction, gateway string) (*O
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	device, err := RequestRadiusDeviceAuthorization(ctx, gateway)
+	device, err := requestRadiusDeviceAuthorization(ctx, gateway, product)
 	if err != nil {
 		return nil, err
 	}
@@ -605,13 +806,14 @@ func CreateRadiusOAuth(options RadiusOAuthOptions) *OAuthAuth {
 					{ID: RadiusLoginBrowser, Label: "Sign in with browser (recommended)"},
 					{ID: RadiusLoginDevice, Label: "Sign in with device code (when signing in from another device)"},
 				},
+				Default: RadiusLoginBrowser,
 			})
 			if err != nil {
 				return nil, err
 			}
 			switch method {
 			case RadiusLoginDevice:
-				return LoginRadiusWithDeviceCode(interaction, gateway)
+				return loginRadiusWithDeviceCode(interaction, gateway, options.Product)
 			case RadiusLoginBrowser:
 				ctx := interaction.Ctx
 				if ctx == nil {
@@ -621,7 +823,7 @@ func CreateRadiusOAuth(options RadiusOAuthOptions) *OAuthAuth {
 				if err != nil {
 					return nil, err
 				}
-				return LoginRadiusWithBrowser(interaction, gateway, discovery.AuthorizationEndpoint)
+				return loginRadiusWithBrowser(interaction, gateway, discovery.AuthorizationEndpoint, options.Product)
 			default:
 				return nil, fmt.Errorf("Unknown %s sign-in method: %s", options.Name, method)
 			}
@@ -630,12 +832,23 @@ func CreateRadiusOAuth(options RadiusOAuthOptions) *OAuthAuth {
 			if credential == nil {
 				return nil, errCredentialRequired
 			}
+			if err := AssertRadiusCredentialGateway(credential, gateway); err != nil {
+				return nil, err
+			}
 			return RequestRadiusOAuthToken(ctx, gateway, map[string]string{
 				"grant_type":    "refresh_token",
 				"client_id":     RadiusOAuthClientID,
 				"refresh_token": credential.Refresh,
 			})
 		},
-		ToAuth: accessTokenAuth,
+		ToAuth: func(credential *OAuthCredential) (*ModelAuth, error) {
+			if credential == nil {
+				return nil, errCredentialRequired
+			}
+			if err := AssertRadiusCredentialGateway(credential, gateway); err != nil {
+				return nil, err
+			}
+			return &ModelAuth{APIKey: credential.Access}, nil
+		},
 	}
 }

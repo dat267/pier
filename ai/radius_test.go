@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -359,7 +360,7 @@ func TestRadiusProviderRefresh(t *testing.T) {
 	restoreProvider := RadiusProvider(RadiusProviderOptions{Gateway: "https://gw"})
 	storedModels := []*Model{{ID: "stored", Provider: "radius", API: APIPiMessages}}
 	if err := restoreProvider.RefreshModels(&RefreshModelsContext{
-		Stored:  &ModelsStoreEntry{Models: storedModels},
+		Stored:  &ModelsStoreEntry{Models: storedModels, Source: "https://gw"},
 		Publish: func(publication ModelsPublication) bool { publication.Update(); return true },
 	}); err != nil {
 		t.Fatal(err)
@@ -492,7 +493,7 @@ func TestRadiusProviderDefaultGatewayBaseline(t *testing.T) {
 	err := stored.RefreshModels(&RefreshModelsContext{
 		Stored: &ModelsStoreEntry{Models: []*Model{{
 			ID: "organization-only", Provider: "radius", API: APIPiMessages,
-		}}},
+		}}, Source: "https://radius.pi.dev"},
 		Publish: func(publication ModelsPublication) bool { publication.Update(); return true },
 	})
 	if err != nil {
@@ -505,7 +506,7 @@ func TestRadiusProviderDefaultGatewayBaseline(t *testing.T) {
 
 	empty := RadiusProvider(RadiusProviderOptions{})
 	if err := empty.RefreshModels(&RefreshModelsContext{
-		Stored:  &ModelsStoreEntry{Models: nil},
+		Stored:  &ModelsStoreEntry{Models: nil, Source: "https://radius.pi.dev"},
 		Publish: func(publication ModelsPublication) bool { publication.Update(); return true },
 	}); err != nil {
 		t.Fatal(err)
@@ -571,6 +572,11 @@ func TestRadiusOAuthDiscoveryAndToken(t *testing.T) {
 	_ = json.Unmarshal(credential.Extra["scope"], &scope)
 	if scope != "gateway" {
 		t.Fatalf("scope = %q", scope)
+	}
+	var gateway string
+	_ = json.Unmarshal(credential.Extra[RadiusCredentialGatewayKey], &gateway)
+	if gateway != server.URL {
+		t.Fatalf("gateway = %q, want %q", gateway, server.URL)
 	}
 
 	// Invalid discovery is reported.
@@ -932,4 +938,233 @@ func TestRadiusOAuthResponsesTolerateOutOfRangeNumbers(t *testing.T) {
 	if device.DeviceCode != "device" || device.ExpiresIn != 600 || device.VerificationURI != "https://gw.example/device" {
 		t.Fatalf("device = %+v", device)
 	}
+}
+
+// Reference: pi v1.11.0 a777bd5ff providers/radius-config.ts
+// assertRadiusCredentialGateway and auth/oauth/radius.ts: a credential records
+// its gateway origin and another gateway refuses it without sending its tokens.
+func TestRadiusCredentialGatewayBinding(t *testing.T) {
+	var mu sync.Mutex
+	var paths []string
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		mu.Lock()
+		paths = append(paths, request.URL.Path)
+		mu.Unlock()
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"access_token":"new-access","refresh_token":"new-refresh","expires_in":3600}`))
+	}))
+	defer server.Close()
+	oauth := CreateRadiusOAuth(RadiusOAuthOptions{Name: "Radius", Gateway: server.URL + "/"})
+	wrong := &OAuthCredential{
+		OAuthCredentials: OAuthCredentials{Access: "secret-access", Refresh: "secret-refresh", Expires: nowMillisApprox() + 60_000},
+	}
+	wrong.Extra = map[string]json.RawMessage{RadiusCredentialGatewayKey: json.RawMessage(`"https://other-radius.example"`)}
+	wantErr := "This Radius sign-in is from https://other-radius.example, not " + server.URL + ". Sign in to Radius again."
+	if _, err := oauth.Refresh(context.Background(), wrong); err == nil || err.Error() != wantErr {
+		t.Fatalf("Refresh err = %v, want %q", err, wantErr)
+	}
+	if _, err := oauth.ToAuth(wrong); err == nil || err.Error() != wantErr || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("ToAuth err = %v, want %q", err, wantErr)
+	}
+	mu.Lock()
+	seen := append([]string(nil), paths...)
+	mu.Unlock()
+	if len(seen) != 0 {
+		t.Fatalf("wrong-gateway credential reached the gateway: %v", seen)
+	}
+
+	legacy := &OAuthCredential{OAuthCredentials: OAuthCredentials{Access: "old-access", Refresh: "old-refresh", Expires: 0}}
+	modelAuth, err := oauth.ToAuth(legacy)
+	if err != nil || modelAuth.APIKey != "old-access" {
+		t.Fatalf("legacy ToAuth = %+v, %v", modelAuth, err)
+	}
+	refreshed, err := oauth.Refresh(context.Background(), legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refreshed.Access != "new-access" || refreshed.Refresh != "new-refresh" {
+		t.Fatalf("refreshed = %+v", refreshed)
+	}
+	var recorded string
+	_ = json.Unmarshal(refreshed.Extra[RadiusCredentialGatewayKey], &recorded)
+	if recorded != server.URL {
+		t.Fatalf("refreshed gateway = %q, want %q", recorded, server.URL)
+	}
+}
+
+// Reference: pi v1.11.0 a777bd5ff providers/radius.ts and models-store.ts:
+// the provider records the gateway origin with a fetched catalog, restores
+// only the same gateway's catalog, and refuses another gateway's credential.
+func TestRadiusProviderCatalogSourceAndGatewayRefusal(t *testing.T) {
+	var requests atomic.Int64
+	gatewayA := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		requests.Add(1)
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"baseUrl":"https://radius-a.example/v1","models":[{"id":"balanced","name":"Balanced","reasoning":false,"input":["text"],"cost":{"input":1,"output":2},"contextWindow":1000,"maxTokens":100}]}`))
+	}))
+	defer gatewayA.Close()
+	ctx := context.Background()
+
+	t.Run("records and restores only the same gateway catalog", func(t *testing.T) {
+		store := NewInMemoryModelsStore()
+		credentials := NewInMemoryCredentialStore()
+		if _, err := credentials.Modify(ctx, "radius", func(*Credential) (*Credential, error) {
+			return &Credential{Type: CredentialAPIKey, APIKey: &ApiKeyCredential{Key: "radius-key"}}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		atA := CreateModels(&CreateModelsOptions{Credentials: credentials, ModelsStore: store})
+		atA.SetProvider(RadiusProvider(RadiusProviderOptions{Gateway: gatewayA.URL + "/"}))
+		result := atA.Refresh(&ModelsRefreshOptions{Providers: []string{"radius"}})
+		if result.Aborted || len(result.Errors) != 0 {
+			t.Fatalf("refresh A = %+v", result)
+		}
+		entry, err := store.Read(ctx, "radius")
+		if err != nil || entry == nil {
+			t.Fatalf("stored entry = %+v err = %v", entry, err)
+		}
+		if entry.Source != gatewayA.URL {
+			t.Fatalf("stored source = %q, want %q", entry.Source, gatewayA.URL)
+		}
+
+		atB := CreateModels(&CreateModelsOptions{Credentials: credentials, ModelsStore: store})
+		atB.SetProvider(RadiusProvider(RadiusProviderOptions{Gateway: "https://radius-b.example"}))
+		allowNetwork := false
+		if result := atB.Refresh(&ModelsRefreshOptions{Providers: []string{"radius"}, AllowNetwork: &allowNetwork}); result.Aborted || len(result.Errors) != 0 {
+			t.Fatalf("offline refresh B = %+v", result)
+		}
+		if got := atB.GetProvider("radius").GetAllModels(); len(got) != 0 {
+			t.Fatalf("gateway B restored gateway A's catalog: %+v", got)
+		}
+
+		atAAgain := CreateModels(&CreateModelsOptions{Credentials: credentials, ModelsStore: store})
+		atAAgain.SetProvider(RadiusProvider(RadiusProviderOptions{Gateway: gatewayA.URL}))
+		if result := atAAgain.Refresh(&ModelsRefreshOptions{Providers: []string{"radius"}, AllowNetwork: &allowNetwork}); result.Aborted || len(result.Errors) != 0 {
+			t.Fatalf("offline refresh A = %+v", result)
+		}
+		models := atAAgain.GetProvider("radius").GetModels()
+		if len(models) != 1 || models[0].ID != "balanced" {
+			t.Fatalf("gateway A models = %+v", models)
+		}
+	})
+
+	t.Run("discards a catalog cached without its gateway", func(t *testing.T) {
+		store := NewInMemoryModelsStore()
+		if err := store.Write(ctx, "radius", &ModelsStoreEntry{Models: []*Model{{
+			ID: "old", Provider: "radius", API: APIPiMessages, BaseURL: "https://radius.example/v1",
+		}}}); err != nil {
+			t.Fatal(err)
+		}
+		models := CreateModels(&CreateModelsOptions{ModelsStore: store})
+		models.SetProvider(RadiusProvider(RadiusProviderOptions{Gateway: "https://radius.example"}))
+		allowNetwork := false
+		if result := models.Refresh(&ModelsRefreshOptions{Providers: []string{"radius"}, AllowNetwork: &allowNetwork}); result.Aborted || len(result.Errors) != 0 {
+			t.Fatalf("refresh = %+v", result)
+		}
+		if got := models.GetProvider("radius").GetAllModels(); len(got) != 0 {
+			t.Fatalf("unmarked catalog restored: %+v", got)
+		}
+	})
+
+	t.Run("refuses a catalog refresh with another gateway credential", func(t *testing.T) {
+		before := requests.Load()
+		credentials := NewInMemoryCredentialStore()
+		if _, err := credentials.Modify(ctx, "radius", func(*Credential) (*Credential, error) {
+			oauth := &OAuthCredential{OAuthCredentials: OAuthCredentials{Access: "secret-access", Refresh: "secret-refresh", Expires: nowMillisApprox() + 60*60_000}}
+			oauth.Extra = map[string]json.RawMessage{RadiusCredentialGatewayKey: json.RawMessage(`"https://other-radius.example"`)}
+			return &Credential{Type: CredentialOAuth, OAuth: oauth}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		models := CreateModels(&CreateModelsOptions{Credentials: credentials, ModelsStore: NewInMemoryModelsStore()})
+		models.SetProvider(RadiusProvider(RadiusProviderOptions{Gateway: gatewayA.URL}))
+		result := models.Refresh(&ModelsRefreshOptions{Providers: []string{"radius"}})
+		refreshErr := result.Errors["radius"]
+		modelsErr, ok := errors.AsType[*ModelsError](refreshErr)
+		if !ok || modelsErr.Code != ErrCodeOAuth {
+			t.Fatalf("refresh error = %#v, want ModelsError oauth", refreshErr)
+		}
+		if !strings.Contains(modelsErr.Message, "Sign in to Radius again") || strings.Contains(modelsErr.Message, "secret") {
+			t.Fatalf("refresh error message = %q", modelsErr.Message)
+		}
+		if requests.Load() != before {
+			t.Fatalf("gateway fetch count changed from %d to %d", before, requests.Load())
+		}
+	})
+}
+
+// Reference: pi v1.11.0 72e6db45a packages/ai/test/radius-provider.test.ts:
+// a credential from before the ModelsStore carries its catalog in
+// gatewayConfig with no gateway, so nothing restores offline; the first online
+// refresh stores the catalog with its gateway.
+func TestRadiusProviderDiscardsLegacyCredentialCatalog(t *testing.T) {
+	var fetches muCounter
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/v1/config" {
+			writer.WriteHeader(http.StatusNotFound)
+			return
+		}
+		fetches.inc()
+		if request.Header.Get("authorization") != "Bearer legacy-access" {
+			t.Errorf("authorization = %q", request.Header.Get("authorization"))
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"baseUrl":"https://radius.example/v1","models":[{"id":"balanced","name":"Balanced","reasoning":false,"input":["text"],"cost":{"input":1,"output":2},"contextWindow":1000,"maxTokens":100}]}`))
+	}))
+	defer server.Close()
+	ctx := context.Background()
+	credentials := NewInMemoryCredentialStore()
+	configJSON := json.RawMessage(`{"baseUrl":"https://radius.example/v1","models":[{"id":"legacy","name":"Legacy","reasoning":false,"input":["text"],"cost":{"input":1,"output":2},"contextWindow":1000,"maxTokens":100}]}`)
+	if _, err := credentials.Modify(ctx, "radius", func(*Credential) (*Credential, error) {
+		legacy := &OAuthCredential{OAuthCredentials: OAuthCredentials{Access: "legacy-access", Refresh: "legacy-refresh", Expires: nowMillisApprox() + 60*60_000}}
+		legacy.Extra = map[string]json.RawMessage{RadiusCredentialConfigKey: configJSON}
+		return &Credential{Type: CredentialOAuth, OAuth: legacy}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	store := NewInMemoryModelsStore()
+	models := CreateModels(&CreateModelsOptions{Credentials: credentials, ModelsStore: store})
+	models.SetProvider(RadiusProvider(RadiusProviderOptions{Gateway: server.URL}))
+	allowNetwork := false
+	if result := models.Refresh(&ModelsRefreshOptions{Providers: []string{"radius"}, AllowNetwork: &allowNetwork}); result.Aborted || len(result.Errors) != 0 {
+		t.Fatalf("offline refresh = %+v", result)
+	}
+	if got := models.GetProvider("radius").GetAllModels(); len(got) != 0 {
+		t.Fatalf("legacy catalog restored offline: %+v", got)
+	}
+	if entry, err := store.Read(ctx, "radius"); err != nil || entry != nil {
+		t.Fatalf("offline store entry = %+v err = %v", entry, err)
+	}
+	result := models.Refresh(&ModelsRefreshOptions{Providers: []string{"radius"}})
+	if result.Aborted || len(result.Errors) != 0 {
+		t.Fatalf("online refresh = %+v", result)
+	}
+	got := models.GetProvider("radius").GetModels()
+	if len(got) != 1 || got[0].ID != "balanced" {
+		t.Fatalf("models = %+v", got)
+	}
+	entry, err := store.Read(ctx, "radius")
+	if err != nil || entry == nil || entry.Source != server.URL {
+		t.Fatalf("stored entry = %+v err = %v", entry, err)
+	}
+	if fetches.get() != 1 {
+		t.Fatalf("fetches = %d, want 1", fetches.get())
+	}
+}
+
+type muCounter struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (c *muCounter) inc() {
+	c.mu.Lock()
+	c.n++
+	c.mu.Unlock()
+}
+
+func (c *muCounter) get() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n
 }

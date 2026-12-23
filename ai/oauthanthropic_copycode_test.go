@@ -40,7 +40,7 @@ func TestAnthropicOAuthOffersTheCopyCodeLogin(t *testing.T) {
 		Prompt: func(prompt AuthPrompt) (string, error) {
 			prompts++
 			if prompt.Type == AuthPromptSelect {
-				if prompt.Message != "Select Anthropic login method:" || len(prompt.SelectOptions) != 2 {
+				if prompt.Message != "Select Anthropic login method:" || len(prompt.SelectOptions) != 2 || prompt.Default != AnthropicBrowserLogin {
 					t.Fatalf("select prompt = %+v", prompt)
 				}
 				return AnthropicCopyCodeLogin, nil

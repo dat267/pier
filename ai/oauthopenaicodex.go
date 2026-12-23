@@ -663,6 +663,7 @@ func OpenAICodexOAuth() *OAuthAuth {
 					{ID: OpenAICodexBrowserLogin, Label: "Browser login (default)"},
 					{ID: OpenAICodexDeviceCodeLogin, Label: "Device code login (headless)"},
 				},
+				Default: OpenAICodexBrowserLogin,
 			})
 			if err != nil {
 				return nil, err

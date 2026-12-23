@@ -368,6 +368,9 @@ func TestOpenAICodexLoginMethods(t *testing.T) {
 			Ctx: context.Background(),
 			Prompt: func(prompt AuthPrompt) (string, error) {
 				if prompt.Type == AuthPromptSelect {
+					if prompt.Default != OpenAICodexBrowserLogin {
+						t.Fatalf("select prompt = %+v", prompt)
+					}
 					return OpenAICodexDeviceCodeLogin, nil
 				}
 				return "code#state", nil

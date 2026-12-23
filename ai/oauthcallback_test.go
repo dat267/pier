@@ -425,3 +425,238 @@ func (r *flushRecordingRecorder) Flush() {
 	r.flushed = true
 	r.ResponseRecorder.Flush()
 }
+
+// Reference: pi v1.11.0 a777bd5ff auth/oauth/callback-server.ts
+// authorizationCodeFromRedirect reads a pasted or caught redirect address,
+// checking state, the provider's error and the code in that order.
+func TestAuthorizationCodeFromRedirect(t *testing.T) {
+	cases := []struct {
+		name    string
+		address string
+		state   string
+		want    string
+		wantErr string
+	}{
+		{name: "code", address: "http://127.0.0.1:1456/oauth/callback?code=abc&state=s1", state: "s1", want: "abc"},
+		{name: "trimmed", address: "  http://127.0.0.1:1456/oauth/callback?code=abc&state=s1 \n", state: "s1", want: "abc"},
+		{name: "no state", address: "http://127.0.0.1:1456/oauth/callback?code=abc", state: "", want: "abc"},
+		{name: "other scheme", address: "custom:?code=abc&state=s1", state: "s1", want: "abc"},
+		{name: "state mismatch", address: "http://127.0.0.1:1456/oauth/callback?code=abc&state=other", state: "s1", wantErr: "State mismatch"},
+		{name: "error", address: "http://127.0.0.1:1456/oauth/callback?error=access_denied&error_description=Denied&state=s1", state: "s1", wantErr: "Radius authorization failed: Denied"},
+		{name: "error no description", address: "http://127.0.0.1:1456/oauth/callback?error=access_denied&state=s1", state: "s1", wantErr: "Radius authorization failed: access_denied"},
+		{name: "error empty description", address: "http://127.0.0.1:1456/oauth/callback?error=access_denied&error_description=&state=s1", state: "s1", wantErr: "Radius authorization failed: "},
+		{name: "missing code", address: "http://127.0.0.1:1456/oauth/callback?state=s1", state: "s1", wantErr: "Missing authorization code"},
+		{name: "not a url", address: "pasted-code", state: "s1", wantErr: "Expected the full address from the browser's address bar"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			got, err := AuthorizationCodeFromRedirect(testCase.address, "Radius", testCase.state)
+			if testCase.wantErr != "" {
+				if err == nil || err.Error() != testCase.wantErr {
+					t.Fatalf("err = %v, want %q", err, testCase.wantErr)
+				}
+				return
+			}
+			if err != nil || got != testCase.want {
+				t.Fatalf("code = %q err = %v, want %q", got, err, testCase.want)
+			}
+		})
+	}
+}
+
+type caughtRedirectResult struct {
+	value    string
+	hasValue bool
+	err      error
+}
+
+// Reference: pi v1.11.0 a777bd5ff auth/oauth/callback-server.ts
+// catchOAuthRedirectInApp races the app's caught redirect against cancel and
+// the end of the request, aborting the request's signal once the flow stops
+// waiting.
+func TestCatchOAuthRedirectInApp(t *testing.T) {
+	uri := "http://127.0.0.1:8080/auth/callback"
+	t.Run("caught redirect completes", func(t *testing.T) {
+		deliver := make(chan string, 1)
+		var request AuthRedirectRequest
+		interaction := &AuthInteraction{
+			Ctx: context.Background(),
+			CatchRedirect: func(got AuthRedirectRequest) (*AuthRedirect, error) {
+				request = got
+				return &AuthRedirect{URI: uri, Wait: func() (string, error) {
+					select {
+					case address := <-deliver:
+						return address, nil
+					case <-got.Ctx.Done():
+						return "", got.Ctx.Err()
+					}
+				}}, nil
+			},
+		}
+		state := "state-1"
+		caught, err := CatchOAuthRedirectInApp(interaction, AppOAuthRedirectOptions[string]{
+			ProviderName: "Radius",
+			Accepts:      AuthRedirectAccepts{Type: AuthRedirectAcceptLoopback},
+			State:        &state,
+			Complete: func(code, redirectURI string) (string, error) {
+				if code != "abc" || redirectURI != uri {
+					t.Fatalf("complete = %q %q", code, redirectURI)
+				}
+				return "credential:" + code, nil
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if caught.RedirectURI() != uri {
+			t.Fatalf("redirect uri = %q", caught.RedirectURI())
+		}
+		if request.Accepts != (AuthRedirectAccepts{Type: AuthRedirectAcceptLoopback}) || request.State == nil || *request.State != state {
+			t.Fatalf("request = %+v", request)
+		}
+		if request.Ctx.Err() != nil {
+			t.Fatal("request signal aborted before the flow ended")
+		}
+		deliver <- uri + "?code=abc&state=state-1"
+		value, ok, err := caught.Wait()
+		if err != nil || !ok || value != "credential:abc" {
+			t.Fatalf("wait = %q ok=%v err=%v", value, ok, err)
+		}
+		if request.Ctx.Err() == nil {
+			t.Fatal("request signal was not aborted once the redirect was handled")
+		}
+		caught.Close()
+	})
+
+	t.Run("declined or missing catcher", func(t *testing.T) {
+		caught, err := CatchOAuthRedirectInApp(&AuthInteraction{Ctx: context.Background()}, AppOAuthRedirectOptions[string]{
+			ProviderName: "Radius", Accepts: AuthRedirectAccepts{Type: AuthRedirectAcceptLoopback},
+			Complete: func(string, string) (string, error) { return "", nil },
+		})
+		if err != nil || caught != nil {
+			t.Fatalf("without catcher = %v, %v", caught, err)
+		}
+		caught, err = CatchOAuthRedirectInApp(&AuthInteraction{
+			Ctx:           context.Background(),
+			CatchRedirect: func(AuthRedirectRequest) (*AuthRedirect, error) { return nil, nil },
+		}, AppOAuthRedirectOptions[string]{
+			ProviderName: "Radius", Accepts: AuthRedirectAccepts{Type: AuthRedirectAcceptLoopback},
+			Complete: func(string, string) (string, error) { return "", nil },
+		})
+		if err != nil || caught != nil {
+			t.Fatalf("declined catcher = %v, %v", caught, err)
+		}
+	})
+
+	t.Run("cancel before redirect", func(t *testing.T) {
+		var request AuthRedirectRequest
+		interaction := &AuthInteraction{
+			Ctx: context.Background(),
+			CatchRedirect: func(got AuthRedirectRequest) (*AuthRedirect, error) {
+				request = got
+				return &AuthRedirect{URI: uri, Wait: func() (string, error) {
+					<-got.Ctx.Done()
+					return "", got.Ctx.Err()
+				}}, nil
+			},
+		}
+		caught, err := CatchOAuthRedirectInApp(interaction, AppOAuthRedirectOptions[string]{
+			ProviderName: "Radius", Accepts: AuthRedirectAccepts{Type: AuthRedirectAcceptLoopback},
+			Complete: func(string, string) (string, error) { return "unexpected", nil },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		caught.Cancel()
+		value, ok, err := caught.Wait()
+		if err != nil || ok || value != "" {
+			t.Fatalf("wait = %q ok=%v err=%v, want cancelled", value, ok, err)
+		}
+		if request.Ctx.Err() == nil {
+			t.Fatal("request signal not aborted on cancel")
+		}
+	})
+
+	t.Run("close before redirect", func(t *testing.T) {
+		var request AuthRedirectRequest
+		interaction := &AuthInteraction{
+			Ctx: context.Background(),
+			CatchRedirect: func(got AuthRedirectRequest) (*AuthRedirect, error) {
+				request = got
+				return &AuthRedirect{URI: uri, Wait: func() (string, error) {
+					<-got.Ctx.Done()
+					return "", got.Ctx.Err()
+				}}, nil
+			},
+		}
+		caught, err := CatchOAuthRedirectInApp(interaction, AppOAuthRedirectOptions[string]{
+			ProviderName: "Radius", Accepts: AuthRedirectAccepts{Type: AuthRedirectAcceptLoopback},
+			Complete: func(string, string) (string, error) { return "unexpected", nil },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		caught.Close()
+		_, _, waitErr := caught.Wait()
+		if waitErr == nil || waitErr.Error() != "OAuth redirect closed" {
+			t.Fatalf("wait err = %v, want OAuth redirect closed", waitErr)
+		}
+		if request.Ctx.Err() == nil {
+			t.Fatal("request signal not aborted on close")
+		}
+	})
+
+	t.Run("login cancellation", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		var request AuthRedirectRequest
+		interaction := &AuthInteraction{
+			Ctx: ctx,
+			CatchRedirect: func(got AuthRedirectRequest) (*AuthRedirect, error) {
+				request = got
+				return &AuthRedirect{URI: uri, Wait: func() (string, error) {
+					<-got.Ctx.Done()
+					return "", got.Ctx.Err()
+				}}, nil
+			},
+		}
+		caught, err := CatchOAuthRedirectInApp(interaction, AppOAuthRedirectOptions[string]{
+			ProviderName: "Radius", Accepts: AuthRedirectAccepts{Type: AuthRedirectAcceptLoopback},
+			Complete: func(string, string) (string, error) { return "unexpected", nil },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+		_, _, waitErr := caught.Wait()
+		if waitErr == nil || waitErr.Error() != "Login cancelled" {
+			t.Fatalf("wait err = %v, want Login cancelled", waitErr)
+		}
+		if request.Ctx.Err() == nil {
+			t.Fatal("request signal not aborted on login cancellation")
+		}
+		caught.Close()
+	})
+
+	t.Run("redirect wait failure propagates", func(t *testing.T) {
+		interaction := &AuthInteraction{
+			Ctx: context.Background(),
+			CatchRedirect: func(got AuthRedirectRequest) (*AuthRedirect, error) {
+				return &AuthRedirect{URI: uri, Wait: func() (string, error) {
+					return "", errors.New("redirect dropped")
+				}}, nil
+			},
+		}
+		caught, err := CatchOAuthRedirectInApp(interaction, AppOAuthRedirectOptions[string]{
+			ProviderName: "Radius", Accepts: AuthRedirectAccepts{Type: AuthRedirectAcceptLoopback},
+			Complete: func(string, string) (string, error) { return "unexpected", nil },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, waitErr := caught.Wait()
+		if waitErr == nil || waitErr.Error() != "redirect dropped" {
+			t.Fatalf("wait err = %v", waitErr)
+		}
+		caught.Close()
+	})
+}

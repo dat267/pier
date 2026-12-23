@@ -160,6 +160,10 @@ type ModelsStoreEntry struct {
 	// Etag is an opaque validator from the remote catalog's ETag header,
 	// stored verbatim (quotes included) and echoed back as If-None-Match.
 	Etag *string `json:"etag,omitempty"`
+	// Source is where the provider fetched the catalog from, for a provider
+	// whose source can change between runs (Radius: its gateway's origin).
+	// Stored verbatim; the provider ignores a catalog of another source.
+	Source string `json:"source,omitempty"`
 }
 
 // MarshalJSON preserves pi's required array shape for an empty catalog:

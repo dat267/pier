@@ -313,6 +313,10 @@ type AuthPrompt struct {
 	Placeholder string
 	// Select options (Type == "select").
 	SelectOptions []AuthSelectOption
+	// Default is the option an app may pick without asking (one of
+	// SelectOptions' IDs), e.g. a browser login over a headless one; a CLI may
+	// preselect it. Apps that ignore it ask as before.
+	Default string
 }
 
 // AuthSelectOption is one option of a select prompt.
@@ -320,6 +324,51 @@ type AuthSelectOption struct {
 	ID          string
 	Label       string
 	Description string
+}
+
+// AuthRedirectAcceptKind names how a login flow accepts browser redirects.
+type AuthRedirectAcceptKind = string
+
+const (
+	// AuthRedirectAcceptExact accepts only the address in AuthRedirectAccepts.URI.
+	AuthRedirectAcceptExact AuthRedirectAcceptKind = "exact"
+	// AuthRedirectAcceptLoopback accepts any http://localhost or
+	// http://127.0.0.1 address with an explicit port; with Path, only that path.
+	AuthRedirectAcceptLoopback AuthRedirectAcceptKind = "loopback"
+	// AuthRedirectAcceptAny accepts any https address, or a loopback address as
+	// for AuthRedirectAcceptLoopback.
+	AuthRedirectAcceptAny AuthRedirectAcceptKind = "any"
+)
+
+// AuthRedirectAccepts describes the addresses a login flow can send the
+// browser back to, as its provider accepts them (upstream AuthRedirectAccepts).
+type AuthRedirectAccepts struct {
+	Type AuthRedirectAcceptKind
+	URI  string
+	Path string
+}
+
+// AuthRedirectRequest asks an app to catch the browser's redirect for a login
+// flow (upstream AuthRedirectRequest).
+type AuthRedirectRequest struct {
+	Accepts AuthRedirectAccepts
+	// State is the state the redirect carries; nil when the provider sends none.
+	State *string
+	// Ctx aborts once the flow no longer waits for the redirect (it arrived, the
+	// code was pasted, the login failed or was cancelled): stop catching.
+	Ctx context.Context
+}
+
+// AuthRedirect is a redirect the app catches for a login flow (upstream
+// AuthRedirect).
+type AuthRedirect struct {
+	// URI is the address the flow puts into the authorization request; one of
+	// the request's accepted addresses.
+	URI string
+	// Wait resolves with the full address the browser reached (with code and
+	// state, or error), as a pasted redirect URL would give it. It returns an
+	// error when the app can no longer catch it; the login then fails.
+	Wait func() (string, error)
 }
 
 // AuthInfoLink is a link attached to an info event.
@@ -364,6 +413,12 @@ type AuthInteraction struct {
 	Ctx    context.Context
 	Prompt func(prompt AuthPrompt) (string, error)
 	Notify func(event AuthEvent)
+	// CatchRedirect lets the app catch a browser sign-in's redirect itself, e.g.
+	// on its own web server when the browser cannot reach the flow's loopback
+	// listener. It returns nil when it cannot for this request; the flow then
+	// listens itself, as without this member. Pasting the redirect URL stays
+	// possible either way.
+	CatchRedirect func(request AuthRedirectRequest) (*AuthRedirect, error)
 	// GetDeviceID is the installation's stable UUID, when a flow needs an
 	// agent host id (Sign in with ChatGPT).
 	GetDeviceID func() string
