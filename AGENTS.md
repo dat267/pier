@@ -11,7 +11,7 @@ Project rules for coding agents. Where things live:
 
 ## Upstream parity
 
-- `./pi` is the pinned upstream implementation (v1.10.0, `23b38e60d`); pier is a
+- `./pi` is the pinned upstream implementation (v1.11.0, `968e93846`); pier is a
   near-identical Go port. To preserve behavior, read its TypeScript, not an
   installed bundle; `just reference` verifies the pin. D-rows and test comments
   cite the revision they were verified against, so older ones name v1.4.0 on

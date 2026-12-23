@@ -1,6 +1,6 @@
 # Architecture and performance
 
-The design reference for `pier`, a Go port of pi v1.10.0 (`23b38e60d`): runtime
+The design reference for `pier`, a Go port of pi v1.11.0 (`968e93846`): runtime
 structure, performance evidence, the stdio RPC contract, and the lock inventory,
 which is the source of truth for retained and retired UI locks. Deliberate
 differences from pi are D-rows in [DECISIONS.md](DECISIONS.md), contributor
@@ -112,7 +112,7 @@ byte-parity regressions.
 JSONL on stdin. Responses and session events share stdout; diagnostics use
 stderr. The command and event shapes were verified against **pi v1.3.0** for
 the supported subset below; the command set of upstream `modes/rpc` is
-unchanged through the v1.10.0 pin, and the six commits since v1.3.0 fix session
+unchanged through the v1.11.0 pin, and the six commits since v1.3.0 fix session
 replacement, diagnostics, shutdown and stream reading without adding or
 removing a command. Session diagnostics are written to stderr, never to the
 protocol stream. This is not the framed-CBOR chord transport (removed from the
