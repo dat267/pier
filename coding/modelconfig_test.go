@@ -806,3 +806,63 @@ func TestModelConfigProviderIDOrderDeduplicatesRepeatedKeys(t *testing.T) {
 		t.Fatalf("provider 10 = %+v, want name two", provider)
 	}
 }
+
+// pi v1.11.0 dbbee5c8d core/model-config.ts models.schema.json: models entries
+// are validated against the schema selected by their type, the override maps
+// include the type-specific fields, and errors name the selected schema only.
+func TestModelConfigValidatesTypedModelSchemas(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "models.json")
+	content := `{"providers":{"local":{
+		"models":[
+			{"type":"classifier","id":"jev","api":"typesafe-system-one"},
+			{"type":"video","id":"clip"},
+			{"type":null,"id":"nothing"},
+			{"type":"image","id":"flux","api":"openrouter-images","output":["text"]}
+		],
+		"classifierModelOverrides":{"jev-latest":{"contextWindow":0}},
+		"imageModelOverrides":{"flux":{"output":[]}}
+	}}}`
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	errorText := LoadModelConfig(path).GetError()
+	for _, want := range []string{
+		"providers.local.models.0.contextWindow",
+		`providers.local.models.1.type: must be "chat", "image" or "classifier"`,
+		`providers.local.models.2.type: must be "chat", "image" or "classifier"`,
+		"providers.local.models.3.output: Expected array to contain at least one matching value",
+		"providers.local.classifierModelOverrides.jev-latest.contextWindow",
+		"providers.local.imageModelOverrides.flux.output",
+	} {
+		if !strings.Contains(errorText, want) {
+			t.Fatalf("error = %q, want %q", errorText, want)
+		}
+	}
+	if strings.Contains(errorText, "anyOf") || strings.Contains(errorText, "constant") {
+		t.Fatalf("error mentions another type schema: %q", errorText)
+	}
+
+	// The type schemas accept the fields of each type.
+	valid := writeModelConfig(t, `{"providers":{"local":{
+		"models":[
+			{"id":"chat","reasoning":true,"contextWindow":1000,"maxTokens":100},
+			{"type":"chat","id":"chat2"},
+			{"type":"image","id":"flux","api":"openrouter-images","output":["text","image"]},
+			{"type":"classifier","id":"jev","api":"typesafe-system-one","contextWindow":1000,"compat":{"imageInput":"images"}}
+		],
+		"imageModelOverrides":{"flux":{"output":["image"],"name":"Flux"}},
+		"classifierModelOverrides":{"jev":{"contextWindow":2000,"compat":{"sendImageOptInHeader":false}}}
+	}}}`)
+	if err := LoadModelConfig(valid).GetError(); err != "" {
+		t.Fatalf("valid config error = %s", err)
+	}
+}
+
+func writeModelConfig(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "models.json")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}

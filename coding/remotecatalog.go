@@ -296,9 +296,15 @@ func WithRemoteCatalog(provider *ai.Provider, catalogBaseURL string, localGenera
 			modelsMu.Unlock()
 			return mergeCatalogModels(provider.GetAllModels(), models)
 		},
-		Single:      implementation,
-		Classifiers: provider.GetClassifierImplementations(),
+		Single:                implementation,
+		Classifiers:           provider.GetClassifierImplementations(),
+		Images:                provider.GetImageImplementations(),
+		EnableClassification:  provider.SupportsClassification(),
+		EnableImageGeneration: provider.SupportsImageGeneration(),
 	})
+	wrapped.ChatApis = slices.Clone(provider.ChatApis)
+	wrapped.ImageApis = slices.Clone(provider.ImageApis)
+	wrapped.ClassifierApis = slices.Clone(provider.ClassifierApis)
 	wrapped.FilterModels = provider.FilterModels
 	wrapped.FilterAllModels = provider.FilterAllModels
 
@@ -485,12 +491,18 @@ func WithPersonalizedCatalog(
 	wrapped := ai.CreateProvider(ai.CreateProviderOptions{
 		ID: provider.ID, Name: provider.Name, BaseURL: provider.BaseURL, Headers: provider.Headers,
 		Auth: provider.Auth, ModelsGetter: getModels, Single: implementation,
-		Classifiers: provider.GetClassifierImplementations(),
+		Classifiers:           provider.GetClassifierImplementations(),
+		Images:                provider.GetImageImplementations(),
+		EnableClassification:  provider.SupportsClassification(),
+		EnableImageGeneration: provider.SupportsImageGeneration(),
 		// Upstream spreads the provider object, preserving its refresh auth mode
 		// and default recommendation (pi v1.11.0 1b602e5b5).
 		RefreshModelsAuth: provider.RefreshModelsAuth,
 		GetDefaultModelID: provider.GetDefaultModelID,
 	})
+	wrapped.ChatApis = slices.Clone(provider.ChatApis)
+	wrapped.ImageApis = slices.Clone(provider.ImageApis)
+	wrapped.ClassifierApis = slices.Clone(provider.ClassifierApis)
 	wrapped.FilterModels = provider.FilterModels
 	wrapped.FilterAllModels = provider.FilterAllModels
 	wrapped.RefreshModels = func(refresh *ai.RefreshModelsContext) error {

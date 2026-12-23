@@ -366,6 +366,7 @@ func TestSystemOneResponseIDOmitsAnEmptyID(t *testing.T) {
 // pi v1.7.0 (fb0fe823) radius.ts:32-38 builds its cold-start baseline from three
 // catalogs — RADIUS_MODELS, RADIUS_CLASSIFIER_MODELS (pi-decision) and
 // RADIUS_IMAGE_MODELS (pi-image) — and radius.json ships 7 pi-decision models.
+// D872 pins the unported decision and image APIs.
 // Pier ports neither `api/pi-decision.lazy.ts` nor `api/pi-image.lazy.ts`
 // (codemode is out of scope, the same reason `TestImageCatalog` records for
 // pi-image), so a radius provider built here exposes chat models only. This pins
@@ -384,5 +385,55 @@ func TestRadiusClassifierBaselineIsUnported(t *testing.T) {
 	}
 	if impls := provider.GetClassifierImplementations(); len(impls) != 0 {
 		t.Fatalf("radius classifier implementations = %v, want none", impls)
+	}
+}
+
+type testClassifierImplementation struct{ calls int }
+
+func (t *testClassifierImplementation) Classify(model *Model, _ ClassifierContext, _ *ClassifierOptions) *ClassifierResult {
+	t.calls++
+	return &ClassifierResult{
+		API: model.API, Provider: model.Provider, Model: model.ID,
+		Answers: map[string]ClassifierAnswer{}, StopReason: ClassifierStopStop,
+	}
+}
+
+// D484: a mismatched api returns an error result instead of throwing.
+// pi v1.11.0 dbbee5c8d classifier-api-registry.ts: registration by api and
+// source id, built-in APIs, and unported built-ins (D872, see the row).
+func TestClassifierAPIRegistryRegistrationAndMismatch(t *testing.T) {
+	api := Api("test-classifier-api")
+	implementation := &testClassifierImplementation{}
+	RegisterClassifierAPIProvider(api, implementation, "test-source")
+	t.Cleanup(func() {
+		UnregisterClassifierAPIProviders("test-source")
+		if GetClassifierAPIProvider(api) != nil {
+			t.Errorf("unregister left api %q registered", api)
+		}
+	})
+	registered := GetClassifierAPIProvider(api)
+	if registered == nil {
+		t.Fatal("registered classifier api is missing")
+	}
+	model := &Model{ID: "m", Provider: "p", API: api, Type: "classifier"}
+	result := registered.Classify(model, ClassifierContext{}, nil)
+	if result.StopReason != ClassifierStopStop || implementation.calls != 1 {
+		t.Fatalf("registered classify = %+v, calls = %d", result, implementation.calls)
+	}
+	mismatch := registered.Classify(&Model{ID: "m", Provider: "p", API: "other", Type: "classifier"}, ClassifierContext{}, nil)
+	if mismatch.StopReason != ClassifierStopError || mismatch.ErrorMessage == nil ||
+		*mismatch.ErrorMessage != "Mismatched api: other expected test-classifier-api" {
+		t.Fatalf("mismatch result = %+v", mismatch)
+	}
+	for _, builtin := range []Api{APITypeSafeSystemOne, APICloudflareWorkersAISystemOne, APIOpenAIDecisions} {
+		if GetClassifierAPIProvider(builtin) == nil {
+			t.Errorf("built-in classifier api %q is not registered", builtin)
+		}
+	}
+	// D872: pier ships neither the llama.cpp nor the Radius decision implementation.
+	for _, unported := range []Api{"llama-cpp-classify", "pi-decision"} {
+		if GetClassifierAPIProvider(unported) != nil {
+			t.Errorf("unported classifier api %q is registered", unported)
+		}
 	}
 }

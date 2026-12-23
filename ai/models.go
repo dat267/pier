@@ -354,13 +354,15 @@ type Model struct {
 	Provider ProviderId `json:"provider"`
 	BaseURL  string     `json:"baseUrl"`
 	// Reasoning reports whether the model supports thinking/reasoning.
-	Reasoning        bool              `json:"reasoning"`
-	ThinkingLevelMap ThinkingLevelMap  `json:"thinkingLevelMap,omitempty"`
-	Input            []string          `json:"input"` // "text" | "image"
-	InputLimits      *ModelInputLimits `json:"inputLimits,omitempty"`
-	Cost             ModelCost         `json:"cost"`
-	ContextWindow    int64             `json:"contextWindow"`
-	MaxTokens        int64             `json:"maxTokens"`
+	Reasoning        bool             `json:"reasoning"`
+	ThinkingLevelMap ThinkingLevelMap `json:"thinkingLevelMap,omitempty"`
+	Input            []string         `json:"input"` // "text" | "image"
+	// Output lists the produced modalities of an image model ("text" | "image").
+	Output        []string          `json:"output,omitempty"`
+	InputLimits   *ModelInputLimits `json:"inputLimits,omitempty"`
+	Cost          ModelCost         `json:"cost"`
+	ContextWindow int64             `json:"contextWindow"`
+	MaxTokens     int64             `json:"maxTokens"`
 	// SamplingParams are default sampling parameters for this model. See
 	// StreamOptions.SamplingParams; per-request keys override these.
 	SamplingParams SamplingParams `json:"samplingParams,omitempty"`

@@ -79,9 +79,23 @@ type Provider struct {
 	// source (upstream models.ts refreshModelsAuth).
 	RefreshModelsAuth string
 
+	// ChatApis lists the chat APIs stream/streamSimple implement, also before
+	// the provider lists a model on them (upstream Provider.chatApis).
+	ChatApis []string
+	// ImageApis lists the image APIs generateImages implements.
+	ImageApis []string
+	// ClassifierApis lists the classifier APIs classify implements.
+	ClassifierApis []string
+
 	// streamsFor dispatches on model.api (single implementation or per-API map).
 	streamsFor  func(model *Model) ProviderStreams
 	classifiers map[string]ProviderClassifier
+	images      map[string]ProviderImages
+	// classifierSupport/imageSupport record that a composed provider exposes
+	// classify/generateImages even when no implementation is registered yet, so
+	// an unknown api is reported as unimplemented rather than unsupported.
+	classifierSupport bool
+	imageSupport      bool
 	// hasDeferredFetch mirrors createProvider's conditional deferred exposure.
 	hasDeferredFetch bool
 }
@@ -115,6 +129,21 @@ func (p *Provider) GetClassifierImplementations() map[string]ProviderClassifier 
 	return maps.Clone(p.classifiers)
 }
 
+// SupportsClassification reports whether the provider has any classifier
+// implementation.
+func (p *Provider) SupportsClassification() bool {
+	return p.classifierSupport || len(p.classifiers) > 0
+}
+
+// GetImageImplementations returns a snapshot of image API dispatchers.
+func (p *Provider) GetImageImplementations() map[string]ProviderImages {
+	return maps.Clone(p.images)
+}
+
+// SupportsImageGeneration reports whether the provider has any image
+// implementation.
+func (p *Provider) SupportsImageGeneration() bool { return p.imageSupport || len(p.images) > 0 }
+
 // streamsForModel resolves the API implementation for a model.
 func (p *Provider) streamsForModel(model *Model) ProviderStreams { return p.streamsFor(model) }
 
@@ -138,7 +167,7 @@ func (p *Provider) Classify(model *Model, context ClassifierContext, options *Cl
 	if model == nil {
 		return classifierErrorResult(&Model{}, NewModelsError(ErrCodeProvider, "Missing classifier model", nil), options)
 	}
-	if model.Type != "classifier" {
+	if !IsModelType(model, "classifier") {
 		return classifierErrorResult(model, NewModelsError(ErrCodeProvider, fmt.Sprintf("Model %s/%s is not a classifier model", model.Provider, model.ID), nil), options)
 	}
 	implementation := p.classifiers[model.API]
@@ -146,6 +175,21 @@ func (p *Provider) Classify(model *Model, context ClassifierContext, options *Cl
 		return classifierErrorResult(model, NewModelsError(ErrCodeProvider, fmt.Sprintf("Provider %s has no classifier implementation for \"%s\"", p.ID, model.API), nil), options)
 	}
 	return implementation.Classify(model, context, options)
+}
+
+// GenerateImages dispatches an image-generation request to its model API.
+func (p *Provider) GenerateImages(model *Model, context ImagesContext, options *ImagesOptions) *AssistantImages {
+	if model == nil {
+		model = &Model{}
+	}
+	if !IsModelType(model, "image") {
+		return imagesError(model, fmt.Sprintf("Model %s/%s is not an image model", model.Provider, model.ID), options)
+	}
+	implementation := p.images[model.API]
+	if implementation == nil {
+		return imagesError(model, fmt.Sprintf("Provider %s has no image generation implementation for \"%s\"", p.ID, model.API), options)
+	}
+	return implementation.GenerateImages(model, context, options)
 }
 
 func dispatchStreams(p *Provider, model *Model, run func(ProviderStreams) *AssistantMessageEventStream) *AssistantMessageEventStream {
@@ -217,6 +261,14 @@ type CreateProviderOptions struct {
 	ByAPI map[string]ProviderStreams
 	// Classifiers dispatches structured classification by model.api.
 	Classifiers map[string]ProviderClassifier
+	// Images dispatches image generation by model.api.
+	Images map[string]ProviderImages
+	// EnableClassification/EnableImageGeneration expose the operations even
+	// with an empty implementation map (the models.json composer sets them when
+	// declared models of that type need a registry lookup or an unknown-api
+	// error).
+	EnableClassification  bool
+	EnableImageGeneration bool
 }
 
 // CreateProvider builds a provider from parts. A single API streams all
@@ -290,6 +342,25 @@ func CreateProvider(input CreateProviderOptions) *Provider {
 		streamsFor = func(model *Model) ProviderStreams { return byAPI[model.API] }
 	}
 
+	classifiers := map[string]ProviderClassifier{}
+	for api, implementation := range input.Classifiers {
+		if implementation != nil {
+			classifiers[api] = implementation
+		}
+	}
+	if len(classifiers) == 0 {
+		classifiers = nil
+	}
+	var images map[string]ProviderImages
+	for api, implementation := range input.Images {
+		if implementation == nil {
+			continue
+		}
+		if images == nil {
+			images = map[string]ProviderImages{}
+		}
+		images[api] = implementation
+	}
 	p := &Provider{
 		ID:                input.ID,
 		Name:              input.Name,
@@ -302,10 +373,36 @@ func CreateProvider(input CreateProviderOptions) *Provider {
 		GetDefaultModelID: input.GetDefaultModelID,
 		RefreshModelsAuth: input.RefreshModelsAuth,
 		streamsFor:        streamsFor,
-		classifiers:       input.Classifiers,
+		classifiers:       classifiers,
+		images:            images,
+		classifierSupport: input.EnableClassification,
+		imageSupport:      input.EnableImageGeneration,
 	}
 	if p.Name == "" {
 		p.Name = input.ID
+	}
+	if len(classifiers) > 0 {
+		p.ClassifierApis = slices.Sorted(maps.Keys(classifiers))
+	}
+	if len(images) > 0 {
+		p.ImageApis = slices.Sorted(maps.Keys(images))
+	}
+	if input.Single != nil {
+		seen := map[Api]bool{}
+		for _, model := range input.Models {
+			if model == nil || GetModelType(model) != "chat" || seen[model.API] {
+				continue
+			}
+			seen[model.API] = true
+			p.ChatApis = append(p.ChatApis, model.API)
+		}
+	} else {
+		for api, streams := range input.ByAPI {
+			if streams != nil {
+				p.ChatApis = append(p.ChatApis, api)
+			}
+		}
+		slices.Sort(p.ChatApis)
 	}
 
 	if input.FetchModels != nil {
@@ -503,6 +600,10 @@ type ModelsClassifierOptions struct {
 	ClassifierOptions
 }
 
+// ModelsImagesOptions are the image request options after Models auth
+// transforms.
+type ModelsImagesOptions = ImagesOptions
+
 // ModelsSimpleStreamOptions is the SimpleStreamOptions variant.
 type ModelsSimpleStreamOptions struct {
 	SimpleStreamOptions
@@ -669,9 +770,58 @@ func safeModels(p *Provider) (out []*Model) {
 	return p.GetModels()
 }
 
-// GetModel returns one model by provider and id.
+// GetModel returns one chat model by provider and id.
 func (m *Models) GetModel(providerID, id string) *Model {
 	for _, model := range m.GetModels(providerID) {
+		if model.ID == id {
+			return model
+		}
+	}
+	return nil
+}
+
+func safeAllModels(p *Provider) (out []*Model) {
+	defer func() {
+		if r := recover(); r != nil {
+			out = nil
+		}
+	}()
+	return p.GetAllModels()
+}
+
+// GetAllModels returns last-known models of every type from one provider or
+// all providers (upstream Models.getAllModels).
+func (m *Models) GetAllModels(providerID string) []*Model {
+	if providerID != "" {
+		provider := m.GetProvider(providerID)
+		if provider == nil {
+			return nil
+		}
+		return safeAllModels(provider)
+	}
+	var models []*Model
+	for _, provider := range m.GetProviders() {
+		models = append(models, safeAllModels(provider)...)
+	}
+	return models
+}
+
+// GetModelsOfType returns last-known models of one type (upstream
+// Models.getModelsOfType).
+func (m *Models) GetModelsOfType(modelType, providerID string) []*Model {
+	models := m.GetAllModels(providerID)
+	filtered := make([]*Model, 0, len(models))
+	for _, model := range models {
+		if GetModelType(model) == modelType {
+			filtered = append(filtered, model)
+		}
+	}
+	return filtered
+}
+
+// GetModelOfType returns one model of one type by provider and id.
+func (m *Models) GetModelOfType(modelType, providerID, id string) *Model {
+	for _, model := range m.GetModelsOfType(modelType, providerID) {
 		if model.ID == id {
 			return model
 		}
@@ -1321,11 +1471,8 @@ func (m *Models) Classify(model *Model, classifierContext ClassifierContext, opt
 	if err != nil {
 		return classifierErrorResult(model, err, &options.ClassifierOptions)
 	}
-	if len(provider.classifiers) == 0 {
+	if !provider.SupportsClassification() {
 		return classifierErrorResult(model, NewModelsError(ErrCodeProvider, fmt.Sprintf("Provider %s does not support classification", model.Provider), nil), &options.ClassifierOptions)
-	}
-	if provider.classifiers[model.API] == nil {
-		return classifierErrorResult(model, NewModelsError(ErrCodeProvider, fmt.Sprintf("Provider %s has no classifier implementation for \"%s\"", model.Provider, model.API), nil), &options.ClassifierOptions)
 	}
 	requestModel, requestOptions, err := m.applyAuth(model, &ModelsStreamOptions{StreamOptions: options.StreamOptions})
 	if err != nil {
@@ -1334,6 +1481,49 @@ func (m *Models) Classify(model *Model, classifierContext ClassifierContext, opt
 	classifierOptions := options.ClassifierOptions
 	classifierOptions.StreamOptions = requestOptions.StreamOptions
 	return provider.Classify(requestModel, classifierContext, &classifierOptions)
+}
+
+// GenerateImages validates, resolves auth, and delegates an image generation
+// request. Setup and provider failures are returned as results rather than Go
+// errors (upstream Models.generateImages).
+func (m *Models) GenerateImages(model *Model, context ImagesContext, options *ModelsImagesOptions) *AssistantImages {
+	var requestOptions ImagesOptions
+	if options != nil {
+		requestOptions = *options
+	}
+	requestOptions.Identity = MergeClientIdentity(m.identity, requestOptions.Identity)
+	options = &requestOptions
+	fail := func(err error) *AssistantImages {
+		return ImageErrorResult(model, err, options)
+	}
+	if model == nil || !IsModelType(model, "image") {
+		providerName, modelID := "", ""
+		if model != nil {
+			providerName, modelID = model.Provider, model.ID
+		}
+		return fail(NewModelsError(ErrCodeProvider, fmt.Sprintf("Model %s/%s is not an image model", providerName, modelID), nil))
+	}
+	provider, err := m.requireProvider(model)
+	if err != nil {
+		return fail(err)
+	}
+	if !provider.SupportsImageGeneration() {
+		return fail(NewModelsError(ErrCodeProvider, fmt.Sprintf("Provider %s does not support image generation", model.Provider), nil))
+	}
+	resolution, err := m.GetAuthForModel(model, &AuthResolutionOverrides{
+		APIKey: options.APIKey, APIKeySet: options.APIKeySet, Env: options.Env, Ctx: options.Ctx,
+	})
+	if err != nil {
+		return fail(err)
+	}
+	if resolution == nil {
+		return fail(NewModelsError(ErrCodeAuth, fmt.Sprintf("Provider is not configured: %s", model.Provider), nil))
+	}
+	requestModel, requestOptions2 := ApplyResolvedAuth(model, resolution.Auth, resolution.Env, options.StreamOptions)
+	requestOptions2.Identity = options.Identity
+	resultOptions := *options
+	resultOptions.StreamOptions = requestOptions2
+	return provider.GenerateImages(requestModel, context, &resultOptions)
 }
 
 // Stream normalizes the context, resolves auth, and delegates to the owning

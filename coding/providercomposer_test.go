@@ -4,8 +4,12 @@ import (
 	ctxpkg "context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -173,7 +177,9 @@ func TestComposeModelProviderAppliesOverridesOnlyToChat(t *testing.T) {
 	}
 }
 
-// Reference: pi v1.4.0 packages/coding-agent/src/core/provider-composer.ts rawModelHeaders applies models.json headers to chat only.
+// Reference: pi v1.11.0 dbbee5c8d packages/coding-agent/src/core/provider-composer.ts
+// rawModelHeaders matches definitions by type and id, while override headers
+// apply only from the map of that type and win last.
 func TestModelsJSONHeadersOnlyApplyToChatWhenIDsOverlapClassifier(t *testing.T) {
 	config := &ModelsJSONProvider{
 		ModelOverrides: map[string]ModelsJSONModelOverride{"same": {Headers: map[string]string{"X-Configured": "override"}}},
@@ -186,8 +192,17 @@ func TestModelsJSONHeadersOnlyApplyToChatWhenIDsOverlapClassifier(t *testing.T) 
 		t.Fatalf("classifier headers = %v, err = %v", classifierHeaders, err)
 	}
 	chatHeaders, err := ResolveConfiguredModelHeaders(chat, config, nil)
-	if err != nil || chatHeaders["X-Configured"] != "model" {
+	if err != nil || chatHeaders["X-Configured"] != "override" {
 		t.Fatalf("chat headers = %v, err = %v", chatHeaders, err)
+	}
+	config.Models = []ModelsJSONModel{{Type: "classifier", ID: "same", Headers: map[string]string{"X-Configured": "classifier-model"}}}
+	classifierHeaders, err = ResolveConfiguredModelHeaders(classifier, config, nil)
+	if err != nil || classifierHeaders["X-Configured"] != "classifier-model" {
+		t.Fatalf("classifier definition headers = %v, err = %v", classifierHeaders, err)
+	}
+	chatHeaders, err = ResolveConfiguredModelHeaders(chat, config, nil)
+	if err != nil || chatHeaders["X-Configured"] != "override" {
+		t.Fatalf("chat headers after classifier definition = %v, err = %v", chatHeaders, err)
 	}
 }
 
@@ -250,7 +265,7 @@ func TestApplyModelsJSONCustomModels(t *testing.T) {
 func TestApplyModelsJSONErrors(t *testing.T) {
 	// An empty config entry is rejected.
 	if _, err := applyModelsJSON("p", nil, &ModelsJSONProvider{}); err == nil ||
-		err.Error() != `Provider p: must specify "baseUrl", "headers", "compat", "modelOverrides", or "models".` {
+		err.Error() != `Provider p: must specify "baseUrl", "headers", "compat", "modelOverrides", "imageModelOverrides", "classifierModelOverrides", or "models".` {
 		t.Fatalf("err = %v", err)
 	}
 	// oauth requires a baseUrl.
@@ -652,25 +667,24 @@ func TestComposeModelProviderCustomModelDefaultsStayChatOnly(t *testing.T) {
 	}
 }
 
-// pi v1.5.2 b4afdddf core/provider-composer.ts rawModelHeaders picks the model
-// definition with `config.models.find(entry => entry.id === model.id)`, so the
-// first definition of a duplicated id supplies the headers. The port merged
-// every definition with that id, letting a later duplicate win.
+// pi v1.11.0 dbbee5c8d core/provider-composer.ts rawModelHeaders uses
+// findLast by type and id, so the last definition of a duplicated id supplies
+// the headers (the last one also builds the model).
 func TestResolveConfiguredModelHeadersUsesTheFirstDefinition(t *testing.T) {
 	model := &ai.Model{ID: "shared", API: ai.APIOpenAICompletions, Provider: "custom"}
 	config := &ModelsJSONProvider{Models: []ModelsJSONModel{
-		{ID: "shared", Headers: map[string]string{"X-Trace": "first"}},
-		{ID: "shared", Headers: map[string]string{"X-Trace": "second", "X-Extra": "second"}},
+		{ID: "shared", Headers: map[string]string{"X-Trace": "first", "X-Extra": "first"}},
+		{ID: "shared", Headers: map[string]string{"X-Trace": "second"}},
 	}}
 	headers, err := ResolveConfiguredModelHeaders(model, config, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if headers["X-Trace"] != "first" {
-		t.Fatalf("X-Trace = %q, want the first definition's value", headers["X-Trace"])
+	if headers["X-Trace"] != "second" {
+		t.Fatalf("X-Trace = %q, want the last definition's value", headers["X-Trace"])
 	}
 	if _, ok := headers["X-Extra"]; ok {
-		t.Fatalf("headers = %v, want only the first definition's headers", headers)
+		t.Fatalf("headers = %v, want only the last definition's headers", headers)
 	}
 }
 
@@ -904,5 +918,325 @@ func TestComposeModelProviderPreservesBaseRefreshModelsAuth(t *testing.T) {
 	}
 	if composed.RefreshModelsAuth != "configured" {
 		t.Fatalf("composed RefreshModelsAuth = %q, want %q", composed.RefreshModelsAuth, "configured")
+	}
+}
+
+// pi v1.11.0 dbbee5c8d core/provider-composer.ts and pi-ai classifer/image
+// registries: a models.json provider can declare chat, classifier and image
+// models with the same id, and the composed provider dispatches the non-chat
+// models through the built-in registries.
+func TestComposeModelProviderDeclaresTypedModelsAndDispatchesRegistries(t *testing.T) {
+	var classifierRequests, imageRequests int
+	var classifierPath, imagePath, classifierAuth string
+	var classifierHasOptIn bool
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		switch request.URL.Path {
+		case "/systemone":
+			classifierRequests++
+			classifierPath = request.URL.Path
+			classifierAuth = request.Header.Get("Authorization")
+			classifierHasOptIn = request.Header.Get("TypeSafe-Danger-Zone-Images") != ""
+			_, _ = io.WriteString(writer, `{"answers":{"approved":{"type":"noul","noul":0.8}}}`)
+		case "/images":
+			imageRequests++
+			imagePath = request.URL.Path
+			_, _ = io.WriteString(writer, `{"data":[{"b64_json":"aGk=","media_type":"image/png"}]}`)
+		default:
+			http.NotFound(writer, request)
+		}
+	}))
+	defer server.Close()
+
+	config := loadConfig(t, `{"providers":{"home":{
+		"baseUrl":"`+server.URL+`",
+		"api":"openai-completions",
+		"apiKey":"home-key",
+		"models":[
+			{"id":"gemma4"},
+			{"type":"classifier","id":"gemma4","api":"typesafe-system-one","contextWindow":32768},
+			{"type":"image","id":"flux","api":"openrouter-images"}
+		]
+	}}}`)
+	provider, err := ComposeModelProvider("home", nil, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := provider.GetModels(); len(got) != 1 || got[0].ID != "gemma4" || ai.GetModelType(got[0]) != "chat" || got[0].API != ai.APIOpenAICompletions {
+		t.Fatalf("chat models = %+v", got)
+	}
+	classifier := findTypedModel(provider, "classifier", "gemma4")
+	if classifier == nil || classifier.Type != "classifier" || classifier.API != ai.APITypeSafeSystemOne || classifier.ContextWindow != 32768 {
+		t.Fatalf("classifier = %+v", classifier)
+	}
+	image := findTypedModel(provider, "image", "flux")
+	if image == nil || image.Type != "image" || image.API != ai.KnownImagesApiOpenRouter ||
+		!slices.Equal(image.Output, []string{"image"}) {
+		t.Fatalf("image = %+v", image)
+	}
+	if len(provider.GetAllModels()) != 3 {
+		t.Fatalf("all models = %+v", provider.GetAllModels())
+	}
+
+	context := ai.ClassifierContext{
+		State: json.RawMessage(`{"text":"Looks good"}`),
+		Questions: []ai.ClassifierQuestion{{
+			Name: "approved", Type: "bool", Instructions: "Does this express approval?",
+			BoolCriteria: ai.ClassifierBoolCriteria{True: "Approval", False: "No approval"},
+		}},
+	}
+	result := provider.Classify(classifier, context, &ai.ClassifierOptions{StreamOptions: ai.StreamOptions{APIKey: "home-key"}})
+	if result.StopReason != ai.ClassifierStopStop || result.ErrorMessage != nil {
+		t.Fatalf("classify result = %+v", result)
+	}
+	probability := result.Answers["approved"].Probability
+	if result.Answers["approved"].Type != "bool" || probability == nil || *probability != 0.8 {
+		t.Fatalf("classify answers = %+v", result.Answers)
+	}
+	if classifierRequests != 1 || classifierPath != "/systemone" || classifierAuth != "Bearer home-key" || classifierHasOptIn {
+		t.Fatalf("classifier request = count %d path %q auth %q opt-in %v", classifierRequests, classifierPath, classifierAuth, classifierHasOptIn)
+	}
+
+	imageResult := provider.GenerateImages(image, ai.ImagesContext{Input: []ai.ImagesInputContent{ai.TextContent{Text: "a red circle"}}}, &ai.ImagesOptions{StreamOptions: ai.StreamOptions{APIKey: "home-key"}})
+	if imageResult.StopReason != ai.ImagesStopStop || imageResult.ErrorMessage != nil || len(imageResult.Output) != 1 {
+		t.Fatalf("image result = %+v", imageResult)
+	}
+	if imageOutput, ok := imageResult.Output[0].(ai.ImageContent); !ok || imageOutput.Data != "aGk=" || imageOutput.MimeType != "image/png" {
+		t.Fatalf("image output = %#v", imageResult.Output)
+	}
+	if imageRequests != 1 || imagePath != "/images" {
+		t.Fatalf("image request = count %d path %q", imageRequests, imagePath)
+	}
+}
+
+// pi v1.11.0 dbbee5c8d core/provider-composer.ts modelFromJson: non-chat
+// entries need their own api (the provider api is chat-only), reject a
+// built-in API of another type, and replacement by type/id keeps api/baseUrl.
+func TestApplyModelsJSONTypedModelErrorsAndReplacement(t *testing.T) {
+	cases := []struct {
+		name   string
+		config *ModelsJSONProvider
+		want   string
+	}{
+		{
+			name: "missing type on classifier api",
+			config: &ModelsJSONProvider{BaseURL: "https://x.test", Models: []ModelsJSONModel{
+				{ID: "my-jev", API: ai.APITypeSafeSystemOne},
+			}},
+			want: `Provider home, model my-jev: "typesafe-system-one" is a classifier API. Set "type": "classifier".`,
+		},
+		{
+			name: "image on classifier api",
+			config: &ModelsJSONProvider{BaseURL: "https://x.test", Models: []ModelsJSONModel{
+				{Type: "image", ID: "flux", API: ai.APITypeSafeSystemOne},
+			}},
+			want: `Provider home, model flux: "typesafe-system-one" is a classifier API. Set "type": "classifier".`,
+		},
+		{
+			name: "classifier on chat api",
+			config: &ModelsJSONProvider{BaseURL: "https://x.test", Models: []ModelsJSONModel{
+				{Type: "classifier", ID: "chatty", API: ai.APIOpenAICompletions, ContextWindow: new(float64(1000))},
+			}},
+			want: `Provider home, model chatty: "openai-completions" is a chat API. Remove "type" or set it to "chat".`,
+		},
+		{
+			name: "new classifier without api",
+			config: &ModelsJSONProvider{BaseURL: "https://x.test", Models: []ModelsJSONModel{
+				{Type: "classifier", ID: "jev-next", ContextWindow: new(float64(1000))},
+			}},
+			want: `Provider home, model jev-next: no "api" specified. Set it on the classifier model.`,
+		},
+		{
+			name: "new image without base url",
+			config: &ModelsJSONProvider{Models: []ModelsJSONModel{
+				{Type: "image", ID: "flux", API: ai.KnownImagesApiOpenRouter},
+			}},
+			want: `Provider home, model flux: no "baseUrl" specified. Set it on the model or the provider.`,
+		},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := applyModelsJSON("home", nil, test.config)
+			if err == nil || err.Error() != test.want {
+				t.Fatalf("err = %v, want %q", err, test.want)
+			}
+		})
+	}
+
+	builtIn := ai.GetBuiltinClassifierModel("typesafe", "jev-latest")
+	if builtIn == nil {
+		t.Fatal("typesafe jev-latest is missing from the catalog")
+	}
+	models, err := applyModelsJSON("typesafe", []*ai.Model{builtIn}, &ModelsJSONProvider{
+		Models: []ModelsJSONModel{{Type: "classifier", ID: "jev-latest", Name: "Jev (local)", ContextWindow: new(float64(1000))}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(models) != 1 || models[0].ID != "jev-latest" || models[0].Name != "Jev (local)" ||
+		models[0].API != builtIn.API || models[0].BaseURL != builtIn.BaseURL || models[0].ContextWindow != 1000 {
+		t.Fatalf("replaced classifier = %+v", models)
+	}
+
+	// A classifier model gets only the System One fields of provider compat.
+	classifier := &ai.Model{ID: "jev", API: ai.APITypeSafeSystemOne, Provider: "home", Type: "classifier", BaseURL: "https://x.test"}
+	models, err = applyModelsJSON("home", []*ai.Model{classifier}, &ModelsJSONProvider{
+		Compat: &ModelsJSONCompat{
+			SupportsStore: new(false),
+			ImageInput:    new("state-image-urls"),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(models) != 1 || models[0].Compat == nil || models[0].Compat.SystemOne == nil ||
+		models[0].Compat.SystemOne.ImageInput == nil || *models[0].Compat.SystemOne.ImageInput != "state-image-urls" {
+		t.Fatalf("classifier compat = %+v", models[0].Compat)
+	}
+	encoded, err := ai.MarshalJSON(models[0].Compat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "supportsStore") {
+		t.Fatalf("classifier compat = %s, want no chat compat fields", encoded)
+	}
+}
+
+// pi v1.11.0 dbbee5c8d core/provider-composer.ts applyModelOverrides: the
+// override map of each type applies independently to a shared id, and override
+// headers apply after the model definition headers.
+func TestComposeModelProviderAppliesTypedOverridesAndHeaderPrecedence(t *testing.T) {
+	chat := &ai.Model{ID: "shared", Name: "Chat", API: ai.APIOpenAICompletions, Provider: "p", Type: "chat", BaseURL: "https://p.test"}
+	image := &ai.Model{ID: "shared", Name: "Image", API: ai.KnownImagesApiOpenRouter, Provider: "p", Type: "image", BaseURL: "https://p.test", Input: []string{"text"}, Output: []string{"image"}}
+	classifier := &ai.Model{ID: "shared", Name: "Classifier", API: ai.APITypeSafeSystemOne, Provider: "p", Type: "classifier", BaseURL: "https://p.test", Input: []string{"text"}}
+	base := ai.CreateProvider(ai.CreateProviderOptions{
+		ID: "p", Auth: ai.ProviderAuth{APIKey: &ai.ApiKeyAuth{Name: "p"}},
+		Models:      []*ai.Model{chat, image, classifier},
+		Classifiers: map[string]ai.ProviderClassifier{ai.APITypeSafeSystemOne: providerComposerTestClassifier{}},
+		Images:      map[string]ai.ProviderImages{ai.KnownImagesApiOpenRouter: registryTestImages{}},
+		Single:      funcStreams{},
+	})
+	contextWindow := 2000
+	config := loadConfig(t, `{"providers":{"p":{
+		"models":[{"id":"shared","name":"Definition","headers":{"X-Route":"definition"}}],
+		"modelOverrides":{"shared":{"name":"Renamed chat","headers":{"X-Route":"override"}}},
+		"imageModelOverrides":{"shared":{"name":"Renamed image","output":["text","image"],"headers":{"X-Route":"image-override"}}},
+		"classifierModelOverrides":{"shared":{"name":"Renamed classifier","contextWindow":2000,"inputLimits":{"images":{"maxPerRequest":2}},"headers":{"X-Route":"classifier-override"}}}
+	}}}`)
+	provider, err := ComposeModelProvider("p", base, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotChat := findTypedModel(provider, "chat", "shared")
+	gotImage := findTypedModel(provider, "image", "shared")
+	gotClassifier := findTypedModel(provider, "classifier", "shared")
+	if gotChat == nil || gotChat.Name != "Renamed chat" || gotImage == nil || gotImage.Name != "Renamed image" ||
+		!slices.Equal(gotImage.Output, []string{"text", "image"}) || gotClassifier == nil || gotClassifier.Name != "Renamed classifier" ||
+		gotClassifier.ContextWindow != int64(contextWindow) || gotClassifier.InputLimits == nil || gotClassifier.InputLimits.Images == nil ||
+		gotClassifier.InputLimits.Images.MaxPerRequest != 2 {
+		t.Fatalf("overridden models = chat %+v image %+v classifier %+v", gotChat, gotImage, gotClassifier)
+	}
+	providerConfig := config.GetProvider("p")
+	for _, entry := range []struct {
+		kind string
+		want string
+	}{
+		{"chat", "override"},
+		{"image", "image-override"},
+		{"classifier", "classifier-override"},
+	} {
+		var model *ai.Model
+		switch entry.kind {
+		case "chat":
+			model = gotChat
+		case "image":
+			model = gotImage
+		default:
+			model = gotClassifier
+		}
+		headers, err := ResolveConfiguredModelHeaders(model, providerConfig, nil)
+		if err != nil || headers["X-Route"] != entry.want {
+			t.Fatalf("%s headers = %v, err = %v, want X-Route %q", entry.kind, headers, err, entry.want)
+		}
+	}
+}
+
+func findTypedModel(provider *ai.Provider, modelType, id string) *ai.Model {
+	for _, model := range provider.GetModelsOfType(modelType) {
+		if model.ID == id {
+			return model
+		}
+	}
+	return nil
+}
+
+type registryTestImages struct{}
+
+func (registryTestImages) GenerateImages(model *ai.ImagesModel, _ ai.ImagesContext, _ *ai.ImagesOptions) *ai.AssistantImages {
+	return &ai.AssistantImages{API: model.API, Provider: model.Provider, Model: model.ID, StopReason: ai.ImagesStopStop}
+}
+
+// pi v1.11.0 dbbee5c8d provider-composer.ts baseImplements: a base provider
+// that declares a chat api serves a models.json custom model on that api even
+// before its model list contains one.
+func TestComposeModelProviderBaseAPIsRouteBeforeModelDiscovery(t *testing.T) {
+	called := 0
+	base := ai.CreateProvider(ai.CreateProviderOptions{
+		ID: "native", Auth: ai.ProviderAuth{APIKey: &ai.ApiKeyAuth{Name: "key"}},
+		ByAPI: map[string]ai.ProviderStreams{
+			ai.APIOpenAICompletions: funcStreams{
+				stream: func(model *ai.Model, _ ai.TranscriptContext, _ *ai.StreamOptions) *ai.AssistantMessageEventStream {
+					called++
+					stream := ai.NewAssistantMessageEventStream()
+					message := &ai.AssistantMessage{API: model.API, Provider: model.Provider, Model: model.ID, StopReason: ai.StopStop}
+					stream.End(&message)
+					return stream
+				},
+				streamSimple: func(*ai.Model, ai.TranscriptContext, *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+					return ai.NewAssistantMessageEventStream()
+				},
+			},
+		},
+	})
+	if !slices.Equal(base.ChatApis, []string{ai.APIOpenAICompletions}) {
+		t.Fatalf("base ChatApis = %v", base.ChatApis)
+	}
+	config := loadConfig(t, `{"providers":{"native":{"baseUrl":"http://127.0.0.1:9/v1","models":[{"id":"local","api":"openai-completions"}]}}}`)
+	provider, err := ComposeModelProvider("native", base, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := provider.Stream(findTypedModel(provider, "chat", "local"), ai.TranscriptContext{}, nil)
+	if message, err := stream.Result(t.Context()); err != nil || message == nil || message.StopReason != ai.StopStop || called != 1 {
+		t.Fatalf("stream = %+v err = %v called = %d", message, err, called)
+	}
+}
+
+// pi v1.11.0 dbbee5c8d provider-composer.ts: a chat-only provider gets neither
+// image generation nor classification, and an unknown classifier api reports
+// the missing implementation instead of dispatching to the base provider.
+func TestComposeModelProviderNonChatSupportAndUnknownAPIs(t *testing.T) {
+	anthropic, err := ComposeModelProvider("anthropic", anthropicBaseProvider(), loadConfig(t, `{"providers":{"anthropic":{"headers":{"X-Title":"pi"}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if anthropic.SupportsImageGeneration() || anthropic.SupportsClassification() {
+		t.Fatalf("chat-only provider supports non-chat operations: images=%v classify=%v",
+			anthropic.SupportsImageGeneration(), anthropic.SupportsClassification())
+	}
+	base := ai.CreateProvider(ai.CreateProviderOptions{
+		ID: "typesafe", Auth: ai.ProviderAuth{APIKey: &ai.ApiKeyAuth{Name: "key"}},
+		Models:      []*ai.Model{{ID: "jev", API: ai.APITypeSafeSystemOne, Provider: "typesafe", Type: "classifier", BaseURL: "https://typesafe.test"}},
+		Classifiers: map[string]ai.ProviderClassifier{ai.APITypeSafeSystemOne: providerComposerTestClassifier{}},
+	})
+	provider, err := ComposeModelProvider("typesafe", base, loadConfig(t, `{"providers":{"typesafe":{"models":[
+		{"type":"classifier","id":"typo","api":"openai-decision","baseUrl":"https://x.test","contextWindow":1000}
+	]}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := provider.Classify(findTypedModel(provider, "classifier", "typo"), ai.ClassifierContext{}, &ai.ClassifierOptions{StreamOptions: ai.StreamOptions{APIKey: "secret"}})
+	if result.ErrorMessage == nil || !strings.Contains(*result.ErrorMessage, `has no classifier implementation for "openai-decision"`) {
+		t.Fatalf("unknown classifier result = %+v", result)
 	}
 }

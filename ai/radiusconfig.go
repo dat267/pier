@@ -358,6 +358,7 @@ func RadiusProvider(options RadiusProviderOptions) *Provider {
 			return refreshRadiusModels(id, gateway, cache, refresh)
 		},
 		streamsFor: func(model *Model) ProviderStreams { return options.Streams },
+		ChatApis:   []string{APIPiMessages},
 	}
 }
 

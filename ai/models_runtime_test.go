@@ -89,7 +89,9 @@ func TestProviderDynamicModelsMergeByTypeAndID(t *testing.T) {
 func TestModelsClassifyReportsMissingClassifierApiImplementation(t *testing.T) {
 	model := &Model{ID: "decision", API: APIOpenAIDecisions, Provider: "p", Type: "classifier"}
 	provider := CreateProvider(CreateProviderOptions{
-		ID: "p", Auth: ProviderAuth{APIKey: &ApiKeyAuth{Name: "test"}}, Models: []*Model{model},
+		ID: "p", Auth: ProviderAuth{APIKey: &ApiKeyAuth{Name: "test", Resolve: func(AuthResolveInput) (*AuthResult, error) {
+			return &AuthResult{Auth: ModelAuth{}}, nil
+		}}}, Models: []*Model{model},
 		Classifiers: map[string]ProviderClassifier{"other-api": OpenAIDecisions{}},
 	})
 	models := CreateModels(nil)

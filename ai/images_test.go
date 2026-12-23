@@ -54,7 +54,7 @@ func TestImageCatalog(t *testing.T) {
 	}
 	providers := GetBuiltinImageProviders()
 	// pi v1.7.0 lists Radius image models (pi-image API) in the catalog too; pier
-	// ships no pi-image implementation (codemode is out of scope).
+	// ships no pi-image implementation (D872: codemode is out of scope).
 	if len(providers) != 2 || providers[0] != "openrouter" || providers[1] != "radius" {
 		t.Fatalf("providers = %#v", providers)
 	}
@@ -636,5 +636,47 @@ func TestImagesModelsAppliesAuthHeadersSessionAndTransform(t *testing.T) {
 	}
 	if capture.options.TransformHeaders != nil {
 		t.Fatal("transformHeaders must not reach the provider")
+	}
+}
+
+// D872: pier ships no pi-image implementation (codemode is out of scope), so
+// the image API registry holds only the two OpenRouter implementations.
+func TestImageCatalogDoesNotRegisterUnportedPiImage(t *testing.T) {
+	if GetImagesAPIProvider(ImagesApi("pi-image")) != nil {
+		t.Fatal("pi-image is registered although pier ships no implementation")
+	}
+}
+
+// D484: a mismatched api returns an error result instead of throwing.
+// pi v1.11.0 dbbee5c8d images-api-registry.ts: registration by api and source
+// id, built-in APIs, and mismatch.
+func TestImagesAPIRegistryRegistrationAndMismatch(t *testing.T) {
+	api := ImagesApi("test-images-api")
+	implementation := &captureImagesRequest{}
+	RegisterImagesAPIProvider(api, implementation, "test-source")
+	t.Cleanup(func() {
+		UnregisterImagesAPIProviders("test-source")
+		if GetImagesAPIProvider(api) != nil {
+			t.Errorf("unregister left api %q registered", api)
+		}
+	})
+	registered := GetImagesAPIProvider(api)
+	if registered == nil {
+		t.Fatal("registered images api is missing")
+	}
+	model := &ImagesModel{ID: "m", Provider: "p", API: api, Type: "image"}
+	result := registered.GenerateImages(model, ImagesContext{}, &ImagesOptions{})
+	if result == nil || implementation.model == nil || implementation.model.ID != "m" {
+		t.Fatalf("registered generate = %+v, captured = %+v", result, implementation.model)
+	}
+	mismatch := registered.GenerateImages(&ImagesModel{ID: "m", Provider: "p", API: "other", Type: "image"}, ImagesContext{}, nil)
+	if mismatch.StopReason != ImagesStopError || mismatch.ErrorMessage == nil ||
+		*mismatch.ErrorMessage != "Mismatched api: other expected test-images-api" {
+		t.Fatalf("mismatch result = %+v", mismatch)
+	}
+	for _, builtin := range []ImagesApi{KnownImagesApiOpenRouter, KnownImagesApiOpenRouterChat} {
+		if GetImagesAPIProvider(builtin) == nil {
+			t.Errorf("built-in images api %q is not registered", builtin)
+		}
 	}
 }

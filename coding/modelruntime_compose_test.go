@@ -3,6 +3,7 @@ package coding
 import (
 	ctxpkg "context"
 	"errors"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -753,5 +754,378 @@ func TestModelRuntimeChatEntrypointsRejectNonChatModels(t *testing.T) {
 	}
 	if called {
 		t.Fatal("a provider stream ran for a non-chat model")
+	}
+}
+
+func runtimeWithModelsJSON(t *testing.T, content string) *ModelRuntime {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "models.json")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{
+		ModelsPath:        path,
+		AllowModelNetwork: false,
+		RefreshOnCreate:   new(false),
+		Credentials:       newMemoryCredentialStore(),
+		ModelsStore:       NewInMemoryCodingAgentModelsStore(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { <-runtime.Dispose() })
+	return runtime
+}
+
+// pi v1.11.0 dbbee5c8d test/model-runtime-classifiers.test.ts and
+// test/model-runtime-images.test.ts: models.json declares chat, classifier and
+// image models with per-type overrides, and ModelRuntime classifies and
+// generates images with runtime-resolved auth and headers.
+func TestModelRuntimeTypedModelsFromModelsJSON(t *testing.T) {
+	ctx := ctxpkg.Background()
+	type requestRecord struct {
+		path, auth, classifierHeader, chatHeader string
+	}
+	var mu sync.Mutex
+	var paths []string
+	records := map[string]requestRecord{}
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		mu.Lock()
+		paths = append(paths, request.URL.Path)
+		records[request.URL.Path] = requestRecord{
+			path:             request.URL.Path,
+			auth:             request.Header.Get("Authorization"),
+			classifierHeader: request.Header.Get("X-Classifier"),
+			chatHeader:       request.Header.Get("X-Chat"),
+		}
+		mu.Unlock()
+		writer.Header().Set("Content-Type", "application/json")
+		switch request.URL.Path {
+		case "/systemone":
+			_, _ = writer.Write([]byte(`{"answers":{"approved":{"type":"noul","noul":0.8}}}`))
+		case "/images":
+			_, _ = writer.Write([]byte(`{"data":[{"b64_json":"aGk=","media_type":"image/png"}]}`))
+		default:
+			http.NotFound(writer, request)
+		}
+	}))
+	defer server.Close()
+
+	runtime := runtimeWithModelsJSON(t, `{"providers":{"home":{
+		"baseUrl":"`+server.URL+`",
+		"api":"openai-completions",
+		"apiKey":"home-key",
+		"models":[
+			{"id":"gemma4"},
+			{"type":"classifier","id":"gemma4","api":"typesafe-system-one","contextWindow":32768},
+			{"type":"image","id":"flux","api":"openrouter-images"}
+		],
+		"modelOverrides":{"gemma4":{"name":"Chat name","headers":{"X-Chat":"yes"}}},
+		"classifierModelOverrides":{"gemma4":{
+			"name":"Classifier name",
+			"contextWindow":2000,
+			"inputLimits":{"images":{"maxPerRequest":2}},
+			"headers":{"X-Classifier":"yes"}
+		}}
+	}}}`)
+	if errText := runtime.GetError(); errText != "" {
+		t.Fatalf("runtime error = %s", errText)
+	}
+	chat := runtime.GetModel("home", "gemma4")
+	if chat == nil || chat.Name != "Chat name" || chat.API != ai.APIOpenAICompletions {
+		t.Fatalf("chat model = %+v", chat)
+	}
+	classifier := runtime.GetModelOfType("classifier", "home", "gemma4")
+	if classifier == nil || classifier.Name != "Classifier name" || classifier.ContextWindow != 2000 ||
+		classifier.InputLimits == nil || classifier.InputLimits.Images == nil || classifier.InputLimits.Images.MaxPerRequest != 2 {
+		t.Fatalf("classifier model = %+v", classifier)
+	}
+	image := runtime.GetModelOfType("image", "home", "flux")
+	if image == nil || image.Type != "image" || image.API != ai.KnownImagesApiOpenRouter {
+		t.Fatalf("image model = %+v", image)
+	}
+	if got := runtime.GetModels("home"); len(got) != 1 || got[0].ID != "gemma4" || ai.GetModelType(got[0]) != "chat" {
+		t.Fatalf("chat models = %+v", got)
+	}
+	if got := runtime.GetAllModels("home"); len(got) != 3 {
+		t.Fatalf("all models = %+v", got)
+	}
+	if got := runtime.GetModelsOfType("classifier", "home"); len(got) != 1 || got[0].ID != "gemma4" {
+		t.Fatalf("classifier models = %+v", got)
+	}
+	if got := runtime.GetModelsOfType("image", "home"); len(got) != 1 || got[0].ID != "flux" {
+		t.Fatalf("image models = %+v", got)
+	}
+	availableClassifiers, err := runtime.GetAvailableOfType(ctx, "classifier", "home")
+	if err != nil || len(availableClassifiers) != 1 || availableClassifiers[0].ID != "gemma4" {
+		t.Fatalf("available classifiers = %+v, err = %v", availableClassifiers, err)
+	}
+	availableImages, err := runtime.GetAvailableOfType(ctx, "image", "home")
+	if err != nil || len(availableImages) != 1 || availableImages[0].ID != "flux" {
+		t.Fatalf("available images = %+v, err = %v", availableImages, err)
+	}
+	allAvailable, err := runtime.GetAllAvailable(ctx, "home")
+	if err != nil || len(allAvailable) != 3 {
+		t.Fatalf("all available = %+v, err = %v", allAvailable, err)
+	}
+
+	classifierContext := ai.ClassifierContext{
+		State: []byte(`{"text":"Looks good"}`),
+		Questions: []ai.ClassifierQuestion{{
+			Name: "approved", Type: "bool", Instructions: "Does this express approval?",
+			BoolCriteria: ai.ClassifierBoolCriteria{True: "Approval", False: "No approval"},
+		}},
+	}
+	result := runtime.Classify(classifier, classifierContext, nil)
+	if result.StopReason != ai.ClassifierStopStop || result.ErrorMessage != nil {
+		t.Fatalf("classify result = %+v", result)
+	}
+	if answer := result.Answers["approved"]; answer.Type != "bool" || answer.Probability == nil || *answer.Probability != 0.8 {
+		t.Fatalf("classify answer = %+v", answer)
+	}
+	imageResult := runtime.GenerateImages(image, ai.ImagesContext{Input: []ai.ImagesInputContent{ai.TextContent{Text: "a red circle"}}}, nil)
+	if imageResult.StopReason != ai.ImagesStopStop || imageResult.ErrorMessage != nil || len(imageResult.Output) != 1 {
+		t.Fatalf("image result = %+v", imageResult)
+	}
+	if output, ok := imageResult.Output[0].(ai.ImageContent); !ok || output.Data != "aGk=" || output.MimeType != "image/png" {
+		t.Fatalf("image output = %#v", imageResult.Output)
+	}
+	mu.Lock()
+	classifierRequest := records["/systemone"]
+	imageRequest := records["/images"]
+	gotPaths := append([]string(nil), paths...)
+	mu.Unlock()
+	if classifierRequest.auth != "Bearer home-key" || classifierRequest.classifierHeader != "yes" || classifierRequest.chatHeader != "" {
+		t.Fatalf("classifier request = %+v", classifierRequest)
+	}
+	if imageRequest.auth != "Bearer home-key" || imageRequest.chatHeader != "" {
+		t.Fatalf("image request = %+v", imageRequest)
+	}
+	if len(gotPaths) != 2 || gotPaths[0] != "/systemone" || gotPaths[1] != "/images" {
+		t.Fatalf("request paths = %v", gotPaths)
+	}
+
+	// classifierModelOverrides apply to built-in classifier models too, and
+	// modelOverrides stays chat-only.
+	runtime = runtimeWithModelsJSON(t, `{"providers":{"typesafe":{
+		"classifierModelOverrides":{"jev-latest":{"name":"Jev (renamed)","contextWindow":1234}},
+		"modelOverrides":{"jev-latest":{"name":"Chat name"}}
+	}}}`)
+	if errText := runtime.GetError(); errText != "" {
+		t.Fatalf("typesafe runtime error = %s", errText)
+	}
+	jev := runtime.GetModelOfType("classifier", "typesafe", "jev-latest")
+	if jev == nil || jev.Name != "Jev (renamed)" || jev.ContextWindow != 1234 {
+		t.Fatalf("overridden built-in classifier = %+v", jev)
+	}
+}
+
+// pi v1.11.0 dbbee5c8d test/model-runtime-images.test.ts and
+// test/model-runtime-classifiers.test.ts: built-in catalogs keep chat, image
+// and classifier models separate and classify/generateImages use runtime auth.
+func TestModelRuntimeListsBuiltInTypedModels(t *testing.T) {
+	ctx := ctxpkg.Background()
+	runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{
+		DisableModelsJSON: true,
+		AllowModelNetwork: false,
+		RefreshOnCreate:   new(false),
+		Credentials:       newMemoryCredentialStore(),
+		ModelsStore:       NewInMemoryCodingAgentModelsStore(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { <-runtime.Dispose() }()
+
+	images := runtime.GetModelsOfType("image", "openrouter")
+	if len(images) == 0 {
+		t.Fatal("openrouter has no built-in image models")
+	}
+	for _, model := range runtime.GetModels("openrouter") {
+		if ai.GetModelType(model) != "chat" {
+			t.Fatalf("openrouter chat list contains %s model %s", ai.GetModelType(model), model.ID)
+		}
+	}
+	classifiers := runtime.GetModelsOfType("classifier", "openrouter")
+	if len(classifiers) == 0 {
+		t.Fatal("openrouter has no built-in classifier models")
+	}
+	if got := runtime.GetModelOfType("image", "openrouter", images[0].ID); got == nil || got.ID != images[0].ID {
+		t.Fatalf("GetModelOfType image = %+v", got)
+	}
+	sharedChat := runtime.GetModel("openrouter", "google/gemini-3-pro-image")
+	sharedImage := runtime.GetModelOfType("image", "openrouter", "google/gemini-3-pro-image")
+	if sharedChat == nil || sharedChat.API != ai.APIOpenAICompletions || ai.GetModelType(sharedChat) != "chat" {
+		t.Fatalf("shared chat model = %+v", sharedChat)
+	}
+	if sharedImage == nil || sharedImage.Type != "image" {
+		t.Fatalf("shared image model = %+v", sharedImage)
+	}
+	if len(runtime.GetAllModels("openrouter")) != len(runtime.GetModels("openrouter"))+len(images)+len(classifiers) {
+		t.Fatalf("all models count mismatch: all=%d chat=%d image=%d classifier=%d",
+			len(runtime.GetAllModels("openrouter")), len(runtime.GetModels("openrouter")), len(images), len(classifiers))
+	}
+
+	jev := runtime.GetModelOfType("classifier", "typesafe", "jev-latest")
+	if jev == nil || jev.Type != "classifier" {
+		t.Fatalf("typesafe jev = %+v", jev)
+	}
+	if runtime.GetModel("typesafe", "jev-latest") != nil {
+		t.Fatal("classifier appeared in chat model lookup")
+	}
+	unconfigured := runtime.Classify(jev, ai.ClassifierContext{}, nil)
+	if unconfigured.StopReason != ai.ClassifierStopError || unconfigured.ErrorMessage == nil ||
+		!strings.Contains(*unconfigured.ErrorMessage, "not configured") {
+		t.Fatalf("unconfigured classify = %+v", unconfigured)
+	}
+	if err := runtime.SetRuntimeAPIKey(ctx, "typesafe", "sk-typesafe"); err != nil {
+		t.Fatal(err)
+	}
+	available, err := runtime.GetAvailableOfType(ctx, "classifier", "typesafe")
+	if err != nil || len(available) != 1 || available[0].ID != "jev-latest" {
+		t.Fatalf("available classifiers = %+v, err = %v", available, err)
+	}
+}
+
+// pi v1.11.0 dbbee5c8d test/model-runtime-classifiers.test.ts: provider compat
+// from models.json applies to built-in classifier models, so OpenRouter's
+// state-image-urls imageInput reaches the System One request body.
+func TestModelRuntimeAppliesProviderCompatToBuiltInClassifiers(t *testing.T) {
+	var body string
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		raw, _ := io.ReadAll(request.Body)
+		body = string(raw)
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"answers":{"approved":{"type":"noul","noul":0.9}}}`))
+	}))
+	defer server.Close()
+	runtime := runtimeWithModelsJSON(t, `{"providers":{"typesafe":{
+		"baseUrl":"`+server.URL+`",
+		"apiKey":"secret",
+		"compat":{"imageInput":"state-image-urls"}
+	}}}`)
+	if errText := runtime.GetError(); errText != "" {
+		t.Fatalf("runtime error = %s", errText)
+	}
+	model := runtime.GetModelOfType("classifier", "typesafe", "jev-latest")
+	if model == nil {
+		t.Fatal("typesafe jev-latest is missing")
+	}
+	result := runtime.Classify(model, ai.ClassifierContext{
+		State:  []byte(`{"text":"Looks good"}`),
+		Images: []ai.ImageContent{{Data: "aGk=", MimeType: "image/png"}},
+		Questions: []ai.ClassifierQuestion{{
+			Name: "approved", Type: "bool", Instructions: "Does this express approval?",
+			BoolCriteria: ai.ClassifierBoolCriteria{True: "Approval", False: "No approval"},
+		}},
+	}, nil)
+	if result.StopReason != ai.ClassifierStopStop {
+		t.Fatalf("classify result = %+v", result)
+	}
+	if !strings.Contains(body, `"image_url":{"url":"data:image/png;base64,aGk="}`) {
+		t.Fatalf("classifier body did not use state-image-urls: %s", body)
+	}
+}
+
+// pi v1.11.0 dbbee5c8d test/model-runtime-classifiers.test.ts: composition
+// reports type/api errors and an unknown classifier api is never dispatched.
+func TestModelRuntimeTypedModelCompositionErrors(t *testing.T) {
+	cases := []struct {
+		name, content, want string
+	}{
+		{
+			name: "missing type on classifier api",
+			content: `{"providers":{"home":{"baseUrl":"http://127.0.0.1:9/v1","apiKey":"k","models":[
+				{"id":"my-jev","api":"typesafe-system-one"}
+			]}}}`,
+			want: `"typesafe-system-one" is a classifier API. Set "type": "classifier".`,
+		},
+		{
+			name: "classifier on chat api",
+			content: `{"providers":{"home":{"baseUrl":"http://127.0.0.1:9/v1","apiKey":"k","models":[
+				{"type":"classifier","id":"chatty","api":"openai-completions","contextWindow":1000}
+			]}}}`,
+			want: `"openai-completions" is a chat API. Remove "type" or set it to "chat".`,
+		},
+		{
+			name: "new classifier without api",
+			content: `{"providers":{"typesafe":{"models":[
+				{"type":"classifier","id":"jev-next","contextWindow":1000}
+			]}}}`,
+			want: `no "api" specified. Set it on the classifier model.`,
+		},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			runtime := runtimeWithModelsJSON(t, test.content)
+			if errText := runtime.GetError(); !strings.Contains(errText, test.want) {
+				t.Fatalf("runtime error = %q, want %q", errText, test.want)
+			}
+		})
+	}
+
+	var requests int
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		requests++
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+	runtime := runtimeWithModelsJSON(t, `{"providers":{"typesafe":{
+		"baseUrl":"`+server.URL+`",
+		"apiKey":"secret",
+		"models":[{"type":"classifier","id":"typo","api":"openai-decision","contextWindow":1000}]
+	}}}`)
+	if errText := runtime.GetError(); errText != "" {
+		t.Fatalf("runtime error = %s", errText)
+	}
+	model := runtime.GetModelOfType("classifier", "typesafe", "typo")
+	if model == nil {
+		t.Fatal("typo classifier is missing")
+	}
+	result := runtime.Classify(model, ai.ClassifierContext{}, nil)
+	if result.ErrorMessage == nil || !strings.Contains(*result.ErrorMessage, `has no classifier implementation for "openai-decision"`) {
+		t.Fatalf("unknown classifier result = %+v", result)
+	}
+	if requests != 0 {
+		t.Fatalf("unknown classifier api dispatched %d requests", requests)
+	}
+
+	runtime = runtimeWithModelsJSON(t, `{"providers":{"typesafe":{
+		"baseUrl":"https://x.test",
+		"apiKey":"secret",
+		"models":[{"type":"image","id":"flux","api":"openai-imagez"}]
+	}}}`)
+	if errText := runtime.GetError(); errText != "" {
+		t.Fatalf("unknown image runtime error = %s", errText)
+	}
+	imageResult := runtime.GenerateImages(runtime.GetModelOfType("image", "typesafe", "flux"), ai.ImagesContext{}, nil)
+	if imageResult.ErrorMessage == nil || !strings.Contains(*imageResult.ErrorMessage, `Provider typesafe has no image implementation for "openai-imagez"`) {
+		t.Fatalf("unknown image api result = %+v", imageResult)
+	}
+	if requests != 0 {
+		t.Fatalf("unknown image api dispatched %d requests", requests)
+	}
+
+	// Replacing a built-in classifier by type and id keeps its api and baseUrl.
+	runtime = runtimeWithModelsJSON(t, `{"providers":{"typesafe":{"models":[
+		{"type":"classifier","id":"jev-latest","name":"Jev (local)","contextWindow":1000}
+	]}}}`)
+	if errText := runtime.GetError(); errText != "" {
+		t.Fatalf("replacement runtime error = %s", errText)
+	}
+	builtIn := ai.GetBuiltinClassifierModel("typesafe", "jev-latest")
+	classifiers := runtime.GetModelsOfType("classifier", "typesafe")
+	count := 0
+	var replaced *ai.Model
+	for _, model := range classifiers {
+		if model.ID == "jev-latest" {
+			count++
+			replaced = model
+		}
+	}
+	if count != 1 || replaced == nil || replaced.Name != "Jev (local)" || replaced.ContextWindow != 1000 ||
+		replaced.API != builtIn.API || replaced.BaseURL != builtIn.BaseURL {
+		t.Fatalf("replaced classifier = %+v (count %d)", replaced, count)
 	}
 }

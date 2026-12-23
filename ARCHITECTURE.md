@@ -84,6 +84,12 @@ byte-parity regressions.
   handle its replacement needs to cancel current work on provider removal or
   replacement (`TestOldRefreshCompletionKeepsReplacementCancellation`, upstream
   v1.5.2 `b4afdddf` models.ts controller-identity check).
+- `models.json` entries are chat unless `type` names `image` or `classifier`; a
+  model is identified by type plus id, each type has its own override map, and a
+  non-chat entry never infers its type from `api`. Classifier and image
+  implementations come from their own API registries, after the base provider's
+  implementation and before reporting the API as unimplemented (D872 lists the
+  unported implementations).
 
 ## Session model
 

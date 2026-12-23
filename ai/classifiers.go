@@ -2,7 +2,9 @@ package ai
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -183,3 +185,102 @@ func classifierErrorResult(model *Model, err error, options *ClassifierOptions) 
 		ErrorMessage: &message, Timestamp: time.Now().UnixMilli(),
 	}
 }
+
+// ClassifierErrorResult wraps err in the canonical classifier failure result
+// (upstream model-operations.ts classifierErrorResult). Coding callers use it
+// when auth or provider resolution fails before dispatch.
+func ClassifierErrorResult(model *Model, err error, options *ClassifierOptions) *ClassifierResult {
+	return classifierErrorResult(model, err, options)
+}
+
+type registeredClassifierAPIProvider struct {
+	implementation ProviderClassifier
+	sourceID       string
+}
+
+var (
+	classifierAPIRegistryMu sync.RWMutex
+	classifierAPIRegistry   = map[Api]registeredClassifierAPIProvider{}
+)
+
+// registerClassifierAPIImplementation wraps a classifier implementation so it
+// rejects a model of another api, matching upstream wrapClassify.
+func registerClassifierAPIImplementation(api Api, implementation ProviderClassifier) ProviderClassifier {
+	return funcClassifier{api: api, inner: implementation}
+}
+
+type funcClassifier struct {
+	api   Api
+	inner ProviderClassifier
+}
+
+func (c funcClassifier) Classify(model *Model, context ClassifierContext, options *ClassifierOptions) *ClassifierResult {
+	if model == nil || model.API != c.api {
+		actual := ""
+		if model != nil {
+			actual = model.API
+		}
+		return classifierErrorResult(model, fmt.Errorf("Mismatched api: %s expected %s", actual, c.api), options)
+	}
+	return c.inner.Classify(model, context, options)
+}
+
+// RegisterClassifierAPIProvider registers a classifier implementation
+// (upstream classifier-api-registry.ts registerClassifierApiProvider).
+func RegisterClassifierAPIProvider(api Api, implementation ProviderClassifier, sourceID string) {
+	if implementation == nil {
+		return
+	}
+	classifierAPIRegistryMu.Lock()
+	classifierAPIRegistry[api] = registeredClassifierAPIProvider{
+		implementation: registerClassifierAPIImplementation(api, implementation), sourceID: sourceID,
+	}
+	classifierAPIRegistryMu.Unlock()
+}
+
+// GetClassifierAPIProvider returns the registered implementation for an api.
+func GetClassifierAPIProvider(api Api) ProviderClassifier {
+	classifierAPIRegistryMu.RLock()
+	defer classifierAPIRegistryMu.RUnlock()
+	entry, ok := classifierAPIRegistry[api]
+	if !ok {
+		return nil
+	}
+	return entry.implementation
+}
+
+// UnregisterClassifierAPIProviders removes every implementation registered
+// with a source id.
+func UnregisterClassifierAPIProviders(sourceID string) {
+	classifierAPIRegistryMu.Lock()
+	for api, entry := range classifierAPIRegistry {
+		if entry.sourceID == sourceID {
+			delete(classifierAPIRegistry, api)
+		}
+	}
+	classifierAPIRegistryMu.Unlock()
+}
+
+// RegisterBuiltInClassifierAPIProviders installs the ported built-in
+// classifier APIs. llama-cpp-classify and pi-decision are unported; a model on
+// those APIs is reported as having no implementation.
+func RegisterBuiltInClassifierAPIProviders() {
+	builtins := map[Api]ProviderClassifier{
+		APITypeSafeSystemOne:            TypeSafeSystemOne{},
+		APICloudflareWorkersAISystemOne: CloudflareWorkersAISystemOne{},
+		APIOpenAIDecisions:              OpenAIDecisions{},
+	}
+	// Register through the locked path without clobbering explicit registrations.
+	classifierAPIRegistryMu.Lock()
+	for api, implementation := range builtins {
+		if _, exists := classifierAPIRegistry[api]; exists {
+			continue
+		}
+		classifierAPIRegistry[api] = registeredClassifierAPIProvider{
+			implementation: registerClassifierAPIImplementation(api, implementation),
+		}
+	}
+	classifierAPIRegistryMu.Unlock()
+}
+
+func init() { RegisterBuiltInClassifierAPIProviders() }

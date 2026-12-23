@@ -44,21 +44,10 @@ type ImagesContext struct {
 	Input []ImagesInputContent
 }
 
-// ImagesModel is one image-generation model (upstream ImagesModel).
-type ImagesModel struct {
-	ID       string     `json:"id"`
-	Name     string     `json:"name"`
-	API      ImagesApi  `json:"api"`
-	Provider ProviderId `json:"provider"`
-	BaseURL  string     `json:"baseUrl"`
-	// Input lists the accepted modalities ("text" | "image").
-	Input []string `json:"input"`
-	// Output lists the produced modalities ("text" | "image").
-	Output []string  `json:"output"`
-	Cost   ModelCost `json:"cost"`
-	// Headers are per-model request headers.
-	Headers map[string]string `json:"headers,omitempty"`
-}
+// ImagesModel is the image-generation model shape. Upstream unified image
+// models into Model (`ImageModel`), so the port aliases it; image entries
+// carry type "image" and output modalities.
+type ImagesModel = Model
 
 // ImagesOptions are the image-generation request options.
 type ImagesOptions struct {
@@ -302,6 +291,98 @@ func (p *ImagesProvider) GenerateImages(model *ImagesModel, context ImagesContex
 	}
 	return imagesError(model, fmt.Sprintf("Provider %s does not support image generation", model.Provider), options)
 }
+
+// ImageErrorResult wraps err in the canonical image failure result (upstream
+// model-operations.ts imageErrorResult).
+func ImageErrorResult(model *Model, err error, options *ImagesOptions) *AssistantImages {
+	if model == nil {
+		model = &Model{}
+	}
+	return imagesError(model, err.Error(), options)
+}
+
+type registeredImagesAPIProvider struct {
+	implementation ProviderImages
+	sourceID       string
+}
+
+var (
+	imagesAPIRegistryMu sync.RWMutex
+	imagesAPIRegistry   = map[ImagesApi]registeredImagesAPIProvider{}
+)
+
+type funcImages struct {
+	api   ImagesApi
+	inner ProviderImages
+}
+
+func (i funcImages) GenerateImages(model *ImagesModel, context ImagesContext, options *ImagesOptions) *AssistantImages {
+	if model == nil || model.API != i.api {
+		actual := ""
+		if model != nil {
+			actual = model.API
+		}
+		return imagesError(model, fmt.Sprintf("Mismatched api: %s expected %s", actual, i.api), options)
+	}
+	return i.inner.GenerateImages(model, context, options)
+}
+
+// RegisterImagesAPIProvider registers an image API implementation (upstream
+// images-api-registry.ts registerImagesApiProvider).
+func RegisterImagesAPIProvider(api ImagesApi, implementation ProviderImages, sourceID string) {
+	if implementation == nil {
+		return
+	}
+	imagesAPIRegistryMu.Lock()
+	imagesAPIRegistry[api] = registeredImagesAPIProvider{
+		implementation: funcImages{api: api, inner: implementation}, sourceID: sourceID,
+	}
+	imagesAPIRegistryMu.Unlock()
+}
+
+// GetImagesAPIProvider returns the registered implementation for an api.
+func GetImagesAPIProvider(api ImagesApi) ProviderImages {
+	imagesAPIRegistryMu.RLock()
+	defer imagesAPIRegistryMu.RUnlock()
+	entry, ok := imagesAPIRegistry[api]
+	if !ok {
+		return nil
+	}
+	return entry.implementation
+}
+
+// UnregisterImagesAPIProviders removes every implementation registered with a
+// source id.
+func UnregisterImagesAPIProviders(sourceID string) {
+	imagesAPIRegistryMu.Lock()
+	for api, entry := range imagesAPIRegistry {
+		if entry.sourceID == sourceID {
+			delete(imagesAPIRegistry, api)
+		}
+	}
+	imagesAPIRegistryMu.Unlock()
+}
+
+// RegisterBuiltInImagesAPIProviders installs the ported built-in image APIs.
+// pi-image is unported (codemode is out of scope).
+func RegisterBuiltInImagesAPIProviders() {
+	builtins := map[ImagesApi]ProviderImages{
+		KnownImagesApiOpenRouter:     OpenRouterImages{},
+		KnownImagesApiOpenRouterChat: OpenRouterChatImages{},
+	}
+	imagesAPIRegistryMu.Lock()
+	for api, implementation := range builtins {
+		if _, exists := imagesAPIRegistry[api]; exists {
+			continue
+		}
+		imagesAPIRegistry[api] = registeredImagesAPIProvider{
+			implementation: funcImages{api: api, inner: implementation},
+		}
+	}
+	imagesAPIRegistryMu.Unlock()
+}
+
+func init() { RegisterBuiltInImagesAPIProviders() }
 
 // ImagesModels is the runtime collection of image providers (upstream
 // ImagesModels).
@@ -606,10 +687,14 @@ func mergeImagesModelMember(dst, src *ImagesModel, name string) {
 		dst.Provider = src.Provider
 	case "baseUrl":
 		dst.BaseURL = src.BaseURL
+	case "type":
+		dst.Type = src.Type
 	case "input":
 		dst.Input = src.Input
 	case "output":
 		dst.Output = src.Output
+	case "inputLimits":
+		dst.InputLimits = src.InputLimits
 	case "cost":
 		dst.Cost = src.Cost
 	case "headers":

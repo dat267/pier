@@ -663,9 +663,38 @@ func (r *ModelRuntime) GetModels(providerID string) []*ai.Model {
 	return r.models.GetModels(providerID)
 }
 
-// GetModel finds one model.
+// GetModel finds one chat model.
 func (r *ModelRuntime) GetModel(providerID, modelID string) *ai.Model {
 	return r.models.GetModel(providerID, modelID)
+}
+
+// GetModelsOfType returns models of one type (upstream
+// ModelRuntime.getModelsOfType).
+func (r *ModelRuntime) GetModelsOfType(modelType, providerID string) []*ai.Model {
+	return r.models.GetModelsOfType(modelType, providerID)
+}
+
+// GetModelOfType finds one model of one type (upstream
+// ModelRuntime.getModelOfType).
+func (r *ModelRuntime) GetModelOfType(modelType, providerID, modelID string) *ai.Model {
+	return r.models.GetModelOfType(modelType, providerID, modelID)
+}
+
+// GetAllModels returns models of every type (upstream ModelRuntime.getAllModels).
+func (r *ModelRuntime) GetAllModels(providerID string) []*ai.Model {
+	return r.models.GetAllModels(providerID)
+}
+
+// GetAvailableOfType returns authenticated models of one type (upstream
+// ModelRuntime.getAvailableOfType).
+func (r *ModelRuntime) GetAvailableOfType(ctx context.Context, modelType, providerID string) ([]*ai.Model, error) {
+	return r.models.GetAvailableOfType(ctx, modelType, providerID)
+}
+
+// GetAllAvailable returns authenticated models of every type (upstream
+// ModelRuntime.getAllAvailable).
+func (r *ModelRuntime) GetAllAvailable(ctx context.Context, providerID string) ([]*ai.Model, error) {
+	return r.models.GetAllAvailable(ctx, providerID)
 }
 
 // CheckAuth reports a provider's auth check.
@@ -1115,6 +1144,88 @@ func (r *ModelRuntime) PrepareRequest(ctx context.Context, model *ai.Model, apiK
 			APIKey: resolvedAPIKey, Headers: merged, Env: finalEnv, Ctx: ctx,
 		},
 	}, nil
+}
+
+// Classify validates, resolves auth for a classifier model, and dispatches it.
+// Failures come back as a ClassifierResult (upstream ModelRuntime.classify).
+func (r *ModelRuntime) Classify(model *ai.Model, classifierContext ai.ClassifierContext, options *ai.ModelsClassifierOptions) *ai.ClassifierResult {
+	var requestOptions ai.ClassifierOptions
+	if options != nil {
+		requestOptions = options.ClassifierOptions
+	}
+	fail := func(err error) *ai.ClassifierResult {
+		return ai.ClassifierErrorResult(model, err, &requestOptions)
+	}
+	if model == nil || !ai.IsModelType(model, "classifier") {
+		provider, id := "", ""
+		if model != nil {
+			provider, id = model.Provider, model.ID
+		}
+		return fail(ai.NewModelsError(ai.ErrCodeProvider, fmt.Sprintf("Model %s/%s is not a classifier model", provider, id), nil))
+	}
+	if len(classifierContext.Images) > 0 && !slices.Contains(model.Input, "image") {
+		return fail(ai.NewModelsError(ai.ErrCodeProvider, fmt.Sprintf("Model %s/%s does not accept image input", model.Provider, model.ID), nil))
+	}
+	provider := r.models.GetProvider(model.Provider)
+	if provider == nil {
+		return fail(ai.NewModelsError(ai.ErrCodeProvider, fmt.Sprintf("Unknown provider: %s", model.Provider), nil))
+	}
+	if !provider.SupportsClassification() {
+		return fail(ai.NewModelsError(ai.ErrCodeProvider, fmt.Sprintf("Provider %s does not support classification", model.Provider), nil))
+	}
+	resolution, err := r.GetAuthForModel(model, &ModelRuntimeAuthOverrides{
+		APIKey: requestOptions.APIKey, APIKeySet: requestOptions.APIKeySet, Env: requestOptions.Env, Ctx: requestOptions.Ctx,
+	})
+	if err != nil {
+		return fail(err)
+	}
+	if resolution == nil {
+		return fail(ai.NewModelsError(ai.ErrCodeAuth, fmt.Sprintf("Provider is not configured: %s", model.Provider), nil))
+	}
+	requestModel, resolved := ai.ApplyResolvedAuth(model, resolution.Auth, resolution.Env, requestOptions.StreamOptions)
+	classifierOptions := requestOptions
+	classifierOptions.StreamOptions = resolved
+	return provider.Classify(requestModel, classifierContext, &classifierOptions)
+}
+
+// GenerateImages validates, resolves auth for an image model, and dispatches
+// it. Failures come back as an AssistantImages (upstream
+// ModelRuntime.generateImages).
+func (r *ModelRuntime) GenerateImages(model *ai.Model, imageContext ai.ImagesContext, options *ai.ModelsImagesOptions) *ai.AssistantImages {
+	var requestOptions ai.ImagesOptions
+	if options != nil {
+		requestOptions = *options
+	}
+	fail := func(err error) *ai.AssistantImages {
+		return ai.ImageErrorResult(model, err, &requestOptions)
+	}
+	if model == nil || !ai.IsModelType(model, "image") {
+		provider, id := "", ""
+		if model != nil {
+			provider, id = model.Provider, model.ID
+		}
+		return fail(ai.NewModelsError(ai.ErrCodeProvider, fmt.Sprintf("Model %s/%s is not an image model", provider, id), nil))
+	}
+	provider := r.models.GetProvider(model.Provider)
+	if provider == nil {
+		return fail(ai.NewModelsError(ai.ErrCodeProvider, fmt.Sprintf("Unknown provider: %s", model.Provider), nil))
+	}
+	if !provider.SupportsImageGeneration() {
+		return fail(ai.NewModelsError(ai.ErrCodeProvider, fmt.Sprintf("Provider %s does not support image generation", model.Provider), nil))
+	}
+	resolution, err := r.GetAuthForModel(model, &ModelRuntimeAuthOverrides{
+		APIKey: requestOptions.APIKey, APIKeySet: requestOptions.APIKeySet, Env: requestOptions.Env, Ctx: requestOptions.Ctx,
+	})
+	if err != nil {
+		return fail(err)
+	}
+	if resolution == nil {
+		return fail(ai.NewModelsError(ai.ErrCodeAuth, fmt.Sprintf("Provider is not configured: %s", model.Provider), nil))
+	}
+	requestModel, resolved := ai.ApplyResolvedAuth(model, resolution.Auth, resolution.Env, requestOptions.StreamOptions)
+	resolvedOptions := requestOptions
+	resolvedOptions.StreamOptions = resolved
+	return provider.GenerateImages(requestModel, imageContext, &resolvedOptions)
 }
 
 // Stream streams a model response with auth applied.

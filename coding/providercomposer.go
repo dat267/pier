@@ -1,6 +1,7 @@
 package coding
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -156,12 +157,100 @@ func mergeInputLimits(base, override *ai.ModelInputLimits) *ai.ModelInputLimits 
 	return &merged
 }
 
-// applyModelOverride applies a models.json model override to a base model.
+// applySharedOverride applies the fields every model type's override carries.
+func applySharedOverride(updated *ai.Model, name string, input []string, inputLimits *ai.ModelInputLimits, costOverride *ModelsJSONCostOverride) {
+	if name != "" {
+		updated.Name = name
+	}
+	if input != nil {
+		updated.Input = append([]string{}, input...)
+	}
+	if inputLimits != nil {
+		updated.InputLimits = mergeInputLimits(updated.InputLimits, inputLimits)
+	}
+	if costOverride != nil {
+		cost := updated.Cost
+		if costOverride.Input != nil {
+			cost.Input = *costOverride.Input
+		}
+		if costOverride.Output != nil {
+			cost.Output = *costOverride.Output
+		}
+		if costOverride.CacheRead != nil {
+			cost.CacheRead = *costOverride.CacheRead
+		}
+		if costOverride.CacheWrite != nil {
+			cost.CacheWrite = *costOverride.CacheWrite
+		}
+		if costOverride.ImageOutput != nil {
+			cost.ImageOutput = costOverride.ImageOutput
+		}
+		if costOverride.Tiers != nil {
+			cost.Tiers = costTiersFromJSON(costOverride.Tiers)
+		}
+		updated.Cost = cost
+	}
+}
+
+// systemOneCompat keeps only the System One compat fields a classifier model
+// or provider compat contributes (provider-composer.ts systemOneCompat).
+func systemOneCompat(config *ModelsJSONCompat) *ModelsJSONCompat {
+	if config == nil || (config.ImageInput == nil && config.SendImageOptInHeader == nil) {
+		return nil
+	}
+	return &ModelsJSONCompat{ImageInput: config.ImageInput, SendImageOptInHeader: config.SendImageOptInHeader}
+}
+
+// applyModelsJSONModelOverride applies the override map matching the model's type.
+func applyModelsJSONModelOverride(model *ai.Model, config *ModelsJSONProvider) (*ai.Model, error) {
+	if config == nil {
+		return model, nil
+	}
+	switch ai.GetModelType(model) {
+	case "image":
+		if override, ok := config.ImageModelOverrides[model.ID]; ok {
+			return applyImageModelOverride(model, override)
+		}
+	case "classifier":
+		if override, ok := config.ClassifierModelOverrides[model.ID]; ok {
+			return applyClassifierModelOverride(model, override)
+		}
+	default:
+		if override, ok := config.ModelOverrides[model.ID]; ok {
+			return applyModelOverride(model, override)
+		}
+	}
+	return model, nil
+}
+
+func applyImageModelOverride(model *ai.Model, override ModelsJSONImageModelOverride) (*ai.Model, error) {
+	updated := *model
+	applySharedOverride(&updated, override.Name, override.Input, override.InputLimits, override.Cost)
+	if override.Output != nil {
+		updated.Output = append([]string{}, override.Output...)
+	}
+	return &updated, nil
+}
+
+func applyClassifierModelOverride(model *ai.Model, override ModelsJSONClassifierModelOverride) (*ai.Model, error) {
+	updated := *model
+	applySharedOverride(&updated, override.Name, override.Input, override.InputLimits, override.Cost)
+	if override.ContextWindow != nil {
+		updated.ContextWindow = jsnum.ToInt64(*override.ContextWindow)
+	}
+	// Classifier compat is always the System One shape, whatever the classifier api.
+	compat, err := mergeCompatJSON(ai.APITypeSafeSystemOne, model.Compat, override.Compat)
+	if err != nil {
+		return nil, err
+	}
+	updated.Compat = compat
+	return &updated, nil
+}
+
+// applyModelOverride applies a models.json chat model override to a base model.
 func applyModelOverride(model *ai.Model, override ModelsJSONModelOverride) (*ai.Model, error) {
 	updated := *model
-	if override.Name != "" {
-		updated.Name = override.Name
-	}
+	applySharedOverride(&updated, override.Name, override.Input, override.InputLimits, override.Cost)
 	if override.Reasoning != nil {
 		updated.Reasoning = *override.Reasoning
 	}
@@ -171,40 +260,11 @@ func applyModelOverride(model *ai.Model, override ModelsJSONModelOverride) (*ai.
 		maps.Copy(merged, override.ThinkingLevelMap)
 		updated.ThinkingLevelMap = merged
 	}
-	if override.Input != nil {
-		updated.Input = append([]string{}, override.Input...)
-	}
-	if override.InputLimits != nil {
-		updated.InputLimits = mergeInputLimits(model.InputLimits, override.InputLimits)
-	}
 	if override.PromptCache != nil {
 		merged := ai.ModelPromptCache{}
 		maps.Copy(merged, model.PromptCache)
 		maps.Copy(merged, promptCacheFromJSON(override.PromptCache))
 		updated.PromptCache = merged
-	}
-	if override.Cost != nil {
-		cost := model.Cost
-		if override.Cost.Input != nil {
-			cost.Input = *override.Cost.Input
-		}
-		if override.Cost.Output != nil {
-			cost.Output = *override.Cost.Output
-		}
-		if override.Cost.CacheRead != nil {
-			cost.CacheRead = *override.Cost.CacheRead
-		}
-		if override.Cost.CacheWrite != nil {
-			cost.CacheWrite = *override.Cost.CacheWrite
-		}
-		// provider-composer.ts:196 merges imageOutput with the other rates.
-		if override.Cost.ImageOutput != nil {
-			cost.ImageOutput = override.Cost.ImageOutput
-		}
-		if override.Cost.Tiers != nil {
-			cost.Tiers = costTiersFromJSON(override.Cost.Tiers)
-		}
-		updated.Cost = cost
 	}
 	if override.ContextWindow != nil {
 		updated.ContextWindow = jsnum.ToInt64(*override.ContextWindow)
@@ -263,17 +323,79 @@ func costTiersFromJSON(tiers []ModelsJSONCostTier) []ai.ModelCostTier {
 	return out
 }
 
-// modelFromJSON builds one custom model from a models.json definition.
-func modelFromJSON(providerID string, definition ModelsJSONModel, providerConfig ModelsJSONProvider, defaults *ai.Model) (*ai.Model, error) {
-	api := definition.API
-	if api == "" {
-		api = providerConfig.API
+// modelFromJSON builds one custom model from a models.json definition. models
+// are the provider's models so far, used for defaults and non-chat replacement
+// (upstream provider-composer.ts modelFromJson).
+func modelFromJSON(providerID string, definition ModelsJSONModel, providerConfig ModelsJSONProvider, models []*ai.Model) (*ai.Model, error) {
+	modelType := cmp.Or(definition.Type, "chat")
+	if modelType == "image" || modelType == "classifier" {
+		var replaced *ai.Model
+		for _, model := range models {
+			if ai.GetModelType(model) == modelType && model.ID == definition.ID {
+				replaced = model
+				break
+			}
+		}
+		api := definition.API
+		if api == "" && replaced != nil {
+			api = replaced.API
+		}
+		if api == "" {
+			return nil, fmt.Errorf(`Provider %s, model %s: no "api" specified. Set it on the %s model.`, providerID, definition.ID, modelType)
+		}
+		if err := checkAPIType(providerID, definition.ID, modelType, api); err != nil {
+			return nil, err
+		}
+		baseURL := definition.BaseURL
+		if baseURL == "" {
+			baseURL = providerConfig.BaseURL
+		}
+		if baseURL == "" && replaced != nil {
+			baseURL = replaced.BaseURL
+		}
+		if baseURL == "" {
+			return nil, fmt.Errorf(`Provider %s, model %s: no "baseUrl" specified. Set it on the model or the provider.`, providerID, definition.ID)
+		}
+		shared := sharedModelDefinition(providerID, definition, baseURL)
+		if modelType == "image" {
+			output := definition.Output
+			if output == nil {
+				output = []string{"image"}
+			}
+			shared.Type = "image"
+			shared.API = api
+			shared.Output = append([]string{}, output...)
+			return shared, nil
+		}
+		providerCompat := systemOneCompat(providerConfig.Compat)
+		compat, err := mergeCompatJSON(ai.APITypeSafeSystemOne,
+			compatFromConfig(providerCompat, ai.APITypeSafeSystemOne), definition.Compat)
+		if err != nil {
+			return nil, err
+		}
+		shared.Type = "classifier"
+		shared.API = api
+		if definition.ContextWindow != nil {
+			shared.ContextWindow = jsnum.ToInt64(*definition.ContextWindow)
+		}
+		shared.Compat = compat
+		return shared, nil
 	}
+
+	defAPI := definition.API
+	if defAPI == "" {
+		defAPI = providerConfig.API
+	}
+	defaults := findModelDefaults(models, "chat", definition.ID, defAPI)
+	api := defAPI
 	if api == "" && defaults != nil {
 		api = defaults.API
 	}
 	if api == "" {
 		return nil, fmt.Errorf(`Provider %s, model %s: no "api" specified. Set at provider or model level.`, providerID, definition.ID)
+	}
+	if err := checkAPIType(providerID, definition.ID, "chat", api); err != nil {
+		return nil, err
 	}
 	baseURL := definition.BaseURL
 	if baseURL == "" {
@@ -292,13 +414,39 @@ func modelFromJSON(providerID string, definition ModelsJSONModel, providerConfig
 		return nil, fmt.Errorf("Provider %s, model %s: invalid maxTokens", providerID, definition.ID)
 	}
 
+	model := sharedModelDefinition(providerID, definition, baseURL)
+	model.API = api
+	model.Reasoning = false
+	if definition.Reasoning != nil {
+		model.Reasoning = *definition.Reasoning
+	}
+	model.ThinkingLevelMap = definition.ThinkingLevelMap
+	model.PromptCache = promptCacheFromJSON(definition.PromptCache)
+	model.ContextWindow = 128000
+	if definition.ContextWindow != nil {
+		model.ContextWindow = jsnum.ToInt64(*definition.ContextWindow)
+	}
+	model.MaxTokens = 16384
+	if definition.MaxTokens != nil {
+		model.MaxTokens = jsnum.ToInt64(*definition.MaxTokens)
+	}
+	model.SamplingParams = encodeSamplingParams(definition.SamplingParams)
+	model.SamplingParamsOrder = definition.SamplingParamsOrder
+	model.SamplingParamsByThinkingLevel = samplingParamsByThinkingLevel(definition.SamplingParamsByThinkingLevel)
+	model.SamplingParamsByThinkingLevelOrder = samplingParamsOrderByThinkingLevel(definition.SamplingParamsByThinkingLevelOrder)
+	compat, err := mergeCompatJSON(api, compatFromConfig(providerConfig.Compat, api), definition.Compat)
+	if err != nil {
+		return nil, err
+	}
+	model.Compat = compat
+	return model, nil
+}
+
+// sharedModelDefinition builds the fields every model definition carries.
+func sharedModelDefinition(providerID string, definition ModelsJSONModel, baseURL string) *ai.Model {
 	name := definition.Name
 	if name == "" {
 		name = definition.ID
-	}
-	reasoning := false
-	if definition.Reasoning != nil {
-		reasoning = *definition.Reasoning
 	}
 	input := definition.Input
 	if input == nil {
@@ -312,41 +460,16 @@ func modelFromJSON(providerID string, definition ModelsJSONModel, providerConfig
 			ImageOutput: definition.Cost.ImageOutput}
 		cost.Tiers = costTiersFromJSON(definition.Cost.Tiers)
 	}
-	contextWindow := int64(128000)
-	if definition.ContextWindow != nil {
-		contextWindow = jsnum.ToInt64(*definition.ContextWindow)
-	}
-	maxTokens := int64(16384)
-	if definition.MaxTokens != nil {
-		maxTokens = jsnum.ToInt64(*definition.MaxTokens)
-	}
-
-	compat, err := mergeCompatJSON(api, compatFromConfig(providerConfig.Compat, api), definition.Compat)
-	if err != nil {
-		return nil, err
-	}
-	samplingParams := encodeSamplingParams(definition.SamplingParams)
-
 	return &ai.Model{
-		ID:                                 definition.ID,
-		Name:                               name,
-		API:                                api,
-		Provider:                           providerID,
-		BaseURL:                            baseURL,
-		Reasoning:                          reasoning,
-		ThinkingLevelMap:                   definition.ThinkingLevelMap,
-		Input:                              append([]string{}, input...),
-		InputLimits:                        definition.InputLimits,
-		Cost:                               cost,
-		PromptCache:                        promptCacheFromJSON(definition.PromptCache),
-		ContextWindow:                      contextWindow,
-		MaxTokens:                          maxTokens,
-		SamplingParams:                     samplingParams,
-		SamplingParamsOrder:                definition.SamplingParamsOrder,
-		SamplingParamsByThinkingLevel:      samplingParamsByThinkingLevel(definition.SamplingParamsByThinkingLevel),
-		SamplingParamsByThinkingLevelOrder: samplingParamsOrderByThinkingLevel(definition.SamplingParamsByThinkingLevelOrder),
-		Compat:                             compat,
-	}, nil
+		ID:          definition.ID,
+		Name:        name,
+		Provider:    providerID,
+		BaseURL:     baseURL,
+		Input:       append([]string{}, input...),
+		InputLimits: definition.InputLimits,
+		Cost:        cost,
+		Headers:     nil,
+	}
 }
 
 // encodeSamplingParams encodes a JSON sampling-params object.
@@ -471,32 +594,66 @@ func compatFromConfig(compat *ModelsJSONCompat, api ai.Api) *ai.ModelCompat {
 	return decoded
 }
 
-// findModelDefaults picks the baseline model used as the default source for a
-// custom definition.
-func findModelDefaults(models []*ai.Model, modelID, api string) *ai.Model {
+// findModelDefaults picks the baseline model of one type used as the default
+// source for a new definition (upstream findModelDefaults).
+func findModelDefaults(models []*ai.Model, modelType, modelID, api string) *ai.Model {
 	for _, model := range models {
-		if ai.GetModelType(model) == "chat" && model.ID == modelID {
+		if ai.GetModelType(model) == modelType && model.ID == modelID {
 			return model
 		}
 	}
 	if api != "" {
 		for _, model := range models {
-			if ai.GetModelType(model) == "chat" && model.API == api {
+			if ai.GetModelType(model) == modelType && model.API == api {
+				return model
+			}
+		}
+	}
+	if modelType == "chat" {
+		for _, model := range models {
+			if ai.GetModelType(model) == "chat" && model.API == ai.APIOpenAICompletions {
 				return model
 			}
 		}
 	}
 	for _, model := range models {
-		if ai.GetModelType(model) == "chat" && model.API == ai.APIOpenAICompletions {
+		if ai.GetModelType(model) == modelType {
 			return model
 		}
 	}
-	// Upstream's last fallback is the first chat model, so a provider whose
-	// models are all classifiers contributes no defaults.
-	for _, model := range models {
-		if ai.GetModelType(model) == "chat" {
-			return model
+	return nil
+}
+
+// checkAPIType rejects a model whose api is a built-in API of another model
+// type (upstream provider-composer.ts checkApiType). No type is inferred from
+// the api.
+func checkAPIType(providerID, modelID, modelType, api string) error {
+	implementsFor := func(candidate string) bool {
+		switch candidate {
+		case "chat":
+			return ai.GetAPIProvider(api) != nil
+		case "image":
+			return ai.GetImagesAPIProvider(api) != nil
+		default:
+			return ai.GetClassifierAPIProvider(api) != nil
 		}
+	}
+	if implementsFor(modelType) {
+		return nil
+	}
+	for _, otherType := range []string{"chat", "image", "classifier"} {
+		if otherType == modelType || !implementsFor(otherType) {
+			continue
+		}
+		article := "a"
+		if otherType == "image" {
+			article = "an"
+		}
+		hint := fmt.Sprintf(`Set "type": "%s"`, otherType)
+		if otherType == "chat" {
+			hint = `Remove "type" or set it to "chat"`
+		}
+		return fmt.Errorf(`Provider %s, model %s: "%s" is %s %s API. %s.`, providerID, modelID, api, article, otherType, hint)
 	}
 	return nil
 }
@@ -509,7 +666,7 @@ func applyModelsJSON(providerID string, baseModels []*ai.Model, config *ModelsJS
 	if config.OAuth != "" && config.BaseURL == "" {
 		return nil, fmt.Errorf(`Provider %s: "baseUrl" is required when "oauth" is set.`, providerID)
 	}
-	hasOverrides := len(config.ModelOverrides) > 0
+	hasOverrides := len(config.ModelOverrides) > 0 || len(config.ImageModelOverrides) > 0 || len(config.ClassifierModelOverrides) > 0
 	// headers and compat count when the key is present, even as an empty object:
 	// upstream tests `!config.headers`, and an object is truthy in JavaScript, so
 	// `"headers": {}` specifies the provider instead of leaving it empty.
@@ -517,7 +674,7 @@ func applyModelsJSON(providerID string, baseModels []*ai.Model, config *ModelsJS
 	hasCompat := config.Compat != nil
 	if len(config.Models) == 0 && config.BaseURL == "" && !hasHeaders && !hasCompat &&
 		!hasOverrides && config.APIKey == "" && config.OAuth == "" && config.AuthHeader == nil {
-		return nil, fmt.Errorf(`Provider %s: must specify "baseUrl", "headers", "compat", "modelOverrides", or "models".`, providerID)
+		return nil, fmt.Errorf(`Provider %s: must specify "baseUrl", "headers", "compat", "modelOverrides", "imageModelOverrides", "classifierModelOverrides", or "models".`, providerID)
 	}
 
 	models := make([]*ai.Model, 0, len(baseModels)+len(config.Models))
@@ -526,22 +683,30 @@ func applyModelsJSON(providerID string, baseModels []*ai.Model, config *ModelsJS
 		if config.OAuth != "radius" && config.BaseURL != "" {
 			updated.BaseURL = config.BaseURL
 		}
-		compat, err := mergeCompatJSON(model.API, model.Compat, config.Compat)
-		if err != nil {
-			return nil, err
+		switch ai.GetModelType(model) {
+		case "chat":
+			compat, err := mergeCompatJSON(model.API, model.Compat, config.Compat)
+			if err != nil {
+				return nil, err
+			}
+			updated.Compat = compat
+		case "classifier":
+			// Classifier models read only System One compat, even when their
+			// classifier api is not a System One service.
+			compat, err := mergeCompatJSON(ai.APITypeSafeSystemOne, model.Compat, systemOneCompat(config.Compat))
+			if err != nil {
+				return nil, err
+			}
+			updated.Compat = compat
 		}
-		updated.Compat = compat
 		models = append(models, &updated)
 	}
 	for _, definition := range config.Models {
+		modelType := cmp.Or(definition.Type, "chat")
 		existingIndex := slices.IndexFunc(models, func(model *ai.Model) bool {
-			return ai.GetModelType(model) == "chat" && model.ID == definition.ID
+			return ai.GetModelType(model) == modelType && model.ID == definition.ID
 		})
-		defAPI := definition.API
-		if defAPI == "" {
-			defAPI = config.API
-		}
-		model, err := modelFromJSON(providerID, definition, *config, findModelDefaults(models, definition.ID, defAPI))
+		model, err := modelFromJSON(providerID, definition, *config, models)
 		if err != nil {
 			return nil, err
 		}
@@ -804,21 +969,34 @@ func composeOAuthAuth(providerID string, base *ai.Provider, config *ModelsJSONPr
 	return &composed
 }
 
-// rawModelHeaders gathers the configured headers for one model.
+// rawModelHeaders gathers the configured headers for one model. Definitions
+// match by type and id, the last definition wins, and override headers apply
+// last (upstream provider-composer.ts rawModelHeaders, pi v1.11.0 dbbee5c8d).
 func rawModelHeaders(model *ai.Model, config *ModelsJSONProvider) map[string]string {
-	if config == nil || ai.GetModelType(model) != "chat" {
+	if config == nil {
 		return nil
 	}
+	modelType := ai.GetModelType(model)
 	headers := map[string]string{}
-	if override, ok := config.ModelOverrides[model.ID]; ok {
-		maps.Copy(headers, override.Headers)
-	}
-	for _, definition := range config.Models {
-		if definition.ID == model.ID {
-			// Upstream takes the first definition of the id; a later duplicate
-			// does not contribute headers.
+	for index := len(config.Models) - 1; index >= 0; index-- {
+		definition := config.Models[index]
+		if cmp.Or(definition.Type, "chat") == modelType && definition.ID == model.ID {
 			maps.Copy(headers, definition.Headers)
 			break
+		}
+	}
+	switch modelType {
+	case "image":
+		if override, ok := config.ImageModelOverrides[model.ID]; ok {
+			maps.Copy(headers, override.Headers)
+		}
+	case "classifier":
+		if override, ok := config.ClassifierModelOverrides[model.ID]; ok {
+			maps.Copy(headers, override.Headers)
+		}
+	default:
+		if override, ok := config.ModelOverrides[model.ID]; ok {
+			maps.Copy(headers, override.Headers)
 		}
 	}
 	if len(headers) == 0 {
@@ -843,17 +1021,11 @@ func ComposeModelProvider(providerID string, base *ai.Provider, modelConfig *Mod
 		}
 		out := make([]*ai.Model, 0, len(models))
 		for _, model := range models {
-			if config != nil && ai.GetModelType(model) == "chat" {
-				if override, ok := config.ModelOverrides[model.ID]; ok {
-					applied, err := applyModelOverride(model, override)
-					if err != nil {
-						continue
-					}
-					out = append(out, applied)
-					continue
-				}
+			applied, err := applyModelsJSONModelOverride(model, config)
+			if err != nil {
+				continue
 			}
-			out = append(out, model)
+			out = append(out, applied)
 		}
 		return out
 	}
@@ -879,19 +1051,30 @@ func ComposeModelProvider(providerID string, base *ai.Provider, modelConfig *Mod
 		baseURL = config.BaseURL
 	}
 
-	supportsBaseAPI := func(model *ai.Model) bool {
-		if base == nil {
+	baseImplements := func(provider *ai.Provider, model *ai.Model) bool {
+		if provider == nil {
 			return false
 		}
-		for _, entry := range base.GetModels() {
-			if entry.API == model.API {
+		modelType := ai.GetModelType(model)
+		listed := provider.ChatApis
+		switch modelType {
+		case "image":
+			listed = provider.ImageApis
+		case "classifier":
+			listed = provider.ClassifierApis
+		}
+		if slices.Contains(listed, model.API) {
+			return true
+		}
+		for _, entry := range provider.GetAllModels() {
+			if ai.GetModelType(entry) == modelType && entry.API == model.API {
 				return true
 			}
 		}
 		return false
 	}
 	streamWith := func(model *ai.Model, context ai.TranscriptContext, options *ai.StreamOptions, simple bool, simpleOptions *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
-		if base != nil && supportsBaseAPI(model) {
+		if base != nil && baseImplements(base, model) {
 			if simple {
 				return base.StreamSimple(model, context, simpleOptions)
 			}
@@ -926,19 +1109,64 @@ func ComposeModelProvider(providerID string, base *ai.Provider, modelConfig *Mod
 		implementation = funcStreamsWithDeferred{funcStreams: streams, base: base}
 	}
 
-	var classifiers map[string]ai.ProviderClassifier
+	classifiers := map[string]ai.ProviderClassifier{}
 	if base != nil {
-		classifiers = base.GetClassifierImplementations()
+		maps.Copy(classifiers, base.GetClassifierImplementations())
 	}
+	images := map[string]ai.ProviderImages{}
+	if base != nil {
+		maps.Copy(images, base.GetImageImplementations())
+	}
+	modelTypeIndex := map[string]bool{}
+	for _, model := range getModels() {
+		modelTypeIndex[ai.GetModelType(model)] = true
+	}
+	for _, model := range getModels() {
+		switch ai.GetModelType(model) {
+		case "classifier":
+			if classifiers[model.API] != nil {
+				continue
+			}
+			if base != nil && baseImplements(base, model) {
+				classifiers[model.API] = baseClassifierDelegate{base: base}
+			} else if implementation := ai.GetClassifierAPIProvider(model.API); implementation != nil {
+				classifiers[model.API] = implementation
+			} else {
+				classifiers[model.API] = missingClassifierImplementation{providerID: providerID, api: model.API}
+			}
+		case "image":
+			if images[model.API] != nil {
+				continue
+			}
+			if base != nil && baseImplements(base, model) {
+				images[model.API] = baseImagesDelegate{base: base}
+			} else if implementation := ai.GetImagesAPIProvider(model.API); implementation != nil {
+				images[model.API] = implementation
+			} else {
+				images[model.API] = missingImagesImplementation{providerID: providerID, api: model.API}
+			}
+		}
+	}
+	if len(classifiers) == 0 {
+		classifiers = nil
+	}
+	if len(images) == 0 {
+		images = nil
+	}
+	enableClassification := modelTypeIndex["classifier"] || (base != nil && base.SupportsClassification())
+	enableImageGeneration := modelTypeIndex["image"] || (base != nil && base.SupportsImageGeneration())
 	provider := ai.CreateProvider(ai.CreateProviderOptions{
-		ID:           providerID,
-		Name:         name,
-		BaseURL:      baseURL,
-		Headers:      headers,
-		Auth:         ai.ProviderAuth{APIKey: apiKey, OAuth: oauth},
-		ModelsGetter: getModels,
-		Classifiers:  classifiers,
-		Single:       implementation,
+		ID:                    providerID,
+		Name:                  name,
+		BaseURL:               baseURL,
+		Headers:               headers,
+		Auth:                  ai.ProviderAuth{APIKey: apiKey, OAuth: oauth},
+		ModelsGetter:          getModels,
+		Classifiers:           classifiers,
+		Images:                images,
+		EnableClassification:  enableClassification,
+		EnableImageGeneration: enableImageGeneration,
+		Single:                implementation,
 	})
 	if base != nil {
 		provider.RefreshModels = base.RefreshModels
@@ -979,6 +1207,32 @@ func (f funcStreamsWithDeferred) FetchDeferred(model *ai.Model, handle *ai.Defer
 
 func (f funcStreamsWithDeferred) CancelDeferred(model *ai.Model, handle *ai.DeferredHandle, options *ai.StreamOptions) error {
 	return f.base.CancelDeferred(model, handle, options)
+}
+
+type baseClassifierDelegate struct{ base *ai.Provider }
+
+func (d baseClassifierDelegate) Classify(model *ai.Model, context ai.ClassifierContext, options *ai.ClassifierOptions) *ai.ClassifierResult {
+	return d.base.Classify(model, context, options)
+}
+
+type baseImagesDelegate struct{ base *ai.Provider }
+
+func (d baseImagesDelegate) GenerateImages(model *ai.ImagesModel, context ai.ImagesContext, options *ai.ImagesOptions) *ai.AssistantImages {
+	return d.base.GenerateImages(model, context, options)
+}
+
+// missingClassifierImplementation and missingImagesImplementation report the
+// composer's unimplemented-api error, matching provider-composer.ts.
+type missingClassifierImplementation struct{ providerID, api string }
+
+func (d missingClassifierImplementation) Classify(model *ai.Model, _ ai.ClassifierContext, _ *ai.ClassifierOptions) *ai.ClassifierResult {
+	return ai.ClassifierErrorResult(model, fmt.Errorf(`Provider %s has no classifier implementation for "%s"`, d.providerID, d.api), nil)
+}
+
+type missingImagesImplementation struct{ providerID, api string }
+
+func (d missingImagesImplementation) GenerateImages(model *ai.ImagesModel, _ ai.ImagesContext, _ *ai.ImagesOptions) *ai.AssistantImages {
+	return ai.ImageErrorResult(model, fmt.Errorf(`Provider %s has no image implementation for "%s"`, d.providerID, d.api), nil)
 }
 
 func baseModels(base *ai.Provider) []*ai.Model {

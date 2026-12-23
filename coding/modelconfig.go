@@ -238,8 +238,10 @@ type ModelsJSONCompat struct {
 // tier, as written in models.json.
 type ModelsJSONPromptCache map[string]float64
 
-// ModelsJSONModel is one model definition in models.json.
+// ModelsJSONModel is one model definition in models.json. Type selects the
+// schema: absent or "chat" for chat models, "image", or "classifier".
 type ModelsJSONModel struct {
+	Type                               string                    `json:"type,omitempty"`
 	ID                                 string                    `json:"id"`
 	Name                               string                    `json:"name,omitempty"`
 	API                                string                    `json:"api,omitempty"`
@@ -249,6 +251,7 @@ type ModelsJSONModel struct {
 	Input                              []string                  `json:"input,omitempty"`
 	InputLimits                        *ai.ModelInputLimits      `json:"inputLimits,omitempty"`
 	Cost                               *ModelsJSONCost           `json:"cost,omitempty"`
+	Output                             []string                  `json:"output,omitempty"`
 	PromptCache                        ModelsJSONPromptCache     `json:"promptCache,omitempty"`
 	ContextWindow                      *float64                  `json:"contextWindow,omitempty"`
 	MaxTokens                          *float64                  `json:"maxTokens,omitempty"`
@@ -279,18 +282,41 @@ type ModelsJSONModelOverride struct {
 	Compat                             *ModelsJSONCompat         `json:"compat,omitempty"`
 }
 
+// ModelsJSONImageModelOverride is a partial override of a built-in image model.
+type ModelsJSONImageModelOverride struct {
+	Name        string                  `json:"name,omitempty"`
+	Input       []string                `json:"input,omitempty"`
+	InputLimits *ai.ModelInputLimits    `json:"inputLimits,omitempty"`
+	Cost        *ModelsJSONCostOverride `json:"cost,omitempty"`
+	Headers     map[string]string       `json:"headers,omitempty"`
+	Output      []string                `json:"output,omitempty"`
+}
+
+// ModelsJSONClassifierModelOverride is a partial override of a classifier model.
+type ModelsJSONClassifierModelOverride struct {
+	Name          string                  `json:"name,omitempty"`
+	Input         []string                `json:"input,omitempty"`
+	InputLimits   *ai.ModelInputLimits    `json:"inputLimits,omitempty"`
+	Cost          *ModelsJSONCostOverride `json:"cost,omitempty"`
+	Headers       map[string]string       `json:"headers,omitempty"`
+	ContextWindow *float64                `json:"contextWindow,omitempty"`
+	Compat        *ModelsJSONCompat       `json:"compat,omitempty"`
+}
+
 // ModelsJSONProvider is one provider entry in models.json.
 type ModelsJSONProvider struct {
-	Name           string                             `json:"name,omitempty"`
-	BaseURL        string                             `json:"baseUrl,omitempty"`
-	APIKey         string                             `json:"apiKey,omitempty"`
-	API            string                             `json:"api,omitempty"`
-	OAuth          string                             `json:"oauth,omitempty"`
-	Headers        map[string]string                  `json:"headers,omitempty"`
-	Compat         *ModelsJSONCompat                  `json:"compat,omitempty"`
-	AuthHeader     *bool                              `json:"authHeader,omitempty"`
-	Models         []ModelsJSONModel                  `json:"models,omitempty"`
-	ModelOverrides map[string]ModelsJSONModelOverride `json:"modelOverrides,omitempty"`
+	Name                     string                                       `json:"name,omitempty"`
+	BaseURL                  string                                       `json:"baseUrl,omitempty"`
+	APIKey                   string                                       `json:"apiKey,omitempty"`
+	API                      string                                       `json:"api,omitempty"`
+	OAuth                    string                                       `json:"oauth,omitempty"`
+	Headers                  map[string]string                            `json:"headers,omitempty"`
+	Compat                   *ModelsJSONCompat                            `json:"compat,omitempty"`
+	AuthHeader               *bool                                        `json:"authHeader,omitempty"`
+	Models                   []ModelsJSONModel                            `json:"models,omitempty"`
+	ModelOverrides           map[string]ModelsJSONModelOverride           `json:"modelOverrides,omitempty"`
+	ImageModelOverrides      map[string]ModelsJSONImageModelOverride      `json:"imageModelOverrides,omitempty"`
+	ClassifierModelOverrides map[string]ModelsJSONClassifierModelOverride `json:"classifierModelOverrides,omitempty"`
 }
 
 // ModelConfig is one immutable load of models.json.
@@ -520,6 +546,26 @@ func validateProvider(value any, path string, errors *[]validationError) {
 			}
 		}
 	}
+	if overrides, ok := provider["imageModelOverrides"]; ok {
+		overrideObject, ok := overrides.(map[string]any)
+		if !ok {
+			*errors = append(*errors, validationError{path: path + ".imageModelOverrides", message: expectedMessage("object")})
+		} else {
+			for _, name := range slices.Sorted(maps.Keys(overrideObject)) {
+				validateImageModelOverride(overrideObject[name], fmt.Sprintf("%s.imageModelOverrides.%s", path, name), errors)
+			}
+		}
+	}
+	if overrides, ok := provider["classifierModelOverrides"]; ok {
+		overrideObject, ok := overrides.(map[string]any)
+		if !ok {
+			*errors = append(*errors, validationError{path: path + ".classifierModelOverrides", message: expectedMessage("object")})
+		} else {
+			for _, name := range slices.Sorted(maps.Keys(overrideObject)) {
+				validateClassifierModelOverride(overrideObject[name], fmt.Sprintf("%s.classifierModelOverrides.%s", path, name), errors)
+			}
+		}
+	}
 }
 
 func validateModelDefinition(value any, path string, errors *[]validationError) {
@@ -528,6 +574,39 @@ func validateModelDefinition(value any, path string, errors *[]validationError) 
 		*errors = append(*errors, validationError{path: path, message: expectedMessage("object")})
 		return
 	}
+	selected := "chat"
+	if rawType, ok := model["type"]; ok {
+		text, isString := rawType.(string)
+		if !isString || (text != "chat" && text != "image" && text != "classifier") {
+			*errors = append(*errors, validationError{path: path + ".type", message: `must be "chat", "image" or "classifier"`})
+			return
+		}
+		selected = text
+	}
+	validateRequiredModelID(model, path, errors)
+	validateOptionalString(model, "name", path, errors)
+	validateOptionalString(model, "api", path, errors)
+	validateOptionalString(model, "baseUrl", path, errors)
+	switch selected {
+	case "chat":
+		validateModelFields(model, path, true, errors)
+	case "image":
+		validateSharedModelFields(model, path, true, errors)
+		validateModelOutput(model, path, errors)
+	case "classifier":
+		validateSharedModelFields(model, path, true, errors)
+		if _, ok := model["contextWindow"]; !ok {
+			*errors = append(*errors, validationError{path: path + ".contextWindow", message: "Expected required property"})
+		} else {
+			validatePositiveNumber(model, "contextWindow", path, errors)
+		}
+		if compat, ok := model["compat"]; ok {
+			validateSystemOneCompat(compat, path+".compat", errors)
+		}
+	}
+}
+
+func validateRequiredModelID(model map[string]any, path string, errors *[]validationError) {
 	if id, ok := model["id"]; !ok {
 		*errors = append(*errors, validationError{path: path + ".id", message: "Expected required property"})
 	} else if text, ok := id.(string); !ok {
@@ -535,10 +614,47 @@ func validateModelDefinition(value any, path string, errors *[]validationError) 
 	} else if text == "" {
 		*errors = append(*errors, validationError{path: path + ".id", message: minLengthMessage(1)})
 	}
-	validateOptionalString(model, "name", path, errors)
-	validateOptionalString(model, "api", path, errors)
-	validateOptionalString(model, "baseUrl", path, errors)
-	validateModelFields(model, path, true, errors)
+}
+
+// validateSharedModelFields validates the fields every model type carries.
+func validateSharedModelFields(model map[string]any, path string, ratesRequired bool, errors *[]validationError) {
+	validateInputList(model, path, errors)
+	validateInputLimits(model, path, errors)
+	if cost, ok := model["cost"]; ok {
+		validateCost(cost, path+".cost", ratesRequired, errors)
+	}
+	validateStringRecord(model, "headers", path, errors)
+}
+
+// validateModelOutput checks an image model's output modalities: "text" or
+// "image", with at least one "image" when present.
+func validateModelOutput(model map[string]any, path string, errors *[]validationError) {
+	value, ok := model["output"]
+	if !ok {
+		return
+	}
+	list, ok := value.([]any)
+	if !ok {
+		*errors = append(*errors, validationError{path: path + ".output", message: expectedMessage("array")})
+		return
+	}
+	hasImage := false
+	for index, entry := range list {
+		text, ok := entry.(string)
+		if !ok || (text != "text" && text != "image") {
+			*errors = append(*errors, validationError{
+				path:    fmt.Sprintf("%s.output.%d", path, index),
+				message: "Expected union value",
+			})
+			continue
+		}
+		if text == "image" {
+			hasImage = true
+		}
+	}
+	if !hasImage {
+		*errors = append(*errors, validationError{path: path + ".output", message: "Expected array to contain at least one matching value"})
+	}
 }
 
 func validateModelOverride(value any, path string, errors *[]validationError) {
@@ -549,6 +665,31 @@ func validateModelOverride(value any, path string, errors *[]validationError) {
 	}
 	validateOptionalString(model, "name", path, errors)
 	validateModelFields(model, path, false, errors)
+}
+
+func validateImageModelOverride(value any, path string, errors *[]validationError) {
+	model, ok := value.(map[string]any)
+	if !ok {
+		*errors = append(*errors, validationError{path: path, message: expectedMessage("object")})
+		return
+	}
+	validateOptionalString(model, "name", path, errors)
+	validateSharedModelFields(model, path, false, errors)
+	validateModelOutput(model, path, errors)
+}
+
+func validateClassifierModelOverride(value any, path string, errors *[]validationError) {
+	model, ok := value.(map[string]any)
+	if !ok {
+		*errors = append(*errors, validationError{path: path, message: expectedMessage("object")})
+		return
+	}
+	validateOptionalString(model, "name", path, errors)
+	validateSharedModelFields(model, path, false, errors)
+	validatePositiveNumber(model, "contextWindow", path, errors)
+	if compat, ok := model["compat"]; ok {
+		validateSystemOneCompat(compat, path+".compat", errors)
+	}
 }
 
 // validateModelFields preserves the shared field order; override cost rates are optional.
@@ -828,12 +969,26 @@ var compatFields = []compatField{
 }
 
 func validateCompat(value any, path string, errors *[]validationError) {
+	validateCompatFields(value, path, compatFields, errors)
+}
+
+func validateSystemOneCompat(value any, path string, errors *[]validationError) {
+	fields := make([]compatField, 0, 2)
+	for _, field := range compatFields {
+		if field.name == "imageInput" || field.name == "sendImageOptInHeader" {
+			fields = append(fields, field)
+		}
+	}
+	validateCompatFields(value, path, fields, errors)
+}
+
+func validateCompatFields(value any, path string, fields []compatField, errors *[]validationError) {
 	compat, ok := value.(map[string]any)
 	if !ok {
 		*errors = append(*errors, validationError{path: path, message: "Expected union value"})
 		return
 	}
-	for _, field := range compatFields {
+	for _, field := range fields {
 		entry, ok := compat[field.name]
 		if !ok {
 			continue

@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D871)
+# Deliberate divergences from pi (D1–D872)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -3202,13 +3202,17 @@ Tests: `TestModelsGetProvidersSortedByID`,
 
 ### D484
 
-**A missing or mismatched API implementation streams an error instead of throwing.**
+**A missing or mismatched API implementation returns an error instead of throwing.**
 
 Go cannot throw from a stream-returning function, so the same messages arrive as
-an error stream (`apiMismatchStream`).
+an error stream (`apiMismatchStream`). Classifier and image API registry
+mismatches keep the same message in their error results, because `classify` and
+`generateImages` never reject.
 
 Tests: `TestAPIRegistryBuiltins`,
-`TestComposeModelProviderMissingAPIProviderStreamsError`.
+`TestComposeModelProviderMissingAPIProviderStreamsError`,
+`TestClassifierAPIRegistryRegistrationAndMismatch`,
+`TestImagesAPIRegistryRegistrationAndMismatch`.
 
 ### D485
 
@@ -6993,3 +6997,17 @@ and render task rows or one task's output as text rather than raw JSON.
 
 Tests: `TestCancelBackgroundCall`, `TestBackgroundToolsListGetAndCancel`,
 `TestBackgroundTaskOutputReadIsBounded`, `TestBackgroundToolRenderers`
+
+### D872
+
+**The llama.cpp, pi-decision and pi-image implementations stay unported.**
+
+The upstream classifier API registry also holds `llama-cpp-classify` and
+`pi-decision`, and the image registry holds `pi-image`. Pier ports neither the
+llama.cpp provider nor the Radius decision and image APIs, and ships no
+`pi-image` implementation, so those APIs report no implementation. The registry
+names and lookup rules otherwise match upstream.
+
+Tests: `TestClassifierAPIRegistryRegistrationAndMismatch`,
+`TestImageCatalogDoesNotRegisterUnportedPiImage`,
+`TestRadiusClassifierBaselineIsUnported`, `TestImageCatalog`

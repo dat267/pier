@@ -107,6 +107,17 @@ func EnvAPIKeyProvider(spec EnvAPIKeyProviderSpec) *ai.Provider {
 		auth.OAuth = spec.OAuth
 	}
 	models := ai.GetBuiltinModels(spec.ID)
+	var images map[string]ai.ProviderImages
+	if spec.ID == "openrouter" {
+		// OpenRouter lists its generated image models next to chat and
+		// classifier models and dispatches them through its two image APIs
+		// (upstream providers/openrouter.ts).
+		models = append(models, ai.GetBuiltinImageModels(spec.ID)...)
+		images = map[string]ai.ProviderImages{
+			ai.KnownImagesApiOpenRouter:     ai.OpenRouterImages{},
+			ai.KnownImagesApiOpenRouterChat: ai.OpenRouterChatImages{},
+		}
+	}
 	classifiers := map[string]ai.ProviderClassifier{}
 	if spec.SystemOneClassifier {
 		models = append(models, ai.GetBuiltinClassifierModels(spec.ID)...)
@@ -123,6 +134,7 @@ func EnvAPIKeyProvider(spec EnvAPIKeyProviderSpec) *ai.Provider {
 		Auth:        auth,
 		Models:      models,
 		Classifiers: classifiers,
+		Images:      images,
 	}
 	if len(streams) == 1 {
 		for _, implementation := range streams {
