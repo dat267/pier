@@ -396,6 +396,31 @@ func (r *ModelRuntime) rebuildProviders() {
 	r.updateModelSnapshot()
 }
 
+// filteredCatalog keeps eligibility by provider and model ID against the
+// current catalog, matching pi v1.11.0 core/model-runtime.ts filteredCatalog
+// (4a3cb6112): a removed ID disappears, a retained ID uses its latest
+// definition, and a new ID waits for a successful credential check. The caller
+// holds r.mu.
+func (r *ModelRuntime) filteredCatalog(approved []*ai.Model) (all, available []*ai.Model) {
+	ids := map[string]map[string]bool{}
+	for _, model := range approved {
+		providerIDs := ids[model.Provider]
+		if providerIDs == nil {
+			providerIDs = map[string]bool{}
+			ids[model.Provider] = providerIDs
+		}
+		providerIDs[model.ID] = true
+	}
+	all = r.models.GetModels("")
+	available = make([]*ai.Model, 0, len(all))
+	for _, model := range all {
+		if ids[model.Provider][model.ID] {
+			available = append(available, model)
+		}
+	}
+	return all, available
+}
+
 // updateModelSnapshot refreshes the cached model view.
 func (r *ModelRuntime) updateModelSnapshot() {
 	all := r.models.GetModels("")
@@ -590,22 +615,13 @@ func (r *ModelRuntime) refreshProviderAvailability(ctx context.Context, provider
 	} else {
 		delete(stored, providerID)
 	}
-	all := r.models.GetModels("")
-	availableByID := map[string]*ai.Model{}
+	others := make([]*ai.Model, 0, len(r.snapshot.Available)+len(available))
 	for _, model := range r.snapshot.Available {
 		if model.Provider != providerID {
-			availableByID[model.Provider+"\x00"+model.ID] = model
+			others = append(others, model)
 		}
 	}
-	for _, model := range available {
-		availableByID[model.Provider+"\x00"+model.ID] = model
-	}
-	availableModels := make([]*ai.Model, 0, len(all))
-	for _, model := range all {
-		if kept, ok := availableByID[model.Provider+"\x00"+model.ID]; ok && kept != nil {
-			availableModels = append(availableModels, kept)
-		}
-	}
+	all, availableModels := r.filteredCatalog(append(others, available...))
 	r.snapshot = ModelRuntimeSnapshot{
 		All:                 all,
 		Available:           availableModels,
@@ -921,7 +937,6 @@ func (r *ModelRuntime) synchronizeCredentialState(ctx context.Context, providerI
 	if err, ok := result.Errors[providerID]; ok && err != nil {
 		return fail(err)
 	}
-	r.updateModelSnapshot()
 	if err := r.refreshProviderAvailability(ctx, providerID); err != nil {
 		return fail(err)
 	}
@@ -1277,7 +1292,6 @@ func (r *ModelRuntime) Refresh(ctx context.Context, options *ModelsRefreshCallOp
 		for _, providerID := range uniqueStrings(options.Providers) {
 			r.recomposeProvider(providerID)
 		}
-		r.updateModelSnapshot()
 	} else {
 		r.rebuildProviders()
 	}
@@ -1293,14 +1307,19 @@ func (r *ModelRuntime) Refresh(ctx context.Context, options *ModelsRefreshCallOp
 	})
 	errors := map[string]error{}
 	maps.Copy(errors, result.Errors)
-	r.updateModelSnapshot()
 	if options.Providers != nil {
+		r.mu.Lock()
+		all, available := r.filteredCatalog(r.snapshot.Available)
+		r.snapshot.All = all
+		r.snapshot.Available = available
+		r.mu.Unlock()
 		for _, providerID := range uniqueStrings(options.Providers) {
 			if err := r.refreshProviderAvailability(ctx, providerID); err != nil && ctx.Err() == nil {
 				errors[providerID] = err
 			}
 		}
 	} else {
+		r.updateModelSnapshot()
 		// Availability errors are recorded by the latest pass; refreshed
 		// models remain usable. The reference wraps this in try/catch.
 		_ = r.queueAvailabilityRefresh(ctx)

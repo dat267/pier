@@ -423,3 +423,263 @@ func TestModelRuntimeRefreshEmptyProviderListDoesNotRefreshAvailability(t *testi
 		t.Fatalf("availability check ran %d times for an explicit empty provider list, want 0", got)
 	}
 }
+
+func modelRuntimeSyncTestModel(providerID, id string, contextWindow int64) *ai.Model {
+	return &ai.Model{
+		ID: id, Name: id, API: ai.APIOpenAICompletions, Provider: providerID,
+		BaseURL: "https://example.test/v1", Input: []string{"text"},
+		ContextWindow: contextWindow, MaxTokens: 100,
+	}
+}
+
+func modelRuntimeSyncTestProvider(id string, getModels func() []*ai.Model, check func(ai.AuthResolveInput) (*ai.AuthCheck, error)) *ai.Provider {
+	auth := &ai.ApiKeyAuth{
+		Name: "API key",
+		Login: func(*ai.AuthInteraction) (*ai.ApiKeyCredential, error) {
+			return &ai.ApiKeyCredential{Key: id + "-key"}, nil
+		},
+		Check: check,
+		Resolve: func(input ai.AuthResolveInput) (*ai.AuthResult, error) {
+			if input.Credential == nil || input.Credential.Key == "" {
+				return nil, nil
+			}
+			return &ai.AuthResult{
+				Auth:   ai.ModelAuth{APIKey: input.Credential.Key},
+				Source: "stored",
+			}, nil
+		},
+	}
+	if check == nil {
+		auth.Check = func(input ai.AuthResolveInput) (*ai.AuthCheck, error) {
+			if input.Credential == nil || input.Credential.Key == "" {
+				return nil, nil
+			}
+			return &ai.AuthCheck{Source: "stored", Type: ai.AuthTypeAPIKey}, nil
+		}
+	}
+	return ai.CreateProvider(ai.CreateProviderOptions{
+		ID: id, Name: id, Auth: ai.ProviderAuth{APIKey: auth},
+		ModelsGetter: getModels,
+		Single:       funcStreams{},
+	})
+}
+
+func modelRuntimeInstallSyncTestProviders(t *testing.T, runtime *ModelRuntime, providers ...*ai.Provider) {
+	t.Helper()
+	runtime.defaults = map[string]*ai.Provider{}
+	runtime.builtins = map[string]*ai.Provider{}
+	for _, provider := range providers {
+		runtime.defaults[provider.ID] = provider
+		runtime.builtins[provider.ID] = provider
+	}
+	runtime.models.ReplaceProviders(nil)
+	runtime.rebuildProviders()
+}
+
+// pi v1.11.0 4a3cb6112 (d88ca8666) core/model-runtime.ts: a scoped refresh
+// keeps the last filtered snapshot for other providers until the scoped check
+// succeeds, so a provider's credential filter holds during refresh, cancellation
+// and login.
+// Upstream test: model-runtime-credential-sync.test.ts
+// "preserves another credential's model filter during %s".
+func TestModelRuntimeScopedRefreshPreservesModelFilter(t *testing.T) {
+	for _, operation := range []string{"refresh", "cancel", "login"} {
+		t.Run(operation, func(t *testing.T) {
+			store := newMemoryCredentialStore()
+			store.entries["target"] = &ai.Credential{Type: ai.CredentialAPIKey, APIKey: &ai.ApiKeyCredential{Key: "target-key"}}
+			store.entries["restricted"] = &ai.Credential{Type: ai.CredentialAPIKey, APIKey: &ai.ApiKeyCredential{Key: "limited"}}
+
+			runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{
+				DisableModelsJSON: true,
+				RefreshOnCreate:   new(false),
+				Credentials:       store,
+				ModelsStore:       NewInMemoryCodingAgentModelsStore(),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			visibleIDs := func() []string {
+				var ids []string
+				for _, model := range runtime.GetAvailableSnapshot() {
+					if model.Provider == "restricted" {
+						ids = append(ids, model.ID)
+					}
+				}
+				return ids
+			}
+
+			restricted := modelRuntimeSyncTestProvider("restricted", func() []*ai.Model {
+				return []*ai.Model{
+					modelRuntimeSyncTestModel("restricted", "dynamic", 1000),
+					modelRuntimeSyncTestModel("restricted", "excluded", 1000),
+				}
+			}, nil)
+			restricted.FilterModels = func(models []*ai.Model, credential *ai.Credential) []*ai.Model {
+				if credential != nil && credential.Type == ai.CredentialAPIKey &&
+					credential.APIKey != nil && credential.APIKey.Key == "limited" {
+					return models[:1]
+				}
+				return models
+			}
+
+			ctx, cancel := ctxpkg.WithCancel(ctxpkg.Background())
+			defer cancel()
+			var duringRefresh []string
+			target := modelRuntimeSyncTestProvider("target", func() []*ai.Model {
+				return []*ai.Model{modelRuntimeSyncTestModel("target", "dynamic", 1000)}
+			}, nil)
+			target.RefreshModels = func(refresh *ai.RefreshModelsContext) error {
+				if !refresh.AllowNetwork {
+					return nil
+				}
+				duringRefresh = visibleIDs()
+				if operation == "cancel" {
+					cancel()
+				}
+				return nil
+			}
+			modelRuntimeInstallSyncTestProviders(t, runtime, restricted, target)
+
+			allowNetwork := false
+			if _, err := runtime.Refresh(ctxpkg.Background(), &ModelsRefreshCallOptions{AllowNetwork: &allowNetwork}); err != nil {
+				t.Fatal(err)
+			}
+			if got := visibleIDs(); len(got) != 1 || got[0] != "dynamic" {
+				t.Fatalf("initial visible restricted models = %v, want [dynamic]", got)
+			}
+
+			if operation == "login" {
+				if _, err := runtime.Login("target", ai.AuthTypeAPIKey, &ai.AuthInteraction{
+					Prompt: func(ai.AuthPrompt) (string, error) { return "unused", nil },
+				}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				allowNetwork = true
+				result, err := runtime.Refresh(ctx, &ModelsRefreshCallOptions{
+					Providers: []string{"target"}, AllowNetwork: &allowNetwork,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if result.Aborted != (operation == "cancel") {
+					t.Fatalf("refresh aborted = %v, want %v", result.Aborted, operation == "cancel")
+				}
+				if len(duringRefresh) != 1 || duringRefresh[0] != "dynamic" {
+					t.Fatalf("visible during refresh = %v, want [dynamic]", duringRefresh)
+				}
+			}
+			if got := visibleIDs(); len(got) != 1 || got[0] != "dynamic" {
+				t.Fatalf("visible restricted models after %s = %v, want [dynamic]", operation, got)
+			}
+		})
+	}
+}
+
+// pi v1.11.0 4a3cb6112 core/model-runtime.ts filteredCatalog keeps eligibility
+// by provider and ID against the current catalog: a retained model uses its
+// latest definition, a removed one disappears, and a new one waits for the
+// credential check. A cancelled check does not roll catalog changes back.
+// Upstream test: model-runtime-credential-sync.test.ts
+// "reports cancellation that occurs during provider-scoped availability".
+func TestModelRuntimeScopedRefreshDropsStaleModels(t *testing.T) {
+	store := newMemoryCredentialStore()
+	runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{
+		DisableModelsJSON: true,
+		RefreshOnCreate:   new(false),
+		Credentials:       store,
+		ModelsStore:       NewInMemoryCodingAgentModelsStore(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const providerID = "cancelled-availability"
+	var catalog []*ai.Model
+	catalog = []*ai.Model{
+		modelRuntimeSyncTestModel(providerID, "dynamic", 1000),
+		modelRuntimeSyncTestModel(providerID, "removed", 1000),
+	}
+	var blockAvailability bool
+	started := make(chan struct{})
+	var startedOnce atomic.Bool
+	provider := modelRuntimeSyncTestProvider(providerID, func() []*ai.Model {
+		return catalog
+	}, func(input ai.AuthResolveInput) (*ai.AuthCheck, error) {
+		if blockAvailability {
+			if startedOnce.CompareAndSwap(false, true) {
+				close(started)
+			}
+			<-input.Ctx2.Done()
+			return nil, input.Ctx2.Err()
+		}
+		if input.Credential == nil || input.Credential.Key == "" {
+			return nil, nil
+		}
+		return &ai.AuthCheck{Source: "stored", Type: ai.AuthTypeAPIKey}, nil
+	})
+	provider.RefreshModels = func(refresh *ai.RefreshModelsContext) error {
+		if !blockAvailability {
+			return nil
+		}
+		refresh.Publish(ai.ModelsPublication{Update: func() {
+			catalog = []*ai.Model{
+				modelRuntimeSyncTestModel(providerID, "dynamic", 2000),
+				modelRuntimeSyncTestModel(providerID, "added", 1000),
+			}
+		}})
+		return nil
+	}
+	modelRuntimeInstallSyncTestProviders(t, runtime, provider)
+	allowNetwork := false
+	if _, err := runtime.Refresh(ctxpkg.Background(), &ModelsRefreshCallOptions{
+		Providers: []string{providerID}, AllowNetwork: &allowNetwork,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.SetRuntimeAPIKey(ctxpkg.Background(), providerID, "key"); err != nil {
+		t.Fatal(err)
+	}
+	visible := func() []*ai.Model {
+		var out []*ai.Model
+		for _, model := range runtime.GetAvailableSnapshot() {
+			if model.Provider == providerID {
+				out = append(out, model)
+			}
+		}
+		return out
+	}
+	if got := visible(); len(got) != 2 || got[0].ID != "dynamic" || got[1].ID != "removed" {
+		t.Fatalf("initial visible models = %+v, want dynamic and removed", got)
+	}
+
+	blockAvailability = true
+	ctx, cancel := ctxpkg.WithCancel(ctxpkg.Background())
+	done := make(chan error, 1)
+	resultCh := make(chan bool, 1)
+	go func() {
+		result, err := runtime.Refresh(ctx, &ModelsRefreshCallOptions{
+			Providers: []string{providerID}, AllowNetwork: &allowNetwork,
+		})
+		done <- err
+		resultCh <- result.Aborted
+	}()
+	<-started
+	got := visible()
+	if len(got) != 1 || got[0].ID != "dynamic" || got[0].ContextWindow != 2000 {
+		cancel()
+		<-done
+		<-resultCh
+		t.Fatalf("visible while check is pending = %+v, want only dynamic with contextWindow 2000", got)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if aborted := <-resultCh; !aborted {
+		t.Fatal("refresh aborted = false, want true")
+	}
+	got = visible()
+	if len(got) != 1 || got[0].ID != "dynamic" || got[0].ContextWindow != 2000 {
+		t.Fatalf("visible after cancellation = %+v, want only dynamic with contextWindow 2000", got)
+	}
+}
