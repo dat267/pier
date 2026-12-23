@@ -3,7 +3,10 @@ package mcp
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -216,5 +219,70 @@ func TestOAuthAdapterSettledWaitsForAStoredRefresh(t *testing.T) {
 	run.wg.Done()
 	if !settler.Settled(2 * time.Second) {
 		t.Fatal("Settled did not become done after the refresh finished")
+	}
+}
+
+// pi v1.11.0 05ef087bc packages/mcp/src/oauth/auth-provider.ts: a refresh
+// before the token expires goes through the configured fetch; a 401 refresh
+// keeps using the transport's fetch.
+func TestOAuthAdapterProactiveRefreshUsesConfiguredFetch(t *testing.T) {
+	var serverHits, injectedCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		serverHits.Add(1)
+		w.Header().Set("content-type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
+	}))
+	defer server.Close()
+	injected := func(_ context.Context, request *http.Request) (*http.Response, error) {
+		injectedCalls.Add(1)
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"access_token":"access-2","refresh_token":"refresh-2","expires_in":3600,"token_type":"Bearer"}`)),
+		}, nil
+	}
+	const serverURL = "https://mcp.example/mcp"
+	store := &oauth.MemoryOAuthStateStore{}
+	expire := time.Now().UnixMilli()
+	refreshToken := "refresh-1"
+	client := &oauth.OAuthClientInformationFull{ClientID: "client-1"}
+	if err := store.Save(context.Background(), &oauth.McpOAuthState{
+		ServerURL:         serverURL,
+		ClientInformation: client,
+		Tokens:            &oauth.OAuthTokens{AccessToken: "access-1", RefreshToken: &refreshToken},
+		TokensExpireAt:    &expire,
+		Discovery: &oauth.OAuthDiscoveryState{
+			AuthorizationServerURL: server.URL,
+			AuthorizationServerMetadata: &oauth.AuthorizationServerMetadata{
+				Issuer:                 server.URL,
+				AuthorizationEndpoint:  server.URL + "/authorize",
+				TokenEndpoint:          server.URL + "/token",
+				ResponseTypesSupported: []string{"code"},
+			},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	provider := oauth.NewMcpOAuthProvider(oauth.McpOAuthProviderOptions{
+		ServerURL:   serverURL,
+		RedirectURL: "http://127.0.0.1:33418/callback",
+		Store:       store,
+		OnRedirect:  func(context.Context, string) error { return nil },
+		Fetch:       injected,
+	})
+	adapter := AdaptOAuthProvider(provider)
+	token, err := adapter.Token(context.Background())
+	if err != nil {
+		t.Fatalf("Token: %v", err)
+	}
+	if token != "access-2" {
+		t.Fatalf("Token = %q, want refreshed access-2", token)
+	}
+	if injectedCalls.Load() == 0 {
+		t.Fatal("proactive refresh bypassed the configured fetch")
+	}
+	if serverHits.Load() != 0 {
+		t.Fatalf("proactive refresh reached the default network %d times", serverHits.Load())
 	}
 }

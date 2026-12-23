@@ -158,7 +158,13 @@ func (a *oauthAdapter) runRefreshLocked(ctx context.Context, staleToken string) 
 		// Failures and a redirect both fall through, as token() does: the
 		// request goes out with the old token and a 401 decides what happens.
 		a.refreshAttempts.Add(1)
-		_, _ = oauth.AuthorizeMcp(ctx, a.provider, oauth.FlowOptions{RefreshOnly: true})
+		// A refresh before expiry uses the provider's configured fetch; a
+		// refresh after a 401 carries the transport's fetch (pi v1.11.0
+		// 05ef087bc auth-provider.ts).
+		_, _ = oauth.AuthorizeMcp(ctx, a.provider, oauth.FlowOptions{
+			RefreshOnly: true,
+			Fetch:       providerFetch(a.provider),
+		})
 	}()
 	run.wg.Wait()
 	a.mu.Lock()
@@ -254,6 +260,16 @@ func tokenScope(tokens *oauth.OAuthTokens) *string {
 // wrapTransportFetch converts the transport's fetch into the oauth fetch. Both
 // have the same underlying type, so the conversion is enough; a nil fetch stays
 // nil, which makes the oauth package use its default.
+// providerFetch reads the fetch a provider was configured with for proactive
+// refreshes, or nil for the default client.
+func providerFetch(provider oauth.OAuthClientProvider) oauth.McpFetch {
+	fetcher, ok := provider.(interface{ Fetch() oauth.McpFetch })
+	if !ok {
+		return nil
+	}
+	return fetcher.Fetch()
+}
+
 func wrapTransportFetch(fetch func(ctx context.Context, request *http.Request) (*http.Response, error)) oauth.McpFetch {
 	if fetch == nil {
 		return nil

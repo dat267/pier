@@ -162,6 +162,11 @@ type McpOAuthProviderOptions struct {
 	ClientSecret           string
 	Store                  McpOAuthStateStore
 	OnRedirect             func(ctx context.Context, url string) error
+	// Fetch carries the provider's HTTP requests; the auth adapter uses it for
+	// a refresh before the token expires (pi v1.11.0 05ef087bc
+	// createMcpAuthProvider fetch). A refresh after a 401 uses the transport's
+	// own fetch instead.
+	Fetch McpFetch
 }
 
 // McpOAuthProvider is the default stateful provider for one exact MCP server
@@ -179,6 +184,7 @@ type McpOAuthProvider struct {
 	configuredClient *OAuthClientInformationFull
 	store            McpOAuthStateStore
 	onRedirect       func(ctx context.Context, url string) error
+	fetch            McpFetch
 
 	// writes serializes state updates against loads, mirroring upstream's
 	// promise chain.
@@ -253,12 +259,17 @@ func NewMcpOAuthProvider(options McpOAuthProviderOptions) *McpOAuthProvider {
 		configuredClient: configuredClient,
 		store:            store,
 		onRedirect:       options.OnRedirect,
+		fetch:            options.Fetch,
 	}
 }
 
 // RedirectURL returns the loopback redirect (upstream's redirectUrl
 // property).
 func (p *McpOAuthProvider) RedirectURL() string { return p.redirectURL }
+
+// Fetch returns the configured fetch for proactive token refreshes, or nil
+// for the default network client (pi v1.11.0 05ef087bc).
+func (p *McpOAuthProvider) Fetch() McpFetch { return p.fetch }
 
 // AddClientAuthentication returns nil: the provider applies the default
 // auth selection (upstream McpOAuthProvider has no override).
