@@ -386,6 +386,39 @@ func (c *BranchSummaryMessageComponent) updateDisplay() {
 	c.Box.AddChild(leftClickRegion(content, func() { c.SetExpanded(!c.expanded) }))
 }
 
+// CompactedHistoryNoticeComponent marks the top of a chat redrawn after a live
+// compaction, saying the earlier messages are gone. Styled like the compaction
+// summary it points to (pi v1.11.0 e700f9933,
+// components/compacted-history-notice.ts).
+type CompactedHistoryNoticeComponent struct {
+	*tui.Box
+}
+
+// NewCompactedHistoryNoticeComponent creates the notice.
+func NewCompactedHistoryNoticeComponent(tokensBefore int64, outputPad int) *CompactedHistoryNoticeComponent {
+	theme := ActiveTheme()
+	component := &CompactedHistoryNoticeComponent{
+		Box: tui.NewBox(outputPad, 1, func(text string) string { return theme.Bg("customMessageBg", text) }),
+	}
+	tokens := formatThousands(tokensBefore)
+	component.AddChild(NewThemedText(func() string {
+		return ActiveTheme().Fg("customMessageLabel", "\x1b[1m[earlier messages compacted]\x1b[22m")
+	}, 0, 0))
+	component.AddChild(tui.NewSpacer(1))
+	component.AddChild(NewThemedText(func() string {
+		current := ActiveTheme()
+		return current.Fg("customMessageText",
+			"Messages before this point ("+tokens+" tokens) were compacted into the summary below. ",
+		) + current.Fg("dim", "/tree shows the full history.")
+	}, 0, 0))
+	return component
+}
+
+// SetOutputPad updates the horizontal padding (upstream setOutputPad).
+func (c *CompactedHistoryNoticeComponent) SetOutputPad(outputPad int) {
+	c.Box.SetPaddingX(outputPad)
+}
+
 // CompactionSummaryMessageComponent renders a compaction summary.
 type CompactionSummaryMessageComponent struct {
 	*tui.Box

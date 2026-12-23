@@ -1006,6 +1006,29 @@ func (r *TranscriptRenderer) AddCacheWarmingUsage(entry *coding.SessionEntry) {
 	r.Chat.AddChild(notice.component)
 }
 
+// RenderKeptEntriesBelowNotice renders the entries a live compaction kept,
+// under a notice that earlier messages are gone (pi v1.11.0 e700f9933). The
+// caller draws the summary below them, so without the notice the top of the
+// chat would not say history is missing. A full render needs no notice: the
+// summary itself comes first.
+func (r *TranscriptRenderer) RenderKeptEntriesBelowNotice(entries []coding.SessionEntry, tokensBefore int64) {
+	outputPad := 1
+	if r.Display != nil {
+		outputPad = r.Display.OutputPad
+	}
+	spacer := tui.NewSpacer(1)
+	notice := NewCompactedHistoryNoticeComponent(tokensBefore, outputPad)
+	r.Chat.AddChild(spacer)
+	r.Chat.AddChild(notice)
+	// Kept entries can render nothing (none kept, or only context edits): the
+	// summary then comes right after, and the notice would only repeat it.
+	r.RenderSessionEntries(entries, true, true)
+	if children := r.Chat.Children; len(children) > 0 && children[len(children)-1] == notice {
+		r.Chat.RemoveChild(spacer)
+		r.Chat.RemoveChild(notice)
+	}
+}
+
 // AddCompactionCostNotice renders a compaction/branch-summary billing notice.
 func (r *TranscriptRenderer) AddCompactionCostNotice(notice CompactionCostNotice) {
 	if r.Settings == nil || !r.Settings.GetNotices().CompactionCosts {

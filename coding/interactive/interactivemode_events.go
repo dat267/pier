@@ -703,9 +703,7 @@ func (d *EventDispatcher) handleCompactionEnd(event *coding.SessionEvent) {
 					d.ResetSweeps()
 				}
 				d.Transcript.Chat.Clear()
-				// Upstream renderSessionEntries defaults: invalidate the footer,
-				// refresh the editor border, repopulate the editor history.
-				d.Transcript.RenderSessionEntries(entries[1:], true, true)
+				d.Transcript.RenderKeptEntriesBelowNotice(entries[1:], event.Result.TokensBefore)
 				d.Transcript.AddMessageToChat(coding.CreateCompactionSummaryMessage(
 					event.Result.Summary, event.Result.TokensBefore, time.Now().UnixMilli()), false)
 				if event.Result.Usage != nil {

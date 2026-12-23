@@ -439,6 +439,78 @@ func TestEventDispatcherCompaction(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.11.0 e700f9933
+// packages/coding-agent/src/modes/interactive/components/compacted-history-notice.ts
+// and interactive-mode.ts renderKeptEntriesBelowNotice: a live compaction
+// redraws the chat under a notice that earlier messages are gone, and drops the
+// notice when no kept entry is drawn.
+func TestLiveCompactionMarksTopOfChat(t *testing.T) {
+	dispatcher, _, transcript, _ := newEventTestDispatcher(t)
+	chat := transcript.Chat
+
+	keptMessage, err := ai.MarshalMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "kept message"}})
+	if err != nil {
+		t.Fatalf("marshal kept message: %v", err)
+	}
+	kept := coding.SessionEntry{
+		Type: "message", ID: "kept", Timestamp: "2025-01-01T00:00:00Z",
+		Message: keptMessage,
+	}
+	transcript.RenderKeptEntriesBelowNotice([]coding.SessionEntry{kept}, 987637)
+	lines := chat.Render(200)
+	visible := make([]string, len(lines))
+	for index, line := range lines {
+		visible[index] = coding.StripAnsi(line)
+	}
+	joined := strings.Join(visible, "\n")
+	if !strings.Contains(joined, "[earlier messages compacted]") {
+		t.Fatalf("missing compacted history label: %q", joined)
+	}
+	if !strings.Contains(joined, "Messages before this point (987,637 tokens) were compacted into the summary below. /tree shows the full history.") {
+		t.Fatalf("missing compacted history notice: %q", joined)
+	}
+	if strings.Index(joined, "[earlier messages compacted]") > strings.Index(joined, "kept message") {
+		t.Fatalf("notice rendered below the kept messages: %q", joined)
+	}
+
+	// Kept entries that render nothing leave no notice: the summary drawn next
+	// already marks the top of the chat.
+	chat.Clear()
+	transcript.RenderKeptEntriesBelowNotice(nil, 987637)
+	if len(chat.Children) != 0 {
+		t.Fatalf("notice left above an empty kept window: %d children", len(chat.Children))
+	}
+
+	// A live compaction_end rebuild draws the notice above the kept entries and
+	// the summary below them.
+	manager := coding.NewSessionManager("/tmp/proj", &coding.SessionManagerOptions{Persist: new(false)})
+	manager.AppendMessage(ai.Message(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "old message"}}))
+	keptID := manager.AppendMessage(ai.Message(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "kept message"}}))
+	manager.AppendCompaction("summarized", keptID, 987637, nil, false, nil)
+	dispatcher.SessionInfo = manager
+	transcript.SessionInfo = manager
+	dispatcher.HandleEvent(&coding.SessionEvent{
+		Type: coding.SessionCompactionEnd, Reason: coding.CompactionManual,
+		Result: &coding.CompactionResult{Summary: "summarized", TokensBefore: 987637},
+	})
+	lines = chat.Render(200)
+	visible = make([]string, len(lines))
+	for index, line := range lines {
+		visible[index] = coding.StripAnsi(line)
+	}
+	joined = strings.Join(visible, "\n")
+	noticeAt := strings.Index(joined, "[earlier messages compacted]")
+	keptAt := strings.Index(joined, "kept message")
+	summaryAt := strings.Index(joined, "[compaction]")
+	if noticeAt < 0 || keptAt < 0 || summaryAt < 0 {
+		t.Fatalf("live compaction render missing notice (%d), kept message (%d) or summary (%d): %q",
+			noticeAt, keptAt, summaryAt, joined)
+	}
+	if !(noticeAt < keptAt && keptAt < summaryAt) {
+		t.Fatalf("live compaction order is notice=%d kept=%d summary=%d: %q", noticeAt, keptAt, summaryAt, joined)
+	}
+}
+
 // TestQueueUpdateRefreshesPendingBanner pins the steering-banner fix: when a
 // queued steering/follow-up message is consumed by the turn, the session
 // emits queue_update and the dispatcher must rebuild the pending-messages
