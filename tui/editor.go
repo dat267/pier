@@ -115,7 +115,9 @@ type Editor struct {
 	state    editorState
 	focused  bool
 
-	lastWidth                  int
+	lastWidth int
+	// Cursor movement and rendering share it; without it every key wrapped the whole text several times.
+	visualLayout               *editorVisualLayout
 	renderedVisibleLineCount   int
 	renderedAutocompleteHeight int
 	scrollOffset               int
@@ -222,8 +224,8 @@ func (e *Editor) SetFocused(focused bool) { e.focused = focused }
 // IsFocused implements Focusable.
 func (e *Editor) IsFocused() bool { return e.focused }
 
-// Invalidate drops cached state (none).
-func (e *Editor) Invalidate() {}
+// Invalidate drops its cached visual layout.
+func (e *Editor) Invalidate() { e.visualLayout = nil }
 
 // PaddingX returns the horizontal padding.
 func (e *Editor) PaddingX() int {
@@ -327,13 +329,12 @@ func (e *Editor) isEditorEmpty() bool {
 }
 
 func (e *Editor) isOnFirstVisualLine() bool {
-	visualLines := e.buildVisualLineMap(e.lastWidth)
-	return e.findCurrentVisualLine(visualLines) == 0
+	return e.findCurrentVisualLine(e.getVisualLayout(e.lastWidth)) == 0
 }
 
 func (e *Editor) isOnLastVisualLine() bool {
-	visualLines := e.buildVisualLineMap(e.lastWidth)
-	return e.findCurrentVisualLine(visualLines) == len(visualLines)-1
+	layout := e.getVisualLayout(e.lastWidth)
+	return e.findCurrentVisualLine(layout) == len(layout.rows)-1
 }
 
 func (e *Editor) navigateHistory(direction int) {
@@ -453,7 +454,8 @@ func (e *Editor) Render(width int) []string {
 	}
 
 	e.lastWidth = layoutWidth
-	layoutLines := e.layoutTextLocked(layoutWidth)
+	layout := e.getVisualLayout(layoutWidth)
+	rowCount := len(layout.rows)
 
 	terminalRows := 25
 	if e.host != nil {
@@ -461,24 +463,18 @@ func (e *Editor) Render(width int) []string {
 	}
 	maxVisibleLines := max(5, terminalRows*3/10)
 
-	cursorLineIndex := 0
-	for index, line := range layoutLines {
-		if line.hasCursor {
-			cursorLineIndex = index
-			break
-		}
-	}
+	cursorLineIndex := e.findCurrentVisualLine(layout)
 
 	if cursorLineIndex < e.scrollOffset {
 		e.scrollOffset = cursorLineIndex
 	} else if cursorLineIndex >= e.scrollOffset+maxVisibleLines {
 		e.scrollOffset = cursorLineIndex - maxVisibleLines + 1
 	}
-	maxScrollOffset := max(0, len(layoutLines)-maxVisibleLines)
+	maxScrollOffset := max(0, rowCount-maxVisibleLines)
 	e.scrollOffset = max(0, min(e.scrollOffset, maxScrollOffset))
 
-	end := min(e.scrollOffset+maxVisibleLines, len(layoutLines))
-	visibleLines := layoutLines[e.scrollOffset:end]
+	// Only the visible rows become layout lines.
+	visibleLines := e.layoutRows(layout, e.scrollOffset, e.scrollOffset+maxVisibleLines, cursorLineIndex)
 	e.renderedVisibleLineCount = len(visibleLines)
 
 	var result []string
@@ -526,7 +522,7 @@ func (e *Editor) Render(width int) []string {
 		result = append(result, leftPadding+displayText+padding+lineRightPadding)
 	}
 
-	linesBelow := len(layoutLines) - (e.scrollOffset + len(visibleLines))
+	linesBelow := rowCount - (e.scrollOffset + len(visibleLines))
 	result = append(result, e.renderBottomBorder(width, linesBelow))
 
 	e.renderedAutocompleteHeight = 0
@@ -576,7 +572,7 @@ func (e *Editor) HandleMouse(event TuiMouseEvent) *TuiMouseDispatchResult {
 		return &TuiMouseDispatchResult{Handled: true, Focus: true}
 	}
 
-	visualLines := e.buildVisualLineMap(e.lastWidth)
+	visualLines := e.getVisualLayout(e.lastWidth).rows
 	visualLineIndex := e.scrollOffset + event.Y - 1
 	if visualLineIndex < 0 || visualLineIndex >= len(visualLines) {
 		return &TuiMouseDispatchResult{Handled: true, Focus: true}
@@ -881,50 +877,92 @@ func (e *Editor) currentLine() string {
 	return e.state.lines[e.state.cursorLine]
 }
 
-func (e *Editor) layoutTextLocked(contentWidth int) []layoutLine {
-	var layoutLines []layoutLine
-
-	if len(e.state.lines) == 0 || (len(e.state.lines) == 1 && e.state.lines[0] == "") {
-		layoutLines = append(layoutLines, layoutLine{text: "", hasCursor: true, cursorPos: 0})
-		return layoutLines
-	}
-
-	for i := range len(e.state.lines) {
-		line := e.state.lines[i]
-		isCurrentLine := i == e.state.cursorLine
-		if VisibleWidth(line) <= contentWidth {
-			if isCurrentLine {
-				layoutLines = append(layoutLines, layoutLine{text: line, hasCursor: true, cursorPos: e.state.cursorCol})
-			} else {
-				layoutLines = append(layoutLines, layoutLine{text: line})
-			}
+// layoutRows returns the layout lines for rows start to end of layout, with
+// the cursor on cursorRow.
+func (e *Editor) layoutRows(layout *editorVisualLayout, start int, end int, cursorRow int) []layoutLine {
+	layoutLines := make([]layoutLine, 0, max(0, min(end, len(layout.rows))-start))
+	for index := start; index < min(end, len(layout.rows)); index++ {
+		row := layout.rows[index]
+		if index != cursorRow {
+			layoutLines = append(layoutLines, layoutLine{text: row.text})
 			continue
 		}
-
-		chunks := WordWrapLine(line, contentWidth, e.segmentLocked(line, "grapheme"))
-		for chunkIndex, chunk := range chunks {
-			isLastChunk := chunkIndex == len(chunks)-1
-			hasCursorInChunk := false
-			adjustedCursorPos := 0
-			if isCurrentLine {
-				if isLastChunk {
-					hasCursorInChunk = e.state.cursorCol >= chunk.StartIndex
-					adjustedCursorPos = e.state.cursorCol - chunk.StartIndex
-				} else {
-					hasCursorInChunk = e.state.cursorCol >= chunk.StartIndex && e.state.cursorCol < chunk.EndIndex
-					if hasCursorInChunk {
-						adjustedCursorPos = min(e.state.cursorCol-chunk.StartIndex, len(chunk.Text))
-					}
-				}
-			}
-			if hasCursorInChunk {
-				layoutLines = append(layoutLines, layoutLine{text: chunk.Text, hasCursor: true, cursorPos: adjustedCursorPos})
-			} else {
-				layoutLines = append(layoutLines, layoutLine{text: chunk.Text})
-			}
-		}
+		// A cursor column outside the row (a provider may set one past the line end) is drawn at the row edge.
+		cursorPos := max(0, min(e.state.cursorCol-row.startCol, len(row.text)))
+		layoutLines = append(layoutLines, layoutLine{text: row.text, hasCursor: true, cursorPos: cursorPos})
 	}
 	return layoutLines
+}
+
+func samePasteIDs(a map[int]bool, b map[int]bool) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for id := range a {
+		if !b[id] {
+			return false
+		}
+	}
+	return true
+}
+
+// getVisualLayout returns the visual rows of the text at width. The last
+// layout is returned while the text, width and paste ids are unchanged;
+// otherwise it is rebuilt, wrapping only logical lines whose text it has not
+// wrapped before.
+func (e *Editor) getVisualLayout(width int) *editorVisualLayout {
+	// An editor without lines shows one empty row, like an empty line.
+	lines := e.state.lines
+	if len(lines) == 0 {
+		lines = []string{""}
+	}
+	pasteIDs := make(map[int]bool, len(e.pastes))
+	for id := range e.pastes {
+		pasteIDs[id] = true
+	}
+	previous := e.visualLayout
+	reusable := previous != nil && previous.width == width && samePasteIDs(previous.pasteIDs, pasteIDs)
+	if reusable && slices.Equal(previous.lines, lines) {
+		return previous
+	}
+
+	chunks := make(map[string][]TextChunk)
+	var rows []editorVisualLine
+	firstRows := make([]int, 0, len(lines))
+	for i, line := range lines {
+		lineChunks, ok := chunks[line]
+		if !ok && reusable {
+			lineChunks = previous.chunks[line]
+		}
+		if lineChunks == nil {
+			// A line that fits is one row; only longer lines are segmented and wrapped.
+			if VisibleWidth(line) <= width {
+				lineChunks = []TextChunk{{Text: line, StartIndex: 0, EndIndex: len(line)}}
+			} else {
+				lineChunks = WordWrapLine(line, width, segmentWithMarkers(line, "grapheme", pasteIDs))
+			}
+		}
+		chunks[line] = lineChunks
+		firstRows = append(firstRows, len(rows))
+		for _, chunk := range lineChunks {
+			rows = append(rows, editorVisualLine{
+				logicalLine: i,
+				startCol:    chunk.StartIndex,
+				length:      chunk.EndIndex - chunk.StartIndex,
+				text:        chunk.Text,
+			})
+		}
+	}
+
+	e.visualLayout = &editorVisualLayout{
+		width:     width,
+		lines:     append([]string(nil), lines...),
+		pasteIDs:  pasteIDs,
+		chunks:    chunks,
+		rows:      rows,
+		firstRows: firstRows,
+	}
+	return e.visualLayout
 }
 
 func (e *Editor) getTextLocked() string { return strings.Join(e.state.lines, "\n") }
@@ -1237,6 +1275,8 @@ func (e *Editor) submitValueLocked() {
 	result := ai.JSTrim(e.expandPasteMarkersLocked(e.getTextLocked()))
 
 	e.state = editorState{lines: []string{""}}
+	// The layout holds several times the text; a hidden editor would keep it until it renders again.
+	e.visualLayout = nil
 	e.pastes = map[int]string{}
 	e.pasteCounter = 0
 	e.exitHistoryBrowsing()
@@ -1331,13 +1371,32 @@ func (e *Editor) setCursorCol(col int) {
 	e.hasSnappedFromCursor = false
 }
 
+// editorVisualLine is one visual row: a wrapped chunk of a logical line.
 type editorVisualLine struct {
 	logicalLine int
 	startCol    int
 	length      int
+	text        string
 }
 
-func (e *Editor) moveToVisualLine(visualLines []editorVisualLine, currentVisualLine int, targetVisualLine int) {
+// editorVisualLayout is the wrapped rows of the text at one width, and what
+// they were built from. Cursor movement and rendering share it; without it
+// every key wrapped the whole text several times (editor.ts VisualLayout).
+type editorVisualLayout struct {
+	width int
+	// The logical lines the rows were built from, compared line by line to find out whether they are current.
+	lines []string
+	// Paste ids the rows were built with: lines with paste markers wrap their valid markers as one unit.
+	pasteIDs map[int]bool
+	// Wrapped chunks by logical line text, reused by the next build for lines that did not change.
+	chunks map[string][]TextChunk
+	rows   []editorVisualLine
+	// firstRows[i] is the index of logical line i's first row.
+	firstRows []int
+}
+
+func (e *Editor) moveToVisualLine(layout *editorVisualLayout, currentVisualLine int, targetVisualLine int) {
+	visualLines := layout.rows
 	if currentVisualLine < 0 || currentVisualLine >= len(visualLines) ||
 		targetVisualLine < 0 || targetVisualLine >= len(visualLines) {
 		return
@@ -1351,7 +1410,7 @@ func (e *Editor) moveToVisualLine(visualLines []editorVisualLine, currentVisualL
 	currentText := e.lineText(currentVL.logicalLine)
 	var currentVisualCol int
 	if e.hasSnappedFromCursor {
-		vlIndex := e.findVisualLineAtUnits(visualLines, currentVL.logicalLine, e.snappedFromUnits)
+		vlIndex := e.findVisualLineAtUnits(layout, currentVL.logicalLine, e.snappedFromUnits)
 		snapVL := visualLines[vlIndex]
 		currentVisualCol = e.snappedFromUnits - utf16Span(e.lineText(snapVL.logicalLine), 0, snapVL.startCol)
 	} else {
@@ -1401,7 +1460,7 @@ func (e *Editor) moveToVisualLine(visualLines []editorVisualLine, currentVisualL
 					next++
 				}
 				if next < len(visualLines) {
-					e.moveToVisualLine(visualLines, currentVisualLine, next)
+					e.moveToVisualLine(layout, currentVisualLine, next)
 					return
 				}
 			}
@@ -1418,21 +1477,19 @@ func (e *Editor) moveToVisualLine(visualLines []editorVisualLine, currentVisualL
 }
 
 // findVisualLineAtUnits is findVisualLineAt for a UTF-16 column, measuring
-// each visual line in code units like upstream's findVisualLineAt.
-func (e *Editor) findVisualLineAtUnits(visualLines []editorVisualLine, line int, col int) int {
-	for i, vl := range visualLines {
-		if vl.logicalLine != line {
-			continue
-		}
-		text := e.lineText(vl.logicalLine)
-		offset := col - utf16Span(text, 0, vl.startCol)
-		length := utf16Span(text, vl.startCol, vl.startCol+vl.length)
-		isLastSegmentOfLine := i == len(visualLines)-1 || visualLines[i+1].logicalLine != vl.logicalLine
-		if offset >= 0 && (offset < length || (isLastSegmentOfLine && offset == length)) {
-			return i
-		}
+// each row's start in code units like upstream's findVisualLineAt.
+func (e *Editor) findVisualLineAtUnits(layout *editorVisualLayout, line int, col int) int {
+	visualLines := layout.rows
+	if line < 0 || line >= len(layout.firstRows) {
+		return len(visualLines) - 1
 	}
-	return len(visualLines) - 1
+	row := layout.firstRows[line]
+	text := e.lineText(line)
+	for row+1 < len(visualLines) && visualLines[row+1].logicalLine == line &&
+		utf16Span(text, 0, visualLines[row+1].startCol) <= col {
+		row++
+	}
+	return row
 }
 
 // lineText returns a logical line, or "" past the end.
@@ -1648,57 +1705,38 @@ func (e *Editor) handleForwardDeleteLocked() {
 	}
 }
 
-func (e *Editor) buildVisualLineMap(width int) []editorVisualLine {
-	var visualLines []editorVisualLine
-	for i := range len(e.state.lines) {
-		line := e.state.lines[i]
-		if len(line) == 0 {
-			visualLines = append(visualLines, editorVisualLine{logicalLine: i, startCol: 0, length: 0})
-			continue
-		}
-		if VisibleWidth(line) <= width {
-			visualLines = append(visualLines, editorVisualLine{logicalLine: i, startCol: 0, length: len(line)})
-			continue
-		}
-		for _, chunk := range WordWrapLine(line, width, e.segmentLocked(line, "grapheme")) {
-			visualLines = append(visualLines, editorVisualLine{
-				logicalLine: i,
-				startCol:    chunk.StartIndex,
-				length:      chunk.EndIndex - chunk.StartIndex,
-			})
-		}
+// findVisualLineAt returns the visual row index that contains the given
+// logical position. Rows of a line are contiguous: a row holds the columns
+// from its start to the next row's start, and the last row also holds the end
+// of the line. A column past the end (an autocomplete provider may return one)
+// stays on the line's last row.
+func (e *Editor) findVisualLineAt(layout *editorVisualLayout, line int, col int) int {
+	visualLines := layout.rows
+	if line < 0 || line >= len(layout.firstRows) {
+		return len(visualLines) - 1
 	}
-	return visualLines
+	row := layout.firstRows[line]
+	for row+1 < len(visualLines) && visualLines[row+1].logicalLine == line && visualLines[row+1].startCol <= col {
+		row++
+	}
+	return row
 }
 
-func (e *Editor) findVisualLineAt(visualLines []editorVisualLine, line int, col int) int {
-	for i := range visualLines {
-		vl := visualLines[i]
-		if vl.logicalLine != line {
-			continue
-		}
-		offset := col - vl.startCol
-		isLastSegmentOfLine := i == len(visualLines)-1 || visualLines[i+1].logicalLine != vl.logicalLine
-		if offset >= 0 && (offset < vl.length || (isLastSegmentOfLine && offset == vl.length)) {
-			return i
-		}
-	}
-	return len(visualLines) - 1
-}
-
-func (e *Editor) findCurrentVisualLine(visualLines []editorVisualLine) int {
-	return e.findVisualLineAt(visualLines, e.state.cursorLine, e.state.cursorCol)
+// findCurrentVisualLine returns the visual row index for the current cursor position.
+func (e *Editor) findCurrentVisualLine(layout *editorVisualLayout) int {
+	return e.findVisualLineAt(layout, e.state.cursorLine, e.state.cursorCol)
 }
 
 func (e *Editor) moveCursorLocked(deltaLine int, deltaCol int) {
 	e.lastAction = ""
-	visualLines := e.buildVisualLineMap(e.lastWidth)
-	currentVisualLine := e.findCurrentVisualLine(visualLines)
+	layout := e.getVisualLayout(e.lastWidth)
+	visualLines := layout.rows
+	currentVisualLine := e.findCurrentVisualLine(layout)
 
 	if deltaLine != 0 {
 		targetVisualLine := currentVisualLine + deltaLine
 		if targetVisualLine >= 0 && targetVisualLine < len(visualLines) {
-			e.moveToVisualLine(visualLines, currentVisualLine, targetVisualLine)
+			e.moveToVisualLine(layout, currentVisualLine, targetVisualLine)
 		}
 	}
 
@@ -1749,10 +1787,10 @@ func (e *Editor) pageScrollLocked(direction int) {
 	}
 	pageSize := max(5, terminalRows*3/10)
 
-	visualLines := e.buildVisualLineMap(e.lastWidth)
-	currentVisualLine := e.findCurrentVisualLine(visualLines)
-	targetVisualLine := max(0, min(len(visualLines)-1, currentVisualLine+direction*pageSize))
-	e.moveToVisualLine(visualLines, currentVisualLine, targetVisualLine)
+	layout := e.getVisualLayout(e.lastWidth)
+	currentVisualLine := e.findCurrentVisualLine(layout)
+	targetVisualLine := max(0, min(len(layout.rows)-1, currentVisualLine+direction*pageSize))
+	e.moveToVisualLine(layout, currentVisualLine, targetVisualLine)
 }
 
 func (e *Editor) moveWordBackwardsLocked() {

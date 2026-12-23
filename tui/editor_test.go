@@ -849,3 +849,116 @@ func TestEditorJumpBackwardUsesJSLastIndexOfSemantics(t *testing.T) {
 		t.Fatalf("backward multi-unit jump = %d,%d, want 0,0", line, col)
 	}
 }
+
+// Port of packages/tui/test/editor.test.ts "Layout cache" (pi v1.11.0
+// 771646c50): cursor movement and rendering share one cached visual layout.
+func TestEditorLayoutCacheLargePromptUpPresses(t *testing.T) {
+	editor := NewEditor(&editorHost{rows: 10}, editorTestTheme(), EditorOptions{})
+	line := "The quick brown fox jumps over the lazy dog and keeps running across the field. "
+	parts := make([]string, 5000)
+	for i := range parts {
+		parts[i] = strconv.Itoa(i) + " " + line + line
+	}
+	editor.SetText(strings.Join(parts, "\n"))
+	editor.Render(80)
+
+	start := time.Now()
+	for range 200 {
+		editor.HandleInput("\x1b[A")
+		editor.Render(80)
+	}
+	elapsed := time.Since(start)
+
+	// Each line wraps to 3 rows at width 79, so 200 rows up from the end is line 4933.
+	if cursorLine, _ := editor.Cursor(); cursorLine != 4933 {
+		t.Fatalf("cursor line after 200 Up presses = %d, want 4933", cursorLine)
+	}
+	if elapsed >= time.Second {
+		t.Fatalf("200 Up presses took %s, want under 1s", elapsed)
+	}
+}
+
+func TestEditorLayoutCacheWrapsAnEditedLineAgain(t *testing.T) {
+	editor := NewEditor(&editorHost{rows: 10}, editorTestTheme(), EditorOptions{})
+	editor.SetText("short\nlast")
+	editor.Render(20)
+	editor.HandleInput("\x1b[A")
+	editor.HandleInput("\x05") // Ctrl+E
+	editor.HandleInput(" and now long enough to wrap")
+	editor.Render(20)
+
+	// Line 0 now wraps; Down from its first row stays on line 0.
+	editor.HandleInput("\x01") // Ctrl+A
+	editor.HandleInput("\x1b[B")
+	if line, _ := editor.Cursor(); line != 0 {
+		t.Fatalf("cursor line after one Down = %d, want 0", line)
+	}
+	editor.HandleInput("\x1b[B")
+	editor.HandleInput("\x1b[B")
+	if line, _ := editor.Cursor(); line != 1 {
+		t.Fatalf("cursor line after three Downs = %d, want 1", line)
+	}
+}
+
+func TestEditorLayoutCacheWrapsAgainWhenPasteIDsChange(t *testing.T) {
+	editor := NewEditor(&editorHost{rows: 10}, editorTestTheme(), EditorOptions{})
+	editor.HandleInput("A")
+	editor.HandleInput("\x1b[200~" + strings.TrimSuffix(strings.Repeat("line\n", 20), "\n") + "\x1b[201~")
+	marker := editor.GetText()[1:]
+	if marker != "[paste #1 +20 lines]" {
+		t.Fatalf("marker = %q, want %q", marker, "[paste #1 +20 lines]")
+	}
+	rows := func(lines []string) []string {
+		out := make([]string, 0, len(lines)-2)
+		for _, line := range lines[1 : len(lines)-1] {
+			line = strings.ReplaceAll(line, CursorMarker, "")
+			line = strings.ReplaceAll(line, FakeCursorStart, "")
+			line = strings.ReplaceAll(line, FakeCursorEnd, "")
+			out = append(out, strings.TrimSpace(line))
+		}
+		return out
+	}
+	if got := rows(editor.Render(21))[:2]; !slices.Equal(got, []string{"A", marker}) {
+		t.Fatalf("rows with valid paste id = %q, want [A marker]", got)
+	}
+	// SetText clears the paste registry: the same text is now ordinary words and wraps at its spaces.
+	editor.SetText(editor.GetText())
+	if got := rows(editor.Render(21))[:2]; !slices.Equal(got, []string{"A[paste #1 +20", "lines]"}) {
+		t.Fatalf("rows after registry cleared = %q, want split marker", got)
+	}
+}
+
+func TestEditorLayoutCacheDrawsCursorPastLineEndOnThatLine(t *testing.T) {
+	editor := NewEditor(&editorHost{rows: 10}, editorTestTheme(), EditorOptions{})
+	editor.SetFocused(true)
+	editor.SetText("ab\nsecond\nthird")
+	// A provider may leave a column past the end; rendering clamps it to the
+	// logical line's last row instead of falling back to the last row of the text.
+	editor.state.cursorLine = 0
+	editor.state.cursorCol = 9
+	lines := editor.Render(40)
+	if !strings.Contains(lines[1], CursorMarker) {
+		t.Fatalf("cursor not on line 0: %q", lines[1:4])
+	}
+	if strings.Contains(lines[3], CursorMarker) {
+		t.Fatalf("cursor drawn on the last line: %q", lines[1:4])
+	}
+}
+
+func TestEditorLayoutCacheWrapsAgainWhenWidthChanges(t *testing.T) {
+	editor := NewEditor(&editorHost{rows: 10}, editorTestTheme(), EditorOptions{})
+	editor.SetText("aaaa bbbb cccc dddd eeee\nlast")
+	editor.Render(40)
+	editor.HandleInput("\x1b[A")
+	if line, col := editor.Cursor(); line != 0 || col != 4 {
+		t.Fatalf("cursor after Up = %d,%d, want 0,4", line, col)
+	}
+
+	editor.HandleInput("\x1b[B")
+	editor.Render(10)
+	editor.HandleInput("\x1b[A")
+	// At width 9 line 0 wraps to four rows; Up from col 4 of line 1 lands on col 4 of the last one, "dddd eeee".
+	if line, col := editor.Cursor(); line != 0 || col != 19 {
+		t.Fatalf("cursor after width change and Up = %d,%d, want 0,19", line, col)
+	}
+}
