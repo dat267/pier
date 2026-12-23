@@ -167,3 +167,33 @@ func TestContainerRendersASliceBackedChild(t *testing.T) {
 		}
 	}
 }
+
+// rebuildingEqualChild returns a fresh equal line slice every render, like a
+// component that rebuilds its output without changing it.
+type rebuildingEqualChild struct {
+	lines []string
+}
+
+func (c *rebuildingEqualChild) Render(int) []string {
+	c.lines = []string{"stable line"}
+	return c.lines
+}
+func (*rebuildingEqualChild) Invalidate() {}
+
+// pi v1.11.0 cd45ff1aa tui.ts renderChildLines: a new array with equal lines
+// replaces the cached entry, so the next frame compares by identity instead of
+// line by line.
+func TestContainerAdoptsRebuiltEqualChildLines(t *testing.T) {
+	child := &rebuildingEqualChild{}
+	container := &Container{}
+	container.AddChild(child)
+	first := container.Render(20)
+	second := container.Render(20)
+	if len(first) == 0 || &first[0] != &second[0] {
+		t.Fatal("unchanged container rebuilt its joined lines")
+	}
+	if len(container.cacheChildren) != 1 || len(container.cacheChildren[0]) == 0 ||
+		&container.cacheChildren[0][0] != &child.lines[0] {
+		t.Fatal("container kept the old child line array after an equal rebuild")
+	}
+}

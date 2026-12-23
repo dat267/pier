@@ -89,6 +89,13 @@ type ToolExecutionComponent struct {
 	contentTextRegion   *tui.MouseRegion
 	selfRenderContainer *tui.Container
 	selfRenderHeight    int
+	// selfLines caches the self shell's completed rows for the content lines it
+	// built them from (pi v1.11.0 cd45ff1aa tool-execution.ts). Go's container
+	// can rewrite its cached lines in place, so the content version also keys
+	// the cache. Rows with images are not kept.
+	selfLines              []string
+	selfLinesSource        []string
+	selfLinesSourceVersion uint64
 
 	callRendererComponent   tui.Component
 	resultRendererComponent tui.Component
@@ -410,13 +417,25 @@ func (c *ToolExecutionComponent) Render(width int) []string {
 		c.updateDisplay()
 	}
 	if c.hideComponent {
+		c.selfLines = nil
+		c.selfLinesSource = nil
+		c.selfLinesSourceVersion = 0
 		return nil
 	}
 	if c.hasRendererDefinition() && c.renderShell() == "self" {
 		contentLines := c.selfRenderContainer.Render(width)
 		c.selfRenderHeight = len(contentLines)
 		if len(contentLines) == 0 && len(c.imageComponents) == 0 {
+			c.selfLines = nil
+			c.selfLinesSource = nil
+			c.selfLinesSourceVersion = 0
 			return nil
+		}
+		contentVersion, _ := c.selfRenderContainer.RenderVersion()
+		if len(c.imageComponents) == 0 && c.selfLines != nil &&
+			len(c.selfLinesSource) == len(contentLines) && len(contentLines) > 0 &&
+			&c.selfLinesSource[0] == &contentLines[0] && c.selfLinesSourceVersion == contentVersion {
+			return c.selfLines
 		}
 		lines := make([]string, 0, len(contentLines)+1)
 		if len(contentLines) > 0 {
@@ -428,6 +447,17 @@ func (c *ToolExecutionComponent) Render(width int) []string {
 				lines = append(lines, c.imageSpacers[i].Render(width)...)
 			}
 			lines = append(lines, image.Render(width)...)
+		}
+		// Image rows depend on the image components, not on contentLines, so
+		// they are not kept (upstream cd45ff1aa).
+		if len(c.imageComponents) == 0 {
+			c.selfLines = lines
+			c.selfLinesSource = contentLines
+			c.selfLinesSourceVersion = contentVersion
+		} else {
+			c.selfLines = nil
+			c.selfLinesSource = nil
+			c.selfLinesSourceVersion = 0
 		}
 		return lines
 	}

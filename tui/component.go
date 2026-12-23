@@ -766,6 +766,9 @@ func (c *Container) firstChangedChildLocked(width int) int {
 			if c.cacheChildVersions[index] != c.childVersions[index] {
 				return index
 			}
+			// Same revision means equal content; keep the newest slice so the
+			// next frame can compare by identity (pi v1.11.0 cd45ff1aa).
+			c.cacheChildren[index] = lines
 			continue
 		}
 		if len(cached) != len(lines) {
@@ -780,6 +783,9 @@ func (c *Container) firstChangedChildLocked(width int) int {
 				return index
 			}
 		}
+		// A rebuilt array with equal lines replaces the cached entry, so the
+		// next frame compares that child by identity (pi v1.11.0 cd45ff1aa).
+		c.cacheChildren[index] = lines
 	}
 	return -1
 }

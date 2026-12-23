@@ -297,3 +297,39 @@ func TestToolExecutionInlineImagesSitOutsideTheContentBox(t *testing.T) {
 	}
 	t.Fatalf("no kitty image line in %q", component.Render(80))
 }
+
+// pi v1.11.0 cd45ff1aa modes/interactive/components/tool-execution.ts: the
+// self-render shell returns the same lines array while its content lines are
+// unchanged, so a skipping parent sees an unchanged child by identity.
+func TestSelfShellReusesUnchangedContentLines(t *testing.T) {
+	newRendererTestTheme(t)
+	definition := &ToolRenderers{
+		RenderShell: "self",
+		RenderCall: func(any, *Theme, *ToolRenderContext) tui.Component {
+			return tui.NewText("call", 0, 0, nil)
+		},
+		RenderResult: func(result *SortToolResultContent, _ ToolRenderResultOptions, _ *Theme, _ *ToolRenderContext) tui.Component {
+			return tui.NewText(GetTextOutput(result, true), 0, 0, nil)
+		},
+	}
+	c := NewToolExecutionComponent("edit", "call", map[string]any{}, ToolExecutionOptions{}, definition, nil, "/tmp")
+	c.MarkExecutionStarted()
+	c.SetArgsComplete()
+	c.UpdateResult(&SortToolResultContent{Content: []ToolResultContent{{Type: "text", Text: "first"}}}, false)
+	first := c.Render(80)
+	second := c.Render(80)
+	if len(first) == 0 || len(second) == 0 {
+		t.Fatal("self shell rendered nothing")
+	}
+	if &first[0] != &second[0] {
+		t.Fatal("self shell rebuilt unchanged content lines instead of reusing them")
+	}
+	c.UpdateResult(&SortToolResultContent{Content: []ToolResultContent{{Type: "text", Text: "second"}}}, false)
+	updated := c.Render(80)
+	if !strings.Contains(strings.Join(updated, "\n"), "second") {
+		t.Fatalf("self shell missed updated content: %q", updated)
+	}
+	if &updated[0] == &first[0] && strings.Contains(strings.Join(updated, "\n"), "first") {
+		t.Fatal("self shell served stale cached lines after update")
+	}
+}
