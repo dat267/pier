@@ -758,6 +758,36 @@ type FindInitialModelOptions struct {
 	ModelRuntime         ModelRuntimeSource
 }
 
+// FindProviderDefault takes a provider's in-memory account recommendation and
+// falls back to the built-in provider default. A recommendation may name a
+// model the credential does not allow, and a failed getter counts as absent.
+func FindProviderDefault(runtime ModelRuntimeSource, provider string, models []*ai.Model) *ai.Model {
+	var recommended string
+	if runtime != nil {
+		if p := runtime.GetProvider(provider); p != nil && p.GetDefaultModelID != nil {
+			func() {
+				defer func() { _ = recover() }()
+				recommended = p.GetDefaultModelID()
+			}()
+		}
+	}
+	if recommended != "" {
+		for _, model := range models {
+			if model != nil && model.ID == recommended {
+				return model
+			}
+		}
+	}
+	if defaultID, ok := DefaultModelPerProvider[ai.ProviderId(provider)]; ok {
+		for _, model := range models {
+			if model != nil && model.ID == defaultID {
+				return model
+			}
+		}
+	}
+	return nil
+}
+
 // FindInitialModel picks the initial model with upstream's priority order.
 func FindInitialModel(options FindInitialModelOptions) InitialModelResult {
 	var model *ai.Model
@@ -806,26 +836,51 @@ func FindInitialModel(options FindInitialModelOptions) InitialModelResult {
 		}
 	}
 
+	// Preserve built-in priority, then consider custom providers in catalog order.
 	availableModels := options.ModelRuntime.GetAvailableSnapshot()
-	if len(availableModels) > 0 {
-		for _, providerID := range DefaultProviderOrder {
-			defaultID := DefaultModelPerProvider[providerID]
-			for _, candidate := range availableModels {
-				if candidate.Provider == providerID && candidate.ID == defaultID {
-					return InitialModelResult{Model: candidate, ThinkingLevel: DefaultThinkingLevel}
-				}
-			}
+	byProvider := map[string][]*ai.Model{}
+	var catalogOrder []string
+	for _, candidate := range availableModels {
+		if _, seen := byProvider[candidate.Provider]; !seen {
+			catalogOrder = append(catalogOrder, candidate.Provider)
 		}
+		byProvider[candidate.Provider] = append(byProvider[candidate.Provider], candidate)
+	}
+	providers := make([]string, 0, len(DefaultProviderOrder)+len(catalogOrder))
+	seen := map[string]bool{}
+	for _, providerID := range DefaultProviderOrder {
+		id := string(providerID)
+		if !seen[id] {
+			seen[id] = true
+			providers = append(providers, id)
+		}
+	}
+	for _, id := range catalogOrder {
+		if !seen[id] {
+			seen[id] = true
+			providers = append(providers, id)
+		}
+	}
+	for _, providerID := range providers {
+		models := byProvider[providerID]
+		if len(models) == 0 {
+			continue
+		}
+		if found := FindProviderDefault(options.ModelRuntime, providerID, models); found != nil {
+			return InitialModelResult{Model: found, ThinkingLevel: DefaultThinkingLevel}
+		}
+	}
+	if len(availableModels) > 0 {
 		return InitialModelResult{Model: availableModels[0], ThinkingLevel: DefaultThinkingLevel}
 	}
 
 	return InitialModelResult{ThinkingLevel: DefaultThinkingLevel}
 }
 
-// DefaultProviderOrder is the order providers are considered for defaults.
-//
-// Upstream iterates the object keys of defaultModelPerProvider (insertion
-// order); Go maps have no order, so the declaration order is kept explicitly.
+// DefaultProviderOrder is the order built-in providers are considered for
+// defaults. Upstream iterates the object keys of defaultModelPerProvider
+// (insertion order); Go maps have no order, so the declaration order is kept
+// explicitly. Custom providers follow in catalog order (1b602e5b5).
 var DefaultProviderOrder = []ai.ProviderId{
 	"amazon-bedrock", "ant-ling", "anthropic", "openai", "azure", "openai-codex",
 	"radius", "nvidia", "deepseek", "google", "google-vertex", "google-ai-ultra", "github-copilot",
@@ -843,6 +898,7 @@ var DefaultProviderOrder = []ai.ProviderId{
 type ModelRuntimeSource interface {
 	GetModels(providerID string) []*ai.Model
 	GetModel(providerID, modelID string) *ai.Model
+	GetProvider(providerID string) *ai.Provider
 	GetAvailable(ctx context.Context, providerID string) ([]*ai.Model, error)
 	GetAvailableSnapshot() []*ai.Model
 	HasConfiguredAuth(providerID string) bool

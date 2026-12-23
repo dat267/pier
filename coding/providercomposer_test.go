@@ -44,6 +44,25 @@ func TestComposeModelProviderPreservesClassifierModelsAndDispatch(t *testing.T) 
 	}
 }
 
+// Reference: pi v1.11.0 1b602e5b5 packages/coding-agent/src/core/provider-composer.ts
+// composeModelProvider keeps the base provider's default recommendation.
+func TestComposeModelProviderPreservesProviderDefaultRecommendation(t *testing.T) {
+	base := ai.CreateProvider(ai.CreateProviderOptions{
+		ID: "native", Auth: ai.ProviderAuth{APIKey: &ai.ApiKeyAuth{Name: "key"}},
+		GetDefaultModelID: func() string { return "account" },
+	})
+	composed, err := ComposeModelProvider("native", base, &ModelConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if composed.GetDefaultModelID == nil {
+		t.Fatal("GetDefaultModelID is nil")
+	}
+	if got := composed.GetDefaultModelID(); got != "account" {
+		t.Fatalf("GetDefaultModelID = %q, want account", got)
+	}
+}
+
 func TestAPIRegistryBuiltins(t *testing.T) {
 	apis := []ai.Api{
 		ai.APIAnthropicMessages, ai.APIOpenAICompletions, ai.APIOpenAIResponses,

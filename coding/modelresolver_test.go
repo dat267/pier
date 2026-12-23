@@ -48,7 +48,15 @@ type fakeRuntime struct {
 	models              []*ai.Model
 	available           []*ai.Model
 	configuredProviders map[string]bool
+	providers           map[string]*ai.Provider
 	getModelFn          func(provider, modelID string) *ai.Model
+}
+
+func (r *fakeRuntime) GetProvider(providerID string) *ai.Provider {
+	if r.providers == nil {
+		return nil
+	}
+	return r.providers[providerID]
 }
 
 func (r *fakeRuntime) GetModels(providerID string) []*ai.Model {
@@ -597,6 +605,133 @@ func TestFindInitialModelSelection(t *testing.T) {
 	})
 	if want := `Unknown provider "nope". Use --list-models to see available providers/models.`; result.Error != want {
 		t.Fatalf("cli error = %+v, want %q", result, want)
+	}
+}
+
+// Reference: pi v1.11.0 1b602e5b5 packages/coding-agent/src/core/model-resolver.ts
+// findProviderDefault prefers an available account recommendation over the
+// built-in default, silently ignoring a recommendation the snapshot lacks.
+func TestFindProviderDefaultPrefersAvailableRecommendationOverBuiltin(t *testing.T) {
+	defaultID := DefaultModelPerProvider["openai"]
+	models := []*ai.Model{
+		testModel("first", "First", "openai", false),
+		testModel(defaultID, "Default", "openai", false),
+		testModel("account", "Account", "openai", false),
+	}
+	for _, tc := range []struct {
+		name        string
+		recommended func() string
+		want        string
+	}{
+		{name: "account", recommended: func() string { return "account" }, want: "account"},
+		{name: "missing", recommended: func() string { return "missing" }, want: defaultID},
+		{name: "undefined", recommended: func() string { return "" }, want: defaultID},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runtime := &fakeRuntime{
+				available: models,
+				providers: map[string]*ai.Provider{
+					"openai": {ID: "openai", GetDefaultModelID: tc.recommended},
+				},
+			}
+			result := FindInitialModel(FindInitialModelOptions{ModelRuntime: runtime})
+			if result.Model == nil || result.Model.ID != tc.want {
+				t.Fatalf("model = %+v, want %s", result.Model, tc.want)
+			}
+		})
+	}
+}
+
+// Reference: pi v1.11.0 1b602e5b5 packages/coding-agent/src/core/model-resolver.ts
+// findProviderDefault treats a throwing getDefaultModelId like an absent one.
+func TestFindProviderDefaultIgnoresThrowingGetter(t *testing.T) {
+	defaultID := DefaultModelPerProvider["openai"]
+	panicGetter := func() string { panic("private provider details") }
+	for _, builtin := range []bool{true, false} {
+		name := "custom"
+		if builtin {
+			name = "builtin"
+		}
+		t.Run(name, func(t *testing.T) {
+			id := "usable"
+			if builtin {
+				id = defaultID
+			}
+			fallback := testModel(id, "Fallback", "openai", false)
+			available := []*ai.Model{fallback}
+			if builtin {
+				available = []*ai.Model{testModel("first", "First", "openai", false), fallback}
+			}
+			runtime := &fakeRuntime{
+				available: available,
+				providers: map[string]*ai.Provider{
+					"openai": {ID: "openai", GetDefaultModelID: panicGetter},
+				},
+			}
+			result := FindInitialModel(FindInitialModelOptions{ModelRuntime: runtime})
+			if result.Model != fallback {
+				t.Fatalf("model = %+v, want fallback %s", result.Model, id)
+			}
+		})
+	}
+}
+
+// Reference: pi v1.11.0 1b602e5b5 packages/coding-agent/src/core/model-resolver.ts
+// findInitialModel checks a recommendation against the credential-filtered
+// available snapshot, then falls back to the first available model.
+func TestFindInitialModelChecksRecommendationAgainstAvailableSnapshot(t *testing.T) {
+	for _, recommended := range []string{"restricted", "allowed"} {
+		t.Run(recommended, func(t *testing.T) {
+			available := []*ai.Model{
+				testModel("first", "First", "gateway", false),
+				testModel("allowed", "Allowed", "gateway", false),
+			}
+			runtime := &fakeRuntime{
+				available: available,
+				providers: map[string]*ai.Provider{
+					"gateway": {ID: "gateway", GetDefaultModelID: func() string { return recommended }},
+				},
+			}
+			result := FindInitialModel(FindInitialModelOptions{ModelRuntime: runtime})
+			want := "first"
+			if recommended == "allowed" {
+				want = "allowed"
+			}
+			if result.Model == nil || result.Model.ID != want {
+				t.Fatalf("model = %+v, want %s", result.Model, want)
+			}
+		})
+	}
+}
+
+// Reference: pi v1.11.0 1b602e5b5 packages/coding-agent/src/core/model-resolver.ts
+// findInitialModel preserves built-in provider priority, then considers custom
+// providers in catalog order.
+func TestFindInitialModelPreservesBuiltinPriorityThenCustomCatalogOrder(t *testing.T) {
+	custom := testModel("team-default", "Team", "gateway", false)
+	builtin := testModel(DefaultModelPerProvider["openai"], "Default", "openai", false)
+	runtime := &fakeRuntime{
+		available: []*ai.Model{custom, builtin},
+		providers: map[string]*ai.Provider{
+			"gateway": {ID: "gateway", GetDefaultModelID: func() string { return "team-default" }},
+		},
+	}
+	result := FindInitialModel(FindInitialModelOptions{ModelRuntime: runtime})
+	if result.Model != builtin {
+		t.Fatalf("model = %+v, want the built-in default %s", result.Model, builtin.ID)
+	}
+
+	other := testModel("other", "Other", "other-gateway", false)
+	customRuntime := &fakeRuntime{
+		available: []*ai.Model{custom, other},
+		providers: map[string]*ai.Provider{
+			"gateway":       {ID: "gateway", GetDefaultModelID: func() string { return "team-default" }},
+			"other-gateway": {ID: "other-gateway", GetDefaultModelID: func() string { return "other" }},
+		},
+	}
+	result = FindInitialModel(FindInitialModelOptions{ModelRuntime: customRuntime})
+	if result.Model != custom {
+		t.Fatalf("model = %+v, want the first custom provider's recommendation", result.Model)
 	}
 }
 

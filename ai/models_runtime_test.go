@@ -42,6 +42,23 @@ func TestLazyStreamSetupErrorUsesRequestStartTime(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.11.0 1b602e5b5 packages/ai/src/models.ts createProvider
+// forwards getDefaultModelId.
+func TestCreateProviderForwardsGetDefaultModelID(t *testing.T) {
+	provider := CreateProvider(CreateProviderOptions{
+		ID:                "custom",
+		Auth:              ProviderAuth{APIKey: &ApiKeyAuth{Name: "key"}},
+		Models:            []*Model{{ID: "model-a", Provider: "custom"}, {ID: "model-b", Provider: "custom"}},
+		GetDefaultModelID: func() string { return "model-b" },
+	})
+	if provider.GetDefaultModelID == nil {
+		t.Fatal("GetDefaultModelID is nil")
+	}
+	if got := provider.GetDefaultModelID(); got != "model-b" {
+		t.Fatalf("GetDefaultModelID = %q, want model-b", got)
+	}
+}
+
 // Reference: pi v1.4.0 packages/ai/src/models.ts createProvider.currentModels
 // merges by both model type and ID, not ID alone.
 func TestProviderDynamicModelsMergeByTypeAndID(t *testing.T) {

@@ -16,21 +16,34 @@ import (
 
 // authTestSession implements AuthSession.
 type authTestSession struct {
-	runtime   *coding.ModelRuntime
-	model     *ai.Model
-	setModels []*ai.Model
-	setErr    error
+	runtime        *coding.ModelRuntime
+	model          *ai.Model
+	setModels      []*ai.Model
+	setPersist     []bool
+	sessionManager *coding.SessionManager
+	setErr         error
 }
 
 func (s *authTestSession) ModelRuntime() *coding.ModelRuntime { return s.runtime }
 func (s *authTestSession) Model() *ai.Model                   { return s.model }
-func (s *authTestSession) SetModel(_ context.Context, model *ai.Model, _ coding.ModelMutationOptions) error {
+func (s *authTestSession) SessionManager() *coding.SessionManager {
+	return s.sessionManager
+}
+func (s *authTestSession) SetModel(_ context.Context, model *ai.Model, options coding.ModelMutationOptions) error {
 	if s.setErr != nil {
 		return s.setErr
 	}
 	s.model = model
 	s.setModels = append(s.setModels, model)
+	s.setPersist = append(s.setPersist, options.Persist)
 	return nil
+}
+
+func (s *authTestSession) persistAt(index int) bool {
+	if index >= len(s.setPersist) {
+		return false
+	}
+	return s.setPersist[index]
 }
 
 func newAuthTestRuntime(t *testing.T) *coding.ModelRuntime {
@@ -406,6 +419,177 @@ func TestAuthCompleteAuthentication(t *testing.T) {
 	if want := `Saved API key for NoDefault, but no default model is configured for provider "no-default-provider". Use /model to select a model.`; errorsShown.last() != want {
 		t.Fatalf("errors = %v, want %q", errorsShown.messages, want)
 	}
+}
+
+// newAuthDefaultTestWiring builds a runtime with a configured openai
+// credential and returns three non-default chat model ids for selection tests.
+// The caller installs the provider recommendation and refresh hook.
+func newAuthDefaultTestWiring(t *testing.T) (*AuthWiring, *authTestSession, *ai.Provider, []string) {
+	t.Helper()
+	t.Setenv("PI_OFFLINE", "1")
+	wiring, session := newAuthTestWiring(t)
+	store := ai.NewInMemoryCredentialStore()
+	if _, err := store.Modify(context.Background(), "openai", func(*ai.Credential) (*ai.Credential, error) {
+		return &ai.Credential{Type: ai.CredentialAPIKey, APIKey: &ai.ApiKeyCredential{Key: "sk-test"}}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	refreshOnCreate := false
+	runtime, err := coding.CreateModelRuntime(coding.CreateModelRuntimeOptions{
+		Credentials: store, DisableModelsJSON: true, RefreshOnCreate: &refreshOnCreate,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { <-runtime.Dispose() })
+	allowNetwork := false
+	if _, err := runtime.Refresh(t.Context(), &coding.ModelsRefreshCallOptions{AllowNetwork: &allowNetwork}); err != nil {
+		t.Fatal(err)
+	}
+	provider := runtime.GetProvider("openai")
+	if provider == nil {
+		t.Fatal("runtime has no openai provider")
+	}
+	session.runtime = runtime
+	wiring.Settings = coding.NewInMemorySettingsManager(nil, coding.SettingsManagerCreateOptions{})
+	session.sessionManager = coding.NewSessionManager(t.TempDir(), &coding.SessionManagerOptions{Persist: new(false)})
+
+	defaultID := coding.DefaultModelPerProvider["openai"]
+	var ids []string
+	for _, model := range runtime.GetModels("openai") {
+		if model.ID != defaultID {
+			ids = append(ids, model.ID)
+		}
+	}
+	if len(ids) < 3 {
+		t.Fatalf("openai catalog has too few non-default models: %v", ids)
+	}
+	return wiring, session, provider, ids
+}
+
+// Reference: pi v1.11.0 1b602e5b5 modes/interactive/interactive-mode.ts
+// completeProviderAuthentication waits for an account default even when a
+// bundled model is already available, and does not save the recommendation as
+// a user preference.
+func TestAuthCompleteAuthenticationWaitsForAccountDefault(t *testing.T) {
+	wiring, session, provider, ids := newAuthDefaultTestWiring(t)
+	recommendation := ids[0]
+	var mu sync.Mutex
+	recommended := ""
+	provider.GetDefaultModelID = func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		return recommended
+	}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	provider.RefreshModels = func(*ai.RefreshModelsContext) error {
+		close(started)
+		<-release
+		mu.Lock()
+		recommended = recommendation
+		mu.Unlock()
+		return nil
+	}
+
+	statuses := &messageRecorder{}
+	errorsShown := &messageRecorder{}
+	warnings := &messageRecorder{}
+	wiring.ShowStatus = statuses.add
+	wiring.ShowError = errorsShown.add
+	wiring.ShowWarning = warnings.add
+	wiring.ScheduleTimer = func(int, func()) func() { return func() {} }
+	inline := &inlinePostUI{TUI: wiring.UI, posted: make(chan struct{}, 1)}
+	wiring.UI = inline
+	previous := &ai.Model{Provider: "unknown", ID: "unknown", API: "unknown"}
+	session.model = previous
+
+	wiring.CompleteProviderAuthentication(t.Context(), "openai", "OpenAI", "oauth", previous)
+	if got := statuses.last(); !strings.Contains(got, "Refreshing model catalog") {
+		t.Fatalf("status = %q, want deferred refresh", got)
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("catalog refresh did not start")
+	}
+	if len(session.setModels) != 0 {
+		t.Fatalf("selected before refresh settled: %v", session.setModels)
+	}
+	close(release)
+	select {
+	case <-inline.posted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("catalog refresh callback did not run")
+	}
+	if len(session.setModels) != 1 || session.setModels[0].ID != recommendation {
+		t.Fatalf("selected = %v, want %s", session.setModels, recommendation)
+	}
+	if session.persistAt(0) {
+		t.Fatal("account recommendation was saved as a user preference")
+	}
+	if errorsShown.len() != 0 || warnings.len() != 0 {
+		t.Fatalf("errors = %v, warnings = %v", errorsShown.messages, warnings.messages)
+	}
+}
+
+// Reference: pi v1.11.0 1b602e5b5 modes/interactive/interactive-mode.ts
+// completeProviderAuthentication honors a saved choice before the login
+// recommendation, restores a session model that first becomes available, and
+// ignores choices for another provider.
+func TestAuthCompleteAuthenticationPrefersSessionAndSavedChoices(t *testing.T) {
+	wiring, session, provider, ids := newAuthDefaultTestWiring(t)
+	recommendedID, savedID, previousID := ids[0], ids[1], ids[2]
+	provider.GetDefaultModelID = func() string { return recommendedID }
+	provider.RefreshModels = func(*ai.RefreshModelsContext) error { return nil }
+
+	run := func(t *testing.T, wantID string) {
+		t.Helper()
+		statuses := &messageRecorder{}
+		errorsShown := &messageRecorder{}
+		wiring.ShowStatus = statuses.add
+		wiring.ShowError = errorsShown.add
+		wiring.ShowWarning = func(string) {}
+		wiring.ScheduleTimer = func(int, func()) func() { return func() {} }
+		inline := &inlinePostUI{TUI: wiring.UI, posted: make(chan struct{}, 1)}
+		wiring.UI = inline
+		previous := &ai.Model{Provider: "unknown", ID: "unknown", API: "unknown"}
+		session.model = previous
+		session.setModels = nil
+		session.setPersist = nil
+		wiring.CompleteProviderAuthentication(t.Context(), "openai", "OpenAI", "oauth", previous)
+		select {
+		case <-inline.posted:
+		case <-time.After(2 * time.Second):
+			t.Fatal("catalog refresh callback did not run")
+		}
+		if errorsShown.len() != 0 {
+			t.Fatalf("errors = %v", errorsShown.messages)
+		}
+		if len(session.setModels) != 1 || session.setModels[0].ID != wantID {
+			t.Fatalf("selected = %v, want %s", session.setModels, wantID)
+		}
+		if session.persistAt(0) {
+			t.Fatal("account default selection was persisted")
+		}
+	}
+
+	t.Run("saved choice before recommendation", func(t *testing.T) {
+		wiring.Settings.SetDefaultModelAndProvider("openai", savedID)
+		run(t, savedID)
+	})
+	t.Run("session model before saved choice", func(t *testing.T) {
+		wiring.Settings.SetDefaultModelAndProvider("openai", savedID)
+		session.sessionManager = coding.NewSessionManager(t.TempDir(), &coding.SessionManagerOptions{Persist: new(false)})
+		session.sessionManager.AppendModelChange("openai", previousID)
+		run(t, previousID)
+	})
+	t.Run("choice for another provider is ignored", func(t *testing.T) {
+		wiring.Settings.SetDefaultModelAndProvider("anthropic", "claude-opus-5-5")
+		session.sessionManager = coding.NewSessionManager(t.TempDir(), &coding.SessionManagerOptions{Persist: new(false)})
+		session.sessionManager.AppendModelChange("anthropic", "claude-opus-5-5")
+		run(t, recommendedID)
+	})
 }
 
 // pi v1.4.0 interactive-mode.ts showLoginProviderSelector words the empty list

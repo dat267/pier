@@ -28,6 +28,7 @@ import (
 type AuthSession interface {
 	ModelRuntime() *coding.ModelRuntime
 	Model() *ai.Model
+	SessionManager() *coding.SessionManager
 	SetModel(ctx context.Context, model *ai.Model, options coding.ModelMutationOptions) error
 }
 
@@ -818,12 +819,17 @@ func (w *AuthWiring) CompleteProviderAuthentication(ctx context.Context, provide
 		}
 	}
 
+	// The bundled catalog cannot tell us which model this account recommends.
+	provider := runtime.GetProvider(providerID)
+	accountDefault := provider != nil && provider.GetDefaultModelID != nil
+	defaultModelID, hasDefaultProvider := coding.DefaultModelPerProvider[providerID]
 	// The reference's disjunct: a llama.cpp catalog is loaded by the model
 	// manager, not by a provider default, so it always defers. Concatenating it
 	// with the default check made the guidance run before that refresh (D816).
 	deferSelection := IsUnknownModel(previousModel) &&
 		(providerID == "llama.cpp" ||
-			(HasDefaultModelProvider(providerID) &&
+			(accountDefault && provider.RefreshModels != nil) ||
+			(hasDefaultProvider &&
 				!hasDefaultModelInSnapshot(runtime.GetAvailableSnapshot(), providerID)))
 
 	finish := func() {
@@ -834,26 +840,48 @@ func (w *AuthWiring) CompleteProviderAuthentication(ctx context.Context, provide
 			switch {
 			case providerID == "llama.cpp":
 				selectionError = LlamaCppPostLoginGuidance(actionLabel, len(providerModels))
-			case !HasDefaultModelProvider(providerID):
+			case !hasDefaultProvider && !accountDefault:
 				selectionError = actionLabel + ", but no default model is configured for provider \"" + providerID +
 					"\". Use /model to select a model."
 			case len(providerModels) == 0:
 				selectionError = actionLabel + ", but no models are available for that provider. Use /model to select a model."
 			default:
-				defaultModelID := coding.DefaultModelPerProvider[providerID]
-				for _, model := range providerModels {
-					if model.ID == defaultModelID {
-						selectedModel = model
-						break
+				find := func(candidateProvider string, modelID string) *ai.Model {
+					if candidateProvider != providerID {
+						return nil
+					}
+					for _, model := range providerModels {
+						if model.ID == modelID {
+							return model
+						}
+					}
+					return nil
+				}
+				if accountDefault {
+					if manager := session.SessionManager(); manager != nil {
+						previous := manager.BranchSelection(func(providerID, modelID string) *ai.Model {
+							return runtime.GetModel(providerID, modelID)
+						})
+						if previous != nil {
+							selectedModel = find(previous.Provider, previous.ModelID)
+						}
+					}
+					if selectedModel == nil && w.Settings != nil {
+						if savedProvider, savedModel := w.Settings.GetDefaultProvider(), w.Settings.GetDefaultModel(); savedProvider != nil && savedModel != nil {
+							selectedModel = find(*savedProvider, *savedModel)
+						}
 					}
 				}
-				if selectedModel == nil && providerID == "radius" {
+				if selectedModel == nil {
+					selectedModel = coding.FindProviderDefault(runtime, providerID, providerModels)
+				}
+				if selectedModel == nil && (accountDefault || providerID == "radius") {
 					selectedModel = providerModels[0]
 				}
 				if selectedModel == nil {
 					selectionError = actionLabel + ", but its default model \"" + defaultModelID +
 						"\" is not available. Use /model to select a model."
-				} else if err := session.SetModel(ctx, selectedModel, coding.ModelMutationOptions{Persist: true}); err != nil {
+				} else if err := session.SetModel(ctx, selectedModel, coding.ModelMutationOptions{Persist: !accountDefault}); err != nil {
 					selectedModel = nil
 					selectionError = actionLabel + ", but selecting its default model failed: " + err.Error() +
 						". Use /model to select a model."

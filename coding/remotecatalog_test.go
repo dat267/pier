@@ -62,6 +62,29 @@ func TestPersonalizedCatalogPreservesBaseRefreshModelsAuth(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.11.0 1b602e5b5 packages/coding-agent/src/core/remote-catalog-provider.ts
+// withRemoteCatalog and withPersonalizedCatalog forward getDefaultModelId.
+func TestCatalogWrappersPreserveProviderDefaultRecommendation(t *testing.T) {
+	base := ai.CreateProvider(ai.CreateProviderOptions{
+		ID: "p", Auth: ai.ProviderAuth{APIKey: &ai.ApiKeyAuth{Name: "key"}},
+		GetDefaultModelID: func() string { return "account" },
+		Single:            funcStreams{},
+	})
+	for name, wrapped := range map[string]*ai.Provider{
+		"remote":       WithRemoteCatalog(base, "https://catalog.example", 0, false, nil),
+		"personalized": WithPersonalizedCatalog(base, nil, "https://catalog.example", 0, false, nil),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if wrapped.GetDefaultModelID == nil {
+				t.Fatal("GetDefaultModelID is nil")
+			}
+			if got := wrapped.GetDefaultModelID(); got != "account" {
+				t.Fatalf("GetDefaultModelID = %q, want account", got)
+			}
+		})
+	}
+}
+
 func catalogProvider(t *testing.T) *ai.Provider {
 	t.Helper()
 	return ai.CreateProvider(ai.CreateProviderOptions{

@@ -106,3 +106,24 @@ func TestWrapProviderWithVirtualModelsHidesOnlyChatIDCollisions(t *testing.T) {
 		t.Fatalf("GetModelsOfType(image) = %+v, want the physical image model", imageModels)
 	}
 }
+
+// Reference: pi v1.11.0 1b602e5b5 packages/coding-agent/src/core/virtual-models.ts
+// withVirtualModels forwards the base provider's getDefaultModelId.
+func TestWrapProviderWithVirtualModelsPreservesProviderDefaultRecommendation(t *testing.T) {
+	const virtualAPI = "pi-virtual"
+	virtual := &Model{ID: "auto", Name: "Auto", Provider: "p", API: virtualAPI}
+	provider := CreateProvider(CreateProviderOptions{
+		ID:                "p",
+		Auth:              ProviderAuth{APIKey: &ApiKeyAuth{Name: "p"}},
+		Models:            []*Model{{ID: "sonnet", Provider: "p", API: "messages"}},
+		Single:            fakeProviderStreams{},
+		GetDefaultModelID: func() string { return "auto" },
+	})
+	wrapped := WrapProviderWithVirtualModels("p", provider, virtualAPI, []*Model{virtual})
+	if wrapped.GetDefaultModelID == nil {
+		t.Fatal("GetDefaultModelID is nil")
+	}
+	if got := wrapped.GetDefaultModelID(); got != "auto" {
+		t.Fatalf("GetDefaultModelID = %q, want auto", got)
+	}
+}

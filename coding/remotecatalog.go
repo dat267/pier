@@ -285,6 +285,9 @@ func WithRemoteCatalog(provider *ai.Provider, catalogBaseURL string, localGenera
 		// fail its refresh (pi v1.5.2 b4afdddf core/remote-catalog-provider.ts
 		// refreshModelsAuth: "configured").
 		RefreshModelsAuth: "configured",
+		// withRemoteCatalog forwards the base provider's default recommendation
+		// (pi v1.11.0 1b602e5b5).
+		GetDefaultModelID: provider.GetDefaultModelID,
 		// The baseline is the built-in catalog; the persisted pi.dev overlay
 		// merges over it by model id.
 		ModelsGetter: func() []*ai.Model {
@@ -483,8 +486,10 @@ func WithPersonalizedCatalog(
 		ID: provider.ID, Name: provider.Name, BaseURL: provider.BaseURL, Headers: provider.Headers,
 		Auth: provider.Auth, ModelsGetter: getModels, Single: implementation,
 		Classifiers: provider.GetClassifierImplementations(),
-		// Upstream spreads the provider object, preserving its refresh auth mode.
+		// Upstream spreads the provider object, preserving its refresh auth mode
+		// and default recommendation (pi v1.11.0 1b602e5b5).
 		RefreshModelsAuth: provider.RefreshModelsAuth,
+		GetDefaultModelID: provider.GetDefaultModelID,
 	})
 	wrapped.FilterModels = provider.FilterModels
 	wrapped.FilterAllModels = provider.FilterAllModels

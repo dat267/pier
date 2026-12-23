@@ -68,6 +68,10 @@ type Provider struct {
 	FilterModels func(models []*Model, credential *Credential) []*Model
 	// FilterAllModels applies credential-specific availability across model types.
 	FilterAllModels func(models []*Model, credential *Credential) []*Model
+	// GetDefaultModelID is the provider's recommended chat model for the
+	// current account, if known (upstream getDefaultModelId). Dynamic providers
+	// update it in RefreshModels.
+	GetDefaultModelID func() string
 	// RefreshModelsAuth is how the network refresh phase resolves auth:
 	// "credential" (the default) receives the effective credential, refreshing an
 	// expired OAuth token first; "configured" only requires the provider to be
@@ -202,6 +206,8 @@ type CreateProviderOptions struct {
 	FilterModels func(models []*Model, credential *Credential) []*Model
 	// FilterAllModels applies credential-specific availability across model types.
 	FilterAllModels func(models []*Model, credential *Credential) []*Model
+	// GetDefaultModelID is the optional provider-recommended default chat model id.
+	GetDefaultModelID func() string
 	// RefreshModelsAuth selects how the network refresh phase resolves auth
 	// ("credential" or "configured", see Provider.RefreshModelsAuth).
 	RefreshModelsAuth string
@@ -293,6 +299,7 @@ func CreateProvider(input CreateProviderOptions) *Provider {
 		getModels:         currentModels,
 		FilterModels:      input.FilterModels,
 		FilterAllModels:   input.FilterAllModels,
+		GetDefaultModelID: input.GetDefaultModelID,
 		RefreshModelsAuth: input.RefreshModelsAuth,
 		streamsFor:        streamsFor,
 		classifiers:       input.Classifiers,

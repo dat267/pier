@@ -945,6 +945,9 @@ func ComposeModelProvider(providerID string, base *ai.Provider, modelConfig *Mod
 		provider.RefreshModelsAuth = base.RefreshModelsAuth
 		provider.FilterModels = base.FilterModels
 		provider.FilterAllModels = base.FilterAllModels
+		// The Go composer has no extension getter yet (D41); keep the base's
+		// recommendation (pi v1.11.0 1b602e5b5 provider-composer.ts).
+		provider.GetDefaultModelID = base.GetDefaultModelID
 	}
 	return provider, nil
 }
