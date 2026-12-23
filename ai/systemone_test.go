@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -214,4 +215,124 @@ func TestSystemOneMalformedJSONSurfacesDecoderError(t *testing.T) {
 		!strings.Contains(*result.ErrorMessage, "invalid character") || strings.Contains(*result.ErrorMessage, "unexpected response") {
 		t.Fatalf("result = %+v", result)
 	}
+}
+
+// pi v1.11.0 b5e9aa67f packages/ai/src/api/system-one-shared.ts checks the
+// image count against model.inputLimits.images.maxPerRequest before sending,
+// for every image form, and skips the local check when the model has no limit.
+func TestSystemOneImageLimitIsPerModel(t *testing.T) {
+	questions := []ClassifierQuestion{{
+		Name: "approved", Type: "bool", Instructions: "Approve?",
+		BoolCriteria: ClassifierBoolCriteria{True: "yes", False: "no"},
+	}}
+	image := ImageContent{MimeType: "image/png", Data: "cG5n"}
+	t.Run("catalog Clef models", func(t *testing.T) {
+		for _, test := range []struct {
+			id        string
+			maxImages int
+		}{
+			{"@cf/cloudflare/clef-2", 32},
+			{"@cf/cloudflare/clef", 4},
+			{"@cf/cloudflare/clef-flash", 4},
+			{"@cf/cloudflare/clef-omni", 4},
+		} {
+			t.Run(test.id, func(t *testing.T) {
+				model := GetBuiltinClassifierModel("cloudflare-workers-ai", test.id)
+				if model == nil {
+					t.Fatalf("missing Cloudflare %s model", test.id)
+				}
+				if model.InputLimits == nil || model.InputLimits.Images == nil || model.InputLimits.Images.MaxPerRequest != int64(test.maxImages) {
+					t.Fatalf("maxPerRequest = %#v, want %d", model.InputLimits, test.maxImages)
+				}
+				var fetchCount int
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					fetchCount++
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, `{"success":true,"result":{"answers":{"approved":{"type":"noul","noul":0.9}}}}`)
+				}))
+				defer server.Close()
+				requestModel := *model
+				requestModel.BaseURL = server.URL + "/ai"
+
+				atLimit := make([]ImageContent, test.maxImages)
+				for i := range atLimit {
+					atLimit[i] = image
+				}
+				result := (CloudflareWorkersAISystemOne{}).Classify(&requestModel, ClassifierContext{
+					State: []byte(`{}`), Images: atLimit, Questions: questions,
+				}, &ClassifierOptions{APIKey: "secret"})
+				if result.StopReason != ClassifierStopStop || fetchCount != 1 {
+					t.Fatalf("at limit result = %+v, fetches = %d", result, fetchCount)
+				}
+
+				overLimit := append(append([]ImageContent{}, atLimit...), image)
+				result = (CloudflareWorkersAISystemOne{}).Classify(&requestModel, ClassifierContext{
+					State: []byte(`{}`), Images: overLimit, Questions: questions,
+				}, &ClassifierOptions{APIKey: "secret"})
+				want := fmt.Sprintf("Cloudflare Workers AI accepts at most %d images for %s, got %d", test.maxImages, test.id, test.maxImages+1)
+				if result.StopReason != ClassifierStopError || result.ErrorMessage == nil || *result.ErrorMessage != want {
+					t.Fatalf("over limit result = %+v, want %q", result, want)
+				}
+				if fetchCount != 1 {
+					t.Fatalf("fetches = %d, want 1 (over-limit rejection happens before sending)", fetchCount)
+				}
+			})
+		}
+	})
+
+	t.Run("image forms and unset limit", func(t *testing.T) {
+		for _, test := range []struct {
+			name       string
+			api        Api
+			imageInput string
+			maxImages  int64
+			send       bool
+		}{
+			{name: "assets rejects over limit", api: APITypeSafeSystemOne, imageInput: "assets", maxImages: 1},
+			{name: "images rejects over limit", api: APITypeSafeSystemOne, imageInput: "images", maxImages: 1},
+			{name: "state-image-urls rejects over limit", api: APITypeSafeSystemOne, imageInput: "state-image-urls", maxImages: 1},
+			{name: "no limit sends every image", api: APITypeSafeSystemOne, imageInput: "assets", maxImages: 0, send: true},
+		} {
+			t.Run(test.name, func(t *testing.T) {
+				var fetchCount int
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					fetchCount++
+					if test.api == APITypeSafeSystemOne {
+						w.Header().Set("Content-Type", "application/json")
+						_, _ = io.WriteString(w, `{"answers":{"approved":{"type":"noul","noul":0.9}}}`)
+						return
+					}
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, `{"success":true,"result":{"answers":{"approved":{"type":"noul","noul":0.9}}}}`)
+				}))
+				defer server.Close()
+				model := &Model{
+					ID: "typesafe/jev", API: test.api, Provider: "typesafe", BaseURL: server.URL,
+					Type: "classifier", Input: []string{"text", "image"},
+					Compat: &ModelCompat{SystemOne: &SystemOneCompat{ImageInput: &test.imageInput}},
+				}
+				if test.maxImages > 0 {
+					model.InputLimits = &ModelInputLimits{Images: &ModelImageLimits{MaxPerRequest: test.maxImages}}
+				}
+				var classify func(*Model, ClassifierContext, *ClassifierOptions) *ClassifierResult
+				if test.api == APITypeSafeSystemOne {
+					classify = (TypeSafeSystemOne{}).Classify
+				} else {
+					classify = (CloudflareWorkersAISystemOne{}).Classify
+				}
+				result := classify(model, ClassifierContext{
+					State: []byte(`{}`), Images: []ImageContent{image, image}, Questions: questions,
+				}, &ClassifierOptions{APIKey: "secret"})
+				if test.send {
+					if result.StopReason != ClassifierStopStop || fetchCount != 1 {
+						t.Fatalf("result = %+v, fetches = %d", result, fetchCount)
+					}
+					return
+				}
+				if result.StopReason != ClassifierStopError || fetchCount != 0 {
+					t.Fatalf("result = %+v, fetches = %d", result, fetchCount)
+				}
+			})
+		}
+	})
 }

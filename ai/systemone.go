@@ -318,11 +318,15 @@ func buildSystemOneRequest(model *Model, classifierContext ClassifierContext, la
 	}
 	request.set("questions", questionJSON)
 	if len(classifierContext.Images) > 0 {
+		// pi v1.11.0 b5e9aa67f system-one-shared.ts: the image count limit is
+		// per model (inputLimits.images.maxPerRequest), checked before sending
+		// for every image form; a model without the field gets no local count check.
+		if model.InputLimits != nil && model.InputLimits.Images != nil && model.InputLimits.Images.MaxPerRequest > 0 &&
+			int64(len(classifierContext.Images)) > model.InputLimits.Images.MaxPerRequest {
+			return nil, fmt.Errorf("%s accepts at most %d images for %s, got %d", label, model.InputLimits.Images.MaxPerRequest, model.ID, len(classifierContext.Images))
+		}
 		switch imageInput {
 		case "images":
-			if len(classifierContext.Images) > 4 {
-				return nil, fmt.Errorf("%s accepts at most 4 images for %s, got %d", label, model.ID, len(classifierContext.Images))
-			}
 			dataURLs := make([]string, 0, len(classifierContext.Images))
 			for _, image := range classifierContext.Images {
 				if image.MimeType != "image/png" && image.MimeType != "image/jpeg" && image.MimeType != "image/webp" {
