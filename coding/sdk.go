@@ -707,6 +707,11 @@ func CreateAgentSession(ctx context.Context, options *CreateAgentSessionOptions)
 
 	session.streamFn = streamFn
 	session.resources = resources
+	session.Agent.OnResponse = func(response ai.ProviderResponse, model *ai.Model) {
+		if warning := HandleBillingResponse(session, model, response); warning != "" {
+			session.emit(&SessionEvent{Type: SessionWarning, Warning: warning})
+		}
+	}
 	session.SetScopedModels(options.ScopedModels)
 	// defaultsync (D151): a restored session would otherwise keep the model it
 	// chose in an earlier run, leaving the settings default unreachable for it.

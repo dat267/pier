@@ -49,6 +49,8 @@ type EventDispatcher struct {
 	ReportProgramResumeIfNone func()
 	// ShowError reports an error to the user.
 	ShowError func(message string)
+	// ShowWarning reports a warning to the user.
+	ShowWarning func(message string)
 	// UpdatePendingMessagesDisplay refreshes the queued steering/follow-up
 	// banner. Runs on queue_update so consumed messages clear the banner
 	// (upstream parity: updatePendingMessagesDisplay).
@@ -350,6 +352,11 @@ func (d *EventDispatcher) HandleEvent(event *coding.SessionEvent) {
 
 	case coding.SessionCompactionEnd:
 		d.handleCompactionEnd(event)
+
+	case coding.SessionWarning:
+		if d.ShowWarning != nil && event.Warning != "" {
+			d.ShowWarning(event.Warning)
+		}
 
 	case coding.SessionAutoRetryStart:
 		if d.Editor != nil {

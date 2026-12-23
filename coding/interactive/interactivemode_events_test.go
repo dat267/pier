@@ -363,6 +363,26 @@ func TestEventDispatcherRetries(t *testing.T) {
 	}
 }
 
+// TestEventDispatcherWarningShowsWarning covers the session warning event
+// added for the Radius PAYG overflow notice (pi v1.11.0 5262a58d0
+// core/billing.ts handleBillingResponse).
+func TestEventDispatcherWarningShowsWarning(t *testing.T) {
+	dispatcher, _, _, _ := newEventTestDispatcher(t)
+	var warnings []string
+	dispatcher.ShowWarning = func(message string) { warnings = append(warnings, message) }
+
+	const message = "Your Radius membership credits have been used up. This model is now using pay-as-you-go credits."
+	dispatcher.HandleEvent(&coding.SessionEvent{Type: coding.SessionWarning, Warning: message})
+	if len(warnings) != 1 || warnings[0] != message {
+		t.Fatalf("warnings = %v, want [%q]", warnings, message)
+	}
+	// An empty warning is ignored.
+	dispatcher.HandleEvent(&coding.SessionEvent{Type: coding.SessionWarning})
+	if len(warnings) != 1 {
+		t.Fatalf("empty warning was reported: %v", warnings)
+	}
+}
+
 // TestEventDispatcherCompaction covers the compaction events.
 func TestEventDispatcherCompaction(t *testing.T) {
 	dispatcher, session, transcript, uiState := newEventTestDispatcher(t)

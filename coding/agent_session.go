@@ -143,6 +143,9 @@ const (
 	SessionSummarizationRetryAttemptStart SessionEventType = "summarization_retry_attempt_start"
 	SessionSummarizationRetryFinished     SessionEventType = "summarization_retry_finished"
 	SessionAgentSettled                   SessionEventType = "agent_settled"
+	// SessionWarning reports a session-level warning, such as a Radius credit
+	// pool overflow (pi v1.11.0 5262a58d0 core/billing.ts handleBillingResponse).
+	SessionWarning SessionEventType = "warning"
 	// SessionBackgroundCallFinished reports a displaced call whose process
 	// exited, before its finish notice reaches the transcript (D859).
 	SessionBackgroundCallFinished SessionEventType = "background_call_finished"
@@ -170,6 +173,8 @@ type SessionEvent struct {
 	Result       *CompactionResult
 	Aborted      bool
 	ErrorMessage string
+	// warning
+	Warning string
 	// session_info_changed (nil represents upstream undefined, including clears)
 	Name *string
 	// thinking_level_changed
@@ -277,6 +282,9 @@ type AgentSession struct {
 
 	listenerMu sync.Mutex
 	listeners  []*sessionListenerKey
+
+	radiusBillingMu sync.Mutex
+	radiusCredit    *radiusCreditPoolState
 
 	steeringMessages []string
 	followUpMessages []string

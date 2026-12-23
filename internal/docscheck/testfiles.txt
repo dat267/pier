@@ -274,6 +274,7 @@ coding/background_toolcall_test.go
 coding/backgroundtools_test.go
 coding/bashexecutor_parity_test.go
 coding/bashkillgate_test.go
+coding/billing_test.go
 coding/branchprep_parity_test.go
 coding/branchsummary_auth_cancel_test.go
 coding/branchsummary_lifecycle_test.go
@@ -680,6 +681,7 @@ coding/promptfiles_test.go
 coding/promptimage_test.go
 coding/prompttemplates_test.go
 coding/providercomposer_test.go
+coding/radius_test.go
 coding/read_cancel_unix_test.go
 coding/read_test.go
 coding/remotecatalog_all_types_test.go

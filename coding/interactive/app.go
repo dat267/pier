@@ -654,6 +654,7 @@ func NewApp(options AppOptions) *App {
 	}
 	app.events.MarkdownPreparation = markdownPreparation
 	app.events.ShowError = func(message string) { app.showError(message) }
+	app.events.ShowWarning = func(message string) { app.showWarning(message) }
 	app.events.UpdatePendingMessagesDisplay = app.queue.UpdatePendingMessagesDisplay
 	app.events.ResetSweeps = app.queue.ResetSweeps
 	app.events.UpdateTerminalTitle = func() { app.lifecycle.UpdateTerminalTitle() }
@@ -911,6 +912,7 @@ func (a *App) validateWiring() []string {
 	}
 	if a.events != nil {
 		require("events.ShowError", a.events.ShowError != nil)
+		require("events.ShowWarning", a.events.ShowWarning != nil)
 		require("events.UpdatePendingMessagesDisplay", a.events.UpdatePendingMessagesDisplay != nil)
 		require("events.FlushCompactionQueue", a.events.FlushCompactionQueue != nil)
 		require("events.CheckShutdownRequested", a.events.CheckShutdownRequested != nil)
