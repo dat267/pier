@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +13,18 @@ import (
 	"github.com/dat267/pier/agent"
 	"github.com/dat267/pier/ai"
 )
+
+// backgroundTestOutputPath returns a per-test output path function. The
+// isolated CI job runs each test of a package in its own process at the same
+// time, so a shared /tmp name would let parallel tests truncate or remove each
+// other's file.
+func backgroundTestOutputPath(t *testing.T) func(string) string {
+	t.Helper()
+	dir := t.TempDir()
+	return func(toolCallID string) string {
+		return filepath.Join(dir, toolCallID+".log")
+	}
+}
 
 // A displaced call wakes the model exactly once, with one notice carrying the
 // result. The session is idle when the call ends, so the notice starts a run
@@ -318,7 +331,7 @@ func TestSessionBackgroundCallsSnapshot(t *testing.T) {
 		Model:                &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 100000},
 		Tools:                []agent.AgentTool{slow},
 		BackgroundToolCalls:  func() time.Duration { return 10 * time.Millisecond },
-		BackgroundOutputPath: BackgroundToolOutputPath,
+		BackgroundOutputPath: backgroundTestOutputPath(t),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -421,7 +434,7 @@ func TestBackgroundRealShellCallStreamsToFile(t *testing.T) {
 		Model:                &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 100000},
 		Tools:                []agent.AgentTool{bashTool},
 		BackgroundToolCalls:  func() time.Duration { return 2 * time.Second },
-		BackgroundOutputPath: BackgroundToolOutputPath,
+		BackgroundOutputPath: backgroundTestOutputPath(t),
 	})
 	if err != nil {
 		t.Fatal(err)

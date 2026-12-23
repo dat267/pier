@@ -67,7 +67,7 @@ func TestBackgroundToolsListGetAndCancel(t *testing.T) {
 		Cwd: dir, Sessions: manager, ConvertToLlm: ConvertToLlm, Model: model,
 		Tools:                []agent.AgentTool{slow},
 		BackgroundToolCalls:  func() time.Duration { return 10 * time.Millisecond },
-		BackgroundOutputPath: BackgroundToolOutputPath,
+		BackgroundOutputPath: backgroundTestOutputPath(t),
 		StreamFn: mockSessionStreamFn(
 			reply(ai.StopToolUse, ai.ToolCall{ID: "call-slow", Name: "slow", Arguments: json.RawMessage(`{}`)}),
 			reply(ai.StopStop, ai.TextContent{Text: "started"}),
