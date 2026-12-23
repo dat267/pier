@@ -341,3 +341,339 @@ func TestGetScrollbarGeometryWithNoContent(t *testing.T) {
 			geometry.ThumbHeight, geometry.TrackHeight)
 	}
 }
+
+// pi v1.11.0 07404b38e packages/tui/test/layout.test.ts: fullscreen width
+// changes keep the anchored content at the top of the scroll view.
+const scrollAnchorWords = "one two three four five six seven eight nine ten"
+
+func scrollVisibleLines(lines []string) []string {
+	out := make([]string, len(lines))
+	for i, line := range lines {
+		out[i] = strings.TrimRight(StripTerminalSequences(line), " ")
+	}
+	return out
+}
+
+func scrollTopLine(root Component, width int) string {
+	lines := scrollVisibleLines(RenderLayoutFrame(root, width, 4, func() {}).Lines)
+	if len(lines) == 0 {
+		return ""
+	}
+	return lines[0]
+}
+
+func scrollRowOf(components []Component, width int, index int) int {
+	rows := 0
+	for _, component := range components[:index] {
+		rows += len(component.Render(width))
+	}
+	return rows
+}
+
+func TestScrollAnchorKeepsTopMessageAcrossWidthChanges(t *testing.T) {
+	messages := make([]Component, 10)
+	for i := range messages {
+		messages[i] = NewText(fmt.Sprintf("message %d %s", i+1, scrollAnchorWords), 0, 0, nil)
+	}
+	nested := &Container{}
+	for _, message := range messages[2:] {
+		nested.AddChild(message)
+	}
+	document := &Container{}
+	document.AddChild(messages[0])
+	document.AddChild(messages[1])
+	document.AddChild(nested)
+	scrollView := NewScrollView(document, ScrollViewOptions{Follow: "end", Primary: true})
+
+	scrollTopLine(scrollView, 30)
+	scrollView.ScrollTo(scrollRowOf(messages, 30, 3))
+	if got := scrollTopLine(scrollView, 30); got != "message 4 one two three four" {
+		t.Fatalf("width 30 top = %q", got)
+	}
+	if got := scrollTopLine(scrollView, 15); got != "message 4 one" {
+		t.Fatalf("width 15 top = %q", got)
+	}
+	if got := scrollTopLine(scrollView, 60); got != "message 4 one two three four five six seven eight nine ten" {
+		t.Fatalf("width 60 top = %q", got)
+	}
+	if scrollView.IsFollowingEnd() {
+		t.Fatal("following end after anchoring")
+	}
+
+	scrollTopLine(scrollView, 15)
+	scrollView.ScrollTo(scrollRowOf(messages, 15, 2) + 2)
+	if got := scrollTopLine(scrollView, 15); got != "five six seven" {
+		t.Fatalf("narrow scrolled top = %q", got)
+	}
+	if got := scrollTopLine(scrollView, 30); got != "five six seven eight nine ten" {
+		t.Fatalf("wide scrolled top = %q", got)
+	}
+	if got := scrollTopLine(scrollView, 15); got != "five six seven" {
+		t.Fatalf("narrow again top = %q", got)
+	}
+}
+
+func TestScrollAnchorFindsRowInsideMessageByText(t *testing.T) {
+	long := "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike"
+	messages := []Component{NewText("a\nb\nc\n"+long, 0, 0, nil)}
+	for i := range 6 {
+		messages = append(messages, NewText(fmt.Sprintf("message %d %s", i+2, scrollAnchorWords), 0, 0, nil))
+	}
+	document := &Container{}
+	for _, message := range messages {
+		document.AddChild(message)
+	}
+	scrollView := NewScrollView(document, ScrollViewOptions{Follow: "end", Primary: true})
+
+	scrollTopLine(scrollView, 30)
+	scrollView.ScrollTo(4)
+	if got := scrollTopLine(scrollView, 30); got != "foxtrot golf hotel india" {
+		t.Fatalf("width 30 top = %q", got)
+	}
+	if got := scrollTopLine(scrollView, 15); got != "echo foxtrot" {
+		t.Fatalf("width 15 top = %q", got)
+	}
+	if got := scrollTopLine(scrollView, 30); got != "foxtrot golf hotel india" {
+		t.Fatalf("round trip top = %q", got)
+	}
+
+	if got := scrollTopLine(scrollView, 15); got != "echo foxtrot" {
+		t.Fatalf("width 15 top before scroll = %q", got)
+	}
+	scrollView.ScrollBy(1)
+	scrollView.ScrollBy(-1)
+	if got := scrollTopLine(scrollView, 30); got != "alpha bravo charlie delta echo" {
+		t.Fatalf("after new anchor wide top = %q", got)
+	}
+	if got := scrollTopLine(scrollView, 15); got != "echo foxtrot" {
+		t.Fatalf("after new anchor narrow top = %q", got)
+	}
+	scrollView.ScrollBy(3)
+	if got := scrollTopLine(scrollView, 15); got != "kilo lima mike" {
+		t.Fatalf("scrolled narrow top = %q", got)
+	}
+	if got := scrollTopLine(scrollView, 30); got != "juliet kilo lima mike" {
+		t.Fatalf("scrolled wide top = %q", got)
+	}
+}
+
+type ruledBoxComponent struct {
+	body *Text
+}
+
+func (c *ruledBoxComponent) Render(width int) []string {
+	return append([]string{strings.Repeat("─", width)}, c.body.Render(width)...)
+}
+func (*ruledBoxComponent) Invalidate() {}
+
+func TestScrollAnchorDoesNotCountBoxDrawing(t *testing.T) {
+	document := &Container{}
+	document.AddChild(&ruledBoxComponent{body: NewText(scrollAnchorWords, 0, 0, nil)})
+	for i := range 6 {
+		document.AddChild(NewText(fmt.Sprintf("message %d %s", i+2, scrollAnchorWords), 0, 0, nil))
+	}
+	scrollView := NewScrollView(document, ScrollViewOptions{Follow: "end", Primary: true})
+
+	scrollTopLine(scrollView, 15)
+	scrollView.ScrollTo(2)
+	if got := scrollTopLine(scrollView, 15); got != "four five six" {
+		t.Fatalf("width 15 top = %q", got)
+	}
+	if got := scrollTopLine(scrollView, 30); got != "one two three four five six" {
+		t.Fatalf("width 30 top = %q", got)
+	}
+}
+
+func TestScrollAnchorKeepsPlaceAmongBlankRows(t *testing.T) {
+	messages := make([]Component, 0, 9)
+	for i := range 8 {
+		messages = append(messages, NewText(fmt.Sprintf("message %d %s", i+1, scrollAnchorWords), 0, 0, nil))
+	}
+	messages = append(messages[:3], append([]Component{NewSpacer(3)}, messages[3:]...)...)
+	document := &Container{}
+	for _, message := range messages {
+		document.AddChild(message)
+	}
+	scrollView := NewScrollView(document, ScrollViewOptions{Follow: "end", Primary: true})
+
+	scrollTopLine(scrollView, 30)
+	scrollView.ScrollTo(scrollRowOf(messages, 30, 3) + 1)
+	scrollTopLine(scrollView, 30)
+	scrollTopLine(scrollView, 15)
+	if got, want := scrollView.ScrollTop(), scrollRowOf(messages, 15, 3)+1; got != want {
+		t.Fatalf("scrollTop = %d, want %d", got, want)
+	}
+}
+
+func TestScrollAnchorDoesNotFollowEndAfterResizeReachesIt(t *testing.T) {
+	messages := make([]Component, 4)
+	for i := range messages {
+		messages[i] = NewText(fmt.Sprintf("message %d %s", i+1, scrollAnchorWords), 0, 0, nil)
+	}
+	document := &Container{}
+	for _, message := range messages {
+		document.AddChild(message)
+	}
+	scrollView := NewScrollView(document, ScrollViewOptions{Follow: "end", Primary: true})
+
+	scrollTopLine(scrollView, 15)
+	scrollView.ScrollTo(scrollRowOf(messages, 15, 2))
+	if got := scrollTopLine(scrollView, 15); got != "message 3 one" {
+		t.Fatalf("width 15 top = %q", got)
+	}
+	scrollTopLine(scrollView, 60)
+	if scrollView.IsFollowingEnd() {
+		t.Fatal("resize reaching the end re-enabled follow")
+	}
+	if got := scrollTopLine(scrollView, 15); got != "message 3 one" {
+		t.Fatalf("narrow again top = %q", got)
+	}
+
+	scrollTopLine(scrollView, 60)
+	document.AddChild(NewText("message 5", 0, 0, nil))
+	if got := scrollTopLine(scrollView, 60); got != "message 1 one two three four five six seven eight nine ten" {
+		t.Fatalf("new content wide top = %q", got)
+	}
+	if scrollView.IsFollowingEnd() {
+		t.Fatal("new content started following a view that reached the end by resizing")
+	}
+}
+
+func TestScrollAnchorTellsRepeatedInstancesApart(t *testing.T) {
+	separator := NewText("---", 0, 0, nil)
+	document := &Container{}
+	children := make([]Component, 0, 16)
+	for i := range 8 {
+		document.AddChild(separator)
+		children = append(children, separator)
+		message := NewText(fmt.Sprintf("message %d %s", i+1, scrollAnchorWords), 0, 0, nil)
+		document.AddChild(message)
+		children = append(children, message)
+	}
+	scrollView := NewScrollView(document, ScrollViewOptions{Follow: "end", Primary: true})
+	at := func(width int) []string {
+		return scrollVisibleLines(RenderLayoutFrame(scrollView, width, 4, func() {}).Lines)[:2]
+	}
+
+	scrollTopLine(scrollView, 30)
+	scrollView.ScrollTo(scrollRowOf(children, 30, 6))
+	if got := at(30); len(got) != 2 || got[0] != "---" || got[1] != "message 4 one two three four" {
+		t.Fatalf("width 30 top = %q", got)
+	}
+	if got := at(15); len(got) != 2 || got[0] != "---" || got[1] != "message 4 one" {
+		t.Fatalf("width 15 top = %q", got)
+	}
+}
+
+type boldDocument struct {
+	*Container
+}
+
+func (d *boldDocument) Render(width int) []string {
+	lines := d.Container.Render(width)
+	out := make([]string, len(lines))
+	for i, line := range lines {
+		out[i] = "\x1b[1m" + line + "\x1b[22m"
+	}
+	return out
+}
+
+func TestScrollAnchorThroughRenderWrapper(t *testing.T) {
+	document := &boldDocument{Container: &Container{}}
+	messages := make([]Component, 10)
+	for i := range messages {
+		messages[i] = NewText(fmt.Sprintf("message %d %s", i+1, scrollAnchorWords), 0, 0, nil)
+		document.AddChild(messages[i])
+	}
+	scrollView := NewScrollView(document, ScrollViewOptions{Follow: "end", Primary: true})
+
+	scrollTopLine(scrollView, 30)
+	scrollView.ScrollTo(scrollRowOf(messages, 30, 3))
+	if got := scrollTopLine(scrollView, 30); got != "message 4 one two three four" {
+		t.Fatalf("width 30 top = %q", got)
+	}
+	if got := scrollTopLine(scrollView, 15); got != "message 4 one" {
+		t.Fatalf("width 15 top = %q", got)
+	}
+}
+
+type headerDocument struct {
+	*Container
+}
+
+func (d *headerDocument) Render(width int) []string {
+	return append([]string{"header"}, d.Container.Render(width)...)
+}
+
+func TestScrollAnchorKeepsRowWhenRowsDifferFromChildLines(t *testing.T) {
+	document := &headerDocument{Container: &Container{}}
+	for i := range 10 {
+		document.AddChild(NewText(fmt.Sprintf("message %d %s", i+1, scrollAnchorWords), 0, 0, nil))
+	}
+	scrollView := NewScrollView(document, ScrollViewOptions{Follow: "end", Primary: true})
+
+	scrollTopLine(scrollView, 30)
+	scrollView.ScrollTo(5)
+	scrollTopLine(scrollView, 30)
+	scrollTopLine(scrollView, 15)
+	if got := scrollView.ScrollTop(); got != 5 {
+		t.Fatalf("scrollTop = %d, want 5", got)
+	}
+}
+
+func TestScrollAnchorKeepsRowWhenTopComponentReplaced(t *testing.T) {
+	document := &Container{}
+	messages := make([]Component, 8)
+	for i := range messages {
+		messages[i] = NewText(fmt.Sprintf("message %d %s", i+1, scrollAnchorWords), 0, 0, nil)
+		document.AddChild(messages[i])
+	}
+	scrollView := NewScrollView(document, ScrollViewOptions{Follow: "end", Primary: true})
+
+	scrollTopLine(scrollView, 30)
+	row := scrollRowOf(messages, 30, 3)
+	scrollView.ScrollTo(row)
+	document.Children[3] = NewText("replaced "+scrollAnchorWords, 0, 0, nil)
+	scrollTopLine(scrollView, 15)
+	if got := scrollView.ScrollTop(); got != row {
+		t.Fatalf("scrollTop = %d, want %d", got, row)
+	}
+}
+
+type updateLayoutForwarder struct {
+	*ScrollView
+	updated int
+}
+
+func (f *updateLayoutForwarder) UpdateLayout(contentHeight int, viewportHeight int, requestRender func()) {
+	f.updated++
+	f.ScrollView.UpdateLayout(contentHeight, viewportHeight, requestRender)
+}
+
+func (f *updateLayoutForwarder) LayoutNode() LayoutNode {
+	node := f.ScrollView.LayoutNode()
+	node.Scroll.State = f
+	return node
+}
+
+func TestScrollAnchorThroughUpdateLayoutWrapper(t *testing.T) {
+	document := &Container{}
+	messages := make([]Component, 10)
+	for i := range messages {
+		messages[i] = NewText(fmt.Sprintf("message %d %s", i+1, scrollAnchorWords), 0, 0, nil)
+		document.AddChild(messages[i])
+	}
+	forwarder := &updateLayoutForwarder{ScrollView: NewScrollView(document, ScrollViewOptions{Follow: "end", Primary: true})}
+
+	scrollTopLine(forwarder, 30)
+	forwarder.ScrollTo(scrollRowOf(messages, 30, 3))
+	if got := scrollTopLine(forwarder, 30); got != "message 4 one two three four" {
+		t.Fatalf("width 30 top = %q", got)
+	}
+	if got := scrollTopLine(forwarder, 15); got != "message 4 one" {
+		t.Fatalf("width 15 top = %q", got)
+	}
+	if forwarder.updated == 0 {
+		t.Fatal("wrapper UpdateLayout was not called")
+	}
+}

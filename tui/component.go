@@ -1,6 +1,10 @@
 package tui
 
-import "sync/atomic"
+import (
+	"slices"
+	"sync/atomic"
+	"unicode/utf8"
+)
 
 // Port of the component model from src/tui.ts: the Component interface, the
 // mouse event types, focusability, and the Container.
@@ -301,6 +305,278 @@ type Container struct {
 	// opposed to serving the cached frame. Test seam for the warm-frame fast
 	// path.
 	renderWalks uint64
+
+	// childLinesSnapshot is the immutable child-lines view of the last rendered
+	// frame, used by ScrollView to anchor a scroll position across width
+	// changes (pi v1.11.0 07404b38e). It is rebuilt lazily when the cache
+	// revision or width changes, sharing entries with the previous view.
+	childLinesSnapshot        *childLines
+	childLinesSnapshotVersion uint64
+	childLinesSnapshotWidth   int
+}
+
+// childLinesEntry is one child's output in a container's childLines view: a
+// leaf component's per-row visible-text counts, or a nested plain container's
+// own view.
+type childLinesEntry struct {
+	component  Component
+	counts     []int
+	source     []string
+	version    uint64
+	hasVersion bool
+	nested     *childLines
+}
+
+func (e *childLinesEntry) height() int {
+	if e.nested != nil {
+		return e.nested.height
+	}
+	return len(e.counts)
+}
+
+// childLines is the child-lines view of one container render. It is immutable
+// once built: a later render creates a new view (sharing unchanged entries), so
+// a scroll view can keep the previous width's view while the child rerenders.
+type childLines struct {
+	width   int
+	height  int
+	entries []childLinesEntry
+}
+
+type childLinesAnchor struct {
+	path           []int
+	component      Component
+	textBefore     int
+	blank          bool
+	blankRowsAbove int
+}
+
+// countChildLineText counts the visible characters in a rendered line that do
+// not change count across widths: escape sequences, spaces, and box-drawing or
+// block characters (rules, borders, quote bars) are skipped. Like JavaScript
+// string indexing, astral characters count as two UTF-16 code units.
+func countChildLineText(line string) int {
+	count := 0
+	for index := 0; index < len(line); {
+		if line[index] == 0x1b {
+			if _, length := ExtractANSICode(line, index); length > 0 {
+				index += length
+				continue
+			}
+			index++
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(line[index:])
+		if r > 0xffff {
+			count += 2
+		} else if r > 0x20 && r != 0xa0 && (r < 0x2500 || r > 0x259f) {
+			count++
+		}
+		index += size
+	}
+	return count
+}
+
+// renderedChildLines builds or returns the immutable child-lines view of the
+// last render. It returns nil before the first render.
+func (c *Container) renderedChildLines() *childLines {
+	if c.cacheLines == nil {
+		return nil
+	}
+	if c.childLinesSnapshot != nil &&
+		c.childLinesSnapshotVersion == c.version &&
+		c.childLinesSnapshotWidth == c.cacheWidth {
+		return c.childLinesSnapshot
+	}
+	count := len(c.cacheChildren)
+	if count != len(c.cacheChildComponents) {
+		return nil
+	}
+	var previous *childLines
+	if c.childLinesSnapshot != nil && c.childLinesSnapshot.width == c.cacheWidth &&
+		len(c.childLinesSnapshot.entries) == count {
+		previous = c.childLinesSnapshot
+	}
+	entries := make([]childLinesEntry, count)
+	changed := previous == nil
+	height := 0
+	for index, lines := range c.cacheChildren {
+		component := c.cacheChildComponents[index]
+		var prev childLinesEntry
+		hasPrev := previous != nil
+		if hasPrev {
+			prev = previous.entries[index]
+		}
+		if plain, ok := component.(*Container); ok {
+			nested := plain.renderedChildLines()
+			if nested != nil && nested.width == c.cacheWidth && nested.height == len(lines) {
+				if hasPrev && prev.nested == nested && sameComponent(prev.component, component) {
+					entries[index] = prev
+				} else {
+					entries[index] = childLinesEntry{component: component, nested: nested}
+					changed = true
+				}
+				height += nested.height
+				continue
+			}
+		}
+		version, hasVersion := childRenderVersion(component)
+		if hasPrev && prev.nested == nil && sameComponent(prev.component, component) && prev.hasVersion == hasVersion && len(prev.counts) == len(lines) {
+			sameContent := false
+			if hasVersion {
+				sameContent = version == prev.version
+			} else if len(lines) == 0 {
+				sameContent = true
+			} else if len(prev.source) == len(lines) && &prev.source[0] == &lines[0] {
+				sameContent = true
+			} else {
+				sameContent = slices.Equal(prev.source, lines)
+			}
+			if sameContent {
+				entries[index] = childLinesEntry{
+					component:  component,
+					counts:     prev.counts,
+					source:     lines,
+					version:    version,
+					hasVersion: hasVersion,
+				}
+				height += len(lines)
+				continue
+			}
+		}
+		counts := make([]int, len(lines))
+		for lineIndex, line := range lines {
+			counts[lineIndex] = countChildLineText(line)
+		}
+		entries[index] = childLinesEntry{
+			component:  component,
+			counts:     counts,
+			source:     lines,
+			version:    version,
+			hasVersion: hasVersion,
+		}
+		changed = true
+		height += len(lines)
+	}
+	if height != len(c.cacheLines) {
+		return nil
+	}
+	if !changed && previous != nil {
+		c.childLinesSnapshotVersion = c.version
+		c.childLinesSnapshotWidth = c.cacheWidth
+		return previous
+	}
+	snapshot := &childLines{width: c.cacheWidth, height: height, entries: entries}
+	c.childLinesSnapshot = snapshot
+	c.childLinesSnapshotVersion = c.version
+	c.childLinesSnapshotWidth = c.cacheWidth
+	return snapshot
+}
+
+// renderedChildLinesProvider is implemented by Containers and wrappers that
+// embed one. The reference reads the same view through a symbol-keyed method.
+type renderedChildLinesProvider interface {
+	renderedChildLines() *childLines
+}
+
+func getRenderedChildLines(component Component) *childLines {
+	provider, ok := component.(renderedChildLinesProvider)
+	if !ok {
+		return nil
+	}
+	return provider.renderedChildLines()
+}
+
+func (cl *childLines) anchorAt(row int) (childLinesAnchor, bool) {
+	var anchor childLinesAnchor
+	if row < 0 || row >= cl.height {
+		return anchor, false
+	}
+	var path []int
+	current := cl
+	offset := row
+	for {
+		index := 0
+		for index < len(current.entries) && offset >= current.entries[index].height() {
+			offset -= current.entries[index].height()
+			index++
+		}
+		if index >= len(current.entries) {
+			return anchor, false
+		}
+		entry := &current.entries[index]
+		path = append(path, index)
+		if entry.nested != nil {
+			current = entry.nested
+			continue
+		}
+		textBefore := 0
+		for line := 0; line < offset && line < len(entry.counts); line++ {
+			textBefore += entry.counts[line]
+		}
+		anchor = childLinesAnchor{path: path, component: entry.component, textBefore: textBefore}
+		if offset < len(entry.counts) && entry.counts[offset] == 0 {
+			blankRowsAbove := 0
+			for blankRowsAbove < offset && entry.counts[offset-blankRowsAbove-1] == 0 {
+				blankRowsAbove++
+			}
+			anchor.blank = true
+			anchor.blankRowsAbove = blankRowsAbove
+		}
+		return anchor, true
+	}
+}
+
+func (cl *childLines) followPath(path []int, component Component) (int, []int, bool) {
+	row := 0
+	current := cl
+	for depth, index := range path {
+		if index < 0 || index >= len(current.entries) {
+			return 0, nil, false
+		}
+		for previous := 0; previous < index; previous++ {
+			row += current.entries[previous].height()
+		}
+		entry := &current.entries[index]
+		if depth == len(path)-1 {
+			if entry.nested != nil || !sameComponent(entry.component, component) {
+				return 0, nil, false
+			}
+			return row, entry.counts, true
+		}
+		if entry.nested == nil {
+			return 0, nil, false
+		}
+		current = entry.nested
+	}
+	return 0, nil, false
+}
+
+func (cl *childLines) rowOf(anchor childLinesAnchor) (int, bool) {
+	row, counts, ok := cl.followPath(anchor.path, anchor.component)
+	if !ok {
+		return 0, false
+	}
+	index := 0
+	count := 0
+	if !anchor.blank {
+		for index < len(counts) && count+counts[index] <= anchor.textBefore {
+			count += counts[index]
+			index++
+		}
+	} else {
+		for index < len(counts) && count < anchor.textBefore {
+			count += counts[index]
+			index++
+		}
+		for blank := 0; blank < anchor.blankRowsAbove && index+1 < len(counts); blank++ {
+			if counts[index+1] > 0 {
+				break
+			}
+			index++
+		}
+	}
+	return row + min(index, max(0, len(counts)-1)), true
 }
 
 type mouseChild struct {
