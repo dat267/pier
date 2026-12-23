@@ -92,6 +92,28 @@ func TestSummarizationFailureGuards(t *testing.T) {
 	}
 }
 
+// TestSummarizationPromptKeepsSummaryBounded pins D872: the update prompt no
+// longer asks the model to preserve every previous detail, which made each
+// compaction rewrite an ever larger summary, and it states a character budget.
+func TestSummarizationPromptKeepsSummaryBounded(t *testing.T) {
+	messages := []ai.Message{&ai.UserMessage{Content: ai.StringOrBlocks{Text: "new work"}}}
+	initial := conversationSummaryPrompt(messages, CompactionOptions{}, "")
+	if !strings.Contains(initial, "24,000 characters") {
+		t.Fatalf("initial prompt has no summary budget:\n%s", initial)
+	}
+	previous := strings.Repeat("x", 25000)
+	updated := conversationSummaryPrompt(messages, CompactionOptions{}, previous)
+	if strings.Contains(updated, "PRESERVE all existing information") {
+		t.Fatalf("update prompt still asks to preserve every detail:\n%s", updated)
+	}
+	if !strings.Contains(updated, "24,000 characters") {
+		t.Fatalf("update prompt has no summary budget:\n%s", updated)
+	}
+	if !strings.Contains(updated, "above the 24,000-character budget") {
+		t.Fatalf("update prompt does not flag the oversized previous summary:\n%s", updated)
+	}
+}
+
 // Ported from packages/coding-agent/test/compaction-summary-reasoning.test.ts
 // (upstream #9652, pinned v0.87.1): the split-turn summary uses Markdown
 // boundaries and continuation wording so a reasoning model does not read the
@@ -225,13 +247,12 @@ func TestPrepareCompactionAdvancesPastRecoveryOmission(t *testing.T) {
 	}
 }
 
-// TestSummarizationSendsNoOutputLimit pins upstream v1.4.0 6fcb48670: summary
-// requests carry no maxTokens, so the provider sizes output from the actual
-// request (the model's output limit, reduced to fit the remaining context). The
-// old fixed caps (0.8 and 0.5 of reserveTokens) assumed the summary request is
-// as large as the whole context, and reasoning shares the cap on the providers
-// that bill thinking against it.
-func TestSummarizationSendsNoOutputLimit(t *testing.T) {
+// TestSummarizationSendsBoundedOutputLimit pins D872: summary requests carry an
+// explicit output cap instead of upstream v1.4.0 6fcb48670's no-limit behavior.
+// Without a cap a long previous summary made the model stream 60k+ tokens for
+// five minutes; the cap bounds one request while the stock escalation path
+// still splits input when the model hits it.
+func TestSummarizationSendsBoundedOutputLimit(t *testing.T) {
 	m := NewSessionManager("/tmp", &SessionManagerOptions{Persist: new(false)})
 	for range 3 {
 		m.AppendMessage(createUserMessage(strings.Repeat("u", 400)))
@@ -264,8 +285,8 @@ func TestSummarizationSendsNoOutputLimit(t *testing.T) {
 		t.Fatal("no summarization request was sent")
 	}
 	for index, limit := range limits {
-		if limit != nil {
-			t.Fatalf("summarization request %d sent maxTokens %d; want none", index, *limit)
+		if limit == nil || *limit != 16384 {
+			t.Fatalf("summarization request %d sent maxTokens %v; want 16384", index, limit)
 		}
 	}
 }
@@ -318,8 +339,8 @@ func TestSummarizationRetriesOnceWhenTheTokenCapIsHit(t *testing.T) {
 		t.Fatalf("retry reasoning = %q; want no reasoning level", requests[1].Reasoning)
 	}
 	for index, request := range requests {
-		if request.MaxTokens != nil {
-			t.Fatalf("request %d sent maxTokens %d; summaries take no output limit", index, *request.MaxTokens)
+		if request.MaxTokens == nil || *request.MaxTokens != 16384 {
+			t.Fatalf("request %d sent maxTokens %v; want 16384", index, request.MaxTokens)
 		}
 	}
 	if want := "## Goal\ncomplete summary"; result.text != want {
