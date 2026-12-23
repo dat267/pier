@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -697,5 +698,109 @@ func TestAutocompleteFDRejectsOutputFromANonzeroExit(t *testing.T) {
 	results := walkDirectoryWithFd(context.Background(), dir, stub, "", 10, 2, false)
 	if len(results) != 0 {
 		t.Fatalf("results = %v; fd exited nonzero so its output must be discarded", results)
+	}
+}
+
+// pi v1.11.0 (7d0211f53) packages/tui/src/autocomplete.ts: file search items
+// mark the leading `@` as their trigger so the editor keeps it out of the
+// text; plain Tab path completion leaves trigger empty.
+func TestAutocompleteMarksAtFileItemsWithTrigger(t *testing.T) {
+	fdPath, err := exec.LookPath("fd")
+	if err != nil {
+		t.Skip("fd not installed")
+	}
+	dir := t.TempDir()
+	for _, path := range []string{"src/main.ts", "@types/global.d.ts"} {
+		full := filepath.Join(dir, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	provider := NewCombinedAutocompleteProvider(nil, dir, fdPath)
+	for _, tc := range []struct{ line, value string }{
+		{"@mai", "@src/main.ts"},
+		{"@sr", "@src/"},
+		{"@ty", "@@types/"},
+	} {
+		result := provider.GetSuggestions(context.Background(), []string{tc.line}, 0, len(tc.line), false)
+		if result == nil {
+			t.Fatalf("%q: no suggestions", tc.line)
+		}
+		found := false
+		for _, item := range result.Items {
+			if item.Value == tc.value {
+				found = true
+				if item.Trigger != "@" {
+					t.Errorf("%q item %q Trigger = %q, want @", tc.line, tc.value, item.Trigger)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("%q: suggestions %#v lack %q", tc.line, result.Items, tc.value)
+		}
+	}
+	tab := provider.GetSuggestions(context.Background(), []string{"src/ma"}, 0, len("src/ma"), true)
+	if tab == nil || len(tab.Items) != 1 || tab.Items[0] != (AutocompleteItem{Value: "src/main.ts", Label: "main.ts"}) {
+		t.Fatalf("plain tab suggestions = %#v, want one item without trigger", tab)
+	}
+}
+
+// pi v1.11.0 (7d0211f53) autocomplete.ts buildCompletionValue: without its
+// `@`, a completed path starting with `!` must not read as a shell command.
+func TestAutocompleteAtPathsStartingWithBangUseDotSlash(t *testing.T) {
+	fdPath, err := exec.LookPath("fd")
+	if err != nil {
+		t.Skip("fd not installed")
+	}
+	dir := t.TempDir()
+	for _, name := range []string{"!bin", "!date"} {
+		full := filepath.Join(dir, name)
+		if name == "!bin" {
+			if err := os.Mkdir(full, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	provider := NewCombinedAutocompleteProvider(nil, dir, fdPath)
+	result := provider.GetSuggestions(context.Background(), []string{"@!"}, 0, 2, false)
+	if result == nil {
+		t.Fatal("no @! suggestions")
+	}
+	var values []string
+	for _, item := range result.Items {
+		values = append(values, item.Value)
+	}
+	slices.Sort(values)
+	if !slices.Equal(values, []string{"@./!bin/", "@./!date"}) {
+		t.Fatalf("@! values = %q, want ./ paths", values)
+	}
+	tab := provider.GetSuggestions(context.Background(), []string{"!da"}, 0, 3, true)
+	if tab == nil || len(tab.Items) != 1 || tab.Items[0].Value != "!date" || tab.Items[0].Trigger != "" {
+		t.Fatalf("plain !da completion = %#v, want !date unchanged", tab)
+	}
+}
+
+// pi v1.11.0 (7d0211f53) autocomplete.ts buildCompletionValue: a single-segment
+// absolute `@` path is quoted because without `@` it would read as a slash
+// command.
+func TestAutocompleteQuotesSingleSegmentAbsoluteAtPath(t *testing.T) {
+	dir := t.TempDir()
+	stub := filepath.Join(dir, "fd")
+	script := "#!/bin/sh\necho export\n"
+	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell stub")
+	}
+	provider := NewCombinedAutocompleteProvider(nil, dir, stub)
+	result := provider.GetSuggestions(context.Background(), []string{"@/ex"}, 0, 4, false)
+	if result == nil || len(result.Items) != 1 || result.Items[0].Value != `@"/export"` || result.Items[0].Trigger != "@" {
+		t.Fatalf("@/ex suggestions = %#v, want quoted @\"/export\" with trigger", result)
 	}
 }

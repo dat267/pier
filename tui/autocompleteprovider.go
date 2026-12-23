@@ -214,16 +214,31 @@ func parsePathPrefix(prefix string) parsedPathPrefix {
 	return parsedPathPrefix{rawPrefix: prefix}
 }
 
+// singleSegmentAbsolutePath reports whether path names a file directly under
+// `/` (`/export`): without its `@` the only absolute path a slash command
+// could take for its name.
+func singleSegmentAbsolutePath(path string) bool {
+	return len(path) >= 2 && path[0] == '/' && !strings.ContainsRune(path[1:], '/')
+}
+
+// buildCompletionValue builds a file completion item's value (pi v1.11.0
+// 7d0211f53 autocomplete.ts). Without its @ (the editor removes the trigger),
+// a path that starts a prompt must not read as a shell or slash command.
 func buildCompletionValue(path string, isAtPrefix bool, isQuotedPrefix bool) string {
-	needsQuotes := isQuotedPrefix || autocompleteSeparatorCharIn(path)
 	prefix := ""
 	if isAtPrefix {
 		prefix = "@"
 	}
-	if !needsQuotes {
-		return prefix + path
+	text := path
+	if isAtPrefix && strings.HasPrefix(path, "!") {
+		text = "./" + path
 	}
-	return prefix + `"` + path + `"`
+	needsQuotes := isQuotedPrefix || autocompleteSeparatorCharIn(text) ||
+		(isAtPrefix && singleSegmentAbsolutePath(text))
+	if !needsQuotes {
+		return prefix + text
+	}
+	return prefix + `"` + text + `"`
 }
 
 // autocompleteSeparatorCharIn reports whether the path contains a separator
@@ -752,10 +767,14 @@ func (p *CombinedAutocompleteProvider) getFileSuggestions(prefix string) []Autoc
 		if isDirectory {
 			label += "/"
 		}
-		suggestions = append(suggestions, AutocompleteItem{
+		item := AutocompleteItem{
 			Value: buildCompletionValue(pathValue, parsed.isAtPrefix, parsed.isQuotedPrefix),
 			Label: label,
-		})
+		}
+		if parsed.isAtPrefix {
+			item.Trigger = "@"
+		}
+		suggestions = append(suggestions, item)
 	}
 
 	labels := make([]string, len(suggestions))
@@ -904,6 +923,7 @@ func (p *CombinedAutocompleteProvider) getFuzzyFileSuggestions(ctx context.Conte
 			Value:       buildCompletionValue(completionPath, true, isQuotedPrefix),
 			Label:       label,
 			Description: displayPath,
+			Trigger:     "@",
 		})
 	}
 	return suggestions

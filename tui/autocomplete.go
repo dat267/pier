@@ -15,6 +15,10 @@ type AutocompleteItem struct {
 	Value       string `json:"value"`
 	Label       string `json:"label"`
 	Description string `json:"description,omitempty"`
+	// Trigger is the leading text of Value that only opened this completion
+	// (the @ of a file search). The editor removes it when applying the item
+	// and restores it for the provider while the cursor stays in the token.
+	Trigger string `json:"trigger,omitempty"`
 }
 
 // AutocompleteSuggestions is a completion result set.

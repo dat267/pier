@@ -78,6 +78,29 @@ type editorSnapshot struct {
 	pasteCounter int
 }
 
+// removedTriggerInfo is a completion item's trigger (the @ of a file search)
+// that the editor removed from the text: the trigger itself, its line and
+// column, the line text before it, and the token inserted there. The editor
+// puts it back only in the lines it passes to the provider while the cursor
+// stays in that token (editor.ts RemovedTrigger).
+type removedTriggerInfo struct {
+	trigger  string
+	line     int
+	col      int
+	before   string
+	inserted string
+}
+
+// autocompleteTokenInfo is the token an open autocomplete list replaces, as
+// the provider saw it (editor.ts AutocompleteToken).
+type autocompleteTokenInfo struct {
+	line   int
+	start  int
+	before string
+	text   string
+	prefix string
+}
+
 type layoutLine struct {
 	text      string
 	hasCursor bool
@@ -105,6 +128,9 @@ type Editor struct {
 	autocompleteState      string // "" | "regular" | "force"
 	autocompletePrefix     string
 	autocompleteMaxVisible int
+	// autocompleteToken is the token the open list was computed for, so its
+	// items apply to the token as it is now (currentAutocompletePrefixLocked).
+	autocompleteToken *autocompleteTokenInfo
 
 	// Autocomplete request state (owner loop only): startToken invalidates
 	// scheduled requests, requestID drops stale results, requestDone serializes
@@ -114,6 +140,12 @@ type Editor struct {
 	autocompleteRequestDone chan struct{}
 	autocompleteCancel      context.CancelFunc
 	autocompleteDebounce    autocompleteTimer
+	// removedTrigger is the trigger of the last applied completion item that the
+	// editor removed from the text (see insertCompletionLocked). completionView
+	// forgets it once the token changed; submit, replaced text (setText,
+	// history), undo and a new provider forget it at once, since matching text
+	// there would revive it where no completion happened.
+	removedTrigger *removedTriggerInfo
 
 	pastes       map[int]string
 	pasteCounter int
@@ -226,6 +258,7 @@ func (e *Editor) SetAutocompleteMaxVisible(maxVisible int) {
 // SetAutocompleteProvider installs the completion provider.
 func (e *Editor) SetAutocompleteProvider(provider AutocompleteProvider) {
 	e.cancelAutocompleteLocked()
+	e.removedTrigger = nil
 	e.autocompleteProvider = provider
 	if provider != nil {
 		e.setAutocompleteTriggerCharactersLocked(provider.TriggerCharacters())
@@ -267,18 +300,19 @@ func (e *Editor) ConfirmAutocomplete() string {
 	if e.autocompleteState == "" || e.autocompleteList == nil || e.autocompleteProvider == nil {
 		return "none"
 	}
-	selected, ok := e.autocompleteList.GetSelectedItem()
-	if !ok {
+	// Enter runs a slash command only from the command-name menu. Read the
+	// context before applying the completion: the completed "/model " already
+	// contains a space.
+	submitsCommand := strings.HasPrefix(e.autocompletePrefix, "/") &&
+		e.isInSlashCommandNameContext(e.completionTextBeforeCursorLocked())
+	applied := e.applySelectedCompletionLocked()
+	if applied == "none" {
 		return "none"
 	}
-	beforeCursor := e.textBeforeCursor()
-	submitsCommand := strings.HasPrefix(e.autocompletePrefix, "/") && e.isInSlashCommandNameContext(beforeCursor)
-	e.pushUndoSnapshot()
-	e.lastAction = ""
-	result := e.autocompleteProvider.ApplyCompletion(
-		e.state.lines, e.state.cursorLine, e.state.cursorCol, autocompleteItemFromSelect(selected), e.autocompletePrefix)
-	e.applyCompletionResultLocked(result)
-	e.cancelAutocompleteLocked()
+	// A stale list closed without a change: Enter is used up, the prompt is not sent.
+	if applied == "stale" {
+		return "applied"
+	}
 	if submitsCommand {
 		return "submit"
 	}
@@ -351,6 +385,8 @@ func (e *Editor) exitHistoryBrowsing() {
 }
 
 func (e *Editor) setTextInternal(text string, placement string) {
+	// Replaced text did not come from the completion that removed a trigger.
+	e.removedTrigger = nil
 	lines := strings.Split(text, "\n")
 	e.state.lines = lines
 	if placement == "start" {
@@ -670,36 +706,15 @@ func (e *Editor) handleInputLocked(data string) {
 			e.autocompleteList.HandleInput(data)
 			return
 		}
-		isTab := kb.Matches(data, "tui.input.tab")
-		isConfirm := kb.Matches(data, "tui.select.confirm")
-		if isTab || isConfirm {
-			selected, ok := e.autocompleteList.GetSelectedItem()
-			if ok && e.autocompleteProvider != nil {
-				// Enter runs a slash command only from the command-name menu. A path
-				// or argument menu can also have a "/" prefix ("look at /tm"), so the
-				// prefix alone does not identify it: read the context before applying
-				// the completion, whose result already carries a space
-				// (editor.ts, v1.6.0, #12312).
-				beforeCursor := e.textBeforeCursor()
-				e.pushUndoSnapshot()
-				e.lastAction = ""
-				result := e.autocompleteProvider.ApplyCompletion(
-					e.state.lines, e.state.cursorLine, e.state.cursorCol, autocompleteItemFromSelect(selected), e.autocompletePrefix)
-				e.applyCompletionResultLocked(result)
-				if isConfirm && !isTab && strings.HasPrefix(e.autocompletePrefix, "/") &&
-					e.isInSlashCommandNameContext(beforeCursor) {
-					e.cancelAutocompleteLocked()
-					// Fall through to submit.
-				} else {
-					e.cancelAutocompleteLocked()
-					if e.OnChange != nil {
-						e.OnChange(e.getTextLocked())
-					}
-					return
-				}
-			} else if isConfirm && !isTab {
-				// No selection: fall through to submit.
-			} else {
+		if kb.Matches(data, "tui.input.tab") {
+			if e.applySelectedCompletionLocked() == "applied" && e.OnChange != nil {
+				e.OnChange(e.getTextLocked())
+			}
+			return
+		}
+		if kb.Matches(data, "tui.select.confirm") {
+			// "submit" or "none": fall through to submit.
+			if e.ConfirmAutocomplete() == "applied" {
 				return
 			}
 		}
@@ -1045,14 +1060,12 @@ func (e *Editor) insertCharacterLocked(char string, skipUndoCoalescing bool) {
 		if char == "/" && e.isAtStartOfMessage() {
 			e.tryTriggerAutocompleteLocked()
 		} else if slices.Contains(e.autocompleteTriggers, char) {
-			textBeforeCursor := e.textBeforeCursor()
-			if editorTriggerMatch(textBeforeCursor, e.autocompleteTriggers) {
+			if e.isInTriggerContextLocked() {
 				e.tryTriggerAutocompleteLocked()
 			}
 		} else if isAutocompleteWordChar(char) {
-			textBeforeCursor := e.textBeforeCursor()
 			// Slash-command context, or a symbol trigger such as @ or #.
-			if e.isInSlashCommandContext(textBeforeCursor) || editorTriggerMatch(textBeforeCursor, e.autocompleteTriggers) {
+			if e.isInSlashCommandContext(e.textBeforeCursor()) || e.isInTriggerContextLocked() {
 				e.tryTriggerAutocompleteLocked()
 			}
 		}
@@ -1220,6 +1233,7 @@ func (e *Editor) shouldSubmitOnBackslashEnter(data string, kb *KeybindingsManage
 
 func (e *Editor) submitValueLocked() {
 	e.cancelAutocompleteLocked()
+	e.removedTrigger = nil
 	result := ai.JSTrim(e.expandPasteMarkersLocked(e.getTextLocked()))
 
 	e.state = editorState{lines: []string{""}}
@@ -1303,9 +1317,8 @@ func (e *Editor) handleBackspaceLocked() {
 	if e.autocompleteState != "" {
 		e.updateAutocompleteLocked()
 	} else {
-		textBeforeCursor := e.textBeforeCursor()
 		// Slash-command context, or a symbol trigger such as @ or #.
-		if e.isInSlashCommandContext(textBeforeCursor) || editorTriggerMatch(textBeforeCursor, e.autocompleteTriggers) {
+		if e.isInSlashCommandContext(e.textBeforeCursor()) || e.isInTriggerContextLocked() {
 			e.tryTriggerAutocompleteLocked()
 		}
 	}
@@ -1628,9 +1641,8 @@ func (e *Editor) handleForwardDeleteLocked() {
 	if e.autocompleteState != "" {
 		e.updateAutocompleteLocked()
 	} else {
-		textBeforeCursor := e.textBeforeCursor()
 		// Slash-command context, or a symbol trigger such as @ or #.
-		if e.isInSlashCommandContext(textBeforeCursor) || editorTriggerMatch(textBeforeCursor, e.autocompleteTriggers) {
+		if e.isInSlashCommandContext(e.textBeforeCursor()) || e.isInTriggerContextLocked() {
 			e.tryTriggerAutocompleteLocked()
 		}
 	}
@@ -2021,6 +2033,7 @@ func (e *Editor) undoLocked() {
 	if !ok {
 		return
 	}
+	e.removedTrigger = nil
 	e.state = snapshot.state
 	e.state.lines = append([]string(nil), snapshot.state.lines...)
 	e.pastes = snapshot.pastes
@@ -2161,13 +2174,9 @@ func (e *Editor) createAutocompleteListLocked(prefix string, items []Autocomplet
 		if e.autocompleteProvider == nil {
 			return
 		}
-		e.pushUndoSnapshot()
-		e.lastAction = ""
-		result := e.autocompleteProvider.ApplyCompletion(
-			e.state.lines, e.state.cursorLine, e.state.cursorCol,
-			autocompleteItemFromSelect(selected),
-			e.autocompletePrefix)
-		e.applyCompletionResultLocked(result)
+		if prefix, ok := e.currentAutocompletePrefixLocked(); ok {
+			e.insertCompletionLocked(autocompleteItemFromSelect(selected), prefix)
+		}
 		e.cancelAutocompleteLocked()
 		if e.OnChange != nil {
 			e.OnChange(e.getTextLocked())
@@ -2188,7 +2197,7 @@ func (e *Editor) handleTabCompletionLocked() {
 	if e.autocompleteProvider == nil {
 		return
 	}
-	beforeCursor := e.textBeforeCursor()
+	beforeCursor := e.completionTextBeforeCursorLocked()
 	if e.isInSlashCommandNameContext(beforeCursor) {
 		e.requestAutocompleteLocked(false, true)
 		return
@@ -2202,7 +2211,8 @@ func (e *Editor) requestAutocompleteLocked(force bool, explicitTab bool) {
 	}
 	if force {
 		if trigger, ok := e.autocompleteProvider.(FileCompletionTrigger); ok {
-			if !trigger.ShouldTriggerFileCompletion(e.state.lines, e.state.cursorLine, e.state.cursorCol) {
+			viewLines, viewCursorCol, _ := e.completionViewLocked()
+			if !trigger.ShouldTriggerFileCompletion(viewLines, e.state.cursorLine, viewCursorCol) {
 				return
 			}
 		}
@@ -2214,8 +2224,9 @@ func (e *Editor) requestAutocompleteLocked(force bool, explicitTab bool) {
 	if !canPost {
 		// No owner-loop handoff (test doubles or a nil host): keep the
 		// synchronous provider call so editor state stays on one goroutine.
+		viewLines, viewCursorCol, _ := e.completionViewLocked()
 		suggestions := e.autocompleteProvider.GetSuggestions(
-			context.Background(), e.state.lines, e.state.cursorLine, e.state.cursorCol, force)
+			context.Background(), viewLines, e.state.cursorLine, viewCursorCol, force)
 		e.applyAutocompleteResultLocked(suggestions, force, explicitTab)
 		return
 	}
@@ -2237,7 +2248,7 @@ func (e *Editor) getAutocompleteDebounceDelayLocked(force bool, explicitTab bool
 	if explicitTab || force {
 		return 0
 	}
-	if editorTriggerMatch(e.textBeforeCursor(), e.autocompleteTriggers) {
+	if editorTriggerMatch(e.completionTextBeforeCursorLocked(), e.autocompleteTriggers) {
 		return autocompleteDebounceDelay
 	}
 	return 0
@@ -2263,7 +2274,8 @@ func (e *Editor) startAutocompleteRequestLocked(startToken int, force bool, expl
 			return
 		}
 
-		snapshotLines := append([]string(nil), e.state.lines...)
+		viewLines, viewCursorCol, _ := e.completionViewLocked()
+		snapshotLines := append([]string(nil), viewLines...)
 		snapshotLine, snapshotCol := e.state.cursorLine, e.state.cursorCol
 		snapshotText := e.getTextLocked()
 
@@ -2273,7 +2285,7 @@ func (e *Editor) startAutocompleteRequestLocked(startToken int, force bool, expl
 		requestID := e.autocompleteRequestID
 		provider := e.autocompleteProvider
 		go func() {
-			suggestions := provider.GetSuggestions(ctx, snapshotLines, snapshotLine, snapshotCol, force)
+			suggestions := provider.GetSuggestions(ctx, snapshotLines, snapshotLine, viewCursorCol, force)
 			poster.Post(func() {
 				defer close(requestDone)
 				if ctx.Err() != nil || requestID != e.autocompleteRequestID {
@@ -2296,6 +2308,208 @@ func (e *Editor) startAutocompleteRequestLocked(startToken int, force bool, expl
 		<-previousDone
 		poster.Post(start)
 	}()
+}
+
+// isRemovedTriggerToken reports whether token, starting at a removed trigger,
+// is still the unquoted path or open quoted path the completion inserted
+// (editor.ts removedTriggerTokenRegex).
+func isRemovedTriggerToken(token string) bool {
+	if strings.HasPrefix(token, `"`) && !strings.Contains(token[1:], `"`) {
+		return true
+	}
+	return !strings.ContainsFunc(token, isAutocompleteSeparator)
+}
+
+func (e *Editor) effectiveCursorLine() int {
+	if e.state.cursorLine < 0 || e.state.cursorLine >= len(e.state.lines) {
+		return -1
+	}
+	return e.state.cursorLine
+}
+
+// completionViewLocked returns the lines and cursor column the provider sees:
+// the editor's own, or, while the cursor is still in the token of a removed
+// trigger, with that trigger back in place. It forgets the trigger once the
+// token changed (an edit before it, the inserted text shortened, the cursor
+// elsewhere) (editor.ts completionView).
+func (e *Editor) completionViewLocked() ([]string, int, *removedTriggerInfo) {
+	lines, cursorCol := e.state.lines, e.state.cursorCol
+	trigger := e.removedTrigger
+	if trigger == nil {
+		return lines, cursorCol, nil
+	}
+	line := ""
+	if cursorLine := e.effectiveCursorLine(); cursorLine >= 0 && cursorLine < len(lines) {
+		line = lines[cursorLine]
+	}
+	if trigger.line != e.state.cursorLine || cursorCol < trigger.col || len(line) < trigger.col || cursorCol > len(line) {
+		e.removedTrigger = nil
+		return lines, cursorCol, nil
+	}
+	token := line[trigger.col:cursorCol]
+	if !strings.HasPrefix(line, trigger.before) || !strings.HasPrefix(token, trigger.inserted) ||
+		!isRemovedTriggerToken(token) {
+		e.removedTrigger = nil
+		return lines, cursorCol, nil
+	}
+	viewLines := append([]string(nil), lines...)
+	viewLines[e.state.cursorLine] = trigger.before + trigger.trigger + line[trigger.col:]
+	return viewLines, cursorCol + len(trigger.trigger), trigger
+}
+
+// completionTextBeforeCursorLocked is the text before the cursor as the
+// provider sees it: every completion decision reads this.
+func (e *Editor) completionTextBeforeCursorLocked() string {
+	viewLines, viewCursorCol, _ := e.completionViewLocked()
+	line := ""
+	if cursorLine := e.effectiveCursorLine(); cursorLine >= 0 && cursorLine < len(viewLines) {
+		line = viewLines[cursorLine]
+	}
+	if viewCursorCol < 0 {
+		viewCursorCol = 0
+	}
+	if viewCursorCol > len(line) {
+		viewCursorCol = len(line)
+	}
+	return line[:viewCursorCol]
+}
+
+// isInTriggerContextLocked reports whether the text before the cursor, with a
+// removed trigger back in place, continues a symbol-based completion.
+func (e *Editor) isInTriggerContextLocked() bool {
+	return editorTriggerMatch(e.completionTextBeforeCursorLocked(), e.autocompleteTriggers)
+}
+
+// insertCompletionLocked applies a completion item to the editor's text, given
+// the prefix it replaces before the cursor. The provider works on
+// completionView, so the editor maps its result back: a trigger the view put
+// back that the provider left in place is removed again, and the item's own
+// trigger is removed and remembered so completion continues inside the plain
+// value (editor.ts insertCompletion).
+func (e *Editor) insertCompletionLocked(item AutocompleteItem, prefix string) {
+	if e.autocompleteProvider == nil {
+		return
+	}
+	e.pushUndoSnapshot()
+	e.lastAction = ""
+	viewLines, viewCursorCol, shown := e.completionViewLocked()
+	cursorLine := e.state.cursorLine
+	result := e.autocompleteProvider.ApplyCompletion(viewLines, cursorLine, viewCursorCol, item, prefix)
+
+	// Completion text can come from a provider reading untrusted file names
+	// (D342, D452): sanitize before the buffer and mapping see it.
+	lines := make([]string, len(result.Lines))
+	for index, line := range result.Lines {
+		lines[index] = SanitizeUntrustedText(line)
+	}
+	e.state.lines = lines
+	e.state.cursorLine = result.CursorLine
+	cursorCol := result.CursorCol
+	if result.CursorLine >= 0 && result.CursorLine < len(lines) {
+		cursorCol = min(cursorCol, len(lines[result.CursorLine]))
+	}
+	e.setCursorCol(cursorCol)
+	e.removedTrigger = nil
+
+	// The provider replaces prefix before the cursor and keeps the rest of the
+	// line; a provider that rewrote more leaves nothing to map back.
+	start := viewCursorCol - len(prefix)
+	line := ""
+	if cursorLine >= 0 && cursorLine < len(lines) {
+		line = lines[cursorLine]
+	}
+	viewLine := ""
+	if cursorLine >= 0 && cursorLine < len(viewLines) {
+		viewLine = viewLines[cursorLine]
+	}
+	if result.CursorLine != cursorLine || start < 0 || start > len(line) || start > len(viewLine) ||
+		!strings.HasPrefix(line, viewLine[:start]) {
+		return
+	}
+	// A trigger the view put back before the replaced range is still in the
+	// provider's result.
+	if shown != nil && shown.col < start {
+		triggerEnd := shown.col + len(shown.trigger)
+		if triggerEnd <= len(line) {
+			line = line[:shown.col] + line[triggerEnd:]
+			start -= len(shown.trigger)
+			cursorCol -= len(shown.trigger)
+		}
+	}
+	trigger := item.Trigger
+	if trigger != "" && strings.HasPrefix(item.Value, trigger) &&
+		start <= len(line) && strings.HasPrefix(line[start:], trigger) &&
+		cursorCol >= start+len(trigger) {
+		line = line[:start] + line[start+len(trigger):]
+		cursorCol -= len(trigger)
+		insertedEnd := start + len(item.Value) - len(trigger)
+		if insertedEnd > cursorCol {
+			insertedEnd = cursorCol
+		}
+		if insertedEnd < start {
+			insertedEnd = start
+		}
+		e.removedTrigger = &removedTriggerInfo{
+			trigger: trigger,
+			line:    cursorLine,
+			col:     start,
+			before:  line[:start],
+			// Without the space after a file, so a backspace back into it
+			// continues the completion as before.
+			inserted: line[start:insertedEnd],
+		}
+	}
+	if cursorLine >= 0 && cursorLine < len(e.state.lines) {
+		e.state.lines[cursorLine] = line
+		e.setCursorCol(cursorCol)
+	}
+}
+
+// currentAutocompletePrefixLocked returns the prefix to apply the open list's
+// item with. The list was computed for a token, and the text may have changed
+// since (a key typed before the refreshed list arrived): the item replaces the
+// token as it is now. It reports false when the cursor left the token or the
+// text before it changed (editor.ts currentAutocompletePrefix).
+func (e *Editor) currentAutocompletePrefixLocked() (string, bool) {
+	token := e.autocompleteToken
+	if token == nil || token.start < 0 || e.state.cursorLine != token.line {
+		return "", false
+	}
+	viewLines, viewCursorCol, _ := e.completionViewLocked()
+	line := ""
+	if token.line >= 0 && token.line < len(viewLines) {
+		line = viewLines[token.line]
+	}
+	if viewCursorCol < token.start || token.start > len(line) || !strings.HasPrefix(line, token.before) {
+		return "", false
+	}
+	text := line[token.start:min(viewCursorCol, len(line))]
+	if text == token.text {
+		return token.prefix, true
+	}
+	return text, true
+}
+
+// applySelectedCompletionLocked inserts the selected autocomplete suggestion
+// and closes the menu. It returns "none" if nothing was selected and "stale"
+// if the list no longer fits the text (closed without a change).
+func (e *Editor) applySelectedCompletionLocked() string {
+	if e.autocompleteState == "" || e.autocompleteList == nil || e.autocompleteProvider == nil {
+		return "none"
+	}
+	selected, ok := e.autocompleteList.GetSelectedItem()
+	if !ok {
+		return "none"
+	}
+	prefix, current := e.currentAutocompletePrefixLocked()
+	if current {
+		e.insertCompletionLocked(autocompleteItemFromSelect(selected), prefix)
+	}
+	e.cancelAutocompleteLocked()
+	if !current {
+		return "stale"
+	}
+	return "applied"
 }
 
 // applyCompletionResultLocked installs a provider's completion. The item can come
@@ -2329,12 +2543,7 @@ func (e *Editor) applyAutocompleteResultLocked(suggestions *AutocompleteSuggesti
 	}
 
 	if force && explicitTab && len(suggestions.Items) == 1 {
-		item := suggestions.Items[0]
-		e.pushUndoSnapshot()
-		e.lastAction = ""
-		result := e.autocompleteProvider.ApplyCompletion(
-			e.state.lines, e.state.cursorLine, e.state.cursorCol, item, suggestions.Prefix)
-		e.applyCompletionResultLocked(result)
+		e.insertCompletionLocked(suggestions.Items[0], suggestions.Prefix)
 		if e.OnChange != nil {
 			e.OnChange(e.getTextLocked())
 		}
@@ -2352,6 +2561,27 @@ func (e *Editor) applyAutocompleteResultLocked(suggestions *AutocompleteSuggesti
 
 func (e *Editor) applyAutocompleteSuggestionsLocked(suggestions *AutocompleteSuggestions, state string) {
 	e.autocompletePrefix = suggestions.Prefix
+	viewLines, viewCursorCol, _ := e.completionViewLocked()
+	line := ""
+	if cursorLine := e.effectiveCursorLine(); cursorLine >= 0 && cursorLine < len(viewLines) {
+		line = viewLines[cursorLine]
+	}
+	start := viewCursorCol - len(suggestions.Prefix)
+	before := ""
+	if start >= 0 && start <= len(line) {
+		before = line[:start]
+	}
+	text := ""
+	if start >= 0 && start <= len(line) && viewCursorCol >= start {
+		text = line[start:min(viewCursorCol, len(line))]
+	}
+	e.autocompleteToken = &autocompleteTokenInfo{
+		line:   e.state.cursorLine,
+		start:  start,
+		before: before,
+		text:   text,
+		prefix: suggestions.Prefix,
+	}
 	e.autocompleteList = e.createAutocompleteListLocked(suggestions.Prefix, suggestions.Items)
 	if bestMatchIndex := e.getBestAutocompleteMatchIndex(suggestions.Items, suggestions.Prefix); bestMatchIndex >= 0 {
 		e.autocompleteList.SetSelectedIndex(bestMatchIndex)
@@ -2375,6 +2605,7 @@ func (e *Editor) clearAutocompleteUILocked() {
 	e.autocompleteState = ""
 	e.autocompleteList = nil
 	e.autocompletePrefix = ""
+	e.autocompleteToken = nil
 }
 
 func (e *Editor) cancelAutocompleteLocked() {

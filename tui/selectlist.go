@@ -45,6 +45,7 @@ type SelectItem struct {
 	Value       string `json:"value"`
 	Label       string `json:"label"`
 	Description string `json:"description,omitempty"`
+	Trigger     string `json:"trigger,omitempty"`
 }
 
 // SelectListTheme styles the list parts.
