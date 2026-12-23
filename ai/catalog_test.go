@@ -186,6 +186,9 @@ func TestCatalogCompatArmMatchesAPI(t *testing.T) {
 				if m.Compat.MistralConversations != nil {
 					arms++
 				}
+				if m.Compat.Google != nil {
+					arms++
+				}
 				if arms != 1 {
 					t.Fatalf("%s/%s: %d compat arms set", providerID, modelID, arms)
 				}
@@ -209,6 +212,10 @@ func TestCatalogCompatArmMatchesAPI(t *testing.T) {
 				case APIBedrockConverse:
 					if m.Compat.Bedrock == nil {
 						t.Fatalf("%s/%s: bedrock compat missing", providerID, modelID)
+					}
+				case APIGoogleGenerativeAI, APIGoogleVertex:
+					if m.Compat.Google == nil {
+						t.Fatalf("%s/%s: google compat missing", providerID, modelID)
 					}
 				}
 			}
@@ -356,7 +363,7 @@ func TestGetEnvApiKey(t *testing.T) {
 // unchanged, which rejects the dotted models.dev versions (c10bfb0d7).
 func TestCloudflareGatewayClaudeIDsAreDashed(t *testing.T) {
 	for _, id := range []string{
-		"claude-opus-5-5", "claude-sonnet-4-5", "claude-sonnet-4-6", "claude-fable-5-1",
+		"claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-4-6", "claude-fable-5-1",
 		"claude-haiku-4-5", "claude-opus-4-6",
 	} {
 		if model := GetBuiltinModel("cloudflare-ai-gateway", id); model == nil {

@@ -59,9 +59,11 @@ func TestGoogleAIUltraProvider(t *testing.T) {
 		t.Fatalf("oauth = %+v", oauth)
 	}
 
+	// pi v1.11.0 a2f9e2d7d catalog/providers/google-ai-ultra.ts adds Gemini
+	// Helium and drops the 4 from the Hydrogen, Neon and Carbon display names.
 	models := provider.GetModels()
-	if len(models) != 4 {
-		t.Fatalf("models = %d, want 4: %v", len(models), models)
+	if len(models) != 5 {
+		t.Fatalf("models = %d, want 5: %v", len(models), models)
 	}
 	ids := make([]string, len(models))
 	for i, model := range models {
@@ -82,9 +84,21 @@ func TestGoogleAIUltraProvider(t *testing.T) {
 	}
 	// The generated catalog is keyed by id, so the order is lexical
 	// (upstream GOOGLE_AI_ULTRA_MODELS is Object.values of the generated data).
-	wantIDs := []string{"gemini-3.5-flash-lite", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"}
+	wantIDs := []string{"gemini-3.5-flash-lite", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon", "gemini-helium"}
 	if !slices.Equal(ids, wantIDs) {
 		t.Errorf("model IDs = %v, want %v", ids, wantIDs)
+	}
+	wantNames := map[string]string{
+		"gemini-3.5-flash-lite": "Gemini 3.5 Flash-Lite",
+		"gemini-4-carbon":       "Gemini Carbon",
+		"gemini-4-hydrogen":     "Gemini Hydrogen",
+		"gemini-4-neon":         "Gemini Neon",
+		"gemini-helium":         "Gemini Helium",
+	}
+	for _, model := range models {
+		if model.Name != wantNames[model.ID] {
+			t.Errorf("model %s name = %q, want %q", model.ID, model.Name, wantNames[model.ID])
+		}
 	}
 
 	for _, builtin := range BuiltinProviders() {

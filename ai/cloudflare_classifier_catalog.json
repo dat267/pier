@@ -1,8 +1,8 @@
 {
  "_meta": {
-  "generatedAt": "2026-12-15T11:48:26.799Z",
+  "generatedAt": "2026-12-23T20:12:13.374Z",
   "schemaVersion": 6,
-  "upstreamManifestSHA256": "cc3d7b78012435981f20c0ddcec0efcaa3f04507d5ba86013620372d5a23eed3"
+  "upstreamManifestSHA256": "b1a028d241fba33d716cec3ceb53219f54983f49a895f0f4c07cc64f3189ca4b"
  },
  "providers": {
   "cloudflare-workers-ai": {
@@ -25,7 +25,39 @@
       "text",
       "image"
      ],
+     "inputLimits": {
+      "images": {
+       "maxPerRequest": 4
+      }
+     },
      "name": "Clef",
+     "provider": "cloudflare-workers-ai",
+     "type": "classifier"
+    },
+    "@cf/cloudflare/clef-2": {
+     "api": "cloudflare-workers-ai-system-one",
+     "baseUrl": "https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai",
+     "compat": {
+      "imageInput": "images"
+     },
+     "contextWindow": 65536,
+     "cost": {
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "input": 0.24,
+      "output": 0
+     },
+     "id": "@cf/cloudflare/clef-2",
+     "input": [
+      "text",
+      "image"
+     ],
+     "inputLimits": {
+      "images": {
+       "maxPerRequest": 32
+      }
+     },
+     "name": "Clef 2",
      "provider": "cloudflare-workers-ai",
      "type": "classifier"
     },
@@ -47,6 +79,11 @@
       "text",
       "image"
      ],
+     "inputLimits": {
+      "images": {
+       "maxPerRequest": 4
+      }
+     },
      "name": "Clef Flash",
      "provider": "cloudflare-workers-ai",
      "type": "classifier"
@@ -69,6 +106,11 @@
       "text",
       "image"
      ],
+     "inputLimits": {
+      "images": {
+       "maxPerRequest": 4
+      }
+     },
      "name": "Clef Omni",
      "provider": "cloudflare-workers-ai",
      "type": "classifier"

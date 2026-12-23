@@ -7,7 +7,7 @@
     "cost": {
      "cacheRead": 0,
      "cacheWrite": 0,
-     "imageOutput": 1.796407,
+     "imageOutput": 2.694611,
      "input": 0,
      "output": 0
     },
@@ -715,6 +715,39 @@
     "provider": "openrouter",
     "type": "image"
    },
+   "google/gemini-nano-banana-3:batch": {
+    "api": "openrouter-chat-images",
+    "baseUrl": "https://openrouter.ai/api/v1",
+    "cost": {
+     "cacheRead": 0.075,
+     "cacheWrite": 0,
+     "imageOutput": 15,
+     "input": 0.75,
+     "output": 3.75
+    },
+    "id": "google/gemini-nano-banana-3:batch",
+    "input": [
+     "image",
+     "text"
+    ],
+    "inputLimits": {
+     "images": {
+      "resize": {
+       "jpegQuality": 80,
+       "maxBytes": 4718592,
+       "maxHeight": 2000,
+       "maxWidth": 2000
+      }
+     }
+    },
+    "name": "Google: Nano Banana 3 (batch)",
+    "output": [
+     "image",
+     "text"
+    ],
+    "provider": "openrouter",
+    "type": "image"
+   },
    "krea/k3-edit": {
     "api": "openrouter-images",
     "baseUrl": "https://openrouter.ai/api/v1",
@@ -869,6 +902,38 @@
      }
     },
     "name": "Meta: Muse Image",
+    "output": [
+     "image"
+    ],
+    "provider": "openrouter",
+    "type": "image"
+   },
+   "meta/muse-image-2": {
+    "api": "openrouter-images",
+    "baseUrl": "https://openrouter.ai/api/v1",
+    "cost": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "imageOutput": 2.39521,
+     "input": 0,
+     "output": 0
+    },
+    "id": "meta/muse-image-2",
+    "input": [
+     "text",
+     "image"
+    ],
+    "inputLimits": {
+     "images": {
+      "resize": {
+       "jpegQuality": 80,
+       "maxBytes": 4718592,
+       "maxHeight": 2000,
+       "maxWidth": 2000
+      }
+     }
+    },
+    "name": "Meta: Muse Image 2",
     "output": [
      "image"
     ],
@@ -2340,6 +2405,38 @@
      }
     },
     "name": "Sourceful: Riverflow V2.6 Pro",
+    "output": [
+     "image"
+    ],
+    "provider": "openrouter",
+    "type": "image"
+   },
+   "sourceful/riverflow-v2.7-pro": {
+    "api": "openrouter-images",
+    "baseUrl": "https://openrouter.ai/api/v1",
+    "cost": {
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "imageOutput": 31.137725,
+     "input": 0,
+     "output": 0
+    },
+    "id": "sourceful/riverflow-v2.7-pro",
+    "input": [
+     "text",
+     "image"
+    ],
+    "inputLimits": {
+     "images": {
+      "resize": {
+       "jpegQuality": 80,
+       "maxBytes": 4718592,
+       "maxHeight": 2000,
+       "maxWidth": 2000
+      }
+     }
+    },
+    "name": "Sourceful: Riverflow V2.7 Pro",
     "output": [
      "image"
     ],

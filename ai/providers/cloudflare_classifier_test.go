@@ -23,8 +23,8 @@ func TestCloudflareWorkersAIClassifierProvider(t *testing.T) {
 		t.Fatalf("classifier unexpectedly appears in chat model lookup: %+v", model)
 	}
 	classifierModels := provider.GetClassifierModels()
-	if len(classifierModels) != 5 {
-		t.Fatalf("classifier models = %d, want 5: %+v", len(classifierModels), classifierModels)
+	if len(classifierModels) != 6 {
+		t.Fatalf("classifier models = %d, want 6: %+v", len(classifierModels), classifierModels)
 	}
 	var model *ai.Model
 	for _, candidate := range classifierModels {
