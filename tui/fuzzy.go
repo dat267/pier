@@ -27,13 +27,13 @@ func MatchFuzzy(query string, text string) FuzzyMatch {
 		// ASCII byte offsets equal UTF-16 code-unit offsets, so lowercase bytes
 		// on demand and avoid building normalized strings and unit slices.
 		primaryMatch := matchFuzzyASCII(query, text, 0)
-		if primaryMatch.Matches {
-			return primaryMatch
-		}
 		if split := asciiAlphaNumericSwapSplit(query); split > 0 {
 			swappedMatch := matchFuzzyASCII(query, text, split)
 			if swappedMatch.Matches {
-				return FuzzyMatch{Matches: true, Score: swappedMatch.Score + 5}
+				swappedScore := swappedMatch.Score + 5
+				if !primaryMatch.Matches || primaryMatch.Score > swappedScore {
+					return FuzzyMatch{Matches: true, Score: swappedScore}
+				}
 			}
 		}
 		return primaryMatch
@@ -55,23 +55,24 @@ func MatchFuzzy(query string, text string) FuzzyMatch {
 		}
 
 		positions := make([]int, 0, len(queryUnits))
-		lastMatchIndex := -1
-		for queryIndex := range queryUnits {
-			i := indexUnitFrom(textUnits, queryUnits[queryIndex], lastMatchIndex+1)
-			if i == -1 {
-				return FuzzyMatch{Matches: false, Score: 0}
-			}
-			positions = append(positions, i)
-			lastMatchIndex = i
+		var ok bool
+		positions, ok = alignFuzzyUnits(normalizedQuery, textUnits, 0, positions)
+		if !ok {
+			return FuzzyMatch{Matches: false, Score: 0}
 		}
 
 		score := scoreFuzzyUnits(textUnits, positions)
 		// The greedy alignment can scatter the query over an earlier, unrelated
-		// part of the text, so every contiguous occurrence is scored too and the
-		// best alignment wins (pi v1.5.0 8c03fef4d).
-		for start := indexUnitsFrom(textUnits, queryUnits, 0); start != -1; start = indexUnitsFrom(textUnits, queryUnits, start+1) {
-			for k := range positions {
-				positions[k] = start + k
+		// part of the text: align from every occurrence of an anchor and keep
+		// the best score (pi v1.11.0 b60ee7a4c, f2fd9fe4f). The anchor is the
+		// query's leading run of at least two letters or digits, else the whole
+		// query; every contiguous occurrence starts with the anchor.
+		anchorUnits := utf16.Encode([]rune(fuzzyQueryAnchor(normalizedQuery)))
+		for start := indexUnitsFrom(textUnits, anchorUnits, positions[0]+1); start != -1; start = indexUnitsFrom(textUnits, anchorUnits, start+1) {
+			positions = positions[:0]
+			positions, ok = alignFuzzyUnits(normalizedQuery, textUnits, start, positions)
+			if !ok {
+				break
 			}
 			score = math.Min(score, scoreFuzzyUnits(textUnits, positions))
 		}
@@ -83,10 +84,8 @@ func MatchFuzzy(query string, text string) FuzzyMatch {
 	}
 
 	primaryMatch := matchQuery(queryLower)
-	if primaryMatch.Matches {
-		return primaryMatch
-	}
-
+	// Also try the swapped query when the query matches: in a long text it
+	// nearly always matches somewhere (pi v1.11.0 b60ee7a4c).
 	swappedQuery := swappedAlphaNumericQuery(queryLower)
 	if swappedQuery == "" {
 		return primaryMatch
@@ -96,7 +95,12 @@ func MatchFuzzy(query string, text string) FuzzyMatch {
 	if !swappedMatch.Matches {
 		return primaryMatch
 	}
-	return FuzzyMatch{Matches: true, Score: swappedMatch.Score + 5}
+
+	swappedScore := swappedMatch.Score + 5
+	if primaryMatch.Matches && primaryMatch.Score <= swappedScore {
+		return primaryMatch
+	}
+	return FuzzyMatch{Matches: true, Score: swappedScore}
 }
 
 // scoreFuzzyUnits scores one alignment over UTF-16 code units (upstream
@@ -149,6 +153,70 @@ func scoreFuzzyBytes(text string, positions []int) float64 {
 	return score
 }
 
+// fuzzyQueryAnchor returns the query's leading run of at least two
+// lowercase letters or digits, or the whole query when it has none
+// (pi v1.11.0 f2fd9fe4f).
+func fuzzyQueryAnchor(query string) string {
+	if query == "" {
+		return query
+	}
+	first := query[0]
+	letter := first >= 'a' && first <= 'z'
+	digit := first >= '0' && first <= '9'
+	if !letter && !digit {
+		return query
+	}
+	end := 0
+	for end < len(query) {
+		value := query[end]
+		if letter {
+			if value < 'a' || value > 'z' {
+				break
+			}
+		} else if value < '0' || value > '9' {
+			break
+		}
+		end++
+	}
+	if end >= 2 {
+		return query[:end]
+	}
+	return query
+}
+
+// alignFuzzyUnits greedily aligns each query code point at its first occurrence
+// in textUnits at or after start, mirroring JS alignFrom's `for...of`. It
+// appends each matched code point's starting UTF-16 offset to positions.
+func alignFuzzyUnits(query string, textUnits []uint16, start int, positions []int) ([]int, bool) {
+	next := max(start, 0)
+	for _, value := range query {
+		index := -1
+		width := 1
+		if value > 0xFFFF {
+			high, low := utf16.EncodeRune(value)
+			index = indexUnitPairFrom(textUnits, uint16(high), uint16(low), next)
+			width = 2
+		} else {
+			index = indexUnitFrom(textUnits, uint16(value), next)
+		}
+		if index == -1 {
+			return positions, false
+		}
+		positions = append(positions, index)
+		next = index + width
+	}
+	return positions, true
+}
+
+func indexUnitPairFrom(textUnits []uint16, high uint16, low uint16, start int) int {
+	for index := max(start, 0); index+1 < len(textUnits); index++ {
+		if textUnits[index] == high && textUnits[index+1] == low {
+			return index
+		}
+	}
+	return -1
+}
+
 // indexUnitsFrom returns the first offset at or after start where needle
 // appears contiguously.
 func indexUnitsFrom(haystack []uint16, needle []uint16, start int) int {
@@ -169,13 +237,13 @@ func indexUnitsFrom(haystack []uint16, needle []uint16, start int) int {
 }
 
 // indexContiguousASCII returns the first offset at or after start where the
-// query appears contiguously, reading the query through the swap split without
-// allocating.
-func indexContiguousASCII(text, query string, split, start int) int {
+// first queryLen bytes of the query appear contiguously, reading the query
+// through the swap split without allocating.
+func indexContiguousASCII(text, query string, split, queryLen, start int) int {
 	start = max(start, 0)
-	for i := start; i+len(query) <= len(text); i++ {
+	for i := start; i+queryLen <= len(text); i++ {
 		matched := true
-		for k := range len(query) {
+		for k := range queryLen {
 			if lowerASCIIByte(text[i+k]) != lowerASCIIByte(asciiQueryByte(query, split, k)) {
 				matched = false
 				break
@@ -186,6 +254,49 @@ func indexContiguousASCII(text, query string, split, start int) int {
 		}
 	}
 	return -1
+}
+
+// asciiFuzzyAnchorLen returns the byte length of the query's leading run of
+// at least two lowercase letters or digits, or the whole query when it has
+// none (pi v1.11.0 f2fd9fe4f).
+func asciiFuzzyAnchorLen(query string, split int) int {
+	first := lowerASCIIByte(asciiQueryByte(query, split, 0))
+	letter := first >= 'a' && first <= 'z'
+	digit := first >= '0' && first <= '9'
+	if !letter && !digit {
+		return len(query)
+	}
+	end := 0
+	for end < len(query) {
+		value := lowerASCIIByte(asciiQueryByte(query, split, end))
+		if letter {
+			if value < 'a' || value > 'z' {
+				break
+			}
+		} else if value < '0' || value > '9' {
+			break
+		}
+		end++
+	}
+	if end >= 2 {
+		return end
+	}
+	return len(query)
+}
+
+// alignFuzzyASCIIFrom greedily aligns the query from start, appending matched
+// byte offsets to positions.
+func alignFuzzyASCIIFrom(text, query string, split, start int, positions []int) ([]int, bool) {
+	next := start
+	for queryIndex := range len(query) {
+		i := indexASCIILowerFrom(text, lowerASCIIByte(asciiQueryByte(query, split, queryIndex)), next)
+		if i == -1 {
+			return positions, false
+		}
+		positions = append(positions, i)
+		next = i + 1
+	}
+	return positions, true
 }
 
 // unfusedProduct returns a*b with the multiplication rounded before it is
@@ -269,22 +380,21 @@ func matchFuzzyASCII(query string, text string, split int) FuzzyMatch {
 	if len(query) > len(positionBuffer) {
 		positions = make([]int, 0, len(query))
 	}
-	lastMatchIndex := -1
-	for queryIndex := range len(query) {
-		i := indexASCIILowerFrom(text, lowerASCIIByte(asciiQueryByte(query, split, queryIndex)), lastMatchIndex+1)
-		if i == -1 {
-			return FuzzyMatch{Matches: false, Score: 0}
-		}
-		positions = append(positions, i)
-		lastMatchIndex = i
+	var ok bool
+	positions, ok = alignFuzzyASCIIFrom(text, query, split, 0, positions)
+	if !ok {
+		return FuzzyMatch{Matches: false, Score: 0}
 	}
 
 	score := scoreFuzzyBytes(text, positions)
-	// Also score every contiguous occurrence and keep the best alignment
-	// (pi v1.5.0 8c03fef4d).
-	for start := indexContiguousASCII(text, query, split, 0); start != -1; start = indexContiguousASCII(text, query, split, start+1) {
-		for k := range positions {
-			positions[k] = start + k
+	// Align from every occurrence of the query's anchor and keep the best score
+	// (pi v1.11.0 b60ee7a4c, f2fd9fe4f).
+	anchorLen := asciiFuzzyAnchorLen(query, split)
+	for start := indexContiguousASCII(text, query, split, anchorLen, positions[0]+1); start != -1; start = indexContiguousASCII(text, query, split, anchorLen, start+1) {
+		positions = positions[:0]
+		positions, ok = alignFuzzyASCIIFrom(text, query, split, start, positions)
+		if !ok {
+			break
 		}
 		score = math.Min(score, scoreFuzzyBytes(text, positions))
 	}

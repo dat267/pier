@@ -79,6 +79,44 @@ func TestFuzzyMatchRanksContiguousOccurrences(t *testing.T) {
 	}
 }
 
+// pi v1.11.0 b60ee7a4c + f2fd9fe4f (packages/tui/src/fuzzy.ts): align from
+// every occurrence of the query's leading letter/digit run (or the whole
+// query), and try the swapped alphanumeric query even when the primary query
+// matches, keeping it only when its score is better.
+func TestFuzzyRankingPrefersModelWordFollowedByVersion(t *testing.T) {
+	opusBase := "anthropic anthropic/claude-opus-5-5 anthropic claude-opus-5-5 Claude Opus 5.5"
+	sonnetBase := "anthropic anthropic/claude-sonnet-5-5 anthropic claude-sonnet-5-5 Claude Sonnet 5.5"
+	// The empty prefix exercises the ASCII fast path; the accented prefix forces
+	// the UTF-16 path.
+	for _, prefix := range []string{"", "é "} {
+		opus := prefix + opusBase
+		sonnet := prefix + sonnetBase
+		for _, query := range []string{"opus55", "opus5"} {
+			opusMatch := MatchFuzzy(query, opus)
+			sonnetMatch := MatchFuzzy(query, sonnet)
+			if !opusMatch.Matches || !sonnetMatch.Matches {
+				t.Fatalf("%q (prefix %q) did not match both models: opus=%+v sonnet=%+v", query, prefix, opusMatch, sonnetMatch)
+			}
+			if opusMatch.Score >= sonnetMatch.Score {
+				t.Fatalf("%q (prefix %q): opus score %v, sonnet score %v; want opus better", query, prefix, opusMatch.Score, sonnetMatch.Score)
+			}
+		}
+
+		swapped := MatchFuzzy("55opus", opus)
+		direct := MatchFuzzy("opus55", opus)
+		sonnetSwapped := MatchFuzzy("55opus", sonnet)
+		if !swapped.Matches || !sonnetSwapped.Matches {
+			t.Fatalf("swapped query (prefix %q) did not match: opus=%+v sonnet=%+v", prefix, swapped, sonnetSwapped)
+		}
+		if swapped.Score >= sonnetSwapped.Score {
+			t.Fatalf("55opus (prefix %q): opus score %v, sonnet score %v; want opus better", prefix, swapped.Score, sonnetSwapped.Score)
+		}
+		if swapped.Score != direct.Score+5 {
+			t.Fatalf("55opus (prefix %q) score %v, want opus55 score %v + 5", prefix, swapped.Score, direct.Score)
+		}
+	}
+}
+
 // pi v1.10.0 93b64ba7f (packages/tui/src/fuzzy.ts, fuzzyFilter's getPenalty):
 // a penalty adds to the match score, so it reorders close matches but not a
 // clearly better one, and an equal score keeps the input order.

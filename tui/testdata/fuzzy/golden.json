@@ -6013,12 +6013,12 @@
 			{
 				"text": "😀a",
 				"matches": true,
-				"score": -24.9
+				"score": -15
 			},
 			{
 				"text": "a😀b",
 				"matches": true,
-				"score": -4.7
+				"score": 0.1
 			},
 			{
 				"text": "x123a456",
