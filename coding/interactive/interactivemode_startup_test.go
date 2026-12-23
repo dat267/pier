@@ -406,3 +406,35 @@ func TestStartupAnthropicWarningWarnsOnceForRealAuth(t *testing.T) {
 		t.Fatalf("warnings = %d, want exactly one", got)
 	}
 }
+
+// pi v1.11.0 (119d5c9e1) interactive-mode.ts getMarkdownThemeWithSettings
+// resolves Markdown links against the session cwd and passes showLinkUrls.
+func TestStartupMarkdownThemeResolvesLinks(t *testing.T) {
+	wiring, _ := newStartupTestWiring(t)
+	dir := t.TempDir()
+	notes := filepath.Join(dir, "notes.md")
+	if err := os.WriteFile(notes, []byte{}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wiring.SessionInfo = coding.NewSessionManager(dir, &coding.SessionManagerOptions{Persist: new(false)})
+	show := true
+	wiring.Settings = coding.NewInMemorySettingsManager(&coding.Settings{
+		Markdown: &coding.SettingsMarkdown{ShowLinkUrls: &show},
+	}, coding.SettingsManagerCreateOptions{})
+	got := wiring.GetMarkdownThemeWithSettings(tui.MarkdownTheme{})
+	if !got.ShowLinkUrls {
+		t.Fatal("showLinkUrls not applied to the markdown theme")
+	}
+	if got.ResolveLink == nil {
+		t.Fatal("resolveLink not installed on the markdown theme")
+	}
+	if url, ok := got.ResolveLink("notes.md"); !ok || url != coding.PathToFileURL(notes) {
+		t.Fatalf("ResolveLink(notes.md) = (%q, %v), want %q", url, ok, coding.PathToFileURL(notes))
+	}
+	if url, ok := got.ResolveLink("missing.md"); ok {
+		t.Fatalf("ResolveLink(missing.md) = (%q, true), want no URL", url)
+	}
+	if url, ok := got.ResolveLink("https://pi.dev/"); !ok || url != "https://pi.dev/" {
+		t.Fatalf("ResolveLink(https://pi.dev/) = (%q, %v)", url, ok)
+	}
+}

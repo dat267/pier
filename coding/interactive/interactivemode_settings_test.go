@@ -875,3 +875,19 @@ func TestBackgroundThresholdEveryChoiceIsSelectable(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.11.0 (119d5c9e1) interactive-mode.ts onShowLinkUrlsChange stores the
+// setting and rebuilds the transcript so rendered messages use the new theme.
+func TestShowLinkUrlsCallbackStoresAndRebuilds(t *testing.T) {
+	wiring, _, _, settings := newSettingsTestWiring(t)
+	rebuilt := 0
+	wiring.RebuildChatFromMessages = func() { rebuilt++ }
+	callbacks := wiring.BuildSettingsCallbacks(nil, nil)
+	callbacks.OnShowLinkUrlsChange(true)
+	if !settings.GetShowLinkUrls() {
+		t.Fatal("callback did not store showLinkUrls")
+	}
+	if rebuilt != 1 {
+		t.Fatalf("rebuild calls = %d, want 1", rebuilt)
+	}
+}

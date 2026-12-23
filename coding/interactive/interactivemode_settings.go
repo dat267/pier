@@ -163,6 +163,7 @@ func (w *SettingsWiring) BuildSettingsConfig() SettingsConfig {
 		AvailableThemes:            AvailableThemes(),
 		HideThinkingBlock:          settings.GetHideThinkingBlock(),
 		MermaidRenderingMode:       settings.GetMermaidRenderingMode(),
+		ShowLinkUrls:               settings.GetShowLinkUrls(),
 		CollapseChangelog:          settings.GetCollapseChangelog(),
 		DoubleEscapeAction:         settings.GetDoubleEscapeAction(),
 		TreeFilterMode:             settings.GetTreeFilterMode(),
@@ -314,6 +315,13 @@ func (w *SettingsWiring) BuildSettingsCallbacks(done func(), refresh func()) Set
 			}
 			w.requestRender()
 		},
+		OnShowLinkUrlsChange: func(show bool) {
+			settings.SetShowLinkUrls(show)
+			// Rendered messages hold the Markdown theme they were created with.
+			if w.RebuildChatFromMessages != nil {
+				w.RebuildChatFromMessages()
+			}
+		},
 		// Cache miss, cache warming and compaction notices are derived when the
 		// transcript renders, so a change rebuilds it.
 		OnNoticeChange: func(key string, shown bool) {
@@ -460,9 +468,12 @@ func newSettingsWiring(app *App) *SettingsWiring {
 		// callbacks at it so a change reaches the transcript without a /reload.
 		// The output-padding callback rebuilt the chat with the stale padding
 		// (the transcript renderer reads Display.OutputPad).
-		HideThinkingBlock:         &app.display.HideThinkingBlock,
-		OutputPad:                 &app.display.OutputPad,
-		RebuildChatFromMessages:   func() { app.startup.RebuildChatFromMessages() },
+		HideThinkingBlock: &app.display.HideThinkingBlock,
+		OutputPad:         &app.display.OutputPad,
+		RebuildChatFromMessages: func() {
+			app.applyMarkdownTheme()
+			app.startup.RebuildChatFromMessages()
+		},
 		UpdateEditorBorderColor:   func() { app.updateEditorBorderColor() },
 		SetupAutocompleteProvider: func() { app.autocomplete.SetupAutocompleteProvider() },
 		SwitchTuiMode:             func(mode string) bool { return app.lifecycle.SwitchTuiMode(mode, true, true) },

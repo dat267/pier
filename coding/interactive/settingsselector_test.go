@@ -49,6 +49,7 @@ type settingsConfigJSON struct {
 	TerminalTheme              *string                     `json:"terminalTheme"`
 	HideThinkingBlock          *bool                       `json:"hideThinkingBlock"`
 	MermaidRenderingMode       *string                     `json:"mermaidRenderingMode"`
+	ShowLinkUrls               *bool                       `json:"showLinkUrls"`
 	Notices                    *coding.NoticeSettings      `json:"notices"`
 	CollapseChangelog          *bool                       `json:"collapseChangelog"`
 	DoubleEscapeAction         *string                     `json:"doubleEscapeAction"`
@@ -158,6 +159,7 @@ func applySettingsJSON(t *testing.T, config *SettingsConfig, raw json.RawMessage
 	}
 	setBool(&config.HideThinkingBlock, parsed.HideThinkingBlock)
 	setString(&config.MermaidRenderingMode, parsed.MermaidRenderingMode)
+	setBool(&config.ShowLinkUrls, parsed.ShowLinkUrls)
 	if parsed.Notices != nil {
 		config.Notices = *parsed.Notices
 	}
@@ -230,6 +232,7 @@ func recordingCallbacks(events *[]string) SettingsCallbacks {
 		OnThemePreview:               record("onThemePreview"),
 		OnHideThinkingBlockChange:    recordBool("onHideThinkingBlockChange"),
 		OnMermaidRenderingModeChange: record("onMermaidRenderingModeChange"),
+		OnShowLinkUrlsChange:         recordBool("onShowLinkUrlsChange"),
 		// The reference records only the first argument, the key.
 		OnNoticeChange:                 func(key string, _ bool) { record("onNoticeChange")(key) },
 		OnCollapseChangelogChange:      recordBool("onCollapseChangelogChange"),
@@ -831,5 +834,24 @@ func TestThemeItemsStripThemeNameControls(t *testing.T) {
 	rendered := strings.Join(submenu.Render(80), "\n")
 	if strings.Contains(rendered, "\x1b[2J") {
 		t.Fatalf("submenu rendered theme name control: %q", rendered)
+	}
+}
+
+// pi v1.11.0 (119d5c9e1) settings-selector.ts adds the show-link-urls row and
+// maps it to onShowLinkUrlsChange.
+func TestSettingsSelectorShowLinkUrlsRow(t *testing.T) {
+	SetCustomThemesDir(t.TempDir())
+	SetRegisteredThemes(nil)
+	SetTrueColorSupport(true)
+	SetStyleColorsEnabled(true)
+	InitTheme("dark", false)
+	events := []string{}
+	config := baseSettingsConfig(t)
+	config.ShowLinkUrls = false
+	component := NewSettingsSelectorComponent(config, recordingCallbacks(&events))
+	component.GetSettingsList().SelectItem("show-link-urls")
+	component.GetSettingsList().HandleInput("\r")
+	if len(events) != 1 || events[0] != "onShowLinkUrlsChange:true" {
+		t.Fatalf("events = %v, want [onShowLinkUrlsChange:true]", events)
 	}
 }

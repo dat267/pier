@@ -28,12 +28,14 @@ func TestMarkdownKeepsNonLinkTextVisible(t *testing.T) {
 	}
 }
 
-// A well-formed link still renders as one, with the escaped punctuation in its
-// destination resolved.
+// A well-formed link to a URL the terminal can open still renders as one,
+// with the escaped punctuation in its destination resolved; pi v1.11.0
+// (119d5c9e1) packages/tui/src/components/markdown.ts leaves relative targets
+// unstyled and prints them as plain text.
 func TestMarkdownRendersLinkWithUnescapedDestination(t *testing.T) {
 	theme := mdTestTheme()
-	rendered := strings.Join(mdTrimmedLines(NewMarkdown("[t](u\\)v)", 0, 0, theme, nil, MarkdownOptions{}), 40), "\n")
-	if rendered != "<link><u>t</u></link><url> (u)v)</url>" {
+	rendered := strings.Join(mdTrimmedLines(NewMarkdown("[t](https://x/u\\)v)", 0, 0, theme, nil, MarkdownOptions{}), 60), "\n")
+	if rendered != "<link><u>t</u></link><url> (https://x/u)v)</url>" {
 		t.Errorf("got %q", rendered)
 	}
 }

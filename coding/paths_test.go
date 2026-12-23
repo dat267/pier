@@ -645,3 +645,34 @@ func TestResolveReadPathPrefersWrittenSpelling(t *testing.T) {
 		t.Fatalf("missing = %q", got)
 	}
 }
+
+// pi v1.11.0 (119d5c9e1) packages/coding-agent/src/utils/paths.ts resolveLinkUrl:
+// keeps openable URLs, resolves existing file paths against cwd with line
+// suffixes stripped, and rejects links that point nowhere.
+func TestResolveLinkURLMatchesUpstream(t *testing.T) {
+	for _, href := range []string{"https://pi.dev/", "mailto:a@b.c"} {
+		if got, ok := ResolveLinkURL(href, "/repo"); !ok || got != href {
+			t.Fatalf("ResolveLinkURL(%q) = (%q, %v), want unchanged", href, got, ok)
+		}
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "notes.md")
+	if err := os.WriteFile(file, []byte{}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want := PathToFileURL(file)
+	for _, href := range []string{"notes.md", "notes.md:12", "notes.md#L3-L5", file} {
+		cwd := dir
+		if href == file {
+			cwd = "/elsewhere"
+		}
+		if got, ok := ResolveLinkURL(href, cwd); !ok || got != want {
+			t.Errorf("ResolveLinkURL(%q, %q) = (%q, %v), want %q", href, cwd, got, ok, want)
+		}
+	}
+	for _, href := range []string{"missing.md", "\u2026", "#section", "vscode://file/x"} {
+		if got, ok := ResolveLinkURL(href, dir); ok {
+			t.Errorf("ResolveLinkURL(%q) = (%q, true), want no URL", href, got)
+		}
+	}
+}

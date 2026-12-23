@@ -27,6 +27,7 @@ const base = {
 	availableThemes: themeModule.getAvailableThemes(),
 	hideThinkingBlock: false,
 	mermaidRenderingMode: "final",
+	showLinkUrls: false,
 	notices: { cacheMisses: true, cacheWarming: false, compactionCosts: false, reasoningDrops: false },
 	collapseChangelog: true,
 	doubleEscapeAction: "tree",

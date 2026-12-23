@@ -277,3 +277,37 @@ func TestMarkdownThemeAppliesCodeBlockIndent(t *testing.T) {
 		t.Fatalf("events code block indent after reload = %q, want %q", got, changed)
 	}
 }
+
+// pi v1.11.0 (119d5c9e1) interactive-mode.ts onShowLinkUrlsChange: changing the
+// setting rebuilds the transcript after the markdown theme picks it up, so
+// rendered messages use the new showLinkUrls value and link resolver.
+func TestMarkdownThemeAppliesShowLinkUrls(t *testing.T) {
+	app, cleanup := newTestAppConfigured(t, false, nil)
+	defer cleanup()
+	theme := app.transcript.MarkdownTheme
+	if theme == nil || theme.ShowLinkUrls {
+		t.Fatalf("initial markdown theme = %+v, want showLinkUrls false", theme)
+	}
+	if theme.ResolveLink == nil {
+		t.Fatal("markdown theme has no link resolver")
+	}
+	notes := filepath.Join(app.sessionMgr.GetCwd(), "notes.md")
+	if err := os.WriteFile(notes, []byte{}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if url, ok := theme.ResolveLink("notes.md"); !ok || url != coding.PathToFileURL(notes) {
+		t.Fatalf("ResolveLink(notes.md) = (%q, %v), want %q", url, ok, coding.PathToFileURL(notes))
+	}
+
+	callbacks := app.settingsW.BuildSettingsCallbacks(nil, nil)
+	callbacks.OnShowLinkUrlsChange(true)
+	if !app.settings.GetShowLinkUrls() {
+		t.Fatal("setting was not stored")
+	}
+	if got := app.transcript.MarkdownTheme.ShowLinkUrls; !got {
+		t.Fatal("transcript markdown theme did not pick up showLinkUrls")
+	}
+	if got := app.events.MarkdownTheme.ShowLinkUrls; !got {
+		t.Fatal("event markdown theme did not pick up showLinkUrls")
+	}
+}

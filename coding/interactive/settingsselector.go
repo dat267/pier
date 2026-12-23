@@ -86,6 +86,7 @@ type SettingsConfig struct {
 	AvailableThemes            []string
 	HideThinkingBlock          bool
 	MermaidRenderingMode       MermaidRenderingMode
+	ShowLinkUrls               bool
 	CollapseChangelog          bool
 	DoubleEscapeAction         string
 	TreeFilterMode             string
@@ -125,6 +126,7 @@ type SettingsCallbacks struct {
 	OnThemePreview                     func(string)
 	OnHideThinkingBlockChange          func(bool)
 	OnMermaidRenderingModeChange       func(MermaidRenderingMode)
+	OnShowLinkUrlsChange               func(bool)
 	OnCollapseChangelogChange          func(bool)
 	OnDoubleEscapeActionChange         func(string)
 	OnTreeFilterModeChange             func(string)
@@ -617,6 +619,13 @@ func NewSettingsSelectorComponent(config SettingsConfig, callbacks SettingsCallb
 			Values:       []string{"off", "final", "streaming"},
 		},
 		{
+			ID:           "show-link-urls",
+			Label:        "Show link URLs",
+			Description:  "Print link targets after link text, also when the terminal makes links clickable",
+			CurrentValue: boolStr(config.ShowLinkUrls),
+			Values:       []string{"true", "false"},
+		},
+		{
 			ID:           "collapse-changelog",
 			Label:        "Collapse changelog",
 			Description:  "Show condensed changelog after updates",
@@ -1052,6 +1061,8 @@ func applySettingChange(id string, newValue string, callbacks SettingsCallbacks)
 		if callbacks.OnMermaidRenderingModeChange != nil {
 			callbacks.OnMermaidRenderingModeChange(newValue)
 		}
+	case "show-link-urls":
+		call(callbacks.OnShowLinkUrlsChange)
 	case "collapse-changelog":
 		call(callbacks.OnCollapseChangelogChange)
 	case "quiet-startup":

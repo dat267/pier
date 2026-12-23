@@ -1622,3 +1622,24 @@ func TestGetOutputPadDoesNotTruncateAFractionToZero(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.11.0 (119d5c9e1) core/settings-manager.ts getShowLinkUrls and
+// setShowLinkUrls: default false and the setter stores the global markdown flag.
+func TestShowLinkUrlsSetting(t *testing.T) {
+	manager := NewInMemorySettingsManager(nil, SettingsManagerCreateOptions{})
+	if manager.GetShowLinkUrls() {
+		t.Fatal("showLinkUrls default = true, want false")
+	}
+	manager.SetShowLinkUrls(true)
+	if !manager.GetShowLinkUrls() {
+		t.Fatal("showLinkUrls was not stored")
+	}
+	global := manager.GetGlobalSettings()
+	if global.Markdown == nil || global.Markdown.ShowLinkUrls == nil || !*global.Markdown.ShowLinkUrls {
+		t.Fatalf("global markdown = %+v", global.Markdown)
+	}
+	manager.SetShowLinkUrls(false)
+	if manager.GetShowLinkUrls() {
+		t.Fatal("showLinkUrls was not cleared")
+	}
+}

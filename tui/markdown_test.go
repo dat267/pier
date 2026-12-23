@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -474,5 +475,53 @@ func TestMarkdownFuzzCorpusMatchesReference(t *testing.T) {
 					fixture.Label, fixture.Width, index, fixture.Text, got[index], fixture.Lines[index])
 			}
 		}
+	}
+}
+
+// pi v1.11.0 (119d5c9e1) packages/tui/src/components/markdown.ts: only style
+// links the terminal can open, resolve file paths through the theme, and print
+// targets next to clickable links when showLinkUrls is set.
+func TestMarkdownLinksRequireOpenableTargets(t *testing.T) {
+	previous := GetTerminalCapabilities()
+	t.Cleanup(func() { SetTerminalCapabilities(previous) })
+	SetTerminalCapabilities(TerminalCapabilities{Hyperlinks: true})
+
+	// An unresolvable link renders as plain text with its target.
+	plainTheme := MarkdownTheme{Link: func(text string) string { return "<" + text + ">" }}
+	plain := strings.Join(NewMarkdown("[notes](_trash/notes.md) and […](…)", 0, 0, plainTheme, nil, MarkdownOptions{}).Render(80), "\n")
+	if strings.Contains(plain, "\x1b]8;;") {
+		t.Fatalf("unresolvable link emitted a hyperlink: %q", plain)
+	}
+	if strings.Contains(plain, "<") {
+		t.Fatalf("unresolvable link was styled as a link: %q", plain)
+	}
+	if got := strings.TrimSpace(plain); got != "notes (_trash/notes.md) and …" {
+		t.Fatalf("unresolvable link rendering = %q", got)
+	}
+
+	// A resolver supplies the URL the terminal hyperlink uses.
+	resolveTheme := MarkdownTheme{
+		ResolveLink: func(href string) (string, bool) {
+			return "file:///repo/" + href, true
+		},
+	}
+	resolved := strings.Join(NewMarkdown("[notes](notes.md)", 0, 0, resolveTheme, nil, MarkdownOptions{}).Render(80), "\n")
+	if !strings.Contains(resolved, "\x1b]8;;file:///repo/notes.md\x1b\\") {
+		t.Fatalf("resolved link did not use the resolver URL: %q", resolved)
+	}
+	stripped := regexp.MustCompile(`\x1b\]8;;[^\x1b]*\x1b\\`).ReplaceAllString(resolved, "")
+	if got := strings.TrimSpace(stripped); got != "notes" {
+		t.Fatalf("resolved link text = %q", got)
+	}
+
+	// showLinkUrls prints the target even when the terminal can open links.
+	showTheme := MarkdownTheme{ShowLinkUrls: true}
+	shown := strings.Join(NewMarkdown("[Pi](https://pi.dev/) https://example.com", 0, 0, showTheme, nil, MarkdownOptions{}).Render(80), "\n")
+	if !strings.Contains(shown, "\x1b]8;;https://pi.dev/\x1b\\") {
+		t.Fatalf("showLinkUrls removed the hyperlink: %q", shown)
+	}
+	stripped = regexp.MustCompile(`\x1b\]8;;[^\x1b]*\x1b\\`).ReplaceAllString(shown, "")
+	if got := strings.TrimSpace(stripped); got != "Pi (https://pi.dev/) https://example.com" {
+		t.Fatalf("showLinkUrls rendering = %q", got)
 	}
 }

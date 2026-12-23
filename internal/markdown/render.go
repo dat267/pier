@@ -3,6 +3,7 @@ package markdown
 import (
 	"cmp"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -57,6 +58,27 @@ type Options struct {
 	HighlightCode func(code string, lang string) []string
 	// CodeBlockIndent prefixes code block lines (default "  ").
 	CodeBlockIndent string
+	// ResolveLink maps a link href to a URL the terminal can open, or
+	// ("", false) when it points nowhere and renders as plain text. Nil keeps
+	// http, https, mailto and file URLs.
+	ResolveLink func(href string) (string, bool)
+	// ShowLinkUrls prints link targets after link text even when the terminal
+	// makes links clickable (default false).
+	ShowLinkUrls bool
+}
+
+// openableMarkdownLinkScheme matches the schemes a terminal can open,
+// folding ASCII only like the reference's /^(https?|mailto|file):/i.
+var openableMarkdownLinkScheme = regexp.MustCompile(`^(?:[hH][tT][tT][pP][sS]?|[mM][aA][iI][lL][tT][oO]|[fF][iI][lL][eE]):`)
+
+// defaultLinkURL keeps hrefs a terminal can open; relative paths and
+// placeholders need a resolver that knows the base (pi v1.11.0 119d5c9e1
+// packages/tui/src/components/markdown.ts).
+func defaultLinkURL(href string) (string, bool) {
+	if openableMarkdownLinkScheme.MatchString(href) {
+		return href, true
+	}
+	return "", false
 }
 
 // Renderer renders blocks with a fixed style and terminal. Create one per
@@ -417,21 +439,35 @@ func (r *Renderer) renderInlineTokens(inlines []Inline, styleContext *inlineStyl
 
 		case InlineLink:
 			linkText := r.renderInlineTokens(in.Children, resolved)
-			styledLink := r.style.Link(r.style.Underline(linkText))
-			if r.opts.Hyperlinks {
-				builder.WriteString(r.term.Hyperlink(styledLink, in.Dest))
-				builder.WriteString(stylePrefix)
-			} else {
-				hrefForComparison := strings.TrimPrefix(in.Dest, "mailto:")
-				if in.Text == in.Dest || in.Text == hrefForComparison {
-					builder.WriteString(styledLink)
-					builder.WriteString(stylePrefix)
-				} else {
-					builder.WriteString(styledLink)
-					builder.WriteString(r.style.LinkURL(" (" + in.Dest + ")"))
-					builder.WriteString(stylePrefix)
-				}
+			url, ok := defaultLinkURL(in.Dest)
+			if r.opts.ResolveLink != nil {
+				url, ok = r.opts.ResolveLink(in.Dest)
 			}
+			clickable := ok && r.opts.Hyperlinks
+			// Print the target unless the link is clickable or the text already
+			// shows it (autolinked emails use text "foo@bar.com" with href
+			// "mailto:foo@bar.com").
+			showTarget := (!clickable || r.opts.ShowLinkUrls) &&
+				in.Text != in.Dest && "mailto:"+in.Text != in.Dest
+			target := ""
+			if showTarget {
+				target = r.style.LinkURL(" (" + in.Dest + ")")
+			}
+			if !ok {
+				// Link styling would promise a click that leads nowhere.
+				builder.WriteString(linkText)
+				builder.WriteString(target)
+				builder.WriteString(stylePrefix)
+				break
+			}
+			styledLink := r.style.Link(r.style.Underline(linkText))
+			if clickable {
+				builder.WriteString(r.term.Hyperlink(styledLink, url))
+			} else {
+				builder.WriteString(styledLink)
+			}
+			builder.WriteString(target)
+			builder.WriteString(stylePrefix)
 
 		case InlineImage:
 			if in.Text != "" {

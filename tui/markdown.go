@@ -65,6 +65,13 @@ type MarkdownTheme struct {
 	HighlightCode func(code string, lang string) []string
 	// CodeBlockIndent prefixes code block lines (default "  ").
 	CodeBlockIndent string
+	// ResolveLink maps a link href to a URL the terminal can open, or
+	// ("", false) when it points nowhere and renders as plain text (default
+	// keeps http, https, mailto and file URLs).
+	ResolveLink func(href string) (string, bool)
+	// ShowLinkUrls prints link targets after link text also when the terminal
+	// makes links clickable (default false).
+	ShowLinkUrls bool
 }
 
 // MarkdownOptions configure the Markdown component.
@@ -251,6 +258,8 @@ func (m *Markdown) renderOptions() markdown.Options {
 		},
 		HighlightCode:   m.Theme.HighlightCode,
 		CodeBlockIndent: m.Theme.CodeBlockIndent,
+		ResolveLink:     m.Theme.ResolveLink,
+		ShowLinkUrls:    m.Theme.ShowLinkUrls,
 	}
 }
 

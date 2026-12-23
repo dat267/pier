@@ -6,9 +6,10 @@ import (
 	"testing"
 )
 
-// Reference: pi v1.5.0 (f9a26365) packages/tui/src/components/markdown.ts with
-// marked 18.0.11. `want` is upstream's Markdown rendered at width 40 with
-// mdTestTheme and renderLatex false. Marked keeps the first definition of each
+// Reference: pi v1.11.0 (119d5c9e1) packages/tui/src/components/markdown.ts
+// with marked 18.0.11. `want` is upstream's Markdown rendered at width 40 with
+// mdTestTheme and renderLatex false; relative link destinations now render
+// unstyled with their target printed. Marked keeps the first definition of each
 // tag in tokens.links while lexing the blocks and resolves reflink and nolink
 // through it afterwards (Lexer.blockTokens, Tokenizer.def and
 // Tokenizer.reflink); markdown.ts also clips a paragraph at a LaTeX opener
@@ -18,15 +19,15 @@ func TestMarkdownReferenceLinksMatchUpstream(t *testing.T) {
 		name, text string
 		want       []string
 	}{
-		{"a reference link resolves through a definition", "[x]: /u\n\nb [x]", []string{"                                        ", "b <link><u>x</u></link><url> (/u)</url> "}},
-		{"the reflink forms, a title, case folding and an undefined label", "[x]: /u \"T\"\n\n[t][x] ![x] [X][] [nope]", []string{"                                        ", "<link><u>t</u></link><url> (/u)</url> x ", "<link><u>X</u></link><url> (/u)</url>   ", "[nope]                                  "}},
-		{"a label's whitespace runs collapse", "[a  b]: /ab\n\n[A\n b]", []string{"                                        ", "<link><u>A                              ", " b</u></link><url> (/ab)</url>          "}},
+		{"a reference link resolves through a definition", "[x]: /u\n\nb [x]", []string{"                                        ", "b x<url> (/u)</url>                     "}},
+		{"the reflink forms, a title, case folding and an undefined label", "[x]: /u \"T\"\n\n[t][x] ![x] [X][] [nope]", []string{"                                        ", "t<url> (/u)</url> x X<url> (/u)</url>   ", "[nope]                                  "}},
+		{"a label's whitespace runs collapse", "[a  b]: /ab\n\n[A\n b]", []string{"                                        ", "A                                       ", " b<url> (/ab)</url>                     "}},
 		{"a definition after its use still resolves, and masks emphasis", "*a [x* b]\n\n[x]: /u", []string{"<i>a [x</i> b]                          ", "                                        "}},
 		{"a repeated definition is dropped", "# h\n[x]: /u\n> \n[x]: /u", []string{"<h><b><u>h</u></b></h>                  ", "                                        "}},
 		{"a dropped first definition in an item leaves its newline as a space", "[x]: /a\n- [x]: /b\n  t", []string{"<lb>- </lb>                             ", "  t                                     "}},
-		{"a reference whose text holds a link masks only the inner link", "[x]: /u\n\n*a [b [y] *e][x]* f\n\n[y]: /y", []string{"                                        ", "*a [b <link><u>y</u></link><url>        ", "(/y)</url>                              ", "<i>e]<link><u>x</u></link><url>         ", "(/u)</url></i> f                        ", "                                        "}},
-		{"a single-quoted title", "[a]: /u 'q'\n\n[a]", []string{"                                        ", "<link><u>a</u></link><url> (/u)</url>   "}},
-		{"a multi-line single-quoted title", "[a]: /u 'q\nr'\n\n[a]", []string{"                                        ", "<link><u>a</u></link><url> (/u)</url>   "}},
+		{"a reference whose text holds a link masks only the inner link", "[x]: /u\n\n*a [b [y] *e][x]* f\n\n[y]: /y", []string{"                                        ", "*a [b y<url> (/y)</url> <i>e]x<url>     ", "(/u)</url></i> f                        ", "                                        "}},
+		{"a single-quoted title", "[a]: /u 'q'\n\n[a]", []string{"                                        ", "a<url> (/u)</url>                       "}},
+		{"a multi-line single-quoted title", "[a]: /u 'q\nr'\n\n[a]", []string{"                                        ", "a<url> (/u)</url>                       "}},
 		{"a parenthesized title cannot nest", "[a]: /u (p(q))\n\n[a]", []string{"[a]: /u (p(q))                          ", "                                        ", "[a]                                     "}},
 		{"a line starting $$ that is not math does not end the paragraph", "text\n$$ plain", []string{"text                                    ", "$$ plain                                "}},
 		{"a display-math closer must end its line", "\\[x] [x\\]]\nmore", []string{"\\[x] [x\\]]                              ", "more                                    "}},
@@ -55,8 +56,8 @@ func TestMarkdownStreamedDefinitionRerendersEarlierBlocks(t *testing.T) {
 			t.Fatalf("after %q:\n got %q\nwant %q", next, got, want)
 		}
 	}
-	if got := streamed.Render(40)[0]; got != "b <link><u>x</u></link><url> (/uv)</url>" {
-		t.Fatalf("first line %q, want the link to /uv", got)
+	if got := streamed.Render(40)[0]; got != "b x<url> (/uv)</url>                    " {
+		t.Fatalf("first line %q, want the unresolved link to /uv", got)
 	}
 }
 

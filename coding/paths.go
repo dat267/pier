@@ -185,6 +185,34 @@ func pathToFileURL(path string) string {
 // need Node's file:// URL form (the renderer's tool-path hyperlink).
 func PathToFileURL(path string) string { return pathToFileURL(path) }
 
+// openableLinkSchemePattern matches schemes a terminal can open, folding ASCII
+// only like the reference's /^(https?|mailto|file):/i.
+var openableLinkSchemePattern = regexp.MustCompile(`^(?:[hH][tT][tT][pP][sS]?|[mM][aA][iI][lL][tT][oO]|[fF][iI][lL][eE]):`)
+
+// linkLineSuffixPattern strips line suffixes agents add to file links
+// (`a.ts:12`, `a.ts:12:3`, `a.ts#L12`, `a.ts#L12-L15`) that terminals cannot
+// open.
+var linkLineSuffixPattern = regexp.MustCompile(`(:\d+(:\d+)?|#L\d+(-L?\d+)?)$`)
+
+// ResolveLinkURL returns the URL a terminal can open for a Markdown link href,
+// resolving file paths against cwd, or ("", false) when it points nowhere
+// (pi v1.11.0 119d5c9e1 packages/coding-agent/src/utils/paths.ts resolveLinkUrl).
+func ResolveLinkURL(href string, cwd string) (string, bool) {
+	if openableLinkSchemePattern.MatchString(href) {
+		return href, true
+	}
+	// Agents link files with a line suffix that terminals cannot open.
+	filePath := linkLineSuffixPattern.ReplaceAllString(href, "")
+	if filePath == "" {
+		return "", false
+	}
+	absolutePath := ResolvePath(filePath, cwd, PathInputOptions{})
+	if !PathExists(absolutePath) {
+		return "", false
+	}
+	return PathToFileURL(absolutePath), true
+}
+
 // filePathFromURL converts a file:// URL to a path (fileURLToPath).
 func filePathFromURL(url string) (string, error) {
 	const scheme = "file://"

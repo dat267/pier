@@ -312,10 +312,22 @@ func changelogEntryVersion(entry coding.ChangelogEntry) string {
 	return strconv.Itoa(entry.Major) + "." + strconv.Itoa(entry.Minor) + "." + strconv.Itoa(entry.Patch)
 }
 
-// GetMarkdownThemeWithSettings applies the code-block indent setting.
+// GetMarkdownThemeWithSettings applies the code-block indent and showLinkUrls
+// settings and resolves Markdown links against the session cwd (pi v1.11.0
+// 119d5c9e1 interactive-mode.ts getMarkdownThemeWithSettings).
 func (w *StartupWiring) GetMarkdownThemeWithSettings(base tui.MarkdownTheme) tui.MarkdownTheme {
 	if w.Settings != nil {
 		base.CodeBlockIndent = w.Settings.GetCodeBlockIndent()
+		base.ShowLinkUrls = w.Settings.GetShowLinkUrls()
+	}
+	base.ResolveLink = func(href string) (string, bool) {
+		cwd := ""
+		if w.SessionInfo != nil {
+			cwd = w.SessionInfo.GetCwd()
+		} else if w.Settings != nil {
+			cwd = w.Settings.Cwd()
+		}
+		return coding.ResolveLinkURL(href, cwd)
 	}
 	return base
 }

@@ -554,6 +554,7 @@ type SettingsThinkingBudgets struct {
 type SettingsMarkdown struct {
 	CodeBlockIndent *string `json:"codeBlockIndent,omitempty"`
 	Mermaid         *string `json:"mermaid,omitempty"`
+	ShowLinkUrls    *bool   `json:"showLinkUrls,omitempty"`
 }
 
 // SettingsWarnings are the warning toggles.
@@ -3915,6 +3916,25 @@ func (m *SettingsManager) SetMermaidRenderingMode(mode string) {
 			settings.Markdown = &SettingsMarkdown{}
 		}
 		settings.Markdown.Mermaid = &mode
+	})
+}
+
+// GetShowLinkUrls reports whether Markdown link targets are printed next to
+// clickable links (default false; pi v1.11.0 119d5c9e1 settings-manager.ts).
+func (m *SettingsManager) GetShowLinkUrls() bool {
+	settings := m.merged.Load()
+	return settings.Markdown != nil && settings.Markdown.ShowLinkUrls != nil && *settings.Markdown.ShowLinkUrls
+}
+
+// SetShowLinkUrls stores the global Markdown showLinkUrls flag.
+func (m *SettingsManager) SetShowLinkUrls(show bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.setSetting("markdown", "showLinkUrls", func(settings *Settings) {
+		if settings.Markdown == nil {
+			settings.Markdown = &SettingsMarkdown{}
+		}
+		settings.Markdown.ShowLinkUrls = &show
 	})
 }
 
