@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"unicode"
 	"unicode/utf8"
@@ -51,52 +52,57 @@ func TestExactWalkMatchesTheRegexp(t *testing.T) {
 		}
 		samples[entry.Language] = append(samples[entry.Language], encodeCodeUnitsString(string(text)))
 	}
-	var ws jsWorkspace
-	decided, matched := 0, 0
-	seen := map[string]bool{}
+	var decided, matched atomic.Int64
 	for _, name := range Languages() {
-		lang, err := getCompiledLanguage(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		modes := map[*compiledMode]bool{}
-		var walk func(mode *compiledMode)
-		walk = func(mode *compiledMode) {
-			if mode == nil || modes[mode] {
-				return
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var ws jsWorkspace
+			lang, err := getCompiledLanguage(name)
+			if err != nil {
+				t.Fatal(err)
 			}
-			modes[mode] = true
-			matcher := mode.matcher.getMatcher(0)
-			sources, programs := matcher.regexes, matcher.exacts
-			if mode.endExact != nil {
-				// endOfMode walks the mode's own end regex too.
-				sources = append(slices.Clip(sources), encodeCodeUnitsString(mode.endSource))
-				programs = append(slices.Clip(programs), mode.endExact)
-			}
-			for i, source := range sources {
-				program := programs[i]
-				key := name + "\x00" + source
-				if program == nil || seen[key] {
-					continue
+			seen := map[string]bool{}
+			modes := map[*compiledMode]bool{}
+			var walk func(mode *compiledMode)
+			walk = func(mode *compiledMode) {
+				if mode == nil || modes[mode] {
+					return
 				}
-				seen[key] = true
-				for _, input := range append(samples[name], mixed...) {
-					d, m := checkExactWalk(t, name, program, source, lang.flags, input, &ws)
-					decided += d
-					matched += m
+				modes[mode] = true
+				matcher := mode.matcher.getMatcher(0)
+				sources, programs := matcher.regexes, matcher.exacts
+				if mode.endExact != nil {
+					// endOfMode walks the mode's own end regex too.
+					sources = append(slices.Clip(sources), encodeCodeUnitsString(mode.endSource))
+					programs = append(slices.Clip(programs), mode.endExact)
 				}
+				for i, source := range sources {
+					program := programs[i]
+					key := name + "\x00" + source
+					if program == nil || seen[key] {
+						continue
+					}
+					seen[key] = true
+					for _, input := range append(slices.Clip(samples[name]), mixed...) {
+						d, m := checkExactWalk(t, name, program, source, lang.flags, input, &ws)
+						decided.Add(int64(d))
+						matched.Add(int64(m))
+					}
+				}
+				for _, child := range mode.contains {
+					walk(child)
+				}
+				walk(mode.starts)
 			}
-			for _, child := range mode.contains {
-				walk(child)
-			}
-			walk(mode.starts)
+			walk(lang.root)
+		})
+	}
+	t.Cleanup(func() {
+		t.Logf("%d positions decided, %d matched", decided.Load(), matched.Load())
+		if decided.Load() < 1000000 || matched.Load() < 50000 {
+			t.Fatalf("only %d positions decided, %d matched", decided.Load(), matched.Load())
 		}
-		walk(lang.root)
-	}
-	t.Logf("%d positions decided, %d matched", decided, matched)
-	if decided < 1000000 || matched < 50000 {
-		t.Fatalf("only %d positions decided, %d matched", decided, matched)
-	}
+	})
 }
 
 // D523: an end rule keeps its capture groups, and so a match of it is left to

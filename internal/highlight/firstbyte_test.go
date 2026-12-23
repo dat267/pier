@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -102,59 +103,63 @@ func TestFirstByteTableNeverSkipsAMatch(t *testing.T) {
 	}
 	corpus = append(corpus, "a b", "1a", "_x", "é", "日本", "  ", "\t\n", "$1", "@x",
 		"#c\n", "//c\n", "/*c*/", "0x1F", "1.5e3", "<a>", "{{x}}", "%s", "END")
-	checked, unsafe, withTable := 0, 0, 0
+	var checked, unsafe, withTable atomic.Int64
 	for _, name := range Languages() {
-		lang, err := getCompiledLanguage(name)
-		if err != nil {
-			continue
-		}
-		seen := map[*compiledMode]bool{}
-		var walk func(m *compiledMode)
-		walk = func(m *compiledMode) {
-			if m == nil || seen[m] {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			lang, err := getCompiledLanguage(name)
+			if err != nil {
 				return
 			}
-			seen[m] = true
-			defer func() {
-				for _, c := range m.contains {
-					walk(c)
+			seen := map[*compiledMode]bool{}
+			var walk func(m *compiledMode)
+			walk = func(m *compiledMode) {
+				if m == nil || seen[m] {
+					return
 				}
-				walk(m.starts)
-			}()
-			if m.matcher == nil {
-				return
-			}
-			inner := m.matcher.getMatcher(0)
-			if inner == nil || !inner.hasFirstBytes || !inner.dispatch {
-				return
-			}
-			withTable++
-			for _, in := range corpus {
-				// Compare the DISPATCH (table-guided) against the plain SCAN of the
-				// same matcher: that isolates the table, since turning dispatch off
-				// would also change the code path being tested.
-				withTable := inner.execDispatch(in, 0, true, nil)
-				withoutTable := inner.execScan(in, 0, true, nil)
-				// A zero-length match is not a "match" for a skip decision: both
-				// paths return it, and the walk ignores it.
-				if withoutTable != nil && len(withoutTable.group(0)) == 0 {
-					continue
+				seen[m] = true
+				defer func() {
+					for _, c := range m.contains {
+						walk(c)
+					}
+					walk(m.starts)
+				}()
+				if m.matcher == nil {
+					return
 				}
-				checked++
-				if withTable == nil && withoutTable != nil {
-					unsafe++
-					if unsafe <= 3 {
-						t.Logf("UNSAFE lang=%s input=%q full=idx%d %q", name, in, withoutTable.index, withoutTable.group(0))
+				inner := m.matcher.getMatcher(0)
+				if inner == nil || !inner.hasFirstBytes || !inner.dispatch {
+					return
+				}
+				withTable.Add(1)
+				for _, in := range corpus {
+					// Compare the DISPATCH (table-guided) against the plain SCAN of the
+					// same matcher: that isolates the table, since turning dispatch off
+					// would also change the code path being tested.
+					withTableMatch := inner.execDispatch(in, 0, true, nil)
+					withoutTable := inner.execScan(in, 0, true, nil)
+					// A zero-length match is not a "match" for a skip decision: both
+					// paths return it, and the walk ignores it.
+					if withoutTable != nil && len(withoutTable.group(0)) == 0 {
+						continue
+					}
+					checked.Add(1)
+					if withTableMatch == nil && withoutTable != nil {
+						if n := unsafe.Add(1); n <= 3 {
+							t.Logf("UNSAFE lang=%s input=%q full=idx%d %q", name, in, withoutTable.index, withoutTable.group(0))
+						}
 					}
 				}
 			}
+			walk(lang.root)
+		})
+	}
+	t.Cleanup(func() {
+		t.Logf("%d candidates checked across %d dispatch tables", checked.Load(), withTable.Load())
+		if unsafe.Load() > 0 {
+			t.Fatalf("%d first-byte tables dropped a real match", unsafe.Load())
 		}
-		walk(lang.root)
-	}
-	t.Logf("%d candidates checked across %d dispatch tables", checked, withTable)
-	if unsafe > 0 {
-		t.Fatalf("%d first-byte tables dropped a real match", unsafe)
-	}
+	})
 }
 
 // A folded literal's first byte set must cover the whole simple fold orbit, not
