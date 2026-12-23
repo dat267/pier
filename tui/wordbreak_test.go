@@ -335,3 +335,29 @@ func TestUndoStackContract(t *testing.T) {
 		t.Fatalf("Len after Clear = %d", stack.Len())
 	}
 }
+
+// pi v1.11.0 (0bad8ee51) packages/tui/src/undo-stack.ts: UndoStack keeps at
+// most UNDO_STACK_LIMIT snapshots; a push past 1,000 drops the oldest.
+func TestUndoStackKeepsAtMostLimit(t *testing.T) {
+	var stack UndoStack[int]
+	for step := 0; step < UndoStackLimit+5; step++ {
+		stack.Push(step)
+	}
+	if stack.Len() != UndoStackLimit {
+		t.Fatalf("Len = %d, want %d", stack.Len(), UndoStackLimit)
+	}
+	if newest, ok := stack.Pop(); !ok || newest != UndoStackLimit+4 {
+		t.Fatalf("newest Pop = %d/%v, want %d", newest, ok, UndoStackLimit+4)
+	}
+	oldest := -1
+	for {
+		value, ok := stack.Pop()
+		if !ok {
+			break
+		}
+		oldest = value
+	}
+	if oldest != 5 {
+		t.Fatalf("oldest retained snapshot = %d, want 5", oldest)
+	}
+}

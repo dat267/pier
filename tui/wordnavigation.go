@@ -8,6 +8,9 @@ import (
 
 // Port of src/undo-stack.ts, src/kill-ring.ts, and src/word-navigation.ts.
 
+// UndoStackLimit is the most snapshots an UndoStack keeps.
+const UndoStackLimit = 1000
+
 // UndoStack stores state snapshots. Upstream clones on push with
 // structuredClone; Go callers pass already-detached values, and the stack
 // stores them as-is (no deep clone).
@@ -15,8 +18,16 @@ type UndoStack[S any] struct {
 	stack []S
 }
 
-// Push records a snapshot.
-func (s *UndoStack[S]) Push(state S) { s.stack = append(s.stack, state) }
+// Push records a snapshot, dropping the oldest when at UndoStackLimit.
+func (s *UndoStack[S]) Push(state S) {
+	if len(s.stack) >= UndoStackLimit {
+		var zero S
+		copy(s.stack, s.stack[1:])
+		s.stack[len(s.stack)-1] = zero
+		s.stack = s.stack[:len(s.stack)-1]
+	}
+	s.stack = append(s.stack, state)
+}
 
 // Pop returns the most recent snapshot.
 func (s *UndoStack[S]) Pop() (S, bool) {
