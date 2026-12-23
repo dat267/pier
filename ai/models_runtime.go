@@ -984,9 +984,16 @@ func (m *Models) checkProviderAuth(signal context.Context, provider *Provider, c
 		}
 		return check, nil
 	}
-	resolution, err := ResolveProviderAuth(provider.ID, provider.Auth, m.credentials, m.authContext, &AuthResolutionOverrides{Ctx: signal})
+	// Resolve with the credential already read above: reading it again could
+	// find an expired OAuth credential written meanwhile and refresh it, which
+	// checking auth must never do (pi v1.11.0 7df308e0b, #11692).
+	var apiCredential *ApiKeyCredential
+	if credential != nil && credential.Type == CredentialAPIKey {
+		apiCredential = credential.APIKey
+	}
+	resolution, err := apiKey.Resolve(AuthResolveInput{Ctx: m.authContext, Credential: apiCredential, Ctx2: signal})
 	if err != nil {
-		return nil, err
+		return nil, NewModelsError(ErrCodeAuth, fmt.Sprintf("API key auth failed for provider %s", provider.ID), err)
 	}
 	if resolution != nil {
 		return &AuthCheck{Source: resolution.Source, Type: AuthTypeAPIKey}, nil

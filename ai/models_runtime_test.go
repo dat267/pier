@@ -596,3 +596,91 @@ func TestApplyResolvedAuthTransformReceivesEmptyHeadersMap(t *testing.T) {
 		t.Fatalf("X-Transform = %v, want 1", options.Headers["X-Transform"])
 	}
 }
+
+// pi v1.11.0 7df308e0b packages/ai/src/models.ts checkProviderAuth resolves
+// API-key auth with the credential already read: a second read could find an
+// expired OAuth credential written meanwhile and refresh it, though checking
+// auth must never refresh. Upstream test: models-runtime.test.ts "checks API
+// key auth with the credential it read, without reading it again".
+type readOnceCredentialStore struct {
+	inner *InMemoryCredentialStore
+	reads int
+}
+
+func (s *readOnceCredentialStore) Read(ctx context.Context, providerID string) (*Credential, error) {
+	s.reads++
+	if s.reads == 1 {
+		return nil, nil
+	}
+	return s.inner.Read(ctx, providerID)
+}
+
+func (s *readOnceCredentialStore) List(ctx context.Context) ([]CredentialInfo, error) {
+	return s.inner.List(ctx)
+}
+
+func (s *readOnceCredentialStore) Modify(ctx context.Context, providerID string, fn func(current *Credential) (*Credential, error)) (*Credential, error) {
+	return s.inner.Modify(ctx, providerID, fn)
+}
+
+func (s *readOnceCredentialStore) Delete(ctx context.Context, providerID string) error {
+	return s.inner.Delete(ctx, providerID)
+}
+
+func TestModelsCheckAuthUsesTheCredentialItReadWithoutRefreshing(t *testing.T) {
+	ctx := context.Background()
+	stored := NewInMemoryCredentialStore()
+	if _, err := stored.Modify(ctx, "both", func(*Credential) (*Credential, error) {
+		return &Credential{Type: CredentialOAuth, OAuth: &OAuthCredential{
+			Access: "expired", Refresh: "refresh", Expires: 0,
+		}}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	credentials := &readOnceCredentialStore{inner: stored}
+	refreshes := 0
+	models := CreateModels(&CreateModelsOptions{
+		Credentials: credentials,
+		AuthContext: &fakeAuthContext{env: map[string]string{"ENV_KEY": "env-key"}},
+	})
+	models.SetProvider(&Provider{
+		ID: "both",
+		Auth: ProviderAuth{
+			APIKey: &ApiKeyAuth{
+				Name: "env key",
+				Resolve: func(input AuthResolveInput) (*AuthResult, error) {
+					if input.Credential != nil && input.Credential.Key != "" {
+						return &AuthResult{Auth: ModelAuth{APIKey: input.Credential.Key}, Source: "stored"}, nil
+					}
+					if value, ok := input.Ctx.Env("ENV_KEY"); ok {
+						return &AuthResult{Auth: ModelAuth{APIKey: value}, Source: "env"}, nil
+					}
+					return nil, nil
+				},
+			},
+			OAuth: &OAuthAuth{
+				Refresh: func(_ context.Context, credential *OAuthCredential) (*OAuthCredential, error) {
+					refreshes++
+					return credential, nil
+				},
+				ToAuth: func(credential *OAuthCredential) (*ModelAuth, error) {
+					return &ModelAuth{APIKey: credential.Access}, nil
+				},
+			},
+		},
+	})
+
+	check, err := models.CheckAuth(ctx, "both")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if check == nil || check.Source != "env" || check.Type != AuthTypeAPIKey {
+		t.Fatalf("checkAuth = %+v, want env api_key", check)
+	}
+	if credentials.reads != 1 {
+		t.Fatalf("credential reads = %d, want 1", credentials.reads)
+	}
+	if refreshes != 0 {
+		t.Fatalf("OAuth refreshes = %d, want 0", refreshes)
+	}
+}
