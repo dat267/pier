@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -219,4 +220,53 @@ func (f *fakeDetector) QueryTerminalBackgroundColor(timeoutMs int) (RgbColor, bo
 func (f *fakeDetector) QueryTerminalColorScheme(timeoutMs int) (TerminalTheme, bool) {
 	f.schemeCalls++
 	return f.scheme, f.hasScheme
+}
+
+// Reference: pi v1.11.0 (68caa28ec) modes/interactive/external-editor.ts
+// stopForExternalEditor: in fullscreen mode, stop the alt screen preserving the
+// terminal, then render the same children through a main screen so the full
+// transcript lands in scrollback while the editor owns the terminal.
+func TestStopForExternalEditorPrintsFullTranscript(t *testing.T) {
+	messages := make([]string, 30)
+	for i := range messages {
+		messages[i] = "message " + strconv.Itoa(i) + strings.Repeat(" ", 50)
+	}
+	terminal := &recordingTerminal{fakeRendererTerminal: &fakeRendererTerminal{width: 70, height: 10}}
+	document := tui.NewText(strings.Join(messages, "\n"), 0, 0, nil)
+	pending := &tui.Container{}
+	status := &tui.Container{}
+	editor := tui.NewText("> prompt", 0, 0, nil)
+	footer := tui.NewText("footer", 0, 0, nil)
+	viewport := CreateChatViewport(ChatViewportOptions{
+		Document: document, PendingMessages: pending, Status: status, Editor: editor, Footer: footer,
+	})
+	screen := tui.NewAltScreen(terminal, false, t.TempDir(), tui.AltScreenOptions{})
+	for _, child := range []tui.Component{document, pending, status, editor, footer} {
+		screen.AddChild(child)
+	}
+	screen.SetLayoutRoot(viewport.Root)
+	screen.Start()
+	screen.RenderNow(true)
+
+	for launch := range 2 {
+		if launch > 0 {
+			screen.Start()
+			screen.RenderNow(true)
+		}
+		terminal.mu.Lock()
+		terminal.writes = nil
+		terminal.mu.Unlock()
+
+		stopForExternalEditor(screen)
+
+		writes := terminal.joinedWrites()
+		for _, message := range messages {
+			if count := strings.Count(writes, message); count != 1 {
+				t.Fatalf("launch %d: %q written %d times, want once in the full transcript dump", launch+1, message, count)
+			}
+		}
+		if strings.Index(writes, messages[0]) > strings.Index(writes, messages[len(messages)-1]) {
+			t.Fatalf("launch %d: transcript dump is out of order", launch+1)
+		}
+	}
 }

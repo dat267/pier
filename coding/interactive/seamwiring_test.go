@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -277,5 +278,58 @@ func TestExternalEditorFailureShowsStatus(t *testing.T) {
 	}
 	if !strings.Contains(app.transcript.lastStatusMessage, "Failed to launch external editor: visual-editor") {
 		t.Fatalf("status = %q; want the launch failure", app.transcript.lastStatusMessage)
+	}
+}
+
+// Reference: pi v1.11.0 (68caa28ec) interactive-mode.ts handleOpenExternalEditor
+// in fullscreen mode: the full transcript is dumped before the editor starts and
+// the stale main-screen render state is dropped so returning to fullscreen
+// resumes with the edited prompt and only the terminal-height scrollback.
+func TestExternalEditorFullscreenPrintsTranscriptAndClearsState(t *testing.T) {
+	terminal := &recordingTerminal{fakeRendererTerminal: &fakeRendererTerminal{width: 70, height: 10}}
+	app, cleanup := newTestAppConfigured(t, false, func(_ *coding.SettingsManager, options *AppOptions) {
+		options.TuiMode = "fullscreen"
+		options.Terminal = terminal
+	})
+	defer cleanup()
+	defer app.ui.Stop(tui.TuiStopOptions{PreserveScreen: true})
+	t.Setenv("VISUAL", "visual-editor")
+	app.Init(context.Background())
+
+	messages := make([]string, 30)
+	for i := range messages {
+		messages[i] = "message " + strconv.Itoa(i) + strings.Repeat(" ", 50)
+	}
+	app.chat.AddChild(tui.NewText(strings.Join(messages, "\n"), 0, 0, nil))
+	app.defaultEditor.SetText("the original prompt")
+	app.ui.Start()
+	app.ui.RenderNow(true)
+	app.lifecycle.mainScreenState = &tui.MainScreenRenderState{PreviousLines: []string{"stale"}}
+
+	terminal.mu.Lock()
+	terminal.writes = nil
+	terminal.mu.Unlock()
+
+	beforeLaunch := ""
+	stubExternalEditorRunner(t, func(command *exec.Cmd) error {
+		beforeLaunch = terminal.joinedWrites()
+		return os.WriteFile(command.Args[len(command.Args)-1], []byte("edited in the editor"), 0o644)
+	})
+	app.key.OnExternalEditor()
+
+	for _, message := range messages {
+		if !strings.Contains(beforeLaunch, message) {
+			t.Fatalf("full transcript missing %q before the editor started", message)
+		}
+	}
+	if app.lifecycle.mainScreenState != nil {
+		t.Fatal("fullscreen launch kept the stale main-screen render state")
+	}
+	if got := app.defaultEditor.GetText(); got != "edited in the editor" {
+		t.Fatalf("editor text = %q, want the edited prompt", got)
+	}
+	app.ui.RenderNow(false)
+	if !terminal.hasWrite("edited in the editor") {
+		t.Fatal("resumed fullscreen did not paint the edited prompt")
 	}
 }

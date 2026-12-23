@@ -674,12 +674,17 @@ func newKeyWiring(app *App) *KeyWiring {
 		},
 		// ctrl+shift+e: hand the prompt to $EDITOR. The editor owns the terminal
 		// while it runs, so the TUI is stopped and restarted around it
-		// (upstream handleOpenExternalEditor).
+		// (upstream handleOpenExternalEditor; pi v1.11.0 68caa28ec).
 		OnExternalEditor: func() {
 			// Upstream `editor.getExpandedText?.() ?? editor.getText()`: the
 			// editor receives the expanded paste, not its marker.
 			content := app.defaultEditor.GetExpandedText()
-			app.ui.Stop(tui.TuiStopOptions{})
+			// The fullscreen transcript dump replaces the main screen saved when
+			// switching modes.
+			if TuiMode(app.ui) == "fullscreen" {
+				app.lifecycle.mainScreenState = nil
+			}
+			stopForExternalEditor(app.ui)
 			result := EditInExternalEditor(ExternalEditorOptions{
 				Command: app.settings.GetExternalEditorCommand(),
 				Content: content,

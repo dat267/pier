@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/dat267/pier/coding"
+	"github.com/dat267/pier/tui"
 )
 
 // Port of src/modes/interactive/external-editor.ts: edit the prompt in an
@@ -48,6 +49,27 @@ type ExternalEditorResult struct {
 // replace it with a stub (stubExternalEditorRunner). The package's tests do not
 // run in parallel, so a swap cannot race.
 var externalEditorRunner = func(command *exec.Cmd) error { return command.Run() }
+
+// stopForExternalEditor leaves the transcript in terminal scrollback while the
+// external editor owns the terminal (pi v1.11.0 68caa28ec
+// modes/interactive/external-editor.ts stopForExternalEditor).
+func stopForExternalEditor(ui tui.TUI) {
+	if TuiMode(ui) == "regular" {
+		ui.Stop(tui.TuiStopOptions{})
+		return
+	}
+
+	// Without a viewport height the fullscreen layout gives the transcript just
+	// one row. Render the same children directly, clearing the previous dump on
+	// repeated launches.
+	ui.Stop(tui.TuiStopOptions{PreserveScreen: true})
+	transcript := tui.NewMainScreen(ui.GetTerminal(), ui.GetShowHardwareCursor(), "")
+	for _, child := range ui.RawChildren() {
+		transcript.AddChild(child)
+	}
+	transcript.RenderNow(true)
+	transcript.Stop(tui.TuiStopOptions{})
+}
 
 // EditInExternalEditor runs $EDITOR (or the configured command) on a temporary
 // prompt file and returns the edited content.
