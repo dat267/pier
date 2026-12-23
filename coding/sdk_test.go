@@ -3,12 +3,16 @@ package coding
 import (
 	ctxpkg "context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/dat267/pier/agent"
 	"github.com/dat267/pier/ai"
@@ -185,6 +189,194 @@ func TestCreateAgentSessionModelResolveAndPersist(t *testing.T) {
 	}
 	if !fallback.Session.HasModel() {
 		t.Fatalf("model = %+v", fallback.Session.Model())
+	}
+}
+
+func radiusStartupModel(providerID, id string) *ai.Model {
+	return &ai.Model{
+		ID: id, Name: id, API: ai.APIPiMessages, Provider: ai.ProviderId(providerID),
+		Input: []string{"text"}, ContextWindow: 1000, MaxTokens: 100,
+	}
+}
+
+func radiusStartupConfig(models []string, defaultModel string) string {
+	entries := make([]string, 0, len(models))
+	for _, id := range models {
+		entries = append(entries, fmt.Sprintf(
+			`{"id":%q,"name":%q,"reasoning":false,"input":["text"],"cost":{"input":1,"output":2,"cacheRead":0,"cacheWrite":0},"contextWindow":1000,"maxTokens":100}`,
+			id, id))
+	}
+	return fmt.Sprintf(`{"baseUrl":"https://radius.example/v1","defaultModel":%q,"models":[%s]}`, defaultModel, strings.Join(entries, ","))
+}
+
+func newRadiusStartupRuntime(t *testing.T, providerID, name, gatewayURL string, stored []*ai.Model) *ModelRuntime {
+	t.Helper()
+	dir := t.TempDir()
+	modelsPath := filepath.Join(dir, "models.json")
+	content := fmt.Sprintf(`{"providers":{%q:{"name":%q,"oauth":"radius","baseUrl":%q}}}`,
+		providerID, name, gatewayURL+"/v1")
+	if err := os.WriteFile(modelsPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	credentials := newMemoryCredentialStore()
+	credentials.entries[providerID] = &ai.Credential{
+		Type: ai.CredentialOAuth,
+		OAuth: &ai.OAuthCredential{
+			Access: "access-token", Refresh: "refresh-token",
+			Expires: time.Now().Add(time.Hour).UnixMilli(),
+		},
+	}
+	store := ai.NewInMemoryModelsStore()
+	if len(stored) > 0 {
+		if err := store.Write(ctxpkg.Background(), providerID, &ai.ModelsStoreEntry{Models: stored}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runtime, err := CreateModelRuntime(CreateModelRuntimeOptions{
+		AuthPath: filepath.Join(dir, "auth.json"), ModelsPath: modelsPath,
+		Credentials: credentials, ModelsStore: store,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return runtime
+}
+
+// Reference: pi v1.11.0 1fdd6b30f packages/coding-agent/test/radius.test.ts
+// selects the Radius model at startup from the account recommendation, the
+// built-in default, the saved choice or the explicit model, and skips discovery
+// offline and for saved or explicit choices.
+func TestCreateAgentSessionSelectsRadiusAccountDefaultAtStartup(t *testing.T) {
+	const bundled = "deepseek-v4.1-flash"
+	for _, scenario := range []string{"recommended", "unavailable", "failed", "offline", "saved", "explicit"} {
+		t.Run(scenario, func(t *testing.T) {
+			unsetEnvForTest(t, "PI_OFFLINE")
+			if scenario == "offline" {
+				t.Setenv("PI_OFFLINE", "1")
+			}
+			var fetches atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				fetches.Add(1)
+				if scenario == "failed" {
+					writer.WriteHeader(http.StatusInternalServerError)
+					_, _ = writer.Write([]byte("private upstream details"))
+					return
+				}
+				writer.Header().Set("Content-Type", "application/json")
+				defaultModel := "auto"
+				if scenario == "unavailable" {
+					defaultModel = "disabled"
+				}
+				_, _ = writer.Write([]byte(radiusStartupConfig([]string{"auto", bundled}, defaultModel)))
+			}))
+			defer server.Close()
+
+			runtime := newRadiusStartupRuntime(t, "radius", "Radius", server.URL, []*ai.Model{radiusStartupModel("radius", bundled)})
+			settings := NewSettingsManagerFromFiles(t.TempDir(), t.TempDir(), SettingsManagerCreateOptions{})
+			if scenario == "saved" {
+				settings.SetDefaultProvider("radius")
+				settings.SetDefaultModel(bundled)
+			}
+			var explicit *ai.Model
+			if scenario == "explicit" {
+				explicit = runtime.GetModel("radius", bundled)
+				if explicit == nil {
+					t.Fatal("stored Radius model is not cached")
+				}
+			}
+			cwd := t.TempDir()
+			sessionManager := NewSessionManager(cwd, &SessionManagerOptions{Persist: new(false)})
+			created, err := CreateAgentSession(ctxpkg.Background(), &CreateAgentSessionOptions{
+				Cwd: cwd, Model: explicit, ModelRuntime: runtime,
+				SettingsManager: settings, SessionManager: sessionManager,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantID := bundled
+			if scenario == "recommended" {
+				wantID = "auto"
+			}
+			selected := created.Session.Model()
+			if selected == nil || selected.Provider != "radius" || selected.ID != wantID {
+				t.Fatalf("selected model = %+v, want radius/%s", selected, wantID)
+			}
+			wantFetches := int32(1)
+			if scenario == "offline" || scenario == "saved" || scenario == "explicit" {
+				wantFetches = 0
+			}
+			if got := fetches.Load(); got != wantFetches {
+				t.Fatalf("catalog fetches = %d, want %d", got, wantFetches)
+			}
+			wantFallback := ""
+			if scenario == "failed" {
+				wantFallback = "Could not refresh the Radius model catalog. Using radius/" + bundled
+			}
+			if created.ModelFallbackMessage != wantFallback {
+				t.Fatalf("fallback = %q, want %q", created.ModelFallbackMessage, wantFallback)
+			}
+		})
+	}
+}
+
+// Reference: pi v1.11.0 1fdd6b30f packages/coding-agent/test/radius.test.ts
+// discovers a custom gateway catalog once before restoring a session model,
+// saved preference or automatic selection.
+func TestCreateAgentSessionDiscoversCustomRadiusGatewayBeforeSelection(t *testing.T) {
+	for _, tc := range []struct {
+		previous string
+		wantID   string
+		wantMsg  string
+	}{
+		{wantID: "recommended"},
+		// D151: defaultsync deliberately reapplies the saved settings default
+		// at session start; FindInitialModel itself restores the resumed model
+		// before the saved default (TestFindInitialModelRestoresSessionBeforeSavedDefault).
+		{previous: "previous", wantID: "first"},
+		{previous: "gone", wantID: "first", wantMsg: "Could not restore model radius-dev/gone. Using radius-dev/first"},
+	} {
+		name := "none"
+		if tc.previous != "" {
+			name = tc.previous
+		}
+		t.Run(name, func(t *testing.T) {
+			unsetEnvForTest(t, "PI_OFFLINE")
+			var fetches atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				fetches.Add(1)
+				writer.Header().Set("Content-Type", "application/json")
+				_, _ = writer.Write([]byte(radiusStartupConfig([]string{"first", "recommended", "previous"}, "recommended")))
+			}))
+			defer server.Close()
+
+			runtime := newRadiusStartupRuntime(t, "radius-dev", "radius-dev", server.URL, nil)
+			settings := NewSettingsManagerFromFiles(t.TempDir(), t.TempDir(), SettingsManagerCreateOptions{})
+			cwd := t.TempDir()
+			sessionManager := NewSessionManager(cwd, &SessionManagerOptions{Persist: new(false)})
+			if tc.previous != "" {
+				sessionManager.AppendModelChange("radius-dev", tc.previous)
+				sessionManager.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "hello"}})
+				settings.SetDefaultProvider("radius-dev")
+				settings.SetDefaultModel("first")
+			}
+			created, err := CreateAgentSession(ctxpkg.Background(), &CreateAgentSessionOptions{
+				Cwd: cwd, ModelRuntime: runtime,
+				SettingsManager: settings, SessionManager: sessionManager,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			selected := created.Session.Model()
+			if selected == nil || selected.Provider != "radius-dev" || selected.ID != tc.wantID {
+				t.Fatalf("selected model = %+v, want radius-dev/%s", selected, tc.wantID)
+			}
+			if created.ModelFallbackMessage != tc.wantMsg {
+				t.Fatalf("fallback = %q, want %q", created.ModelFallbackMessage, tc.wantMsg)
+			}
+			if got := fetches.Load(); got != 1 {
+				t.Fatalf("catalog fetches = %d, want 1", got)
+			}
+		})
 	}
 }
 

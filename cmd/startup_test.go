@@ -26,11 +26,16 @@ func (s stubModelSource) GetModel(providerID, modelID string) *ai.Model {
 	}
 	return nil
 }
+func (s stubModelSource) GetProvider(string) *ai.Provider { return nil }
+func (s stubModelSource) GetProviders() []*ai.Provider    { return nil }
 func (s stubModelSource) GetAvailable(context.Context, string) ([]*ai.Model, error) {
 	return s.models, nil
 }
 func (s stubModelSource) GetAvailableSnapshot() []*ai.Model { return s.models }
 func (s stubModelSource) HasConfiguredAuth(string) bool     { return true }
+func (s stubModelSource) Refresh(context.Context, *coding.ModelsRefreshCallOptions) (ai.ModelsRefreshResult, error) {
+	return ai.ModelsRefreshResult{Errors: map[string]error{}}, nil
+}
 
 // TestProviderRequiresModel pins 0c453048b: --provider without --model failed
 // silently before (the default model of another provider ran); it now errors.

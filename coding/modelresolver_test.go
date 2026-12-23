@@ -2,8 +2,11 @@ package coding
 
 import (
 	"context"
+	"errors"
+	"os"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/dat267/pier/ai"
 )
@@ -50,6 +53,9 @@ type fakeRuntime struct {
 	configuredProviders map[string]bool
 	providers           map[string]*ai.Provider
 	getModelFn          func(provider, modelID string) *ai.Model
+	refreshCalls        []string
+	refreshContexts     []context.Context
+	refreshFn           func(ctx context.Context, options *ModelsRefreshCallOptions) (ai.ModelsRefreshResult, error)
 }
 
 func (r *fakeRuntime) GetProvider(providerID string) *ai.Provider {
@@ -57,6 +63,49 @@ func (r *fakeRuntime) GetProvider(providerID string) *ai.Provider {
 		return nil
 	}
 	return r.providers[providerID]
+}
+
+func (r *fakeRuntime) GetProviders() []*ai.Provider {
+	ids := make([]string, 0, len(r.providers))
+	for id := range r.providers {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	providers := make([]*ai.Provider, 0, len(ids))
+	for _, id := range ids {
+		providers = append(providers, r.providers[id])
+	}
+	return providers
+}
+
+func (r *fakeRuntime) Refresh(ctx context.Context, options *ModelsRefreshCallOptions) (ai.ModelsRefreshResult, error) {
+	if options != nil {
+		r.refreshCalls = append(r.refreshCalls, options.Providers...)
+	}
+	r.refreshContexts = append(r.refreshContexts, ctx)
+	if r.refreshFn != nil {
+		return r.refreshFn(ctx, options)
+	}
+	return ai.ModelsRefreshResult{Errors: map[string]error{}}, nil
+}
+
+// unsetEnvForTest removes name for the duration of the test and restores its
+// previous state afterwards.
+func unsetEnvForTest(t *testing.T, name string) {
+	t.Helper()
+	previous, wasSet := os.LookupEnv(name)
+	if err := os.Unsetenv(name); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if wasSet {
+			if err := os.Setenv(name, previous); err != nil {
+				t.Errorf("restore %s: %v", name, err)
+			}
+		} else if err := os.Unsetenv(name); err != nil {
+			t.Errorf("unset %s: %v", name, err)
+		}
+	})
 }
 
 func (r *fakeRuntime) GetModels(providerID string) []*ai.Model {
@@ -732,6 +781,233 @@ func TestFindInitialModelPreservesBuiltinPriorityThenCustomCatalogOrder(t *testi
 	result = FindInitialModel(FindInitialModelOptions{ModelRuntime: customRuntime})
 	if result.Model != custom {
 		t.Fatalf("model = %+v, want the first custom provider's recommendation", result.Model)
+	}
+}
+
+// Reference: pi v1.11.0 1fdd6b30f packages/coding-agent/src/core/model-resolver.ts
+// findInitialModel discovers a configured dynamic provider's recommendation
+// only while online and authenticated.
+func TestFindInitialModelDiscoversConfiguredProviderRecommendation(t *testing.T) {
+	t.Run("online", func(t *testing.T) {
+		unsetEnvForTest(t, "PI_OFFLINE")
+		recommended := ""
+		provider := &ai.Provider{
+			ID: "gateway", Name: "Gateway",
+			GetDefaultModelID: func() string { return recommended },
+			RefreshModels:     func(*ai.RefreshModelsContext) error { return nil },
+		}
+		var runtime *fakeRuntime
+		runtime = &fakeRuntime{
+			configuredProviders: map[string]bool{"gateway": true},
+			providers:           map[string]*ai.Provider{"gateway": provider},
+			refreshFn: func(ctx context.Context, options *ModelsRefreshCallOptions) (ai.ModelsRefreshResult, error) {
+				if options == nil || !slices.Equal(options.Providers, []string{"gateway"}) {
+					t.Errorf("refresh options = %+v, want gateway", options)
+				}
+				deadline, ok := ctx.Deadline()
+				if !ok || time.Until(deadline) > 5*time.Second || time.Until(deadline) < 4*time.Second {
+					t.Errorf("discovery deadline = %v (ok=%v), want about 5s", deadline, ok)
+				}
+				recommended = "account"
+				runtime.available = []*ai.Model{
+					testModel("first", "First", "gateway", false),
+					testModel("account", "Account", "gateway", false),
+				}
+				runtime.models = runtime.available
+				return ai.ModelsRefreshResult{Errors: map[string]error{}}, nil
+			},
+		}
+		result := FindInitialModel(FindInitialModelOptions{ModelRuntime: runtime})
+		if result.Model == nil || result.Model.ID != "account" || result.FallbackMessage != "" {
+			t.Fatalf("result = %+v", result)
+		}
+		if len(runtime.refreshCalls) != 1 || runtime.refreshCalls[0] != "gateway" {
+			t.Fatalf("refresh calls = %v, want [gateway]", runtime.refreshCalls)
+		}
+	})
+
+	t.Run("offline", func(t *testing.T) {
+		t.Setenv("PI_OFFLINE", "1")
+		provider := &ai.Provider{
+			ID: "gateway", Name: "Gateway",
+			GetDefaultModelID: func() string { return "" },
+			RefreshModels:     func(*ai.RefreshModelsContext) error { return nil },
+		}
+		runtime := &fakeRuntime{
+			configuredProviders: map[string]bool{"gateway": true},
+			providers:           map[string]*ai.Provider{"gateway": provider},
+		}
+		result := FindInitialModel(FindInitialModelOptions{ModelRuntime: runtime})
+		if result.Model != nil || len(runtime.refreshCalls) != 0 {
+			t.Fatalf("result = %+v, refresh calls = %v", result, runtime.refreshCalls)
+		}
+	})
+
+	t.Run("unauthenticated", func(t *testing.T) {
+		unsetEnvForTest(t, "PI_OFFLINE")
+		provider := &ai.Provider{
+			ID: "gateway", Name: "Gateway",
+			GetDefaultModelID: func() string { return "" },
+			RefreshModels:     func(*ai.RefreshModelsContext) error { return nil },
+		}
+		runtime := &fakeRuntime{providers: map[string]*ai.Provider{"gateway": provider}}
+		result := FindInitialModel(FindInitialModelOptions{ModelRuntime: runtime})
+		if result.Model != nil || len(runtime.refreshCalls) != 0 {
+			t.Fatalf("result = %+v, refresh calls = %v", result, runtime.refreshCalls)
+		}
+	})
+}
+
+// Reference: pi v1.11.0 1fdd6b30f packages/coding-agent/src/core/model-resolver.ts
+// shares one deadline and one attempt per provider across session restoration,
+// saved preferences and automatic selection.
+func TestFindInitialModelSharesOneDiscoveryDeadlineAcrossRestoreAndSelection(t *testing.T) {
+	unsetEnvForTest(t, "PI_OFFLINE")
+	recommended := ""
+	alpha := &ai.Provider{
+		ID: "alpha", Name: "Alpha",
+		GetDefaultModelID: func() string { return recommended },
+		RefreshModels:     func(*ai.RefreshModelsContext) error { return nil },
+	}
+	beta := &ai.Provider{
+		ID: "beta", Name: "Beta",
+		GetDefaultModelID: func() string { return recommended },
+		RefreshModels:     func(*ai.RefreshModelsContext) error { return nil },
+	}
+	var runtime *fakeRuntime
+	runtime = &fakeRuntime{
+		configuredProviders: map[string]bool{"alpha": true, "beta": true},
+		providers:           map[string]*ai.Provider{"alpha": alpha, "beta": beta},
+		refreshFn: func(ctx context.Context, options *ModelsRefreshCallOptions) (ai.ModelsRefreshResult, error) {
+			if options == nil || len(options.Providers) != 1 {
+				t.Fatalf("refresh options = %+v", options)
+			}
+			switch options.Providers[0] {
+			case "alpha":
+				// A failed restoration refresh still returns no model; the
+				// pending beta provider is discovered with the same deadline.
+				return ai.ModelsRefreshResult{Errors: map[string]error{}}, nil
+			case "beta":
+				recommended = "team-default"
+				runtime.available = []*ai.Model{testModel("team-default", "Team", "beta", false)}
+				runtime.models = runtime.available
+				return ai.ModelsRefreshResult{Errors: map[string]error{}}, nil
+			default:
+				t.Fatalf("unexpected refresh provider %q", options.Providers[0])
+			}
+			return ai.ModelsRefreshResult{Errors: map[string]error{}}, nil
+		},
+	}
+	result := FindInitialModel(FindInitialModelOptions{
+		SessionModel: &ModelRouteSelection{Provider: "alpha", ModelID: "gone"},
+		ModelRuntime: runtime,
+	})
+	if result.Model == nil || result.Model.Provider != "beta" || result.Model.ID != "team-default" {
+		t.Fatalf("model = %+v, want beta/team-default", result.Model)
+	}
+	if result.FallbackMessage != "Could not restore model alpha/gone." {
+		t.Fatalf("fallback = %q", result.FallbackMessage)
+	}
+	if !slices.Equal(runtime.refreshCalls, []string{"alpha", "beta"}) {
+		t.Fatalf("refresh calls = %v, want alpha then beta", runtime.refreshCalls)
+	}
+	if len(runtime.refreshContexts) != 2 {
+		t.Fatalf("refresh contexts = %d, want 2", len(runtime.refreshContexts))
+	}
+	first, firstOK := runtime.refreshContexts[0].Deadline()
+	second, secondOK := runtime.refreshContexts[1].Deadline()
+	if !firstOK || !secondOK || !first.Equal(second) {
+		t.Fatalf("deadlines = %v (%v), %v (%v); want the same shared deadline", first, firstOK, second, secondOK)
+	}
+}
+
+// Reference: pi v1.11.0 1fdd6b30f packages/coding-agent/src/core/model-resolver.ts
+// restores a resumed session model before the saved default and reuses that
+// one discovery for both.
+func TestFindInitialModelRestoresSessionBeforeSavedDefault(t *testing.T) {
+	unsetEnvForTest(t, "PI_OFFLINE")
+	recommended := ""
+	provider := &ai.Provider{
+		ID: "radius-dev", Name: "radius-dev",
+		GetDefaultModelID: func() string { return recommended },
+		RefreshModels:     func(*ai.RefreshModelsContext) error { return nil },
+	}
+	var runtime *fakeRuntime
+	runtime = &fakeRuntime{
+		configuredProviders: map[string]bool{"radius-dev": true},
+		providers:           map[string]*ai.Provider{"radius-dev": provider},
+		refreshFn: func(context.Context, *ModelsRefreshCallOptions) (ai.ModelsRefreshResult, error) {
+			recommended = "recommended"
+			runtime.available = []*ai.Model{
+				testModel("first", "First", "radius-dev", false),
+				testModel("recommended", "Recommended", "radius-dev", false),
+				testModel("previous", "Previous", "radius-dev", false),
+			}
+			runtime.models = runtime.available
+			return ai.ModelsRefreshResult{Errors: map[string]error{}}, nil
+		},
+	}
+	result := FindInitialModel(FindInitialModelOptions{
+		SessionModel:    &ModelRouteSelection{Provider: "radius-dev", ModelID: "previous"},
+		DefaultProvider: "radius-dev", DefaultModelID: "first",
+		ModelRuntime: runtime,
+	})
+	if result.Model == nil || result.Model.ID != "previous" || result.FallbackMessage != "" {
+		t.Fatalf("restored = %+v, want previous without warning", result)
+	}
+	if len(runtime.refreshCalls) != 1 || runtime.refreshCalls[0] != "radius-dev" {
+		t.Fatalf("refresh calls = %v, want one radius-dev call", runtime.refreshCalls)
+	}
+
+	runtime.refreshCalls = nil
+	runtime.available = nil
+	runtime.models = nil
+	recommended = ""
+	result = FindInitialModel(FindInitialModelOptions{
+		SessionModel:    &ModelRouteSelection{Provider: "radius-dev", ModelID: "gone"},
+		DefaultProvider: "radius-dev", DefaultModelID: "first",
+		ModelRuntime: runtime,
+	})
+	if result.Model == nil || result.Model.ID != "first" ||
+		result.FallbackMessage != "Could not restore model radius-dev/gone." {
+		t.Fatalf("fallback = %+v, want first with restore warning", result)
+	}
+	if len(runtime.refreshCalls) != 1 || runtime.refreshCalls[0] != "radius-dev" {
+		t.Fatalf("fallback refresh calls = %v, want one radius-dev call", runtime.refreshCalls)
+	}
+}
+
+// Reference: pi v1.11.0 1fdd6b30f packages/coding-agent/src/core/model-resolver.ts
+// reports an aborted discovery as a timeout and a provider failure as a
+// refresh warning.
+func TestFindInitialModelReportsDiscoveryFailureWarnings(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		result ai.ModelsRefreshResult
+		want   string
+	}{
+		{name: "timeout", result: ai.ModelsRefreshResult{Aborted: true, Errors: map[string]error{}}, want: "The Radius Custom model catalog refresh timed out."},
+		{name: "error", result: ai.ModelsRefreshResult{Errors: map[string]error{"gateway": errors.New("unreachable")}}, want: "Could not refresh the Radius Custom model catalog."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			unsetEnvForTest(t, "PI_OFFLINE")
+			provider := &ai.Provider{
+				ID: "gateway", Name: "Radius Custom",
+				GetDefaultModelID: func() string { return "" },
+				RefreshModels:     func(*ai.RefreshModelsContext) error { return nil },
+			}
+			runtime := &fakeRuntime{
+				configuredProviders: map[string]bool{"gateway": true},
+				providers:           map[string]*ai.Provider{"gateway": provider},
+				refreshFn: func(context.Context, *ModelsRefreshCallOptions) (ai.ModelsRefreshResult, error) {
+					return tc.result, nil
+				},
+			}
+			result := FindInitialModel(FindInitialModelOptions{ModelRuntime: runtime})
+			if result.Model != nil || result.FallbackMessage != tc.want {
+				t.Fatalf("result = %+v, want warning %q", result, tc.want)
+			}
+		})
 	}
 }
 

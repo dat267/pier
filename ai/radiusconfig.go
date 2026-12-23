@@ -32,8 +32,9 @@ type RadiusGatewayModel struct {
 
 // RadiusGatewayConfig is the gateway's model catalogue.
 type RadiusGatewayConfig struct {
-	BaseURL string
-	Models  []RadiusGatewayModel
+	BaseURL      string
+	DefaultModel string
+	Models       []RadiusGatewayModel
 }
 
 // RadiusCredentialConfigKey is the credential extra field holding the cached
@@ -64,6 +65,9 @@ func sanitizeRadiusGatewayConfig(raw map[string]any) *RadiusGatewayConfig {
 		return nil
 	}
 	config := &RadiusGatewayConfig{BaseURL: baseURL}
+	if defaultModel, ok := raw["defaultModel"].(string); ok {
+		config.DefaultModel = defaultModel
+	}
 	for _, entry := range modelsRaw {
 		record, ok := entry.(map[string]any)
 		if !ok {
@@ -305,7 +309,8 @@ func RadiusProvider(options RadiusProviderOptions) *Provider {
 			APIKey: EnvApiKeyAuth("Radius API key", []string{"RADIUS_API_KEY"}),
 			OAuth:  CreateRadiusOAuth(RadiusOAuthOptions{Name: name, Gateway: gateway}),
 		},
-		getModels: func() []*Model { return cache.get(baselineModels) },
+		getModels:         func() []*Model { return cache.get(baselineModels) },
+		GetDefaultModelID: cache.getDefaultModelID,
 		RefreshModels: func(refresh *RefreshModelsContext) error {
 			return refreshRadiusModels(id, gateway, cache, refresh)
 		},
@@ -318,9 +323,10 @@ func RadiusProvider(options RadiusProviderOptions) *Provider {
 // catalogue (an organization that disabled every model) from "not refreshed
 // yet", where the default gateway falls back to the shipped baseline.
 type radiusModelCache struct {
-	mu      sync.Mutex
-	models  []*Model
-	hasData bool
+	mu           sync.Mutex
+	models       []*Model
+	hasData      bool
+	defaultModel string
 }
 
 func (c *radiusModelCache) get(baseline []*Model) []*Model {
@@ -332,25 +338,47 @@ func (c *radiusModelCache) get(baseline []*Model) []*Model {
 	return baseline
 }
 
-func (c *radiusModelCache) set(models []*Model) {
+func (c *radiusModelCache) getDefaultModelID() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.defaultModel
+}
+
+// start clears the account recommendation and restores any stored catalog.
+// A disk catalog can belong to a previous account, so only a successful
+// authenticated refresh may recommend a default (1fdd6b30f).
+func (c *radiusModelCache) start(restored []*Model, restore bool) {
+	c.mu.Lock()
+	if restore {
+		c.models = restored
+		c.hasData = true
+	}
+	c.defaultModel = ""
+	c.mu.Unlock()
+}
+
+func (c *radiusModelCache) set(models []*Model, defaultModel string) {
 	c.mu.Lock()
 	c.models = models
 	c.hasData = true
+	c.defaultModel = defaultModel
 	c.mu.Unlock()
 }
 
 // refreshRadiusModels implements the provider's dynamic catalogue refresh.
 func refreshRadiusModels(id, gateway string, cache *radiusModelCache, refresh *RefreshModelsContext) error {
-	if refresh.Stored != nil {
-		var restored []*Model
+	var restored []*Model
+	restore := refresh.Stored != nil
+	if restore {
 		for _, model := range refresh.Stored.Models {
 			if model.Provider == id {
 				restored = append(restored, model)
 			}
 		}
-		if !refresh.Publish(ModelsPublication{Update: func() { cache.set(restored) }}) {
-			return nil
-		}
+	}
+	published := refresh.Publish(ModelsPublication{Update: func() { cache.start(restored, restore) }})
+	if !published {
+		return nil
 	}
 
 	// Import catalogues cached by the pre-ModelsStore Radius implementation.
@@ -361,7 +389,7 @@ func refreshRadiusModels(id, gateway string, cache *radiusModelCache, refresh *R
 			checkedAt := time.Now().UnixMilli()
 			if !refresh.Publish(ModelsPublication{
 				Persist: &ModelsStoreEntry{Models: models, CheckedAt: &checkedAt},
-				Update:  func() { cache.set(models) },
+				Update:  func() { cache.start(models, true) },
 			}) {
 				return nil
 			}
@@ -383,6 +411,9 @@ func refreshRadiusModels(id, gateway string, cache *radiusModelCache, refresh *R
 			apiKey = refresh.Credential.APIKey.Key
 		}
 	}
+	if apiKey == "" {
+		return nil
+	}
 	config, err := LoadRadiusGatewayConfig(ctx, gateway, apiKey)
 	if err != nil {
 		return err
@@ -394,7 +425,7 @@ func refreshRadiusModels(id, gateway string, cache *radiusModelCache, refresh *R
 	checkedAt := time.Now().UnixMilli()
 	refresh.Publish(ModelsPublication{
 		Persist: &ModelsStoreEntry{Models: refreshed, CheckedAt: &checkedAt},
-		Update:  func() { cache.set(refreshed) },
+		Update:  func() { cache.set(refreshed, config.DefaultModel) },
 	})
 	return nil
 }

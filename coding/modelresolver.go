@@ -3,9 +3,11 @@ package coding
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/dat267/pier/ai"
 	"golang.org/x/text/collate"
@@ -739,9 +741,10 @@ func ResolveCliModel(options ResolveCliModelOptions) ResolveCliModelResult {
 // --provider/--model pair cannot be resolved; the Go port reports it in Error
 // so the caller decides (library code must not exit).
 type InitialModelResult struct {
-	Model         *ai.Model
-	ThinkingLevel ai.ThinkingLevel
-	Error         string
+	Model           *ai.Model
+	ThinkingLevel   ai.ThinkingLevel
+	Error           string
+	FallbackMessage string
 }
 
 // FindInitialModelOptions configure FindInitialModel.
@@ -750,6 +753,7 @@ type FindInitialModelOptions struct {
 	CLIModel             string
 	ScopedModels         []ScopedModel
 	IsContinuing         bool
+	SessionModel         *ModelRouteSelection
 	DefaultProvider      string
 	DefaultModelID       string
 	DefaultThinkingLevel ai.ThinkingLevel
@@ -823,58 +827,156 @@ func FindInitialModel(options FindInitialModelOptions) InitialModelResult {
 		return InitialModelResult{Model: scoped.Model, ThinkingLevel: thinkingLevel}
 	}
 
-	if options.DefaultProvider != "" && options.DefaultModelID != "" {
-		found := options.ModelRuntime.GetModel(options.DefaultProvider, options.DefaultModelID)
-		if found != nil && options.ModelRuntime.HasConfiguredAuth(found.Provider) {
-			model = found
-			if perModel, ok := options.ModelThinkingLevels[options.DefaultProvider+"/"+options.DefaultModelID]; ok {
-				thinkingLevel = perModel
-			} else if options.HasDefaultThinking {
-				thinkingLevel = options.DefaultThinkingLevel
+	// Only dynamic recommendations need an authenticated catalog, possibly
+	// before the provider has any cached models. Share one deadline and one
+	// attempt per provider across restoration, saved preferences and automatic
+	// selection (pi v1.11.0 1fdd6b30f model-resolver.ts).
+	pending := map[string]string{}
+	var pendingOrder []string
+	if _, offline := os.LookupEnv("PI_OFFLINE"); !offline {
+		for _, provider := range options.ModelRuntime.GetProviders() {
+			if provider == nil || provider.GetDefaultModelID == nil || provider.RefreshModels == nil {
+				continue
 			}
-			return InitialModelResult{Model: model, ThinkingLevel: thinkingLevel}
+			if !options.ModelRuntime.HasConfiguredAuth(provider.ID) {
+				continue
+			}
+			if _, exists := pending[provider.ID]; exists {
+				continue
+			}
+			pending[provider.ID] = provider.Name
+			pendingOrder = append(pendingOrder, provider.ID)
 		}
+	}
+	var warnings []string
+	var discoverCtx context.Context
+	var discoverCancel context.CancelFunc
+	defer func() {
+		if discoverCancel != nil {
+			discoverCancel()
+		}
+	}()
+	discover := func(id string) {
+		name, ok := pending[id]
+		if !ok {
+			return
+		}
+		if discoverCtx != nil && discoverCtx.Err() != nil {
+			return
+		}
+		delete(pending, id)
+		if discoverCtx == nil {
+			discoverCtx, discoverCancel = context.WithTimeout(context.Background(), 5*time.Second)
+		}
+		result, err := options.ModelRuntime.Refresh(discoverCtx, &ModelsRefreshCallOptions{Providers: []string{id}})
+		if result.Aborted {
+			warnings = append(warnings, "The "+name+" model catalog refresh timed out.")
+		} else if _, failed := result.Errors[id]; failed || err != nil {
+			warnings = append(warnings, "Could not refresh the "+name+" model catalog.")
+		}
+	}
+	restore := func(provider, id string) *ai.Model {
+		if !options.ModelRuntime.HasConfiguredAuth(provider) {
+			return nil
+		}
+		cached := options.ModelRuntime.GetModel(provider, id)
+		if cached != nil {
+			return cached
+		}
+		if _, isPending := pending[provider]; !isPending {
+			return nil
+		}
+		discover(provider)
+		for _, entry := range options.ModelRuntime.GetAvailableSnapshot() {
+			if entry != nil && entry.Provider == provider && entry.ID == id {
+				return entry
+			}
+		}
+		return nil
 	}
 
-	// Preserve built-in priority, then consider custom providers in catalog order.
-	availableModels := options.ModelRuntime.GetAvailableSnapshot()
-	byProvider := map[string][]*ai.Model{}
-	var catalogOrder []string
-	for _, candidate := range availableModels {
-		if _, seen := byProvider[candidate.Provider]; !seen {
-			catalogOrder = append(catalogOrder, candidate.Provider)
+	if previous := options.SessionModel; previous != nil {
+		model = restore(previous.Provider, previous.ModelID)
+		if model == nil {
+			warnings = append(warnings, fmt.Sprintf("Could not restore model %s/%s.", previous.Provider, previous.ModelID))
 		}
-		byProvider[candidate.Provider] = append(byProvider[candidate.Provider], candidate)
 	}
-	providers := make([]string, 0, len(DefaultProviderOrder)+len(catalogOrder))
-	seen := map[string]bool{}
-	for _, providerID := range DefaultProviderOrder {
-		id := string(providerID)
-		if !seen[id] {
+	if model == nil && options.DefaultProvider != "" && options.DefaultModelID != "" {
+		model = restore(options.DefaultProvider, options.DefaultModelID)
+	}
+
+	if model == nil {
+		availableModels := options.ModelRuntime.GetAvailableSnapshot()
+		byProvider := map[string][]*ai.Model{}
+		var catalogOrder []string
+		for _, candidate := range availableModels {
+			if candidate == nil {
+				continue
+			}
+			if _, seen := byProvider[candidate.Provider]; !seen {
+				catalogOrder = append(catalogOrder, candidate.Provider)
+			}
+			byProvider[candidate.Provider] = append(byProvider[candidate.Provider], candidate)
+		}
+		providers := make([]string, 0, len(DefaultProviderOrder)+len(catalogOrder)+len(pendingOrder))
+		seen := map[string]bool{}
+		appendProvider := func(id string) {
+			if id == "" || seen[id] {
+				return
+			}
 			seen[id] = true
 			providers = append(providers, id)
 		}
-	}
-	for _, id := range catalogOrder {
-		if !seen[id] {
-			seen[id] = true
-			providers = append(providers, id)
+		for _, providerID := range DefaultProviderOrder {
+			appendProvider(string(providerID))
 		}
-	}
-	for _, providerID := range providers {
-		models := byProvider[providerID]
-		if len(models) == 0 {
-			continue
+		for _, id := range catalogOrder {
+			appendProvider(id)
 		}
-		if found := FindProviderDefault(options.ModelRuntime, providerID, models); found != nil {
-			return InitialModelResult{Model: found, ThinkingLevel: DefaultThinkingLevel}
+		for _, id := range pendingOrder {
+			appendProvider(id)
 		}
-	}
-	if len(availableModels) > 0 {
-		return InitialModelResult{Model: availableModels[0], ThinkingLevel: DefaultThinkingLevel}
+		for _, providerID := range providers {
+			models := byProvider[providerID]
+			if _, isPending := pending[providerID]; isPending {
+				discover(providerID)
+				models = nil
+				for _, entry := range options.ModelRuntime.GetAvailableSnapshot() {
+					if entry != nil && entry.Provider == providerID {
+						models = append(models, entry)
+					}
+				}
+			}
+			if len(models) == 0 {
+				continue
+			}
+			if found := FindProviderDefault(options.ModelRuntime, providerID, models); found != nil {
+				model = found
+				break
+			}
+		}
+		if model == nil {
+			if available := options.ModelRuntime.GetAvailableSnapshot(); len(available) > 0 {
+				model = available[0]
+			}
+		}
 	}
 
-	return InitialModelResult{ThinkingLevel: DefaultThinkingLevel}
+	thinkingLevel = DefaultThinkingLevel
+	if model != nil {
+		if perModel, ok := options.ModelThinkingLevels[model.Provider+"/"+model.ID]; ok {
+			thinkingLevel = perModel
+		} else if options.HasDefaultThinking {
+			thinkingLevel = options.DefaultThinkingLevel
+		}
+	} else if options.HasDefaultThinking {
+		thinkingLevel = options.DefaultThinkingLevel
+	}
+	return InitialModelResult{
+		Model:           model,
+		ThinkingLevel:   thinkingLevel,
+		FallbackMessage: strings.Join(warnings, " "),
+	}
 }
 
 // DefaultProviderOrder is the order built-in providers are considered for
@@ -899,9 +1001,11 @@ type ModelRuntimeSource interface {
 	GetModels(providerID string) []*ai.Model
 	GetModel(providerID, modelID string) *ai.Model
 	GetProvider(providerID string) *ai.Provider
+	GetProviders() []*ai.Provider
 	GetAvailable(ctx context.Context, providerID string) ([]*ai.Model, error)
 	GetAvailableSnapshot() []*ai.Model
 	HasConfiguredAuth(providerID string) bool
+	Refresh(ctx context.Context, options *ModelsRefreshCallOptions) (ai.ModelsRefreshResult, error)
 }
 
 // ResolveModelScopeWithDiagnostics resolves patterns against the runtime.

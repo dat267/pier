@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -32,7 +33,8 @@ func TestNormalizeRadiusGatewayURL(t *testing.T) {
 
 func TestRadiusGatewayConfigParsing(t *testing.T) {
 	raw := map[string]any{
-		"baseUrl": "https://gateway.example",
+		"baseUrl":      "https://gateway.example",
+		"defaultModel": "balanced",
 		"models": []any{
 			map[string]any{
 				"id": "balanced", "name": "Balanced", "reasoning": true,
@@ -51,7 +53,7 @@ func TestRadiusGatewayConfigParsing(t *testing.T) {
 	if config == nil {
 		t.Fatal("config must parse")
 	}
-	if config.BaseURL != "https://gateway.example" || len(config.Models) != 1 {
+	if config.BaseURL != "https://gateway.example" || config.DefaultModel != "balanced" || len(config.Models) != 1 {
 		t.Fatalf("config = %+v", config)
 	}
 	model := config.Models[0]
@@ -66,6 +68,14 @@ func TestRadiusGatewayConfigParsing(t *testing.T) {
 	}
 	if value, present := model.ThinkingLevelMap["off"]; !present || value != nil {
 		t.Fatalf("thinking map = %#v", model.ThinkingLevelMap)
+	}
+
+	// A non-string recommendation is ignored, not a config error.
+	ignoredDefault := sanitizeRadiusGatewayConfig(map[string]any{
+		"baseUrl": "https://gateway.example", "models": []any{}, "defaultModel": float64(7),
+	})
+	if ignoredDefault == nil || ignoredDefault.DefaultModel != "" {
+		t.Fatalf("numeric defaultModel = %+v, want empty", ignoredDefault)
 	}
 
 	// Invalid configs are rejected.
@@ -330,6 +340,7 @@ func TestRadiusProviderRefresh(t *testing.T) {
 	err := provider.RefreshModels(&RefreshModelsContext{
 		AllowNetwork: true,
 		Ctx:          context.Background(),
+		Credential:   &Credential{Type: CredentialAPIKey, APIKey: &ApiKeyCredential{Key: "api-key"}},
 		Publish:      func(publication ModelsPublication) bool { publication.Update(); return true },
 	})
 	if err != nil {
@@ -373,6 +384,81 @@ func TestRadiusProviderRefresh(t *testing.T) {
 // gateway's cold-start catalog and drops it for custom gateways
 // (packages/ai/src/providers/radius.ts, v1.1.0). A stored or fetched catalog
 // replaces the baseline, including an empty one.
+// Reference: pi v1.11.0 1fdd6b30f packages/ai/test/radius-provider.test.ts
+// keeps the recommendation only for a successful authenticated refresh.
+func TestRadiusProviderKeepsRecommendationOnlyAfterSuccessfulAuthenticatedRefresh(t *testing.T) {
+	var fail atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if fail.Load() {
+			writer.WriteHeader(http.StatusInternalServerError)
+			_, _ = writer.Write([]byte("unreachable"))
+			return
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"baseUrl":"https://gw","defaultModel":"organization-only","models":[{"id":"balanced","name":"Balanced","reasoning":false,"input":["text"],"cost":{"input":1,"output":2},"contextWindow":1000,"maxTokens":100},{"id":"organization-only","name":"Organization Only","reasoning":false,"input":["text"],"cost":{"input":1,"output":2},"contextWindow":1000,"maxTokens":100}]}`))
+	}))
+	defer server.Close()
+
+	ctx := context.Background()
+	credentials := NewInMemoryCredentialStore()
+	for _, key := range []string{"first"} {
+		_, err := credentials.Modify(ctx, "radius", func(*Credential) (*Credential, error) {
+			return &Credential{Type: CredentialAPIKey, APIKey: &ApiKeyCredential{Key: key}}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	models := CreateModels(&CreateModelsOptions{Credentials: credentials, ModelsStore: NewInMemoryModelsStore()})
+	provider := RadiusProvider(RadiusProviderOptions{Gateway: server.URL})
+	models.SetProvider(provider)
+
+	result := models.Refresh(&ModelsRefreshOptions{})
+	if result.Aborted || len(result.Errors) != 0 {
+		t.Fatalf("refresh = %+v", result)
+	}
+	if provider.GetDefaultModelID == nil {
+		t.Fatal("GetDefaultModelID is nil")
+	}
+	if got := provider.GetDefaultModelID(); got != "organization-only" {
+		t.Fatalf("recommendation = %q, want organization-only", got)
+	}
+
+	allowNetwork := false
+	result = models.Refresh(&ModelsRefreshOptions{AllowNetwork: &allowNetwork})
+	if result.Aborted || len(result.Errors) != 0 {
+		t.Fatalf("offline refresh = %+v", result)
+	}
+	if got := provider.GetDefaultModelID(); got != "" {
+		t.Fatalf("offline recommendation = %q, want none", got)
+	}
+	if models.GetModel("radius", "organization-only") == nil {
+		t.Fatal("offline refresh dropped the cached catalog")
+	}
+
+	result = models.Refresh(&ModelsRefreshOptions{})
+	if result.Aborted || len(result.Errors) != 0 {
+		t.Fatalf("second online refresh = %+v", result)
+	}
+	if got := provider.GetDefaultModelID(); got != "organization-only" {
+		t.Fatalf("second recommendation = %q, want organization-only", got)
+	}
+
+	if _, err := credentials.Modify(ctx, "radius", func(*Credential) (*Credential, error) {
+		return &Credential{Type: CredentialAPIKey, APIKey: &ApiKeyCredential{Key: "second"}}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fail.Store(true)
+	result = models.Refresh(&ModelsRefreshOptions{})
+	if _, failed := result.Errors["radius"]; !failed {
+		t.Fatalf("failed refresh errors = %+v, want radius", result.Errors)
+	}
+	if got := provider.GetDefaultModelID(); got != "" {
+		t.Fatalf("failed refresh recommendation = %q, want none", got)
+	}
+}
+
 func TestRadiusProviderDefaultGatewayBaseline(t *testing.T) {
 	provider := RadiusProvider(RadiusProviderOptions{})
 	models := provider.GetModels()

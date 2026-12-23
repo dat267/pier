@@ -212,16 +212,6 @@ func CreateAgentSession(ctx context.Context, options *CreateAgentSessionOptions)
 	// selection is only in model_change entries" (core/sdk.ts:217). A virtual
 	// model_change therefore holds over the responses that followed it (D625).
 	sessionModel := GetBranchSelection(sessionManager.GetBranch(""), modelRuntime.GetModel)
-	if model == nil && hasExistingSession && sessionModel != nil {
-		ref := sessionModel
-		restored := modelRuntime.GetModel(ref.Provider, ref.ModelID)
-		if restored != nil && modelRuntime.HasConfiguredAuth(restored.Provider) {
-			model = restored
-		}
-		if model == nil {
-			modelFallbackMessage = fmt.Sprintf("Could not restore model %s/%s", ref.Provider, ref.ModelID)
-		}
-	}
 
 	// D321: the CLI's main.ts buildSessionOptions model seeding is folded into
 	// this shared Go constructor. A pure upstream sdk.ts caller only uses the
@@ -249,11 +239,18 @@ func CreateAgentSession(ctx context.Context, options *CreateAgentSessionOptions)
 		}
 	}
 
-	// Resolve the model from the settings defaults when still unset.
+	// Resolve the model from session restoration, settings defaults or provider
+	// recommendations when still unset (pi v1.11.0 1fdd6b30f core/sdk.ts).
 	if model == nil {
 		defaultThinking := settingsManager.GetDefaultThinkingLevel()
+		var previous *ModelRouteSelection
+		if hasExistingSession {
+			previous = sessionModel
+		}
 		result := FindInitialModel(FindInitialModelOptions{
+			ScopedModels:         options.ScopedModels,
 			IsContinuing:         hasExistingSession,
+			SessionModel:         previous,
 			DefaultProvider:      derefString(settingsManager.GetDefaultProvider()),
 			DefaultModelID:       derefString(settingsManager.GetDefaultModel()),
 			DefaultThinkingLevel: derefString(defaultThinking),
@@ -262,10 +259,15 @@ func CreateAgentSession(ctx context.Context, options *CreateAgentSessionOptions)
 			ModelRuntime:         modelRuntime,
 		})
 		model = result.Model
+		modelFallbackMessage = result.FallbackMessage
 		if model == nil {
-			modelFallbackMessage = FormatNoModelsAvailableMessage()
+			if modelFallbackMessage != "" {
+				modelFallbackMessage += " " + FormatNoModelsAvailableMessage()
+			} else {
+				modelFallbackMessage = FormatNoModelsAvailableMessage()
+			}
 		} else if modelFallbackMessage != "" {
-			modelFallbackMessage += fmt.Sprintf(". Using %s/%s", model.Provider, model.ID)
+			modelFallbackMessage += fmt.Sprintf(" Using %s/%s", model.Provider, model.ID)
 		}
 	}
 
