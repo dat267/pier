@@ -17,8 +17,12 @@ import (
 // Port of packages/agent/src/agent-loop.ts.
 
 // DefaultAgentIdentity attributes loop requests to pi. AgentLoopConfig.Identity
-// overrides it field by field (upstream DEFAULT_AGENT_IDENTITY, v1.4.0).
-var DefaultAgentIdentity = &ai.ClientIdentity{Attribution: ai.PIAttribution}
+// overrides it field by field (upstream DEFAULT_AGENT_IDENTITY, v1.4.0;
+// pi v1.11.0 aaf8155f3 adds the pi-agent-core client token).
+var DefaultAgentIdentity = &ai.ClientIdentity{
+	Attribution: ai.PIAttribution,
+	Client:      "pi-agent-core", ClientSet: true,
+}
 
 // AgentEventSink receives loop events.
 type AgentEventSink func(event AgentEvent) error

@@ -215,7 +215,7 @@ func fetchChecksum(ctx context.Context, client *http.Client, url, name string) (
 	if err != nil {
 		return "", err
 	}
-	request.Header.Set("User-Agent", PiUserAgent(Version))
+	request.Header.Set("User-Agent", piGitHubUserAgent(Version))
 	response, err := client.Do(request)
 	if err != nil {
 		return "", err
@@ -247,7 +247,7 @@ func downloadTo(ctx context.Context, client *http.Client, url, name string, out 
 	if err != nil {
 		return "", err
 	}
-	request.Header.Set("User-Agent", PiUserAgent(Version))
+	request.Header.Set("User-Agent", piGitHubUserAgent(Version))
 	response, err := client.Do(request)
 	if err != nil {
 		return "", err

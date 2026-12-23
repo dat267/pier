@@ -323,7 +323,7 @@ func getLatestPortReleaseWithOptions(ctx context.Context, url, currentVersion st
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Set("User-Agent", PiUserAgent(currentVersion))
+	request.Header.Set("User-Agent", piGitHubUserAgent(currentVersion))
 	response, err := FetchWithRetry(ctx, request, &noRedirect, FetchRetryOptions{
 		TimeoutMS: &timeoutMS, MaxRetries: &maxRetries,
 	})

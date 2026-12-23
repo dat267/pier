@@ -59,7 +59,7 @@ func TestModelsIdentityAcrossRequestMethods(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if captured == nil || FormatUserAgent(captured) != "pi" {
+			if captured == nil || FormatUserAgent(captured) != "pi pi-ai" {
 				t.Fatalf("identity = %+v", captured)
 			}
 			if capturedModel.BaseURL != "https://resolved.example" || model.BaseURL != "" {

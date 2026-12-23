@@ -11,22 +11,61 @@ import (
 
 // Upstream v1.4.0 adc5fa9f8/04a93bad8 (utils/identity.ts): requests identify
 // pi with a versioned detailed user agent unless a short or custom form is
-// selected.
+// selected. pi v1.11.0 ad224e730, aaf8155f3 appends the client token, default
+// pi-ai, and an explicit empty client appends none.
 func TestFormatUserAgent(t *testing.T) {
 	detailed := FormatUserAgent(nil)
 	if !strings.HasPrefix(detailed, "pi/"+AIVersion+" ("+runtime.GOOS+"; go/") ||
-		!strings.HasSuffix(detailed, "; "+runtime.GOARCH+")") {
+		!strings.HasSuffix(detailed, "; "+runtime.GOARCH+") pi-ai") {
 		t.Fatalf("detailed user agent = %q", detailed)
 	}
 	versioned := FormatUserAgent(&ClientIdentity{Version: "9.9.9"})
-	if !strings.HasPrefix(versioned, "pi/9.9.9 (") {
+	if !strings.HasPrefix(versioned, "pi/9.9.9 (") || !strings.HasSuffix(versioned, ") pi-ai") {
 		t.Fatalf("versioned user agent = %q", versioned)
 	}
-	if got := FormatUserAgent(&ClientIdentity{UserAgent: "short"}); got != "pi" {
+	if got := FormatUserAgent(&ClientIdentity{Version: "9.9.9", Client: "pi-coding-agent", ClientSet: true}); !strings.HasPrefix(got, "pi/9.9.9 (") || !strings.HasSuffix(got, ") pi-coding-agent") {
+		t.Fatalf("client user agent = %q", got)
+	}
+	if got := FormatUserAgent(&ClientIdentity{UserAgent: "short"}); got != "pi pi-ai" {
 		t.Fatalf("short user agent = %q", got)
+	}
+	if got := FormatUserAgent(&ClientIdentity{UserAgent: "short", Client: "pi-durable", ClientSet: true}); got != "pi pi-durable" {
+		t.Fatalf("short client user agent = %q", got)
+	}
+	if got := FormatUserAgent(&ClientIdentity{Version: "9.9.9", ClientSet: true}); !strings.HasPrefix(got, "pi/9.9.9 (") || strings.Contains(got, ") ") {
+		t.Fatalf("empty client user agent = %q", got)
+	}
+	if got := FormatUserAgent(&ClientIdentity{UserAgent: "short", ClientSet: true}); got != "pi" {
+		t.Fatalf("short empty client user agent = %q", got)
 	}
 	if got := FormatUserAgent(&ClientIdentity{UserAgent: "acme/1.0"}); got != "acme/1.0" {
 		t.Fatalf("custom user agent = %q", got)
+	}
+}
+
+// Reference: pi v1.11.0 aaf8155f3 utils/identity.ts. Only pi.dev and its
+// subdomains receive the client token; other providers get pi's plain agent.
+func TestIdentityHeadersClientTokenOnlyFirstParty(t *testing.T) {
+	for _, tc := range []struct {
+		baseURL string
+		ident   *ClientIdentity
+		want    string
+	}{
+		{"https://pi.dev/api", &ClientIdentity{UserAgent: "short"}, "pi pi-ai"},
+		{"https://radius.pi.dev/v1", &ClientIdentity{UserAgent: "short", Client: "pi-coding-agent", ClientSet: true}, "pi pi-coding-agent"},
+		{"https://radius.pi.dev/v1", &ClientIdentity{UserAgent: "short", ClientSet: true}, "pi"},
+		{"https://openrouter.ai/api/v1", &ClientIdentity{UserAgent: "short", Client: "pi-coding-agent", ClientSet: true}, "pi"},
+		{"https://notpi.dev/v1", &ClientIdentity{UserAgent: "short", Client: "pi-coding-agent", ClientSet: true}, "pi"},
+		{"https://pi.dev.example.com/v1", &ClientIdentity{UserAgent: "short", Client: "pi-coding-agent", ClientSet: true}, "pi"},
+		{"not a url", &ClientIdentity{UserAgent: "short", Client: "pi-coding-agent", ClientSet: true}, "pi"},
+	} {
+		got := IdentityHeaders(&Model{Provider: "custom", BaseURL: tc.baseURL}, tc.ident)["User-Agent"]
+		if got != tc.want {
+			t.Fatalf("%s: User-Agent = %q, want %q", tc.baseURL, got, tc.want)
+		}
+	}
+	if got := IdentityHeaders(nil, nil)["User-Agent"]; got != FormatUserAgent(&ClientIdentity{ClientSet: true}) {
+		t.Fatalf("nil model User-Agent = %q", got)
 	}
 }
 

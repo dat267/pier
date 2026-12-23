@@ -43,6 +43,12 @@ type ClientIdentity struct {
 	Version string
 	// VersionSet makes an empty Version explicit rather than absent.
 	VersionSet bool
+	// Client is the trailing product token appended to detailed and short
+	// user agents for first-party pi.dev requests and FormatUserAgent. Empty
+	// is absent unless ClientSet is true, which appends no token.
+	Client string
+	// ClientSet makes an empty Client explicit rather than the pi-ai default.
+	ClientSet bool
 	// Attribution adds provider attribution headers; nil adds none.
 	Attribution *ClientAttribution
 	// AttributionSet makes nil Attribution explicit, clearing inherited attribution.
@@ -84,15 +90,30 @@ func MergeClientIdentity(sources ...*ClientIdentity) *ClientIdentity {
 			merged.VersionSet = true
 			merged.rememberJSONKey("version")
 		}
+		if source.Client != "" || source.ClientSet {
+			merged.Client = source.Client
+			merged.ClientSet = true
+			merged.rememberJSONKey("client")
+		}
 	}
 	return merged
 }
 
-// FormatUserAgent renders the User-Agent of an identity. The detailed form is
-// pi/<version> (<platform>; <runtime>/<version>; <arch>).
-// D-row D265: Linux/amd64 reports go/<version> and amd64, not node/v<version>
-// and x64. This identifies the actual runtime and Go platform names.
-func FormatUserAgent(identity *ClientIdentity) string {
+const defaultClientToken = "pi-ai"
+
+// clientToken returns the identity's client product token, defaulting to
+// pi-ai when the identity does not set one (upstream getClientName).
+func clientToken(identity *ClientIdentity) string {
+	if identity != nil && identity.ClientSet {
+		return identity.Client
+	}
+	return defaultClientToken
+}
+
+// formatUserAgentWithClient renders the Identity's User-Agent with an explicit
+// client token, where an empty token appends nothing (upstream
+// formatUserAgentWithClient).
+func formatUserAgentWithClient(identity *ClientIdentity, client string) string {
 	mode := ""
 	version := AIVersion
 	if identity != nil {
@@ -104,15 +125,27 @@ func FormatUserAgent(identity *ClientIdentity) string {
 			version = identity.Version
 		}
 	}
+	suffix := ""
+	if client != "" {
+		suffix = " " + client
+	}
 	switch mode {
 	case "", "detailed":
 		return "pi/" + version + " (" + runtime.GOOS + "; go/" +
-			strings.TrimPrefix(runtime.Version(), "go") + "; " + runtime.GOARCH + ")"
+			strings.TrimPrefix(runtime.Version(), "go") + "; " + runtime.GOARCH + ")" + suffix
 	case "short":
-		return "pi"
+		return "pi" + suffix
 	default:
 		return mode
 	}
+}
+
+// FormatUserAgent renders the User-Agent of an identity. The detailed form is
+// pi/<version> (<platform>; <runtime>/<version>; <arch>) <client>.
+// D-row D265: Linux/amd64 reports go/<version> and amd64, not node/v<version>
+// and x64. This identifies the actual runtime and Go platform names.
+func FormatUserAgent(identity *ClientIdentity) string {
+	return formatUserAgentWithClient(identity, clientToken(identity))
 }
 
 func matchesBaseURLHost(baseURL, host string) bool {
@@ -121,6 +154,17 @@ func matchesBaseURLHost(baseURL, host string) bool {
 		return false
 	}
 	return strings.EqualFold(parsed.Hostname(), host)
+}
+
+// isFirstPartyTarget reports whether the request goes to pi's own services:
+// pi.dev and its subdomains, such as Radius (upstream isFirstParty).
+func isFirstPartyTarget(baseURL string) bool {
+	parsed, err := url.Parse(baseURL)
+	if err != nil || !parsed.IsAbs() {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	return host == "pi.dev" || strings.HasSuffix(host, ".pi.dev")
 }
 
 func isOpenRouterTarget(provider ProviderId, baseURL string) bool {
@@ -190,13 +234,19 @@ func OpenCodeSessionHeaders(model *Model, sessionID string) map[string]string {
 // are applied after these, so they can override or remove them.
 func IdentityHeaders(model *Model, identity *ClientIdentity) map[string]string {
 	if model == nil {
-		return map[string]string{"User-Agent": FormatUserAgent(identity)}
+		return map[string]string{"User-Agent": formatUserAgentWithClient(identity, "")}
 	}
 	return identityHeaders(model.Provider, model.BaseURL, identity)
 }
 
 func identityHeaders(provider ProviderId, baseURL string, identity *ClientIdentity) map[string]string {
-	headers := map[string]string{"User-Agent": FormatUserAgent(identity)}
+	// Only pi's own services learn which app built on pi-ai sent a request;
+	// second and third parties get pi's version and platform alone.
+	client := ""
+	if isFirstPartyTarget(baseURL) {
+		client = clientToken(identity)
+	}
+	headers := map[string]string{"User-Agent": formatUserAgentWithClient(identity, client)}
 	maps.Copy(headers, attributionHeaders(provider, baseURL, identity))
 	return headers
 }

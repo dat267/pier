@@ -137,9 +137,23 @@ func FetchWithRetry(ctx context.Context, request *http.Request, client *http.Cli
 	}
 }
 
-// PiUserAgent renders the pi user agent (port of getPiUserAgent).
+// PiUserAgent renders the pi user agent for pi.dev requests (port of
+// getPiUserAgent, pi v1.11.0 aaf8155f3: ending in pi-coding-agent).
 func PiUserAgent(version string) string {
-	return ai.FormatUserAgent(&ai.ClientIdentity{Version: version, VersionSet: true})
+	return ai.FormatUserAgent(&ai.ClientIdentity{
+		UserAgent: "detailed", Version: version, VersionSet: true,
+		Client: "pi-coding-agent", ClientSet: true,
+	})
+}
+
+// piGitHubUserAgent renders the user agent for GitHub release requests:
+// pi's version and platform without the pi.dev-only client token (upstream
+// tools-manager.ts getLatestVersion, pi v1.11.0 aaf8155f3).
+func piGitHubUserAgent(version string) string {
+	return ai.FormatUserAgent(&ai.ClientIdentity{
+		UserAgent: "detailed", Version: version, VersionSet: true,
+		ClientSet: true,
+	})
 }
 
 // cancelOnCloseBody cancels a request timeout context when the caller closes the

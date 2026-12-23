@@ -118,6 +118,7 @@ func (i ClientIdentity) MarshalJSON() ([]byte, error) {
 	return marshalIdentityJSON(i.jsonFields,
 		identityJSONValue{"userAgent", userAgent, i.UserAgent != "" || custom != nil || i.userAgentSet},
 		identityJSONValue{"version", i.Version, i.Version != "" || i.VersionSet},
+		identityJSONValue{"client", i.Client, i.Client != "" || i.ClientSet},
 		identityJSONValue{"attribution", i.Attribution, i.Attribution != nil || i.AttributionSet},
 	)
 }
@@ -168,6 +169,13 @@ func (i *ClientIdentity) UnmarshalJSON(data []byte) error {
 			if !isJSONNull(field.raw) {
 				decoded.VersionSet = true
 				err = json.Unmarshal(field.raw, &decoded.Version)
+			}
+		case "client":
+			// pi v1.11.0 aaf8155f3 resolves the token with `identity?.client ??
+			// "pi-ai"`, so a JSON null reads as absent while "" stays explicit.
+			if !isJSONNull(field.raw) {
+				decoded.ClientSet = true
+				err = json.Unmarshal(field.raw, &decoded.Client)
 			}
 		}
 		if err != nil {

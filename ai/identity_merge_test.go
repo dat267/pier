@@ -36,6 +36,29 @@ func TestMergeClientIdentityEmptyVersion(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.11.0 ad224e730/aaf8155f3 utils/identity.ts. The client
+// token merges field by field, and an explicit empty client overrides it.
+func TestMergeClientIdentityClient(t *testing.T) {
+	got := MergeClientIdentity(
+		&ClientIdentity{UserAgent: "short", Attribution: PIAttribution, Client: "pi-agent-core", ClientSet: true},
+		&ClientIdentity{Version: "1.0.0"},
+	)
+	if got == nil || got.Client != "pi-agent-core" || !got.ClientSet || got.Version != "1.0.0" || got.UserAgent != "short" {
+		t.Fatalf("inherited client = %+v", got)
+	}
+	got = MergeClientIdentity(got, &ClientIdentity{Client: "pi-coding-agent", ClientSet: true})
+	if got.Client != "pi-coding-agent" {
+		t.Fatalf("overridden client = %+v", got)
+	}
+	got = MergeClientIdentity(got, &ClientIdentity{ClientSet: true})
+	if got.Client != "" || !got.ClientSet {
+		t.Fatalf("cleared client = %+v", got)
+	}
+	if got := FormatUserAgent(got); got != "pi" {
+		t.Fatalf("user agent with cleared client = %q", got)
+	}
+}
+
 func TestMergeClientIdentityClearsAttribution(t *testing.T) {
 	base := &ClientIdentity{UserAgent: "short", Attribution: PIAttribution}
 	cleared := MergeClientIdentity(base, &ClientIdentity{AttributionSet: true})

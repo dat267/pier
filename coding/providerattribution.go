@@ -18,6 +18,7 @@ import (
 func ClientIdentity() *ai.ClientIdentity {
 	return &ai.ClientIdentity{
 		UserAgent: "detailed", Version: Version, VersionSet: true,
+		Client: "pi-coding-agent", ClientSet: true,
 		Attribution: ai.PIAttribution, AttributionSet: true,
 	}
 }

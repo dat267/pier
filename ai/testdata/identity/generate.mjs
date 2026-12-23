@@ -18,6 +18,8 @@ const roundTrips = [
 	{ attribution: { name: "acme", url: "https://acme.example" } },
 	{ attribution: { categories: [], url: "https://acme.example", name: "acme" } },
 	{ attribution: PI_ATTRIBUTION, version: "1.0.0" },
+	{ client: "" },
+	{ client: "pi-coding-agent", version: "9" },
 	{ extension: { 2: "two", 1: "one", html: "<&>" }, version: "9" },
 ];
 const sources = [
@@ -31,6 +33,9 @@ const sources = [
 	[{ userAgent: {} }, { version: "2" }],
 	[{ userAgent: "short" }, { userAgent: { custom: "short" } }],
 	[{ version: "base" }, { userAgent: "short" }, { attribution: null }],
+	[{ client: "pi-agent-core" }, { client: "pi-coding-agent" }],
+	[{ attribution: PI_ATTRIBUTION, userAgent: "short", client: "pi-agent-core" }, { version: "1.0.0" }],
+	[{ userAgent: "short", client: "pi-agent-core" }, { client: "" }],
 	[{ extension: true, version: "9", attribution: PI_ATTRIBUTION, userAgent: "short" },
 	 { attribution: null, userAgent: { custom: "" }, version: "" }],
 ];

@@ -34,9 +34,10 @@ func withVersion(t *testing.T, version string) {
 type updateServer struct {
 	*httptest.Server
 
-	mu     sync.Mutex
-	assets map[string][]byte
-	hits   map[string]int
+	mu         sync.Mutex
+	assets     map[string][]byte
+	hits       map[string]int
+	userAgents map[string]string
 }
 
 func newUpdateServer(t *testing.T, tag string, payload []byte) *updateServer {
@@ -48,12 +49,15 @@ func newUpdateServer(t *testing.T, tag string, payload []byte) *updateServer {
 // asset name differs (Windows appends .exe) can be exercised.
 func newUpdateServerFor(t *testing.T, tag string, payload []byte, asset string) *updateServer {
 	t.Helper()
-	server := &updateServer{assets: map[string][]byte{}, hits: map[string]int{}}
+	server := &updateServer{assets: map[string][]byte{}, hits: map[string]int{}, userAgents: map[string]string{}}
 	sum := sha256.Sum256(payload)
 	server.assets[asset] = payload
 	server.assets[asset+".sha256"] = []byte(hex.EncodeToString(sum[:]) + "  " + asset + "\n")
 
 	server.Server = httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		server.mu.Lock()
+		server.userAgents[request.URL.Path] = request.Header.Get("User-Agent")
+		server.mu.Unlock()
 		if request.URL.Path == "/releases/latest" {
 			// GitHub answers with a redirect and the updater reads its Location, so the
 			// release is found without an API call and without an asset listing.
@@ -84,6 +88,12 @@ func (s *updateServer) assetHits(name string) int {
 	return s.hits[name]
 }
 
+func (s *updateServer) userAgent(path string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.userAgents[path]
+}
+
 func (s *updateServer) setAsset(name string, body []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -94,6 +104,29 @@ func (s *updateServer) deleteAsset(name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.assets, name)
+}
+
+// Reference: pi v1.11.0 aaf8155f3 utils/tools-manager.ts. Release lookups
+// and asset downloads from GitHub omit the pi.dev-only client token.
+func TestUpdateRequestsUseGitHubUserAgent(t *testing.T) {
+	withVersion(t, "1.0.0")
+	server := newUpdateServer(t, "v1.1.0", []byte("new binary"))
+	target := tempTarget(t)
+	version, err := RunUpdate(context.Background(), UpdateOptions{
+		RepoURL: server.URL, Client: server.Client(), Target: target, GOOS: "linux", GOARCH: "amd64",
+	})
+	if err != nil || version != "v1.1.0" {
+		t.Fatalf("update = %q, %v", version, err)
+	}
+	want := piGitHubUserAgent("1.0.0")
+	if got := server.userAgent("/releases/latest"); got != want {
+		t.Fatalf("release lookup user agent = %q, want %q", got, want)
+	}
+	for _, path := range []string{"/releases/download/v1.1.0/pier-linux-amd64.sha256", "/releases/download/v1.1.0/pier-linux-amd64"} {
+		if got := server.userAgent(path); got != want {
+			t.Fatalf("%s user agent = %q, want %q", path, got, want)
+		}
+	}
 }
 
 // tempTarget is a binary to replace: it exists, and it is not this test binary.

@@ -294,11 +294,12 @@ func TestHTTPDispatcherHelpers(t *testing.T) {
 
 // Pi v1.4.0 at 4a080252 utils/pi-user-agent.ts delegates to
 // ai/utils/identity.ts. Keep management requests on the same detailed Go
-// runtime format as provider calls.
+// runtime format as provider calls. pi v1.11.0 aaf8155f3 appends the
+// pi-coding-agent client token used for pi.dev requests.
 func TestPiUserAgent(t *testing.T) {
 	agent := PiUserAgent("1.2.3")
 	goVersion := strings.TrimPrefix(runtime.Version(), "go")
-	want := fmt.Sprintf("pi/1.2.3 (%s; go/%s; %s)", runtime.GOOS, goVersion, runtime.GOARCH)
+	want := fmt.Sprintf("pi/1.2.3 (%s; go/%s; %s) pi-coding-agent", runtime.GOOS, goVersion, runtime.GOARCH)
 	if agent != want {
 		t.Fatalf("agent = %q, want %q", agent, want)
 	}
@@ -308,9 +309,19 @@ func TestPiUserAgent(t *testing.T) {
 // remains distinct from an omitted identity version.
 func TestPiUserAgentPreservesExplicitEmptyVersion(t *testing.T) {
 	goVersion := strings.TrimPrefix(runtime.Version(), "go")
-	want := fmt.Sprintf("pi/ (%s; go/%s; %s)", runtime.GOOS, goVersion, runtime.GOARCH)
+	want := fmt.Sprintf("pi/ (%s; go/%s; %s) pi-coding-agent", runtime.GOOS, goVersion, runtime.GOARCH)
 	if got := PiUserAgent(""); got != want {
 		t.Fatalf("agent = %q, want %q", got, want)
+	}
+}
+
+// Reference: pi v1.11.0 aaf8155f3 utils/tools-manager.ts. GitHub release
+// requests get pi's version and platform without the pi.dev-only client token.
+func TestGitHubReleaseUserAgentOmitsClientToken(t *testing.T) {
+	goVersion := strings.TrimPrefix(runtime.Version(), "go")
+	want := fmt.Sprintf("pi/1.0.0 (%s; go/%s; %s)", runtime.GOOS, goVersion, runtime.GOARCH)
+	if got := piGitHubUserAgent("1.0.0"); got != want {
+		t.Fatalf("GitHub user agent = %q, want %q", got, want)
 	}
 }
 
@@ -391,7 +402,7 @@ func TestPortReleaseCheck(t *testing.T) {
 	mu.Lock()
 	agent := seenAgent
 	mu.Unlock()
-	if !strings.HasPrefix(agent, "pi/1.0.0 (") {
+	if agent != piGitHubUserAgent("1.0.0") || strings.HasSuffix(agent, "pi-coding-agent") {
 		t.Fatalf("user agent = %q", agent)
 	}
 

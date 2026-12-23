@@ -205,8 +205,10 @@ func TestCreateAgentSessionRequestOptions(t *testing.T) {
 		t.Fatal("session id missing")
 	}
 	// v1.7.0 core/client-identity.ts and core/sdk.ts: the identity carries
-	// the build version and the unconditional pi attribution.
-	if captured.Identity == nil || captured.Identity.Version != Version || captured.Identity.Attribution != ai.PIAttribution {
+	// the build version and the unconditional pi attribution; pi v1.11.0
+	// aaf8155f3 adds the pi-coding-agent client token.
+	if captured.Identity == nil || captured.Identity.Version != Version || captured.Identity.Attribution != ai.PIAttribution ||
+		captured.Identity.Client != "pi-coding-agent" || !captured.Identity.ClientSet {
 		t.Fatalf("identity = %+v", captured.Identity)
 	}
 	// No attribution headers are injected into caller headers. Provider

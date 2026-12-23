@@ -275,8 +275,9 @@ func TestProviderAttributionHostIgnoresCase(t *testing.T) {
 }
 
 // Reference: pi v1.7.0 (fb0fe823) core/client-identity.ts returns explicit
-// detailed mode, the build version and PI_ATTRIBUTION in that insertion order,
-// whatever PI_TELEMETRY holds (the telemetry switch was removed).
+// detailed mode, the build version, the pi-coding-agent client token and
+// PI_ATTRIBUTION in that insertion order, whatever PI_TELEMETRY holds (the
+// telemetry switch was removed). pi v1.11.0 aaf8155f3 adds the client token.
 func TestClientIdentityJSON(t *testing.T) {
 	version, err := ai.MarshalJSON(Version)
 	if err != nil {
@@ -289,7 +290,7 @@ func TestClientIdentityJSON(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := `{"userAgent":"detailed","version":` + string(version) +
-			`,"attribution":{"name":"pi","url":"https://pi.dev","categories":["cli-agent"]}}`
+			`,"client":"pi-coding-agent","attribution":{"name":"pi","url":"https://pi.dev","categories":["cli-agent"]}}`
 		if string(encoded) != want {
 			t.Fatalf("PI_TELEMETRY=%q: identity = %s; want %s", telemetry, encoded, want)
 		}
