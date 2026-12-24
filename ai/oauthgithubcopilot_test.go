@@ -66,6 +66,10 @@ func TestNormalizeGitHubDomain(t *testing.T) {
 		{"https://\\github.com", "github.com", true},
 		{"https://evil.com\\@github.com", "evil.com", true},
 		{"https://github.com\\@evil.com", "github.com", true},
+		{"\u00e9.example", "xn--9ca.example", true},
+		{"https://\u00c9.example/path", "xn--9ca.example", true},
+		{"https://\uff25\uff38\uff21\uff2d\uff30\uff2c\uff25.com", "example.com", true},
+		{"https://\u00e9\u3002example", "xn--9ca.example", true},
 	}
 	for _, testCase := range cases {
 		got, ok := NormalizeGitHubDomain(testCase.input)

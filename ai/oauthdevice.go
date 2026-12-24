@@ -289,18 +289,32 @@ func isASCIIString(text string) bool {
 // idnaHostForSerialization returns the authority with each non-ASCII label
 // replaced by its `xn--` A-label, keeping the port.
 func idnaHostForSerialization(parsed *url.URL) string {
-	labels := strings.Split(parsed.Hostname(), ".")
+	host := normalizeWHATWGHostname(parsed.Hostname())
+	if port := parsed.Port(); port != "" {
+		host = net.JoinHostPort(host, port)
+	}
+	return host
+}
+
+// normalizeWHATWGHostname applies the host parser's UTS #46 mapping before
+// serialization: fullwidth forms and dot variants map to ASCII, ignored
+// characters drop, the result is NFC and lowercased, and non-ASCII labels are
+// punycoded. Lowercasing after mapping handles an uppercase non-ASCII label
+// (É and ÉXAMPLE) without changing the label's punycode payload.
+func normalizeWHATWGHostname(hostname string) string {
+	if isASCIIString(hostname) {
+		return strings.ToLower(hostname)
+	}
+	hostname = normalizeIDNHostname(hostname)
+	hostname = normalizeIDNHostname(strings.ToLower(hostname))
+	labels := strings.Split(hostname, ".")
 	for index, label := range labels {
 		if label == "" || isASCIIString(label) {
 			continue
 		}
 		labels[index] = "xn--" + PunycodeEncode(label)
 	}
-	host := strings.Join(labels, ".")
-	if port := parsed.Port(); port != "" {
-		host = net.JoinHostPort(host, port)
-	}
-	return host
+	return strings.Join(labels, ".")
 }
 
 // ValidateXaiVerificationURI only trusts https verification URIs, because the

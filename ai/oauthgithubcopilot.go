@@ -103,8 +103,12 @@ func NormalizeGitHubDomain(input string) (string, bool) {
 	if hostname == "" {
 		return "", false
 	}
-	// WHATWG hostnames are lowercased; Go's url.Hostname preserves case.
-	hostname = strings.ToLower(hostname)
+	// WHATWG hostnames are lowercased and IDNA-encoded; Go's url.Hostname
+	// preserves case and Unicode.
+	hostname = normalizeWHATWGHostname(hostname)
+	if hostname == "" {
+		return "", false
+	}
 	// WHATWG keeps the brackets around an IPv6 literal
 	// (new URL("https://[::1]/").hostname is "[::1]"), and the caller builds
 	// "https://" + domain, so dropping them yields an unusable URL.
