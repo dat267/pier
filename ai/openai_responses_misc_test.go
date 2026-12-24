@@ -269,6 +269,32 @@ func TestResponsesGrammarToolsMatchUpstream(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.11.0 968e93846 api/openai-responses-shared.ts
+// convertResponsesTools builds the function tool object as
+// {type,name,description,parameters,defer_loading?} and only then assigns
+// strict, so defer_loading precedes strict when both are present. The port
+// emitted strict first.
+func TestResponsesFunctionToolDefersStrictAfterDeferLoading(t *testing.T) {
+	tools := []Tool{{
+		Name: "lookup", Description: "Look up",
+		Parameters: json.RawMessage(`{"type":"object","properties":{"z":{"type":"string"}},"required":["z"]}`),
+	}}
+	converted, err := ConvertResponsesTools(tools, &ConvertResponsesToolsOptions{
+		SupportsStrictMode: true, ToolSearchResult: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := MarshalJSON(converted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"type":"function","name":"lookup","description":"Look up","parameters":{"type":"object","properties":{"z":{"type":"string"}},"required":["z"]},"defer_loading":true,"strict":false}]`
+	if string(encoded) != want {
+		t.Fatalf("tools = %s\nwant    %s", encoded, want)
+	}
+}
+
 // Reference: pi v1.4.0 (4a080252), api/openai-responses-shared.ts
 // convertResponsesMessages. Compare serialized bytes, including optional ID
 // positions, rather than decoded maps that discard JavaScript key order.

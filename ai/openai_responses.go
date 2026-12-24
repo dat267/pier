@@ -191,21 +191,33 @@ func (tool OpenAIResponsesTool) MarshalJSON() ([]byte, error) {
 			OpenAIGrammarDef
 		}{tool.Format.Type, tool.Format.Grammar}
 	}
+	if tool.Type == "custom" {
+		// convertResponsesTools builds the custom tool as
+		// {type,name,description,format,defer_loading?}.
+		return MarshalJSON(struct {
+			Type         string `json:"type"`
+			Name         string `json:"name"`
+			Description  string `json:"description"`
+			Format       any    `json:"format,omitempty"`
+			DeferLoading *bool  `json:"defer_loading,omitempty"`
+		}{tool.Type, tool.Name, tool.Description, format, tool.DeferLoading})
+	}
 	var strict json.RawMessage
 	if tool.Strict != nil {
 		strict = mustMarshalJSON(*tool.Strict)
 	} else if tool.StrictNull {
 		strict = json.RawMessage("null")
 	}
+	// The function tool object is built with defer_loading before strict is
+	// assigned, so strict comes last when both are present.
 	return MarshalJSON(struct {
 		Type         string          `json:"type"`
 		Name         string          `json:"name"`
 		Description  string          `json:"description"`
 		Parameters   json.RawMessage `json:"parameters,omitempty"`
-		Strict       json.RawMessage `json:"strict,omitempty"`
-		Format       any             `json:"format,omitempty"`
 		DeferLoading *bool           `json:"defer_loading,omitempty"`
-	}{tool.Type, tool.Name, tool.Description, tool.Parameters, strict, format, tool.DeferLoading})
+		Strict       json.RawMessage `json:"strict,omitempty"`
+	}{tool.Type, tool.Name, tool.Description, tool.Parameters, tool.DeferLoading, strict})
 }
 
 // ConvertResponsesToolsOptions tune tool conversion.
