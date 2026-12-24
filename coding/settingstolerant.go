@@ -63,16 +63,17 @@ func decodeSettingsTolerantWithRejects(encoded []byte, target any) []string {
 			rejected = append(rejected, encodeSettingsPath(path))
 			return
 		}
-		rejected = append(rejected, explicitNullSettingsPaths(member, field.Type, path)...)
+		rejected = append(rejected, unrepresentableSettingsPaths(member, field.Type, path)...)
 	})
 	return rejected
 }
 
-// explicitNullSettingsPaths finds nested JSON nulls whose presence cannot be
-// represented by Settings' pointer-zero values. It follows structs and maps,
-// matching the object-recursive settings merge without treating array entries
-// as object overrides.
-func explicitNullSettingsPaths(raw []byte, typ reflect.Type, path []string) []string {
+// unrepresentableSettingsPaths finds nested JSON nulls and wrong-typed members
+// whose presence cannot be represented by Settings' pointer-zero values. It
+// follows structs and maps, matching the object-recursive settings merge
+// without treating array entries as object overrides, so a rejected project
+// member masks the inherited global value (D277).
+func unrepresentableSettingsPaths(raw []byte, typ reflect.Type, path []string) []string {
 	for typ.Kind() == reflect.Pointer {
 		typ = typ.Elem()
 	}
@@ -97,14 +98,34 @@ func explicitNullSettingsPaths(raw []byte, typ reflect.Type, path []string) []st
 	switch typ.Kind() {
 	case reflect.Struct:
 		eachSettingsMember(typ, members, func(_ int, field reflect.StructField, name string, member json.RawMessage) {
-			out = append(out, explicitNullSettingsPaths(member, field.Type, appendPath(path, name))...)
+			childPath := appendPath(path, name)
+			if bytes.Equal(bytes.TrimSpace(member), []byte("null")) {
+				out = append(out, encodeSettingsPath(childPath))
+				return
+			}
+			probe := reflect.New(field.Type).Elem()
+			if !decodeTolerantValueForMember(name, member, probe) {
+				out = append(out, encodeSettingsPath(childPath))
+				return
+			}
+			out = append(out, unrepresentableSettingsPaths(member, field.Type, childPath)...)
 		})
 	case reflect.Map:
 		if typ.Key().Kind() != reflect.String {
 			return nil
 		}
 		for name, member := range members {
-			out = append(out, explicitNullSettingsPaths(member, typ.Elem(), appendPath(path, name))...)
+			childPath := appendPath(path, name)
+			if bytes.Equal(bytes.TrimSpace(member), []byte("null")) {
+				out = append(out, encodeSettingsPath(childPath))
+				continue
+			}
+			probe := reflect.New(typ.Elem()).Elem()
+			if !decodeTolerantValue(member, probe) {
+				out = append(out, encodeSettingsPath(childPath))
+				continue
+			}
+			out = append(out, unrepresentableSettingsPaths(member, typ.Elem(), childPath)...)
 		}
 	}
 	return out
@@ -183,7 +204,7 @@ func clearSettingsPath(value reflect.Value, path []string) {
 			return
 		}
 		if len(path) == 1 {
-			value.SetMapIndex(key, reflect.Zero(value.Type().Elem()))
+			value.SetMapIndex(key, reflect.Value{})
 			return
 		}
 		copied := reflect.New(entry.Type()).Elem()

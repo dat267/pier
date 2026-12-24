@@ -247,6 +247,11 @@ type SettingsCompaction struct {
 	// back unchanged.
 	reserveTokensText    string
 	keepRecentTokensText string
+	// enabledText and modelOverridesText hold wrong-typed values so a project
+	// scope masks the inherited global value and falls back to the typed default
+	// (D277).
+	enabledText        string
+	modelOverridesText string
 }
 
 // decodeSettingsTokenCount reads a token-count member the way the reference's
@@ -321,6 +326,8 @@ func (settings *SettingsCompaction) UnmarshalJSON(data []byte) error {
 			var value bool
 			if json.Unmarshal(raw, &value) == nil {
 				parsed.Enabled = &value
+			} else {
+				parsed.enabledText = string(bytes.TrimSpace(raw))
 			}
 		}
 	}
@@ -369,6 +376,8 @@ func (settings *SettingsCompaction) UnmarshalJSON(data []byte) error {
 				if keys, _, err := readJSONObjectOrdered(raw); err == nil {
 					parsed.modelOverridesOrder = jsnum.ObjectKeyOrder(keys)
 				}
+			} else {
+				parsed.modelOverridesText = string(bytes.TrimSpace(raw))
 			}
 		}
 	}
@@ -391,15 +400,23 @@ func (settings SettingsCompaction) MarshalJSON() ([]byte, error) {
 	if settings.keepRecentTokensText != "" {
 		keepRecentTokens = json.RawMessage(settings.keepRecentTokensText)
 	}
+	enabled := any(settings.Enabled)
+	if settings.enabledText != "" {
+		enabled = json.RawMessage(settings.enabledText)
+	}
+	modelOverrides := any(settings.orderedModelOverrides())
+	if settings.modelOverridesText != "" {
+		modelOverrides = json.RawMessage(settings.modelOverridesText)
+	}
 	for _, field := range []struct {
 		name  string
 		value any
 		null  bool
 	}{
-		{"enabled", settings.Enabled, settings.enabledNull},
+		{"enabled", enabled, settings.enabledNull},
 		{"reserveTokens", reserveTokens, settings.reserveTokensNull},
 		{"keepRecentTokens", keepRecentTokens, settings.keepRecentTokensNull},
-		{"modelOverrides", settings.orderedModelOverrides(), settings.modelOverridesNull},
+		{"modelOverrides", modelOverrides, settings.modelOverridesNull},
 	} {
 		if !field.null && isNilSettingsValue(field.value) {
 			continue
@@ -2693,6 +2710,7 @@ func (m *SettingsManager) SetCompactionEnabled(enabled bool) {
 		}
 		settings.Compaction.Enabled = &enabled
 		settings.Compaction.enabledNull = false
+		settings.Compaction.enabledText = ""
 	})
 }
 

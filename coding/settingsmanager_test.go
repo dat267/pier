@@ -1050,6 +1050,36 @@ func TestSettingsDefaultToolsNullIsAnEmptySelection(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.11.0 core/settings-manager.ts deepMergeSettings; D277.
+// A mistyped nested project member gets its typed default and masks the
+// inherited global value, just like a mistyped top-level member.
+func TestSettingsNestedMistypedMembersMaskGlobal(t *testing.T) {
+	agentDir, projectDir := settingsDirs(t)
+	writeFileMkdir(t, filepath.Join(agentDir, "settings.json"),
+		`{"compaction":{"enabled":false,"modelOverrides":{"p/m":{"reserveTokens":111}}},"retry":{"maxRetries":5},"terminal":{"showImages":false},"modelThinkingLevels":{"anthropic/m":"high"}}`)
+	writeFileMkdir(t, filepath.Join(projectDir, ConfigDirName, "settings.json"),
+		`{"compaction":{"enabled":"yes","modelOverrides":"bad"},"retry":{"maxRetries":"fast"},"terminal":{"showImages":"yes"},"modelThinkingLevels":{"anthropic/m":5,"other/x":"low"}}`)
+	manager := NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{})
+	if !manager.GetCompactionEnabled() {
+		t.Error("GetCompactionEnabled = false, want default true after a mistyped project member")
+	}
+	if got := manager.GetRetryMaxRetriesRaw(); got != 3 {
+		t.Errorf("GetRetryMaxRetriesRaw = %v, want default 3 after a mistyped project member", got)
+	}
+	if got, err := manager.GetCompactionReserveTokens(&ai.Model{Provider: "p", ID: "m"}); err != nil || got != DefaultCompactionReserveTokens {
+		t.Errorf("GetCompactionReserveTokens = %d, %v; want default %d after a mistyped project modelOverrides", got, err, DefaultCompactionReserveTokens)
+	}
+	if !manager.GetShowImages() {
+		t.Error("GetShowImages = false, want default true after a mistyped project member")
+	}
+	if got := manager.GetModelThinkingLevel("anthropic", "m"); got != nil {
+		t.Errorf("GetModelThinkingLevel(anthropic/m) = %q, want nil after a mistyped project entry", *got)
+	}
+	if got := manager.GetModelThinkingLevel("other", "x"); got == nil || *got != "low" {
+		t.Errorf("GetModelThinkingLevel(other/x) = %v, want low", got)
+	}
+}
+
 // Reference: pi v1.6.0 core/settings-manager.ts stores these numeric settings as
 // JavaScript Numbers and consumes them as counts: getImageWidthCells floors on
 // read (Math.max(1, Math.floor(width))), and an editor padding or autocomplete
