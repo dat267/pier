@@ -42,7 +42,10 @@ func renderToolHTMLForExport(session *coding.AgentSession, theme *Theme, cwd str
 	rendered := map[string]*renderedToolHTML{}
 	state := map[string]any{}
 	argsByCall := map[string]any{}
-	for _, entry := range session.Sessions.GetBranch("") {
+	for _, branchEntry := range session.Sessions.GetBranch("") {
+		// A session loaded from disk keeps message entries as lazy index
+		// shells; hydrate before reading the message bytes (D488).
+		entry := session.Sessions.HydrateEntry(branchEntry)
 		if entry.Type != "message" || len(entry.Message) == 0 {
 			continue
 		}

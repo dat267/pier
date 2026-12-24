@@ -1184,3 +1184,45 @@ func TestTrimBlankRenderedLinesUsesJavaScriptTrim(t *testing.T) {
 		t.Fatalf("trimBlankRenderedLines = %q, want [keep \u0085]", got)
 	}
 }
+
+// A session reopened from disk keeps message entries as lazy index shells; the
+// export pre-renderer must hydrate them before reading their message bytes.
+func TestExportPrerendersMcpToolCardsFromALoadedSession(t *testing.T) {
+	SetCustomThemesDir(t.TempDir())
+	SetRegisteredThemes(nil)
+	SetTrueColorSupport(true)
+	SetStyleColorsEnabled(true)
+	InitTheme("dark", false)
+
+	dir := t.TempDir()
+	manager := coding.NewSessionManager(dir, &coding.SessionManagerOptions{SessionDir: dir, Persist: new(true)})
+	manager.AppendMessage(&ai.AssistantMessage{Content: ai.ContentList{
+		ai.ToolCall{ID: "call-1", Name: "mcp__docs__search", Arguments: json.RawMessage(`{"uri":"file:///tmp/x"}`)},
+	}, StopReason: ai.StopToolUse})
+	manager.AppendMessage(&ai.ToolResultMessage{ToolCallID: "call-1", ToolName: "mcp__docs__search",
+		Content: ai.UserContentList{ai.TextContent{Text: "line one\nline two"}}})
+	opened, err := coding.OpenSession(manager.GetSessionFile(), "", "")
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer opened.Close()
+
+	agentSession, err := coding.NewAgentSession(&coding.SessionConfig{
+		Cwd: dir, Model: &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic"},
+		StreamFn: func(*ai.Model, ai.TranscriptContext, *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("session: %v", err)
+	}
+	agentSession.Sessions = opened
+	agentSession.AttachExtraTools([]agent.AgentTool{{
+		Name: "mcp__docs__search", Label: "docs/search", Description: "search",
+		Parameters: json.RawMessage(`{"type":"object"}`),
+	}})
+	rendered := renderToolHTMLForExport(agentSession, ActiveTheme(), dir)
+	if rendered["call-1"] == nil || !strings.Contains(rendered["call-1"].CallHTML, "docs/search") {
+		t.Fatalf("renderedTools = %+v, want the MCP call from the loaded session", rendered)
+	}
+}
