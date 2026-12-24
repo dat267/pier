@@ -952,3 +952,111 @@ func TestCodexPinsTheRequestEffortToTheInitialBaseline(t *testing.T) {
 		t.Fatalf("configuration updates = %v, want none", got)
 	}
 }
+
+// Reference: pi v1.11.0 968e93846 api/openai-codex-responses.ts mapCodexEvents
+// returns after the first terminal event and throws on an error event, and
+// extractCodexEventError reads only string-typed members. The port kept
+// reading after terminal/error events and unmarshalled typed string fields
+// that lost a valid sibling when another field carried a different JSON type.
+func TestStreamCodexResponsesStopsAtTerminalAndErrorEvents(t *testing.T) {
+	serve := func(events ...string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			writer.Header().Set("Content-Type", "text/event-stream")
+			writer.WriteHeader(http.StatusOK)
+			for _, event := range events {
+				_, _ = writer.Write([]byte("data: " + event + "\n\n"))
+			}
+		}))
+	}
+	for _, tc := range []struct {
+		name       string
+		events     []string
+		wantStop   StopReason
+		wantErrMsg *string
+	}{
+		{
+			name: "terminal stops later error",
+			events: []string{
+				`{"type":"response.done","response":{"id":"resp-1","status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}}`,
+				`{"type":"error","code":"late","message":"late failure"}`,
+			},
+			wantStop: StopStop,
+		},
+		{
+			name:       "nested error message gets the Codex prefix",
+			events:     []string{`{"type":"error","error":{"message":"boom"}}`},
+			wantStop:   StopError,
+			wantErrMsg: new("Codex error: boom"),
+		},
+		{
+			name:       "numeric sibling keeps the string message",
+			events:     []string{`{"type":"error","code":123,"message":"bad input"}`},
+			wantStop:   StopError,
+			wantErrMsg: new("Codex error: bad input"),
+		},
+		{
+			name:       "top-level empty string message does not use the nested one",
+			events:     []string{`{"type":"error","message":"","error":{"message":"inner"}}`},
+			wantStop:   StopError,
+			wantErrMsg: new(`Codex error: {"type":"error","message":"","error":{"message":"inner"}}`),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := serve(tc.events...)
+			defer server.Close()
+			stream := StreamOpenAICodexResponses(codexModel(server.URL), TranscriptContext{Messages: []Message{
+				&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+			}}, &OpenAICodexResponsesOptions{APIKey: codexToken(t, "acct")})
+			message, _ := stream.Result(ctxpkg.Background())
+			if message.StopReason != tc.wantStop {
+				t.Fatalf("stopReason = %q, want %q (message = %+v)", message.StopReason, tc.wantStop, message)
+			}
+			if tc.wantErrMsg == nil {
+				if message.ErrorMessage != nil {
+					t.Fatalf("errorMessage = %q, want none", *message.ErrorMessage)
+				}
+			} else if message.ErrorMessage == nil || *message.ErrorMessage != *tc.wantErrMsg {
+				t.Fatalf("errorMessage = %v, want %q", message.ErrorMessage, *tc.wantErrMsg)
+			}
+		})
+	}
+}
+
+// Reference: pi v1.11.0 968e93846 api/openai-codex-responses.ts mapCodexEvents
+// uses normalizeCodexStatus; a status outside the Codex set becomes undefined,
+// which JSON.stringify omits, instead of a synthesized "completed".
+func TestMapCodexEventsOmitsAnUnknownResponseStatus(t *testing.T) {
+	for _, tc := range []struct {
+		status     string
+		wantStatus string
+	}{
+		{`"unexpected"`, ""},
+		{`3`, ""},
+		{`"incomplete"`, `"incomplete"`},
+	} {
+		body := `data: {"type":"response.done","response":{"id":"r","status":` + tc.status + `,"output":[]}}` + "\n\n"
+		mapped, err := mapCodexSSEEvents(strings.NewReader(body), &AssistantMessage{}, codexModel(""), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		line := strings.TrimSpace(strings.TrimPrefix(string(mapped), "data:"))
+		var event struct {
+			Type     string                     `json:"type"`
+			Response map[string]json.RawMessage `json:"response"`
+		}
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatalf("mapped event %q: %v", line, err)
+		}
+		if event.Type != "response.completed" {
+			t.Fatalf("type = %q, want response.completed", event.Type)
+		}
+		gotStatus, present := event.Response["status"]
+		if tc.wantStatus == "" {
+			if present {
+				t.Fatalf("status = %s, want omitted in %s", gotStatus, line)
+			}
+		} else if !present || string(gotStatus) != tc.wantStatus {
+			t.Fatalf("status = %s present=%v, want %s in %s", gotStatus, present, tc.wantStatus, line)
+		}
+	}
+}

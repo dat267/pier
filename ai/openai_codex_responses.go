@@ -496,7 +496,9 @@ func marshalCodexRequestBody(body map[string]any) ([]byte, error) {
 
 // mapCodexSSEEvents translates the Codex event stream into Responses events
 // (upstream mapCodexEvents). Events are patched as raw JSON so fields the typed
-// subset does not model survive for the shared processor.
+// subset does not model survive for the shared processor. Like the reference,
+// an error event, a failed response and a terminal event stop reading the
+// stream.
 func mapCodexSSEEvents(
 	body io.Reader, output *AssistantMessage, model *Model,
 	onProviderStreamEvent func(json.RawMessage, *Model),
@@ -511,13 +513,12 @@ func mapCodexSSEEvents(
 		buffer.Write(encoded)
 		buffer.WriteString("\n\n")
 	}
-	err := iterateResponsesEvents(ctxpkg.Background(), body, func(event *responsesStreamEvent) {
+	err := iterateResponsesEventsImpl(ctxpkg.Background(), body, func(event *responsesStreamEvent) bool {
 		if onProviderStreamEvent != nil {
 			onProviderStreamEvent(event.Raw, model)
 		}
-		decoded := map[string]any{}
-		if len(event.Raw) > 0 {
-			_ = json.Unmarshal(event.Raw, &decoded)
+		if event.Type == "" {
+			return true
 		}
 		switch event.Type {
 		case "error":
@@ -525,30 +526,40 @@ func mapCodexSSEEvents(
 			// no status or body, so the surfaced message is unprefixed. The
 			// shared processor's `error` event keeps that text verbatim, while
 			// a synthesized `response.failed` would gain a `<code>: ` prefix.
-			code, message := extractCodexEventError(event.Raw)
+			value := decodeSchemaValue(event.Raw)
+			code, message := extractCodexEventErrorValue(value)
 			text := cmp.Or(message, code)
 			if text == "" {
-				text = string(event.Raw)
+				text = string(encodeSchemaValue(value))
 			}
 			writeEvent(map[string]any{
 				"type":  "error",
 				"error": map[string]any{"message": "Codex error: " + text},
 			})
+			return false
 		case "response.failed":
-			response, _ := decoded["response"].(map[string]any)
-			message := ""
-			if errorValue, ok := response["error"].(map[string]any); ok {
-				message, _ = errorValue["message"].(string)
-			}
-			if message == "" {
-				message = "Codex response failed"
+			value := decodeSchemaValue(event.Raw)
+			message := "Codex response failed"
+			if value.Object != nil {
+				if response, ok := value.Object.get("response"); ok && response.Object != nil {
+					if errorValue, ok := response.Object.get("error"); ok && errorValue.Object != nil {
+						if field, ok := errorValue.Object.get("message"); ok && schemaValueTruthy(field) {
+							message = schemaValueJSString(field)
+						}
+					}
+				}
 			}
 			// Same rule as above: upstream surfaces the provider message alone.
 			writeEvent(map[string]any{
 				"type":  "error",
 				"error": map[string]any{"message": message},
 			})
+			return false
 		case "response.done", "response.completed", "response.incomplete":
+			decoded := map[string]any{}
+			if len(event.Raw) > 0 {
+				_ = json.Unmarshal(event.Raw, &decoded)
+			}
 			response, _ := decoded["response"].(map[string]any)
 			if response == nil {
 				response = map[string]any{}
@@ -557,24 +568,25 @@ func mapCodexSSEEvents(
 				value := endTurn
 				output.EndTurn = &value
 			}
-			// The status is normalized to the Codex vocabulary and every
-			// terminal variant becomes response.completed.
-			status, _ := response["status"].(string)
-			if !codexResponseStatuses[status] {
-				status = "completed"
+			// The status is normalized to the Codex vocabulary: a status that
+			// is absent, not a string or outside the set becomes undefined and
+			// is omitted. Every terminal variant becomes response.completed.
+			if status, ok := response["status"].(string); !ok || !codexResponseStatuses[status] {
+				delete(response, "status")
 			}
-			response["status"] = status
 			decoded["type"] = "response.completed"
 			decoded["response"] = response
 			writeEvent(decoded)
+			return false
 		default:
 			if len(event.Raw) > 0 {
 				buffer.WriteString("data: ")
 				buffer.Write(event.Raw)
 				buffer.WriteString("\n\n")
 			}
+			return true
 		}
-	})
+	}, false)
 	if err != nil {
 		return nil, err
 	}
@@ -584,24 +596,36 @@ func mapCodexSSEEvents(
 // extractCodexEventError reads a code/message from an error event
 // (upstream extractCodexEventError).
 func extractCodexEventError(raw json.RawMessage) (string, string) {
-	var payload struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-		Error   *struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(raw, &payload); err != nil {
+	return extractCodexEventErrorValue(decodeSchemaValue(raw))
+}
+
+// extractCodexEventErrorValue applies upstream's typeof checks: a string
+// top-level member wins even when empty; otherwise a string nested member is
+// used. A differently typed member is ignored rather than failing the event.
+func extractCodexEventErrorValue(value *schemaValue) (string, string) {
+	if value == nil || value.Object == nil {
 		return "", ""
 	}
-	code, message := payload.Code, payload.Message
-	if payload.Error != nil {
-		if code == "" {
-			code = payload.Error.Code
+	var nested *schemaObject
+	if errorValue, ok := value.Object.get("error"); ok && errorValue.Object != nil {
+		nested = errorValue.Object
+	}
+	code, hasCode := "", false
+	if field, ok := value.Object.get("code"); ok && field.IsString {
+		code, hasCode = field.String, true
+	}
+	if !hasCode && nested != nil {
+		if field, ok := nested.get("code"); ok && field.IsString {
+			code = field.String
 		}
-		if message == "" {
-			message = payload.Error.Message
+	}
+	message, hasMessage := "", false
+	if field, ok := value.Object.get("message"); ok && field.IsString {
+		message, hasMessage = field.String, true
+	}
+	if !hasMessage && nested != nil {
+		if field, ok := nested.get("message"); ok && field.IsString {
+			message = field.String
 		}
 	}
 	return code, message

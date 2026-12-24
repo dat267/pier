@@ -1043,6 +1043,15 @@ func iterateResponsesEvents(ctx context.Context, body io.Reader, emit func(event
 }
 
 func iterateResponsesEventsUntil(ctx context.Context, body io.Reader, emit func(event *responsesStreamEvent) bool) error {
+	return iterateResponsesEventsImpl(ctx, body, emit, true)
+}
+
+// iterateResponsesEventsImpl decodes the SSE stream. checkErrorMember is true
+// for the OpenAI Responses SDK: it consumes the SSE event name "error" and
+// throws on a truthy top-level error member before yielding an event. The
+// Codex backend mapper consumes already-decoded events and handles errors
+// itself, so it passes false.
+func iterateResponsesEventsImpl(ctx context.Context, body io.Reader, emit func(event *responsesStreamEvent) bool, checkErrorMember bool) error {
 	scanner := newSSEScanner(body)
 	decoder := &SSEDecoder{}
 	stopped := false
@@ -1051,7 +1060,7 @@ func iterateResponsesEventsUntil(ctx context.Context, body io.Reader, emit func(
 			return nil
 		}
 		raw := json.RawMessage(data)
-		if eventName == "error" {
+		if checkErrorMember && eventName == "error" {
 			if !json.Valid(raw) {
 				return errors.New("Error reading response: malformed server-sent event JSON.")
 			}
@@ -1072,7 +1081,7 @@ func iterateResponsesEventsUntil(ctx context.Context, body io.Reader, emit func(
 		}
 		var parsed responsesStreamEvent
 		if json.Unmarshal(raw, &parsed) == nil {
-			if len(parsed.Error) > 0 {
+			if checkErrorMember && len(parsed.Error) > 0 {
 				errorValue := decodeSchemaValue(parsed.Error)
 				if schemaValueTruthy(errorValue) {
 					return errors.New(responsesAPIErrorMessage(errorValue))
@@ -1095,7 +1104,7 @@ func iterateResponsesEventsUntil(ctx context.Context, body io.Reader, emit func(
 			emitEvent(&parsed)
 			return nil
 		}
-		if len(parsed.Error) > 0 {
+		if checkErrorMember && len(parsed.Error) > 0 {
 			errorValue := decodeSchemaValue(parsed.Error)
 			if schemaValueTruthy(errorValue) {
 				return errors.New(responsesAPIErrorMessage(errorValue))
