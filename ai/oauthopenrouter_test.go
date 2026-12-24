@@ -181,9 +181,10 @@ func TestOpenRouterCallbackServer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		wrongPathBody, _ := io.ReadAll(response.Body)
 		response.Body.Close()
-		if response.StatusCode != http.StatusNotFound {
-			t.Fatalf("status = %d", response.StatusCode)
+		if response.StatusCode != http.StatusNotFound || !strings.Contains(string(wrongPathBody), "Callback route not found.") {
+			t.Fatalf("wrong path status = %d body = %q", response.StatusCode, wrongPathBody)
 		}
 
 		// The real callback performs the exchange and settles.

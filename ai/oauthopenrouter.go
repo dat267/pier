@@ -247,12 +247,11 @@ func StartOpenRouterCallbackServer(ctx context.Context, callbackPath, verifier s
 		go callback.stopListening()
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc(callbackPath, func(writer http.ResponseWriter, request *http.Request) {
+	handler := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		sendHTML := func(status int, html string) {
 			writeCallbackPage(writer, status, html)
 		}
-		if request.Method != http.MethodGet {
+		if request.URL.Path != callbackPath || request.Method != http.MethodGet {
 			sendHTML(http.StatusNotFound, OAuthErrorHTML("Callback route not found.", ""))
 			return
 		}
@@ -305,7 +304,7 @@ func StartOpenRouterCallbackServer(ctx context.Context, callbackPath, verifier s
 	// under the mutex the teardown reads them with, so a hook that runs early
 	// sees the registration it has to stop instead of racing the write.
 	callback.mu.Lock()
-	callback.server = newOAuthCallbackHTTPServer(mux)
+	callback.server = newOAuthCallbackHTTPServer(handler)
 	callback.timeout = time.AfterFunc(openRouterLoginTimeout, func() {
 		finish(nil, errors.New("OpenRouter OAuth login timed out"))
 	})
