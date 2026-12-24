@@ -336,7 +336,10 @@ func TestStackRemoveChildReleasesEntryReference(t *testing.T) {
 	}
 }
 
-// TestSpacer verifies the spacer component.
+// TestSpacer verifies the spacer component. Reference: pi v1.11.0
+// packages/tui/src/components/spacer.ts render clamps zero and negative line
+// counts to zero rows and returns a non-nil empty array (container.test.ts
+// "renders a spacer's row count like before and keeps its array").
 func TestSpacer(t *testing.T) {
 	spacer := NewSpacer(3)
 	if got := spacer.Render(10); !slices.Equal(got, []string{"", "", ""}) {
@@ -345,6 +348,16 @@ func TestSpacer(t *testing.T) {
 	spacer.SetLines(1)
 	if got := spacer.Render(10); !slices.Equal(got, []string{""}) {
 		t.Fatalf("render = %q", got)
+	}
+	for _, lines := range []int{0, -1, -3} {
+		zero := NewSpacer(lines)
+		if got := zero.Render(10); got == nil || len(got) != 0 {
+			t.Fatalf("NewSpacer(%d).Render(10) = %#v, want non-nil empty rows", lines, got)
+		}
+		zero.SetLines(lines - 1)
+		if got := zero.Render(10); got == nil || len(got) != 0 {
+			t.Fatalf("after SetLines(%d) render = %#v, want non-nil empty rows", lines-1, got)
+		}
 	}
 }
 

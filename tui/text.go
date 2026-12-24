@@ -44,11 +44,13 @@ func (s *Spacer) Invalidate() {
 // RenderVersion reports the revision of the spacer's rendered lines.
 func (s *Spacer) RenderVersion() (uint64, bool) { return s.version, true }
 
-// Render renders the empty lines.
+// Render renders the empty lines. Zero and negative line counts produce no
+// rows and still yield a non-nil empty slice, as upstream's
+// `new Array<string>(count).fill("")` with count clamped to 0 does.
 func (s *Spacer) Render(width int) []string {
-	if len(s.cached) != s.Lines {
-		result := make([]string, s.Lines)
-		s.cached = result
+	count := max(0, s.Lines)
+	if s.cached == nil || len(s.cached) != count {
+		s.cached = make([]string, count)
 	}
 	return s.cached
 }
