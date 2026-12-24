@@ -145,6 +145,12 @@ type storedModelsDoc struct {
 func (d *storedModelsDoc) entries() storedModels {
 	data := storedModels{}
 	for _, key := range d.keys {
+		// JSON null is falsy in the reference's `entry ? clone(entry) :
+		// undefined`, so it names no catalog; decoding it into a Go struct
+		// would silently produce a non-nil zero entry.
+		if bytes.Equal(bytes.TrimSpace(d.raw[key]), []byte("null")) {
+			continue
+		}
 		var entry ai.ModelsStoreEntry
 		if err := json.Unmarshal(d.raw[key], &entry); err != nil {
 			continue

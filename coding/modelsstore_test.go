@@ -381,7 +381,7 @@ func TestFileModelsStoreWritePreservesUntouchedEntries(t *testing.T) {
 // snapshot with an empty store and every other provider disappeared (D588).
 func TestFileModelsStoreReadSkipsAnEntryItCannotType(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "models-store.json")
-	if err := os.WriteFile(path, []byte(`{"good":{"models":[],"checkedAt":7},"bad":{"models":"text"},"loose":"text"}`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"good":{"models":[],"checkedAt":7},"bad":{"models":"text"},"loose":"text","empty":null}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	store := NewFileModelsStore(path)
@@ -391,6 +391,9 @@ func TestFileModelsStoreReadSkipsAnEntryItCannotType(t *testing.T) {
 	}
 	if entry, err := store.Read(ctxpkg.Background(), "bad"); err != nil || entry != nil {
 		t.Fatalf("bad = %+v, %v; want no typed catalog", entry, err)
+	}
+	if entry, err := store.Read(ctxpkg.Background(), "empty"); err != nil || entry != nil {
+		t.Fatalf("empty = %+v, %v; want no catalog for a null entry", entry, err)
 	}
 }
 
