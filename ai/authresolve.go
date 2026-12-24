@@ -81,8 +81,10 @@ func ResolveProviderAuth(providerID string, auth ProviderAuth, credentials Crede
 
 	if overrides != nil && (overrides.APIKeySet || overrides.APIKey != "") && auth.APIKey != nil {
 		return resolveAPIKey(ctx, requestAuthContext, auth.APIKey, providerID, &ApiKeyCredential{
-			Key: overrides.APIKey,
-			Env: overrides.Env,
+			Key:        overrides.APIKey,
+			Env:        overrides.Env,
+			KeyPresent: true,
+			EnvPresent: overrides.Env != nil,
 		})
 	}
 
@@ -102,7 +104,12 @@ func ResolveProviderAuth(providerID string, auth ProviderAuth, credentials Crede
 				merged := ProviderEnv{}
 				maps.Copy(merged, credential.Env)
 				maps.Copy(merged, overrides.Env)
-				credential = &ApiKeyCredential{Key: credential.Key, Env: merged}
+				credential = &ApiKeyCredential{
+					Key:        credential.Key,
+					Env:        merged,
+					KeyPresent: credential.KeyPresent,
+					EnvPresent: true,
+				}
 			}
 			return resolveAPIKey(ctx, requestAuthContext, auth.APIKey, providerID, credential)
 		}

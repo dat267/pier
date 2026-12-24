@@ -546,3 +546,52 @@ func (s cancelThenFailStore) Modify(context.Context, string, func(*Credential) (
 	s.cancel()
 	return nil, errors.New("store down")
 }
+
+// Reference: pi v1.11.0 (968e93846) packages/ai/src/auth/resolve.ts
+// resolveProviderAuthWithSignal rebuilds a stored api-key credential with
+// `{ ...stored, env: { ...stored.env, ...overrides.env } }` and builds an
+// explicit override as `{ type: "api_key", key: overrides.apiKey, env: overrides.env }`.
+// Both keep an explicit empty `key` defined, which providers distinguish from
+// an absent key (`credential.key ?? env(...)`, `credential.key !== undefined`).
+// Rebuilding the Go struct dropped KeyPresent, so an explicit empty stored or
+// override key fell through to ambient env resolution.
+func TestResolveProviderAuthKeepsAnExplicitEmptyAPIKeyDefined(t *testing.T) {
+	store := NewInMemoryCredentialStore()
+	if _, err := store.Modify(bgCtx(), "p", func(*Credential) (*Credential, error) {
+		return &Credential{Type: CredentialAPIKey, APIKey: &ApiKeyCredential{
+			KeyPresent: true,
+			Env:        ProviderEnv{"OTHER": "kept", "SCOPE": "old"},
+		}}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var seen []*ApiKeyCredential
+	auth := ProviderAuth{APIKey: &ApiKeyAuth{Resolve: func(input AuthResolveInput) (*AuthResult, error) {
+		seen = append(seen, input.Credential)
+		return &AuthResult{Auth: ModelAuth{APIKey: "sentinel"}}, nil
+	}}}
+	if _, err := ResolveProviderAuth("p", auth, store, &fakeAuthContext{}, &AuthResolutionOverrides{
+		Env: ProviderEnv{"SCOPE": "new"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 1 || seen[0] == nil || !seen[0].KeyPresent || seen[0].Key != "" {
+		t.Fatalf("merged stored credential = %+v, want a defined empty key", seen)
+	}
+	if got := seen[0].Env; got["OTHER"] != "kept" || got["SCOPE"] != "new" {
+		t.Fatalf("merged stored env = %v, want OTHER=kept and SCOPE=new", got)
+	}
+
+	seen = nil
+	if _, err := ResolveProviderAuth("p", auth, store, &fakeAuthContext{}, &AuthResolutionOverrides{
+		APIKey: "", APIKeySet: true, Env: ProviderEnv{"SCOPE": "override"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 1 || seen[0] == nil || !seen[0].KeyPresent || seen[0].Key != "" {
+		t.Fatalf("override credential = %+v, want a defined empty key", seen)
+	}
+	if got := seen[0].Env; got["SCOPE"] != "override" || got["OTHER"] != "" {
+		t.Fatalf("override env = %v, want only the override env", got)
+	}
+}
