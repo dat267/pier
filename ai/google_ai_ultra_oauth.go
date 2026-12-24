@@ -424,21 +424,21 @@ func googleAIUltraCheckIDToken(idToken, nonce, clientID string) error {
 // googleAIUltraRedirectCode reads the authorization code from a pasted final
 // URL; a matching state proves the URL belongs to this sign-in.
 func googleAIUltraRedirectCode(rawURL, state string) (string, error) {
-	parsed, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil {
-		return "", fmt.Errorf("Missing authorization code")
+	parsed, ok := parseAbsoluteRedirectURL(JSTrim(rawURL))
+	if !ok {
+		return "", fmt.Errorf("Invalid URL")
 	}
-	query := parsed.Query()
-	if query.Get("state") != state {
+	query := parsed.RawQuery
+	if urlSearchParamsGet(query, "state") != state {
 		return "", fmt.Errorf("Sign-in state mismatch")
 	}
-	if errParam := query.Get("error"); errParam != "" {
+	if errParam := urlSearchParamsGet(query, "error"); errParam != "" {
 		if errParam == "access_denied" {
 			return "", fmt.Errorf("Sign-in was canceled")
 		}
 		return "", fmt.Errorf("Google sign-in failed: %s", errParam)
 	}
-	code := query.Get("code")
+	code := urlSearchParamsGet(query, "code")
 	if code == "" {
 		return "", fmt.Errorf("Missing authorization code")
 	}

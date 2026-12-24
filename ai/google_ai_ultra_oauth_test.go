@@ -423,6 +423,7 @@ func TestGoogleAIUltraRedirectCode(t *testing.T) {
 		raw  string
 		want string
 	}{
+		{"relative URL", "?state=s1&code=4%2F0Aabc", "Invalid URL"},
 		{"state mismatch", "http://localhost:1/oauth2callback?code=4%2F0Aabc", "Sign-in state mismatch"},
 		{"other state", "http://localhost:1/oauth2callback?code=4%2F0Aabc&state=someone-else", "Sign-in state mismatch"},
 		{"denied", "http://localhost:1/oauth2callback?state=s1&error=access_denied", "Sign-in was canceled"},
