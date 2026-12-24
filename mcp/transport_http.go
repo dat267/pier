@@ -473,7 +473,7 @@ func (t *StreamableHttpTransport) Send(ctx context.Context, message Message) err
 		}
 		var items []json.RawMessage
 		text := decodeResponseBodyText(data, false)
-		trimmed := bytes.TrimSpace([]byte(text))
+		trimmed := []byte(trimJSONWhitespace(text))
 		if len(trimmed) == 0 {
 			// response.json() rejects an empty body; indexing data[0] panicked.
 			return errors.New("MCP server returned an empty JSON body")
@@ -720,6 +720,23 @@ func (t *StreamableHttpTransport) checkResponse(response *http.Response) error {
 // sequence as U+FFFD; a truncated body keeps streaming without a final flush,
 // dropping the incomplete tail (upstream returns 2730 units for a capped CJK
 // error body).
+// trimJSONWhitespace removes the whitespace JSON.parse permits around a
+// value: space, tab, LF and CR only (not Go's Unicode whitespace set).
+func trimJSONWhitespace(text string) string {
+	start, end := 0, len(text)
+	for start < end && isJSONWhitespaceByte(text[start]) {
+		start++
+	}
+	for end > start && isJSONWhitespaceByte(text[end-1]) {
+		end--
+	}
+	return text[start:end]
+}
+
+func isJSONWhitespaceByte(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
 func decodeResponseBodyText(data []byte, truncated bool) string {
 	decoder := unicode.UTF8BOM.NewDecoder()
 	if !truncated {

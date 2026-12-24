@@ -925,3 +925,47 @@ func TestStreamableHTTPRequestsTheWHATWGSerialization(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.11.0 968e93846 transports/streamable-http.ts send parses an
+// application/json response with JSON.parse, whose only whitespace is tab, LF,
+// CR and space. bytes.TrimSpace also trimmed NBSP, vertical tab and form feed,
+// so the port accepted bodies the reference rejects.
+func TestStreamableHTTPJSONResponseWhitespaceMatchesJSONParse(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		space string
+		ok    bool
+	}{
+		{"json whitespace", " \t\r\n", true},
+		{"nbsp", "\u00a0", false},
+		{"vertical tab", "\v", false},
+		{"form feed", "\f", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			transport := NewStreamableHttpTransport(StreamableHttpTransportOptions{
+				URL: "https://mcp.example.test",
+				Fetch: func(context.Context, *http.Request) (*http.Response, error) {
+					body := tc.space + `{"jsonrpc":"2.0","id":1,"result":{}}` + tc.space
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Header:     http.Header{"Content-Type": {"application/json"}},
+						Body:       io.NopCloser(strings.NewReader(body)),
+					}, nil
+				},
+			})
+			t.Cleanup(func() { _ = transport.Close(context.Background()) })
+			if err := transport.Start(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			err := transport.Send(context.Background(), &protocol.JsonRpcRequest{
+				JSONRPC: protocol.JSONRPCVersion, ID: protocol.NumberId(1), Method: "ping",
+			})
+			if tc.ok && err != nil {
+				t.Fatalf("Send(%q) error = %v", tc.space, err)
+			}
+			if !tc.ok && err == nil {
+				t.Fatalf("Send(%q) accepted non-JSON whitespace", tc.space)
+			}
+		})
+	}
+}
