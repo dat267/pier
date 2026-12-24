@@ -335,6 +335,7 @@ func TestPiMessagesContentIndexRuntimeValidation(t *testing.T) {
 		{"null index", `{"type":"text_start","contentIndex":null}`, "Invalid contentIndex null in pi-messages text_start event"},
 		{"integer float uses number formatting", `{"type":"text_start","contentIndex":1.0,"delta":""}`, ""},
 		{"negative zero is index zero", `{"type":"text_start","contentIndex":-0}`, ""},
+		{"index above int64 range", `{"type":"text_start","contentIndex":9223372036854775808}`, "Invalid contentIndex 9223372036854775808 in pi-messages text_start event"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -96,10 +96,13 @@ func (e *PiMessagesEvent) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 	var number float64
+	minInt64 := float64(math.MinInt64)
+	// float64(math.MaxInt64) rounds up to 2^63, so compare against the exact
+	// negative bound instead: 2^63 does not fit in an int64 index.
 	if err := json.Unmarshal(raw, &number); err != nil ||
 		math.IsNaN(number) || math.IsInf(number, 0) ||
 		math.Trunc(number) != number ||
-		number < math.MinInt64 || number > float64(math.MaxInt64) {
+		number < minInt64 || number >= -minInt64 {
 		e.contentIndexInvalid = true
 		e.contentIndexRaw = display
 		return nil
