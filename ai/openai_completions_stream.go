@@ -775,10 +775,11 @@ func StreamOpenAICompletions(model *Model, context TranscriptContext, options *O
 				if block.call.Name == "" && name != "" {
 					block.call.Name = name
 				}
-				deltaText := toolCallDeltaText(toolCall)
-				if toolCall.Function != nil && toolCall.Function.Arguments != "" {
+				deltaText := ""
+				if toolCall.Function != nil && toolCall.Function.Arguments != "" && block.customInput == nil {
 					block.call.Arguments = block.args.Append(toolCall.Function.Arguments)
-				} else if toolCall.Custom != nil && toolCall.Custom.Input != "" {
+					deltaText = toolCall.Function.Arguments
+				} else if toolCall.Custom != nil && toolCall.Custom.Input != "" && block.customInput != nil {
 					nextInput := customToolInputValue(block) + toolCall.Custom.Input
 					wrappedDelta, ok, derr := AppendGrammarToolInputJSONDelta(&block.customInput.jsonBuffer, block.customInput.property, nextInput, false)
 					if derr != nil {
@@ -853,16 +854,6 @@ func StreamOpenAICompletions(model *Model, context TranscriptContext, options *O
 	}()
 
 	return stream
-}
-
-func toolCallDeltaText(toolCall openaiToolCallDelta) string {
-	if toolCall.Function != nil {
-		return toolCall.Function.Arguments
-	}
-	if toolCall.Custom != nil {
-		return toolCall.Custom.Input
-	}
-	return ""
 }
 
 func customToolInputValue(block *openaiStreamingToolCall) string {

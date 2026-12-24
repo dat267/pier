@@ -1090,3 +1090,79 @@ func TestStreamOpenAICompletionsRequires2xx(t *testing.T) {
 		t.Fatalf("stopReason=%q errorMessage=%v, want %q", message.StopReason, message.ErrorMessage, want)
 	}
 }
+
+// Reference: pi v1.11.0 968e93846 api/openai-completions.ts guards the custom
+// tool-call branch with `input.kind === "custom"`. A provider delta carrying
+// both function and custom members creates a JSON-state block, so the custom
+// input is ignored. The port dereferenced its nil custom input and failed the
+// stream instead.
+func TestStreamOpenAICompletionsIgnoresCustomInputOnAFunctionBlock(t *testing.T) {
+	chunks := []string{
+		`{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"func","arguments":""},"custom":{"name":"cust","input":"x"}}]}}]}`,
+		`{"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+		`[DONE]`,
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, chunk := range chunks {
+			_, _ = w.Write([]byte("data: " + chunk + "\n\n"))
+		}
+	}))
+	defer server.Close()
+	model := testOpenAIModel()
+	model.BaseURL = server.URL
+	message, err := StreamOpenAICompletions(model, NormalizeContext(Context{
+		Messages: []Message{&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1}},
+	}), &OpenAICompletionsOptions{APIKey: "k"}).Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message.StopReason != StopToolUse || message.ErrorMessage != nil {
+		t.Fatalf("stopReason=%q errorMessage=%v, want toolUse", message.StopReason, message.ErrorMessage)
+	}
+	if len(message.Content) != 1 {
+		t.Fatalf("content = %+v, want one tool call", message.Content)
+	}
+	call, ok := message.Content[0].(ToolCall)
+	if !ok || call.ID != "c1" || call.Name != "func" || string(call.Arguments) != "{}" {
+		t.Fatalf("tool call = %+v", message.Content[0])
+	}
+}
+
+// Reference: pi v1.11.0 968e93846 api/openai-completions.ts only appends
+// function arguments when the block's state is JSON (`input.kind === "json"`).
+// Once a custom tool block exists, a later function arguments member must be
+// ignored rather than replacing the custom arguments preview.
+func TestStreamOpenAICompletionsIgnoresFunctionArgumentsOnACustomBlock(t *testing.T) {
+	chunks := []string{
+		`{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","custom":{"name":"gram","input":"let x"}}]}}]}`,
+		`{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"bad\":1}"}}]}}]}`,
+		`{"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+		`[DONE]`,
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, chunk := range chunks {
+			_, _ = w.Write([]byte("data: " + chunk + "\n\n"))
+		}
+	}))
+	defer server.Close()
+	model := testOpenAIModel()
+	model.BaseURL = server.URL
+	message, err := StreamOpenAICompletions(model, NormalizeContext(Context{
+		Messages: []Message{&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1}},
+	}), &OpenAICompletionsOptions{APIKey: "k"}).Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message.StopReason != StopToolUse || message.ErrorMessage != nil {
+		t.Fatalf("stopReason=%q errorMessage=%v, want toolUse", message.StopReason, message.ErrorMessage)
+	}
+	if len(message.Content) != 1 {
+		t.Fatalf("content = %+v, want one tool call", message.Content)
+	}
+	call, ok := message.Content[0].(ToolCall)
+	if !ok || call.Name != "gram" || string(call.Arguments) != `{"input":"let x"}` {
+		t.Fatalf("tool call = %+v", message.Content[0])
+	}
+}
