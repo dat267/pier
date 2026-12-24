@@ -616,12 +616,17 @@ func allDigits(parts []string) bool {
 }
 
 func parseInt(s string) int {
+	maxInt := int(^uint(0) >> 1)
 	value := 0
 	for i := range len(s) {
 		if s[i] < '0' || s[i] > '9' {
 			return 0
 		}
-		value = value*10 + int(s[i]-'0')
+		digit := int(s[i] - '0')
+		if value > (maxInt-digit)/10 {
+			return maxInt
+		}
+		value = value*10 + digit
 	}
 	return value
 }

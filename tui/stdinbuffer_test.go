@@ -823,3 +823,21 @@ func TestStdinBufferPasteClearsPendingDeadline(t *testing.T) {
 		})
 	}
 }
+
+// Reference: pi v1.11.0 968e93846 stdin-buffer.ts parseUnmodifiedKittyPrintableCodepoint
+// uses JavaScript parseInt, so a huge codepoint stays a large Number and can
+// never equal a following real character's codePointAt(0). The Go helper
+// wrapped int64 to 65 for this sequence, making it swallow a following "A" as
+// the terminal's duplicate echo.
+func TestStdinBufferHugeKittyCodepointDoesNotOverflowToAMatch(t *testing.T) {
+	var got []string
+	buffer := NewStdinBuffer(StdinBufferOptions{})
+	buffer.OnData = func(sequence string) { got = append(got, sequence) }
+	const huge = "\x1b[18446744073709551681u"
+	buffer.ProcessString(huge)
+	buffer.ProcessString("A")
+	want := []string{huge, "A"}
+	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("sequences = %q, want %q", got, want)
+	}
+}
