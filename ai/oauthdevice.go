@@ -59,6 +59,9 @@ type oauthHTTPResponse struct {
 	OK     bool
 	Status int
 	Body   map[string]any
+	// Decoded is the object-or-array value readJson returns (anything else or
+	// malformed JSON is nil, which JSON.stringify renders as null).
+	Decoded any
 	// Text is the raw response body (used in failure messages).
 	Text string
 }
@@ -96,24 +99,30 @@ func oauthPostForm(ctx context.Context, requestURL string, fields map[string]str
 		return oauthHTTPResponse{}, readErr
 	}
 	body := map[string]any{}
+	var decoded any
 	var parsed any
 	if err := json.Unmarshal(raw, &parsed); err == nil {
-		if record, ok := parsed.(map[string]any); ok {
-			body = record
+		switch value := parsed.(type) {
+		case map[string]any:
+			body, decoded = value, value
+		case []any:
+			// readJson accepts an array because typeof [] === "object"; it is
+			// not a field record, but error messages print JSON.stringify of it.
+			decoded = value
 		}
 	} else if tolerant, ok := parseJavaScriptRecord(raw); ok {
 		// A number outside float64 range (`1e400`) makes encoding/json reject
 		// the whole document, where JSON.parse yields Infinity and the model
 		// only rejects the field it reads. A field this port never reads must
 		// not discard the response (D839).
-		body = tolerant
-	} else if failOnInvalidJSON || ok {
+		body, decoded = tolerant, tolerant
+	} else if failOnInvalidJSON {
 		if ctx != nil && ctx.Err() != nil {
 			return oauthHTTPResponse{}, errLoginCancelled
 		}
 		return oauthHTTPResponse{}, errors.New(invalidJSONMessage(response.StatusCode))
 	}
-	return oauthHTTPResponse{OK: ok, Status: response.StatusCode, Body: body, Text: string(raw)}, nil
+	return oauthHTTPResponse{OK: ok, Status: response.StatusCode, Body: body, Decoded: decoded, Text: string(raw)}, nil
 }
 
 // parseJavaScriptRecord decodes one JSON object the way JSON.parse does when
@@ -599,7 +608,7 @@ func StartKimiDeviceAuthorization(ctx context.Context, oauthHost string) (*KimiD
 	complete, completeOK := trustedHTTPURL(body["verification_uri_complete"])
 	trustedVerification, verificationOK := trustedHTTPURL(body["verification_uri"])
 	if !deviceCodeOK || !userCodeOK || !completeOK || !verificationOK {
-		encoded, _ := MarshalJSON(body)
+		encoded, _ := MarshalJSON(response.Decoded)
 		return nil, fmt.Errorf("Invalid Kimi Code device authorization response: %s", encoded)
 	}
 	// kimi-coding.ts:91-94 keeps the raw JavaScript number, so a fractional
@@ -737,6 +746,10 @@ func RefreshKimiToken(ctx context.Context, oauthHost, refreshToken string) (*kim
 			continue
 		}
 		if response.OK {
+			if _, ok := response.Decoded.(map[string]any); !ok {
+				encoded, _ := MarshalJSON(response.Decoded)
+				return nil, fmt.Errorf("Kimi Code token refresh response missing fields: %s", encoded)
+			}
 			return parseKimiTokenResponse(response.Body, "refresh")
 		}
 		errorCode, _ := response.Body["error"].(string)
@@ -753,7 +766,7 @@ func RefreshKimiToken(ctx context.Context, oauthHost, refreshToken string) (*kim
 			lastErr = fmt.Errorf("Kimi Code token refresh failed with status %d", response.Status)
 			continue
 		}
-		encoded, _ := MarshalJSON(response.Body)
+		encoded, _ := MarshalJSON(response.Decoded)
 		return nil, fmt.Errorf("Kimi Code token refresh failed with status %d: %s", response.Status, encoded)
 	}
 	if lastErr != nil {

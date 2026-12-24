@@ -655,3 +655,42 @@ func TestKimiDeviceAuthorizationDefaultsNonFiniteInterval(t *testing.T) {
 		t.Fatalf("interval = %v, want %d", device.IntervalSeconds, KimiCodingDefaultPollInterval)
 	}
 }
+
+// Reference: pi v1.11.0 968e93846 auth/oauth/kimi-coding.ts readJson catches a
+// malformed response body and returns null. Starting the authorization reports
+// that null in the invalid-response error (or the parsed array), and a refresh
+// treats a 2xx malformed body as the missing-fields error without retrying.
+func TestKimiMalformedJSONResponsesMatchReadJson(t *testing.T) {
+	serve := func(body string) (*httptest.Server, *int) {
+		calls := 0
+		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			calls++
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = writer.Write([]byte(body))
+		}))
+		return server, &calls
+	}
+	invalidServer, _ := serve("not json")
+	defer invalidServer.Close()
+	if _, err := StartKimiDeviceAuthorization(context.Background(), invalidServer.URL); err == nil ||
+		err.Error() != "Invalid Kimi Code device authorization response: null" {
+		t.Fatalf("invalid JSON start err = %v", err)
+	}
+	arrayServer, _ := serve("[]")
+	defer arrayServer.Close()
+	if _, err := StartKimiDeviceAuthorization(context.Background(), arrayServer.URL); err == nil ||
+		err.Error() != "Invalid Kimi Code device authorization response: []" {
+		t.Fatalf("array start err = %v", err)
+	}
+
+	delays := fastOAuthRetries(t)
+	refreshServer, refreshCalls := serve("not json")
+	defer refreshServer.Close()
+	if _, err := RefreshKimiToken(context.Background(), refreshServer.URL, "refresh"); err == nil ||
+		err.Error() != "Kimi Code token refresh response missing fields: null" {
+		t.Fatalf("invalid JSON refresh err = %v", err)
+	}
+	if *refreshCalls != 1 || len(*delays) != 0 {
+		t.Fatalf("invalid JSON refresh calls = %d delays = %v, want one attempt", *refreshCalls, *delays)
+	}
+}
