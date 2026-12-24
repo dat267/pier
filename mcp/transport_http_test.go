@@ -634,8 +634,8 @@ func TestStreamableHTTPRejectsOversizedJSONResponse(t *testing.T) {
 	})
 	defer fixture.close(t)
 	client := NewClient(ClientOptions{Name: "http-test", Version: "1.0.0"})
-	if _, err := client.Connect(context.Background(), NewStreamableHttpTransport(StreamableHttpTransportOptions{URL: fixture.url})); err == nil || !strings.Contains(err.Error(), "size limit") {
-		t.Fatalf("oversized JSON response accepted: err=%v", err)
+	if _, err := client.Connect(context.Background(), NewStreamableHttpTransport(StreamableHttpTransportOptions{URL: fixture.url})); err == nil || err.Error() != fmt.Sprintf("MCP JSON response exceeds %d bytes", DefaultMaxMessageBytes) {
+		t.Fatalf("oversized JSON response = %v, want the reference's byte-limit error", err)
 	}
 }
 

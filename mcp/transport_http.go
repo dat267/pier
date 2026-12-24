@@ -466,9 +466,13 @@ func (t *StreamableHttpTransport) Send(ctx context.Context, message Message) err
 	}
 	switch contentType(response) {
 	case "application/json":
-		data, readErr := boundedio.ReadAll(response.Body, t.maxMessageBytes())
+		maxBytes := t.maxMessageBytes()
+		data, readErr := boundedio.ReadAll(response.Body, maxBytes)
 		_ = response.Body.Close()
 		if readErr != nil {
+			if errors.Is(readErr, boundedio.ErrTooLarge) {
+				return fmt.Errorf("MCP JSON response exceeds %d bytes", maxBytes)
+			}
 			return readErr
 		}
 		var items []json.RawMessage
