@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -577,6 +578,66 @@ func TestBedrockLoginNotifiesBeforeAWSMethods(t *testing.T) {
 				t.Fatalf("credential = %#v; want %#v", credential, tc.want)
 			}
 		})
+	}
+}
+
+// pi v1.11.0 (968e93846) providers/amazon-bedrock.ts bedrockAuth.login checks
+// signal.throwIfAborted before prompting and after the method prompt, before
+// notifying or prompting again.
+func TestBedrockLoginAbortsBeforePromptAndNotify(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	prompts, notices := 0, 0
+	_, err := BedrockAPIKeyAuth().Login(&AuthInteraction{
+		Ctx: ctx,
+		Prompt: func(AuthPrompt) (string, error) {
+			prompts++
+			return "aws-profile", nil
+		},
+		Notify: func(AuthEvent) { notices++ },
+	})
+	if !errors.Is(err, context.Canceled) || prompts != 0 || notices != 0 {
+		t.Fatalf("canceled login: err=%v prompts=%d notices=%d, want Canceled with no prompt or notice", err, prompts, notices)
+	}
+
+	ctx, cancel = context.WithCancel(context.Background())
+	defer cancel()
+	prompts, notices = 0, 0
+	_, err = BedrockAPIKeyAuth().Login(&AuthInteraction{
+		Ctx: ctx,
+		Prompt: func(AuthPrompt) (string, error) {
+			prompts++
+			if prompts == 1 {
+				cancel()
+				return "aws-profile", nil
+			}
+			return "answer", nil
+		},
+		Notify: func(AuthEvent) { notices++ },
+	})
+	if !errors.Is(err, context.Canceled) || prompts != 1 || notices != 0 {
+		t.Fatalf("cancel after method prompt: err=%v prompts=%d notices=%d, want Canceled with one prompt and no notice", err, prompts, notices)
+	}
+}
+
+// pi v1.11.0 (968e93846) providers/amazon-bedrock.ts bedrockAuth.resolve uses
+// `credential?.env?.AWS_PROFILE ?? (await env("AWS_PROFILE"))`, so a stored
+// empty AWS_PROFILE short-circuits the ambient profile and does not resolve.
+func TestBedrockAuthResolveStoredEmptyProfileDoesNotFallBackToAmbient(t *testing.T) {
+	auth := BedrockAPIKeyAuth()
+	result, err := auth.Resolve(AuthResolveInput{
+		Ctx:        staticAuthContext{"AWS_PROFILE": "ambient"},
+		Credential: &ApiKeyCredential{Env: ProviderEnv{"AWS_PROFILE": ""}},
+	})
+	if err != nil || result != nil {
+		t.Fatalf("stored empty profile: result=%#v err=%v, want nil", result, err)
+	}
+	result, err = auth.Resolve(AuthResolveInput{
+		Ctx:        staticAuthContext{"AWS_PROFILE": "ambient"},
+		Credential: &ApiKeyCredential{Env: ProviderEnv{"OTHER": "kept"}},
+	})
+	if err != nil || result == nil || result.Source != "AWS_PROFILE" || result.Env["OTHER"] != "kept" {
+		t.Fatalf("absent stored profile: result=%#v err=%v, want ambient profile with credential env", result, err)
 	}
 }
 

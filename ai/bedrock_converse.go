@@ -2191,6 +2191,9 @@ func BedrockAPIKeyAuth() *ApiKeyAuth {
 	return &ApiKeyAuth{
 		Name: "AWS credentials or bearer token",
 		Login: func(interaction *AuthInteraction) (*ApiKeyCredential, error) {
+			if err := ctxErr(interaction.Ctx); err != nil {
+				return nil, err
+			}
 			method, err := interaction.Prompt(AuthPrompt{
 				Type:    AuthPromptSelect,
 				Message: "Select Amazon Bedrock authentication method:",
@@ -2201,6 +2204,9 @@ func BedrockAPIKeyAuth() *ApiKeyAuth {
 				},
 			})
 			if err != nil {
+				return nil, err
+			}
+			if err := ctxErr(interaction.Ctx); err != nil {
 				return nil, err
 			}
 			if method == "bearer-token" {
@@ -2254,21 +2260,25 @@ func BedrockAPIKeyAuth() *ApiKeyAuth {
 			if _, ok := input.Ctx.Env("AWS_BEARER_TOKEN_BEDROCK"); ok {
 				return &AuthResult{Source: "AWS_BEARER_TOKEN_BEDROCK"}, nil
 			}
-			storedProfile := ""
+			storedProfile, hasStoredProfile := "", false
 			if input.Credential != nil && input.Credential.Env != nil {
-				storedProfile = input.Credential.Env["AWS_PROFILE"]
+				storedProfile, hasStoredProfile = input.Credential.Env["AWS_PROFILE"]
 			}
 			_, hasAmbientProfile := input.Ctx.Env("AWS_PROFILE")
-			if storedProfile != "" || hasAmbientProfile {
-				source := "AWS_PROFILE"
-				if storedProfile != "" {
-					source = "stored credential"
-				}
+			// A stored AWS_PROFILE member, even empty, short-circuits the ambient
+			// profile through `??` upstream; only a truthy one resolves.
+			hasProfile := hasAmbientProfile
+			profileSource := "AWS_PROFILE"
+			if hasStoredProfile {
+				hasProfile = storedProfile != ""
+				profileSource = "stored credential"
+			}
+			if hasProfile {
 				var env ProviderEnv
 				if input.Credential != nil {
 					env = input.Credential.Env
 				}
-				return &AuthResult{Env: env, Source: source}, nil
+				return &AuthResult{Env: env, Source: profileSource}, nil
 			}
 			_, hasAccessKey := input.Ctx.Env("AWS_ACCESS_KEY_ID")
 			_, hasSecret := input.Ctx.Env("AWS_SECRET_ACCESS_KEY")
