@@ -150,6 +150,24 @@ func RedactSensitive(body string) string {
 
 func redactValue(value any) any {
 	switch typed := value.(type) {
+	case string:
+		// A JSON string is parsed again. On success the recursive result is
+		// stringified once here; JSON.stringify at the caller adds the outer
+		// quoting. A failed parse falls back to the length-limited string.
+		var parsed any
+		if err := json.Unmarshal([]byte(typed), &parsed); err == nil {
+			encoded, err := MarshalJSON(redactValue(parsed))
+			if err == nil {
+				return string(encoded)
+			}
+			return nil
+		}
+		length := JSLength(typed)
+		if length <= maxErrorBodyChars {
+			return typed
+		}
+		return JSSlice(typed, 0, maxErrorBodyChars) +
+			fmt.Sprintf("... <%d more chars>", length-maxErrorBodyChars)
 	case map[string]any:
 		out := map[string]any{}
 		for _, key := range []string{"error", "error_description", "error_uri"} {
@@ -158,10 +176,9 @@ func redactValue(value any) any {
 			}
 		}
 		return out
-	case []any:
-		return nil
 	default:
-		return typed
+		// Arrays, numbers, booleans and null all become null in the SDK.
+		return nil
 	}
 }
 

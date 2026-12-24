@@ -542,3 +542,39 @@ func TestExchangeFederationTokenUsesJSWhitespaceAndUTF16Length(t *testing.T) {
 		t.Fatalf("oversize CJK error = %v", err)
 	}
 }
+
+// Reference: pi/node_modules/@anthropic-ai/sdk/src/lib/credentials/types.ts
+// redactSensitive parses a JSON body string and runs the value through the
+// same function: non-string, non-object values become null, and a parsed
+// string is parsed again (or truncated) before being stringified at each level.
+func TestRedactSensitiveMatchesSDKForPrimitivesAndLongJSONStrings(t *testing.T) {
+	if got := RedactSensitive(`123`); got != `null` {
+		t.Fatalf("RedactSensitive(number) = %q, want null", got)
+	}
+	if got := RedactSensitive(`true`); got != `null` {
+		t.Fatalf("RedactSensitive(bool) = %q, want null", got)
+	}
+	inner := strings.Repeat("x", maxErrorBodyChars+500)
+	encodedString, err := MarshalJSON(inner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantTruncated, err := MarshalJSON(inner[:maxErrorBodyChars] + "... <500 more chars>")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := RedactSensitive(string(encodedString)); got != string(wantTruncated) {
+		t.Fatalf("RedactSensitive(long JSON string) = %q, want %q", got, string(wantTruncated))
+	}
+	innerObject := `{"error":"x","secret":"y"}`
+	encodedString, err = MarshalJSON(innerObject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// JSON.stringify(redactSensitive(inner string)); the map survives with only
+	// the safe key, then the outer JSON.stringify quotes that JSON text.
+	wantNested := `"{\"error\":\"x\"}"`
+	if got := RedactSensitive(string(encodedString)); got != wantNested {
+		t.Fatalf("RedactSensitive(JSON string holding an object) = %q, want %q", got, wantNested)
+	}
+}
