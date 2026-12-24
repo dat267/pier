@@ -1064,3 +1064,29 @@ func TestStreamOpenAICompletionsStoresReasoningOpaqueInTheSignature(t *testing.T
 		t.Fatalf("signature = %v; want %s", thinking.ThinkingSignature, want)
 	}
 }
+
+// Reference: pi v1.11.0 968e93846 api/openai-completions.ts uses the OpenAI
+// SDK, which rejects every status outside 200-299 with APIError. The port
+// checked only status >= 400, so a 304 entered the SSE loop and failed as an
+// empty stream instead of "304 status code (no body)".
+func TestStreamOpenAICompletionsRequires2xx(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotModified)
+	}))
+	defer server.Close()
+	model := testOpenAIModel()
+	model.BaseURL = server.URL
+	retries := 0
+	message, err := StreamOpenAICompletions(model, TranscriptContext{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+	}}, &OpenAICompletionsOptions{
+		StreamOptions: StreamOptions{APIKey: "k", MaxRetries: &retries},
+	}).Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "304 status code (no body)"
+	if message.StopReason != StopError || message.ErrorMessage == nil || *message.ErrorMessage != want {
+		t.Fatalf("stopReason=%q errorMessage=%v, want %q", message.StopReason, message.ErrorMessage, want)
+	}
+}

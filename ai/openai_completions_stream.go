@@ -458,7 +458,7 @@ func StreamOpenAICompletions(model *Model, context TranscriptContext, options *O
 				if rerr != nil {
 					return nil, rerr
 				}
-				if hresp.StatusCode >= 400 {
+				if hresp.StatusCode < 200 || hresp.StatusCode >= 300 {
 					return nil, openAIProviderError(hresp)
 				}
 				return hresp, nil
