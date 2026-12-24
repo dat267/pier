@@ -587,7 +587,7 @@ func TestLoginGoogleAIUltraLoopbackCallback(t *testing.T) {
 	defer func() { googleAIUltraTokenURLValue = previous }()
 
 	oauth := CreateGoogleAIUltraOAuth(GoogleAIUltraClient{ClientID: "app-client", ClientSecret: "app-secret"})
-	var callbackErr error
+	callbackDone := make(chan error, 1)
 	interaction := &AuthInteraction{
 		Ctx: context.Background(),
 		Notify: func(event AuthEvent) {
@@ -596,7 +596,7 @@ func TestLoginGoogleAIUltraLoopbackCallback(t *testing.T) {
 			}
 			parsed, err := url.Parse(event.URL)
 			if err != nil {
-				callbackErr = err
+				callbackDone <- err
 				return
 			}
 			query := parsed.Query()
@@ -605,14 +605,22 @@ func TestLoginGoogleAIUltraLoopbackCallback(t *testing.T) {
 			go func() {
 				response, err := http.Get(redirectURI + "?state=" + query.Get("state") + "&code=4%2F0Aabc")
 				if err != nil {
-					callbackErr = err
+					callbackDone <- err
 					return
 				}
 				defer func() { _ = response.Body.Close() }()
+				body, _ := io.ReadAll(response.Body)
 				if response.StatusCode != http.StatusOK {
-					body, _ := io.ReadAll(response.Body)
-					callbackErr = fmt.Errorf("callback status %d: %s", response.StatusCode, body)
+					callbackDone <- fmt.Errorf("callback status %d: %s", response.StatusCode, body)
+					return
 				}
+				// pi v1.11.0 968e93846 auth/oauth/callback-server.ts sends
+				// oauthSuccessHtml(`Signed in to ${providerName}. You may now close this page.`).
+				if !strings.Contains(string(body), "Signed in to Google AI Ultra plan. You may now close this page.") {
+					callbackDone <- fmt.Errorf("callback body = %s", body)
+					return
+				}
+				callbackDone <- nil
 			}()
 		},
 		Prompt: func(prompt AuthPrompt) (string, error) {
@@ -622,7 +630,10 @@ func TestLoginGoogleAIUltraLoopbackCallback(t *testing.T) {
 	}
 	credential, err := oauth.Login(interaction)
 	if err != nil {
-		t.Fatalf("login: %v (callback: %v)", err, callbackErr)
+		t.Fatalf("login: %v", err)
+	}
+	if callbackErr := <-callbackDone; callbackErr != nil {
+		t.Fatal(callbackErr)
 	}
 	if credential.Access != "cb-access" || credential.Refresh != "cb-refresh" {
 		t.Fatalf("credential = %+v", credential)
@@ -641,7 +652,11 @@ func TestLoginGoogleAIUltraReportsACallbackFailure(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	callbackStatus := make(chan int, 1)
+	type callbackPage struct {
+		status int
+		body   string
+	}
+	callbackPages := make(chan callbackPage, 1)
 	oauth := CreateGoogleAIUltraOAuth(GoogleAIUltraClient{ClientID: "app-client", ClientSecret: "app-secret"})
 	interaction := &AuthInteraction{
 		Ctx: ctx,
@@ -656,13 +671,15 @@ func TestLoginGoogleAIUltraReportsACallbackFailure(t *testing.T) {
 			}
 			query := parsed.Query()
 			go func() {
-				response, err := http.Get(query.Get("redirect_uri") + "?state=" + query.Get("state") + "&error=access_denied")
+				response, err := http.Get(query.Get("redirect_uri") + "?state=" + query.Get("state") +
+					"&error=access_denied&error_description=User+denied")
 				if err != nil {
 					t.Error(err)
 					return
 				}
 				defer func() { _ = response.Body.Close() }()
-				callbackStatus <- response.StatusCode
+				body, _ := io.ReadAll(response.Body)
+				callbackPages <- callbackPage{status: response.StatusCode, body: string(body)}
 			}()
 		},
 		Prompt: func(prompt AuthPrompt) (string, error) {
@@ -671,11 +688,18 @@ func TestLoginGoogleAIUltraReportsACallbackFailure(t *testing.T) {
 		},
 	}
 	_, err := oauth.Login(interaction)
-	if err == nil || !strings.Contains(err.Error(), "did not complete") {
-		t.Fatalf("err = %v, want the callback's failure", err)
+	// pi v1.11.0 968e93846 auth/oauth/callback-server.ts names the provider
+	// and puts error_description (or the error code) on the page and in wait().
+	if err == nil || err.Error() != "Google AI Ultra plan authorization failed: User denied" {
+		t.Fatalf("err = %v, want the shared callback failure", err)
 	}
-	if status := <-callbackStatus; status != http.StatusBadRequest {
-		t.Fatalf("callback status = %d, want 400", status)
+	page := <-callbackPages
+	if page.status != http.StatusBadRequest {
+		t.Fatalf("callback status = %d, want 400", page.status)
+	}
+	if !strings.Contains(page.body, "Google AI Ultra plan authorization failed.") ||
+		!strings.Contains(page.body, "User denied") {
+		t.Fatalf("callback body = %s", page.body)
 	}
 	if state.calls != 0 {
 		t.Fatalf("token endpoint called %d times, want 0", state.calls)
@@ -942,7 +966,7 @@ func TestGoogleAIUltraCodelessCallbackDoesNotClaimTheSignIn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, _ = io.ReadAll(response.Body)
+		body, _ := io.ReadAll(response.Body)
 		_ = response.Body.Close()
 		if query == "?state=state" {
 			if response.StatusCode != http.StatusBadRequest {
@@ -953,8 +977,13 @@ func TestGoogleAIUltraCodelessCallbackDoesNotClaimTheSignIn(t *testing.T) {
 			}
 			continue
 		}
-		if response.StatusCode == http.StatusConflict {
-			t.Fatal("the callback after a codeless hit was refused as already handled")
+		// pi v1.11.0 968e93846 auth/oauth/callback-server.ts renders an
+		// exchange failure as 502 and "${providerName} sign-in failed.".
+		if response.StatusCode != http.StatusBadGateway {
+			t.Fatalf("exchange-failure callback status = %d, want 502", response.StatusCode)
+		}
+		if !strings.Contains(string(body), "Google AI Ultra plan sign-in failed.") {
+			t.Fatalf("exchange-failure callback body = %s", body)
 		}
 	}
 }

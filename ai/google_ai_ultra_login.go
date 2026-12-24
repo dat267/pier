@@ -21,6 +21,9 @@ const (
 	googleAIUltraUnpaidTermsMessage = "Requests on the Google AI Ultra plan follow Google's Unpaid Services terms: " +
 		"Google may log and review prompts and responses."
 	googleAIUltraUnpaidTermsURL = "https://ai.google.dev/gemini-api/terms#unpaid-services"
+	// googleAIUltraProviderName is the providerName the shared callback
+	// server puts on its pages and failure messages.
+	googleAIUltraProviderName = "Google AI Ultra plan"
 )
 
 // googleAIUltraCallbackServer is the loopback callback for one sign-in. The
@@ -52,12 +55,12 @@ func startGoogleAIUltraCallbackServer(ctx context.Context, client GoogleAIUltraC
 	mux := http.NewServeMux()
 	mux.HandleFunc(googleAIUltraCallbackPath, func(writer http.ResponseWriter, request *http.Request) {
 		writeHTML := func(status int, body string) { writeCallbackPage(writer, status, body) }
-		query := request.URL.Query()
+		query := request.URL.RawQuery
 		if request.Method != http.MethodGet || request.URL.Path != googleAIUltraCallbackPath {
 			writeHTML(http.StatusNotFound, OAuthErrorHTML("Callback route not found.", ""))
 			return
 		}
-		if query.Get("state") != state {
+		if urlSearchParamsGet(query, "state") != state {
 			writeHTML(http.StatusBadRequest, OAuthErrorHTML("State mismatch.", ""))
 			return
 		}
@@ -69,12 +72,16 @@ func startGoogleAIUltraCallbackServer(ctx context.Context, client GoogleAIUltraC
 			writeHTML(http.StatusConflict, OAuthErrorHTML("This sign-in has already been handled.", ""))
 			return
 		}
-		if errParam := query.Get("error"); errParam != "" {
-			writeHTML(http.StatusBadRequest, OAuthErrorHTML("Google authentication did not complete.", "Error: "+errParam))
-			server.outcome.fail(fmt.Errorf("Google authentication did not complete: %s", errParam))
+		if errParam := urlSearchParamsGet(query, "error"); errParam != "" {
+			description := errParam
+			if urlSearchParamsHas(query, "error_description") {
+				description = urlSearchParamsGet(query, "error_description")
+			}
+			writeHTML(http.StatusBadRequest, OAuthErrorHTML(googleAIUltraProviderName+" authorization failed.", description))
+			server.outcome.fail(fmt.Errorf("%s authorization failed: %s", googleAIUltraProviderName, description))
 			return
 		}
-		code := query.Get("code")
+		code := urlSearchParamsGet(query, "code")
 		if code == "" {
 			writeHTML(http.StatusBadRequest, OAuthErrorHTML("Missing authorization code.", ""))
 			return
@@ -92,11 +99,11 @@ func startGoogleAIUltraCallbackServer(ctx context.Context, client GoogleAIUltraC
 		// tab after the redirect, and the code is single-use.
 		credential, err := completeGoogleAIUltraSignIn(ctx, client, code, *session)
 		if err != nil {
-			writeHTML(http.StatusBadRequest, OAuthErrorHTML("Google sign-in failed.", err.Error()))
+			writeHTML(http.StatusBadGateway, OAuthErrorHTML(googleAIUltraProviderName+" sign-in failed.", err.Error()))
 			server.outcome.reject(err)
 			return
 		}
-		writeHTML(http.StatusOK, OAuthSuccessHTML("Signed in to the Google AI Ultra plan. You may now close this page."))
+		writeHTML(http.StatusOK, OAuthSuccessHTML("Signed in to "+googleAIUltraProviderName+". You may now close this page."))
 		server.outcome.deliver(credential)
 	})
 	server.server = newOAuthCallbackHTTPServer(mux)
