@@ -136,5 +136,11 @@ func writeForkedSession(targetCwd string, sessionDir string, manageDir bool, par
 		return nil, err
 	}
 
+	if manageDir {
+		// Pass the managed directory explicitly: opening by path alone treats a
+		// custom directory as the user's and forgets that this fork's store is
+		// pier's own (M73/D289).
+		return OpenSession(newSessionFile, dir, "")
+	}
 	return OpenSession(newSessionFile, "", "")
 }

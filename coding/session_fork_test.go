@@ -426,3 +426,28 @@ func TestBranchedSessionKeepsCompactionWindow(t *testing.T) {
 		}
 	}
 }
+
+// A fork written into an explicit managed session directory must keep that
+// directory marked as managed, so sessions derived from the fork continue to
+// harden it (M73/D289).
+func TestForkedSessionInManagedCustomDirReportsManaged(t *testing.T) {
+	t.Setenv("PI_CODING_AGENT_DIR", t.TempDir())
+	sourceDir := filepath.Join(t.TempDir(), "source-store")
+	forkDir := filepath.Join(t.TempDir(), "fork-store")
+	source := NewSessionManager(t.TempDir(), &SessionManagerOptions{SessionDir: sourceDir})
+	source.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "hello"}})
+	leaf := source.GetLeafID()
+	if leaf == nil {
+		t.Fatal("source has no leaf")
+	}
+	forked, err := ForkSessionAtEntry(source, *leaf, t.TempDir(), forkDir, nil)
+	if err != nil {
+		t.Fatalf("ForkSessionAtEntry: %v", err)
+	}
+	if !forked.SessionDirManaged() {
+		t.Fatal("fork in an explicit managed session directory reported as derived")
+	}
+	if got := forked.GetSessionDir(); got != NormalizePath(forkDir, PathInputOptions{}) {
+		t.Fatalf("forked dir = %q, want %q", got, NormalizePath(forkDir, PathInputOptions{}))
+	}
+}
