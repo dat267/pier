@@ -487,6 +487,26 @@ func TestGetImageDimensionsFormats(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.11.0 968e93846 packages/tui/src/terminal-image.ts
+// getGifDimensions and getWebpDimensions compare signatures with
+// Buffer.toString("ascii"), which clears each byte's high bit (0x80). The port
+// compared the raw bytes, so a signature whose bytes carry 0x80 matched in the
+// reference and failed here.
+func TestImageDimensionsDecodeSignaturesLikeNodeASCII(t *testing.T) {
+	gif := append([]byte{0xC7, 0xC9, 0xC6, 0xB8, 0xB7, 0xE1}, 10, 0, 20, 0)
+	if dims, ok := GetGifDimensions(base64.StdEncoding.EncodeToString(gif)); !ok || dims != (ImageDimensions{WidthPx: 10, HeightPx: 20}) {
+		t.Fatalf("high-bit GIF signature = %+v ok = %v, want 10x20", dims, ok)
+	}
+	webp := make([]byte, 30)
+	copy(webp, []byte{0xD2, 0xC9, 0xC6, 0xC6})
+	copy(webp[8:], []byte{0xD7, 0xC5, 0xC2, 0xD0})
+	copy(webp[12:], []byte{0xD6, 0xD0, 0xB8, 0xD8})
+	webp[24], webp[27] = 2, 3
+	if dims, ok := GetWebpDimensions(base64.StdEncoding.EncodeToString(webp)); !ok || dims != (ImageDimensions{WidthPx: 3, HeightPx: 4}) {
+		t.Fatalf("high-bit WebP signature = %+v ok = %v, want 3x4", dims, ok)
+	}
+}
+
 func mustBase64(t *testing.T, hexPayload string) string {
 	t.Helper()
 	buffer, err := hex.DecodeString(hexPayload)

@@ -619,6 +619,16 @@ func decodeNormalizedBase64(normalized []byte) []byte {
 	return decoded
 }
 
+// nodeASCIIString decodes bytes like Buffer.prototype.toString("ascii"):
+// each byte's high bit is cleared, so 0xC7 reads as "G".
+func nodeASCIIString(buffer []byte) string {
+	decoded := make([]byte, len(buffer))
+	for index, value := range buffer {
+		decoded[index] = value & 0x7f
+	}
+	return string(decoded)
+}
+
 // GetPngDimensions parses a PNG's IHDR dimensions.
 func GetPngDimensions(base64Data string) (ImageDimensions, bool) {
 	buffer := decodeBase64(base64Data)
@@ -668,7 +678,7 @@ func GetGifDimensions(base64Data string) (ImageDimensions, bool) {
 	if len(buffer) < 10 {
 		return ImageDimensions{}, false
 	}
-	signature := string(buffer[:6])
+	signature := nodeASCIIString(buffer[:6])
 	if signature != "GIF87a" && signature != "GIF89a" {
 		return ImageDimensions{}, false
 	}
@@ -684,10 +694,10 @@ func GetWebpDimensions(base64Data string) (ImageDimensions, bool) {
 	if len(buffer) < 30 {
 		return ImageDimensions{}, false
 	}
-	if string(buffer[:4]) != "RIFF" || string(buffer[8:12]) != "WEBP" {
+	if nodeASCIIString(buffer[:4]) != "RIFF" || nodeASCIIString(buffer[8:12]) != "WEBP" {
 		return ImageDimensions{}, false
 	}
-	switch string(buffer[12:16]) {
+	switch nodeASCIIString(buffer[12:16]) {
 	case "VP8 ":
 		return ImageDimensions{
 			WidthPx:  int(binary.LittleEndian.Uint16(buffer[26:]) & 0x3fff),
