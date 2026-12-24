@@ -495,3 +495,34 @@ func TestDecodePrintableKeyRejectsControlCodepoints(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.11.0 968e93846 packages/tui/src/keys.ts: parseKittySequence and
+// parseModifyOtherKeysSequence parse modifiers with parseInt and the matches
+// apply JavaScript bitwise ToInt32. The port's Go & on the raw integer did not
+// wrap modulo 2^32, so a modifier such as 4294967297 (ToInt32 1) was rejected.
+func TestKeysModifierParsingUsesJavaScriptNumbersAndToInt32(t *testing.T) {
+	if got, ok := DecodeKittyPrintable("\x1b[65;4294967297u"); !ok || got != "A" {
+		t.Errorf("DecodeKittyPrintable huge plain modifier = %q,%v; want A,true", got, ok)
+	}
+	if got, ok := DecodeKittyPrintable("\x1b[65;4294967298u"); !ok || got != "A" {
+		t.Errorf("DecodeKittyPrintable huge shift modifier = %q,%v; want A,true", got, ok)
+	}
+	if got, ok := ParseKey("\x1b[65;4294967298u"); !ok || got != "shift+a" {
+		t.Errorf("ParseKey huge shift modifier = %q,%v; want shift+a,true", got, ok)
+	}
+	if !MatchesKey("\x1b[65;4294967298u", "shift+a") {
+		t.Error("MatchesKey huge shift modifier should match shift+a")
+	}
+	if !MatchesKey("\x1b[97;4294967297u", "a") {
+		t.Error("MatchesKey huge plain modifier should match a")
+	}
+	if got, ok := DecodePrintableKey("\x1b[27;4294967297;65~"); !ok || got != "A" {
+		t.Errorf("DecodePrintableKey huge modifyOtherKeys modifier = %q,%v; want A,true", got, ok)
+	}
+	if MatchesKey("\x1b[27;4294967297;65~", "a") || MatchesKey("\x1b[27;4294967297;65~", "shift+a") {
+		t.Error("modifyOtherKeys equality must compare the unwrapped Number, not ToInt32")
+	}
+	if got, ok := DecodeKittyPrintable("\x1b[65;99999999999999999999u"); ok {
+		t.Errorf("DecodeKittyPrintable non-wrapping huge modifier = %q, want rejected", got)
+	}
+}

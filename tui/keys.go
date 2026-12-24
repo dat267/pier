@@ -7,6 +7,7 @@ package tui
 // string alias and the Key helper object carries the same names.
 
 import (
+	"math"
 	"os"
 	"reflect"
 	"regexp"
@@ -248,8 +249,8 @@ func normalizeKittyFunctionalCodepoint(codepoint int) int {
 	return codepoint
 }
 
-func normalizeShiftedLetterIdentityCodepoint(codepoint int, modifier int) int {
-	effectiveModifier := modifier & ^lockMask
+func normalizeShiftedLetterIdentityCodepoint(codepoint int, modifier float64) int {
+	effectiveModifier := jsToInt32(modifier) & ^lockMask
 	if effectiveModifier&modShift != 0 && codepoint >= 65 && codepoint <= 90 {
 		return codepoint + 32
 	}
@@ -360,13 +361,13 @@ type parsedKittySequence struct {
 	shiftedKey    int
 	baseLayoutKey int
 	hasBaseLayout bool
-	modifier      int
+	modifier      float64
 	eventType     KeyEventType
 }
 
 type parsedModifyOtherKeysSequence struct {
 	codepoint int
-	modifier  int
+	modifier  float64
 }
 
 // lastEventTypeState stores the last parsed event type (upstream keeps this
@@ -443,6 +444,29 @@ func atoiSafe(s string) int {
 	return value
 }
 
+// parseJSIntNumber parses a decimal digit string like JavaScript parseInt:
+// no fallback to zero on overflow, and an out-of-range magnitude becomes
+// infinity. Modifiers keep this Number until JavaScript bitwise ToInt32.
+func parseJSIntNumber(s string) float64 {
+	value, _ := strconv.ParseFloat(s, 64)
+	return value
+}
+
+// jsToInt32 converts a JavaScript Number with the ToInt32 operation.
+func jsToInt32(value float64) int {
+	if math.IsNaN(value) || math.IsInf(value, 0) || value == 0 {
+		return 0
+	}
+	modulo := math.Mod(math.Trunc(value), 4294967296)
+	if modulo < 0 {
+		modulo += 4294967296
+	}
+	if modulo >= 2147483648 {
+		modulo -= 4294967296
+	}
+	return int(modulo)
+}
+
 func parseKittySequence(data string) (parsedKittySequence, bool) {
 	// CSI u format with alternate keys (flag 4):
 	// \x1b[<codepoint>u
@@ -463,9 +487,9 @@ func parseKittySequence(data string) (parsedKittySequence, bool) {
 			parsed.baseLayoutKey = atoiSafe(match[3])
 			parsed.hasBaseLayout = true
 		}
-		modValue := 1
+		modValue := 1.0
 		if match[4] != "" {
-			modValue = atoiSafe(match[4])
+			modValue = parseJSIntNumber(match[4])
 		}
 		parsed.eventType = parseEventType(match[5], match[5] != "")
 		parsed.modifier = modValue - 1
@@ -475,7 +499,7 @@ func parseKittySequence(data string) (parsedKittySequence, bool) {
 
 	// Arrow keys with modifier: \x1b[1;<mod>A/B/C/D or \x1b[1;<mod>:<event>A/B/C/D.
 	if match := kittyArrowRegex.FindStringSubmatch(data); match != nil {
-		modValue := atoiSafe(match[1])
+		modValue := parseJSIntNumber(match[1])
 		parsed := parsedKittySequence{modifier: modValue - 1}
 		parsed.eventType = parseEventType(match[2], match[2] != "")
 		switch match[3] {
@@ -496,9 +520,9 @@ func parseKittySequence(data string) (parsedKittySequence, bool) {
 	// \x1b[<num>;<mod>:<event>~.
 	if match := kittyFuncRegex.FindStringSubmatch(data); match != nil {
 		keyNum := atoiSafe(match[1])
-		modValue := 1
+		modValue := 1.0
 		if match[2] != "" {
-			modValue = atoiSafe(match[2])
+			modValue = parseJSIntNumber(match[2])
 		}
 		funcCodes := map[int]int{
 			2: funcInsert, 3: funcDelete, 5: funcPageUp, 6: funcPageDown, 7: funcHome, 8: funcEnd,
@@ -517,9 +541,9 @@ func parseKittySequence(data string) (parsedKittySequence, bool) {
 	// F3 is sent as \x1b[13~ because \x1b[1;<mod>R collides with cursor position
 	// reports (pi v1.5.0 keys.ts).
 	if match := kittyFKeyRegex.FindStringSubmatch(data); match != nil {
-		modValue := 1
+		modValue := 1.0
 		if match[1] != "" {
-			modValue = atoiSafe(match[1])
+			modValue = parseJSIntNumber(match[1])
 		}
 		fKeyCodes := map[string]int{"P": funcF1, "Q": funcF2, "S": funcF4}
 		parsed := parsedKittySequence{codepoint: fKeyCodes[match[3]], modifier: modValue - 1}
@@ -530,7 +554,7 @@ func parseKittySequence(data string) (parsedKittySequence, bool) {
 
 	// Home/End with modifier: \x1b[1;<mod>H/F or \x1b[1;<mod>:<event>H/F.
 	if match := kittyHomeEndRegex.FindStringSubmatch(data); match != nil {
-		modValue := atoiSafe(match[1])
+		modValue := parseJSIntNumber(match[1])
 		codepoint := funcEnd
 		if match[3] == "H" {
 			codepoint = funcHome
@@ -549,13 +573,13 @@ func matchesKittySequence(data string, expectedCodepoint int, expectedModifier i
 	if !ok {
 		return false
 	}
-	actualMod := parsed.modifier & ^lockMask
-	expectedMod := expectedModifier & ^lockMask
+	actualMod := jsToInt32(parsed.modifier) & ^lockMask
+	expectedMod := jsToInt32(float64(expectedModifier)) & ^lockMask
 
 	normalizedCodepoint := normalizeShiftedLetterIdentityCodepoint(
 		normalizeKittyFunctionalCodepoint(parsed.codepoint), parsed.modifier)
 	normalizedExpectedCodepoint := normalizeShiftedLetterIdentityCodepoint(
-		normalizeKittyFunctionalCodepoint(expectedCodepoint), expectedModifier)
+		normalizeKittyFunctionalCodepoint(expectedCodepoint), float64(expectedModifier))
 
 	// Physical match: the reported codepoint and all modifiers match.
 	if actualMod == expectedMod && normalizedCodepoint == normalizedExpectedCodepoint {
@@ -564,7 +588,7 @@ func matchesKittySequence(data string, expectedCodepoint int, expectedModifier i
 
 	// Kitty can report a shifted symbol as Shift plus its physical key. Bindings
 	// name the produced symbol, so also match after consuming that implicit Shift.
-	if codepoint, modifier, ok := logicalShiftedSymbolCandidate(parsed.shiftedKey, actualMod, symbolKeys); ok &&
+	if codepoint, modifier, ok := logicalShiftedSymbolCandidate(parsed.shiftedKey, float64(actualMod), symbolKeys); ok &&
 		modifier&^lockMask == expectedMod && codepoint == normalizeKittyFunctionalCodepoint(expectedCodepoint) {
 		return true
 	}
@@ -585,15 +609,16 @@ func matchesKittySequence(data string, expectedCodepoint int, expectedModifier i
 	return false
 }
 
-func logicalShiftedSymbolCandidate(codepoint int, modifier int, allowed map[string]bool) (int, int, bool) {
-	if codepoint == 0 || modifier&modShift == 0 {
+func logicalShiftedSymbolCandidate(codepoint int, modifier float64, allowed map[string]bool) (int, int, bool) {
+	effectiveModifier := jsToInt32(modifier)
+	if codepoint == 0 || effectiveModifier&modShift == 0 {
 		return 0, 0, false
 	}
 	codepoint = normalizeKittyFunctionalCodepoint(codepoint)
 	if !allowed[string(rune(codepoint))] {
 		return 0, 0, false
 	}
-	return codepoint, modifier &^ modShift, true
+	return codepoint, effectiveModifier &^ modShift, true
 }
 
 func parseModifyOtherKeysSequence(data string) (parsedModifyOtherKeysSequence, bool) {
@@ -602,7 +627,7 @@ func parseModifyOtherKeysSequence(data string) (parsedModifyOtherKeysSequence, b
 		return parsedModifyOtherKeysSequence{}, false
 	}
 	return parsedModifyOtherKeysSequence{
-		modifier:  atoiSafe(match[1]) - 1,
+		modifier:  parseJSIntNumber(match[1]) - 1,
 		codepoint: atoiSafe(match[2]),
 	}, true
 }
@@ -614,7 +639,7 @@ func matchesModifyOtherKeys(data string, expectedKeycode int, expectedModifier i
 	if !ok {
 		return false
 	}
-	return parsed.codepoint == expectedKeycode && parsed.modifier == expectedModifier
+	return parsed.codepoint == expectedKeycode && parsed.modifier == float64(expectedModifier)
 }
 
 func isWindowsTerminalSession() bool {
@@ -665,9 +690,9 @@ func matchesPrintableModifyOtherKeys(data string, expectedKeycode int, expectedM
 	if !ok {
 		return false
 	}
-	physicalMatch := parsed.modifier == expectedModifier &&
+	physicalMatch := parsed.modifier == float64(expectedModifier) &&
 		normalizeShiftedLetterIdentityCodepoint(parsed.codepoint, parsed.modifier) ==
-			normalizeShiftedLetterIdentityCodepoint(expectedKeycode, expectedModifier)
+			normalizeShiftedLetterIdentityCodepoint(expectedKeycode, float64(expectedModifier))
 	if physicalMatch {
 		return true
 	}
@@ -675,9 +700,9 @@ func matchesPrintableModifyOtherKeys(data string, expectedKeycode int, expectedM
 	return ok && modifier == expectedModifier && codepoint == expectedKeycode
 }
 
-func formatKeyNameWithModifiers(keyName string, modifier int) (string, bool) {
+func formatKeyNameWithModifiers(keyName string, modifier float64) (string, bool) {
 	var mods []string
-	effectiveMod := modifier & ^lockMask
+	effectiveMod := jsToInt32(modifier) & ^lockMask
 	supportedModifierMask := modShift | modCtrl | modAlt | modSuper
 	if effectiveMod&^supportedModifierMask != 0 {
 		return "", false
@@ -1099,7 +1124,7 @@ func MatchesKey(data string, keyID KeyId) bool {
 }
 
 // formatParsedKey formats a parsed codepoint and modifier as a key id.
-func formatParsedKey(codepoint int, modifier int, baseLayoutKey int, hasBaseLayout bool) (string, bool) {
+func formatParsedKey(codepoint int, modifier float64, baseLayoutKey int, hasBaseLayout bool) (string, bool) {
 	normalizedCodepoint := normalizeKittyFunctionalCodepoint(codepoint)
 	identityCodepoint := normalizeShiftedLetterIdentityCodepoint(normalizedCodepoint, modifier)
 
@@ -1190,7 +1215,7 @@ func ParseKey(data string) (string, bool) {
 	if kitty, ok := parseKittySequence(data); ok {
 		codepoint, modifier := kitty.codepoint, kitty.modifier
 		if logicalCodepoint, logicalModifier, ok := logicalShiftedSymbolCandidate(kitty.shiftedKey, modifier, symbolKeys); ok {
-			codepoint, modifier = logicalCodepoint, logicalModifier
+			codepoint, modifier = logicalCodepoint, float64(logicalModifier)
 		}
 		return formatParsedKey(codepoint, modifier, kitty.baseLayoutKey, kitty.hasBaseLayout)
 	}
@@ -1198,7 +1223,7 @@ func ParseKey(data string) (string, bool) {
 	if modifyOtherKeys, ok := parseModifyOtherKeysSequence(data); ok {
 		codepoint, modifier := modifyOtherKeys.codepoint, modifyOtherKeys.modifier
 		if logicalCodepoint, logicalModifier, ok := logicalShiftedSymbolCandidate(codepoint, modifier, shiftedSymbolKeys); ok {
-			codepoint, modifier = logicalCodepoint, logicalModifier
+			codepoint, modifier = logicalCodepoint, float64(logicalModifier)
 		}
 		return formatParsedKey(codepoint, modifier, 0, false)
 	}
@@ -1348,21 +1373,21 @@ func DecodeKittyPrintable(data string) (string, bool) {
 		shiftedKey = atoiSafe(match[2])
 		hasShiftedKey = true
 	}
-	modValue := 1
+	modValue := 1.0
 	if match[4] != "" {
-		modValue = atoiSafe(match[4])
+		modValue = parseJSIntNumber(match[4])
 	}
 	modifier := modValue - 1
 
-	if modifier&^kittyPrintableAllowedModifiers != 0 {
+	if jsToInt32(modifier)&^kittyPrintableAllowedModifiers != 0 {
 		return "", false
 	}
-	if modifier&(modAlt|modCtrl) != 0 {
+	if jsToInt32(modifier)&(modAlt|modCtrl) != 0 {
 		return "", false
 	}
 
 	effectiveCodepoint := codepoint
-	if modifier&modShift != 0 && hasShiftedKey {
+	if jsToInt32(modifier)&modShift != 0 && hasShiftedKey {
 		effectiveCodepoint = shiftedKey
 	}
 	effectiveCodepoint = normalizeKittyFunctionalCodepoint(effectiveCodepoint)
@@ -1387,7 +1412,7 @@ func decodeModifyOtherKeysPrintable(data string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	modifier := parsed.modifier & ^lockMask
+	modifier := jsToInt32(parsed.modifier) & ^lockMask
 	if modifier&^modShift != 0 {
 		return "", false
 	}
