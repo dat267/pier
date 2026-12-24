@@ -107,8 +107,11 @@ func Swift() *Language {
 	}
 
 	docKeywords := append(append([]string{}, dotKeywords...), optionalDotKeywords...)
-	allKeywordSources := append([]string{}, swiftKeywords...)
-	allKeywordSources = append(allKeywordSources, swiftRegexKeywords...)
+	// The reference's KEYWORD_GUARD alternates over its mixed keyword array,
+	// where the regex keywords precede their plain prefixes; keep that order so
+	// a longer alternative like `as\?` or `fileprivate\(set\)` wins first.
+	allKeywordSources := append([]string{}, swiftRegexKeywords...)
+	allKeywordSources = append(allKeywordSources, swiftKeywords...)
 
 	whitespace := Zero(Mode{Match: `\s+`})
 

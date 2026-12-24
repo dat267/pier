@@ -1624,3 +1624,33 @@ func TestDelphiFunctionContainsCommentModes(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.11.0 968e93846 languages/swift.js builds KEYWORD_GUARD from the
+// original mixed keyword array, where the regex keywords (`as?`, `try?`,
+// `fileprivate(set)`, ...) precede the plain words they start with. The port
+// listed plain keywords first, so RE2's leftmost-first alternation stopped at
+// `.as`, `.try`, or `.fileprivate` and left the suffix to be highlighted.
+func TestSwiftKeywordGuardUsesReferenceOrder(t *testing.T) {
+	cases := []struct {
+		code string
+		rel  int
+		want string
+	}{
+		{".as?", 0, `.as?`},
+		{"x.try?", 0, `x.try?`},
+		{".as!", 0, `.as!`},
+		{".fileprivate(set)", 0, `.fileprivate(set)`},
+		{".open(set)", 0, `.open(set)`},
+		{".internal(set)", 0, `.internal(set)`},
+		{"x.unowned(safe) y", 0, `x.unowned(safe) y`},
+	}
+	for _, tc := range cases {
+		result, err := Highlight(tc.code, "swift")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want || result.Relevance != tc.rel {
+			t.Errorf("Swift %q: relevance %d HTML %q; want %d %q", tc.code, result.Relevance, got, tc.rel, tc.want)
+		}
+	}
+}
