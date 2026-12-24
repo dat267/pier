@@ -200,8 +200,9 @@ func TestCommandCodeCatalog(t *testing.T) {
 // TestOpenDesignCatalog pins the compiled-in OpenDesign catalogue to the
 // official client's cloud snapshot: every model is served over
 // openai-completions at https://amr-link.open-design.ai/v1, not the stale
-// Anthropic route, and its limits come from metadata.context_budget and
-// metadata.output_budget (open-design cf58d38 vela OPENCODE_CONFIG_CONTENT).
+// Anthropic route. The context window is context_length (matching pi's
+// opendesign extension catalog.ts, where deepseek-v4.1-flash-1214 is 1M), not
+// the lower metadata.context_budget client budget; output uses output_budget.
 func TestOpenDesignCatalog(t *testing.T) {
 	rawModels, err := os.ReadFile("testdata/opendesign/models.json")
 	if err != nil {
@@ -287,9 +288,9 @@ func TestOpenDesignCatalog(t *testing.T) {
 			t.Errorf("model %q missing", entry.ID)
 			continue
 		}
-		wantContext := entry.Metadata.ContextBudget
+		wantContext := entry.ContextLength
 		if wantContext <= 0 {
-			wantContext = entry.ContextLength
+			wantContext = entry.Metadata.ContextBudget
 		}
 		wantMax := entry.Metadata.OutputBudget
 		if wantMax <= 0 {
@@ -330,7 +331,7 @@ func TestOpenDesignCatalog(t *testing.T) {
 	}
 
 	flash := byID["deepseek-v4.1-flash"]
-	if flash == nil || flash.ContextWindow != 328_000 || flash.MaxTokens != 128_000 {
+	if flash == nil || flash.ContextWindow != 1_048_000 || flash.MaxTokens != 128_000 {
 		t.Fatalf("deepseek-v4.1-flash = %+v", flash)
 	}
 	if !slices.Equal(ai.GetSupportedThinkingLevels(flash), []ai.ModelThinkingLevel{ai.ThinkLow, ai.ThinkHigh, ai.ThinkMax}) {
@@ -341,11 +342,11 @@ func TestOpenDesignCatalog(t *testing.T) {
 		t.Fatalf("gpt-6-luna thinking levels = %v", ai.GetSupportedThinkingLevels(gpt))
 	}
 	flash1214 := byID["deepseek-v4.1-flash-1214"]
-	if flash1214 == nil || flash1214.ContextWindow != 232_000 || flash1214.MaxTokens != 32_000 {
+	if flash1214 == nil || flash1214.ContextWindow != 1_048_000 || flash1214.MaxTokens != 32_000 {
 		t.Fatalf("deepseek-v4.1-flash-1214 = %+v", flash1214)
 	}
 	claude := byID["claude-haiku-5.5"]
-	if claude == nil || claude.API != ai.APIOpenAICompletions || claude.ContextWindow != 228_000 || claude.MaxTokens != 128_000 {
+	if claude == nil || claude.API != ai.APIOpenAICompletions || claude.ContextWindow != 1_000_000 || claude.MaxTokens != 128_000 {
 		t.Fatalf("claude-haiku-5.5 = %+v", claude)
 	}
 	magi := byID["magi-2"]
@@ -407,7 +408,41 @@ func TestOpenDesignModelsFetchFromCloud(t *testing.T) {
 			t.Fatalf("fetched catalogue differs from the compiled snapshot:\ngot  %s\nwant %s", gotJSON, wantJSON)
 		}
 	})
-	t.Run("live budgets and new models update the catalogue", func(t *testing.T) {
+	t.Run("stored overlay does not restore stale limits", func(t *testing.T) {
+		provider := OpenDesignProvider()
+		stale := &ai.ModelsStoreEntry{
+			CheckedAt: new(int64(1)),
+			Models: []*ai.Model{{
+				ID: "deepseek-v4.1-flash-1214", Name: "deepseek-v4.1-flash-1214",
+				API: ai.APIOpenAICompletions, Provider: "opendesign", BaseURL: openDesignBaseURL,
+				ContextWindow: 232_000, MaxTokens: 32_000, Input: []string{"text", "image"},
+			}},
+		}
+		if err := provider.RefreshModels(&ai.RefreshModelsContext{
+			Stored:       stale,
+			AllowNetwork: false,
+			Ctx:          context.Background(),
+			Publish: func(publication ai.ModelsPublication) bool {
+				if publication.Update != nil {
+					publication.Update()
+				}
+				return true
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var got *ai.Model
+		for _, model := range provider.GetModels() {
+			if model.ID == "deepseek-v4.1-flash-1214" {
+				got = model
+				break
+			}
+		}
+		if got == nil || got.ContextWindow != 1_048_000 {
+			t.Fatalf("restored stale catalog = %+v, want compiled 1M context window", got)
+		}
+	})
+	t.Run("live context lengths and new models update the catalogue", func(t *testing.T) {
 		body := `{"object":"list","data":[` +
 			`{"id":"deepseek-v4.1-flash-1214","context_length":1048000,"max_completion_tokens":32000,"supports_reasoning":true,"architecture":{"input_modalities":["text","image"]},"metadata":{"context_budget":240000,"output_budget":40000}},` +
 			`{"id":"new-model","context_length":100000,"supports_reasoning":false,"architecture":{"input_modalities":["text"]},"metadata":{}}` +
@@ -425,7 +460,7 @@ func TestOpenDesignModelsFetchFromCloud(t *testing.T) {
 			t.Fatalf("fetched %d models, want 2", len(got))
 		}
 		updated := got[0]
-		if updated.ID != "deepseek-v4.1-flash-1214" || updated.ContextWindow != 240_000 || updated.MaxTokens != 40_000 {
+		if updated.ID != "deepseek-v4.1-flash-1214" || updated.ContextWindow != 1_048_000 || updated.MaxTokens != 40_000 {
 			t.Fatalf("updated = %+v", updated)
 		}
 		if updated.Cost.ModelCostRates != (ai.ModelCostRates{Input: 0.3, Output: 1.2, CacheRead: 0.006}) {

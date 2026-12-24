@@ -245,9 +245,13 @@ type CreateProviderOptions struct {
 	// dynamic overlay is still merged on top.
 	ModelsGetter func() []*Model
 	// FetchModels fetches a dynamic model overlay. CreateProvider restores
-	// and publishes it transactionally.
-	FetchModels  func(context *RefreshModelsContext) ([]*Model, error)
-	FilterModels func(models []*Model, credential *Credential) []*Model
+	// and publishes it transactionally, unless IgnoreStoredModels is set.
+	FetchModels func(context *RefreshModelsContext) ([]*Model, error)
+	// IgnoreStoredModels skips restoring a persisted models-store overlay.
+	// Providers with a complete compiled catalog use it when a stale stored
+	// entry would otherwise override corrected model limits.
+	IgnoreStoredModels bool
+	FilterModels       func(models []*Model, credential *Credential) []*Model
 	// FilterAllModels applies credential-specific availability across model types.
 	FilterAllModels func(models []*Model, credential *Credential) []*Model
 	// GetDefaultModelID is the optional provider-recommended default chat model id.
@@ -408,7 +412,7 @@ func CreateProvider(input CreateProviderOptions) *Provider {
 	if input.FetchModels != nil {
 		fetch := input.FetchModels
 		p.RefreshModels = func(context *RefreshModelsContext) error {
-			if context.Stored != nil {
+			if context.Stored != nil && !input.IgnoreStoredModels {
 				var restored []*Model
 				for _, model := range context.Stored.Models {
 					if model.Provider == input.ID {

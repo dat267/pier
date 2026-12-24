@@ -103,7 +103,11 @@ v1.2.0 `renderers/edit.ts`: `TestEditPreviewAppliesThroughOwnerPost`.
 They are `providers.ExtensionProviders()`, not loaded from
 `~/.pi/agent/extensions` (D41). Hyper and Command Code port the installed
 extensions; OpenDesign follows the official open-design/vela client and
-refreshes its `/v1/models` catalog.
+refreshes its `/v1/models` catalog. Its context window comes from the endpoint's
+`context_length` (matching pi's opendesign extension, e.g. 1M for
+deepseek-v4.1-flash-1214), not `metadata.context_budget`, and a persisted
+models-store overlay is ignored so stale budget-sized limits cannot override
+the compiled catalog.
 
 ### D141
 

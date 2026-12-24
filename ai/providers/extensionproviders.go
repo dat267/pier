@@ -845,10 +845,13 @@ func commandCodeModels() []*ai.Model {
 
 // OpenDesign provider follows the official client (open-design cf58d38): the
 // vela CLI configures OpenCode with @ai-sdk/openai-compatible against the Link
-// /v1 endpoint, discovers GET /v1/models, and sizes each model from
-// metadata.context_budget / metadata.output_budget while sending the AMR
-// attribution headers. models.json below is the snapshot of that endpoint; the
-// runtime refresh replaces it with the live list.
+// /v1 endpoint, discovers GET /v1/models, and sends the AMR attribution
+// headers. The context window is context_length (the model's window, matching
+// pi's opendesign extension catalog); metadata.context_budget is only the
+// client's lower working budget. models.json below is the snapshot of that
+// endpoint; the runtime refresh replaces it with the live list. A persisted
+// models-store overlay is ignored so an old budget-sized catalog cannot
+// override the compiled limits.
 
 const (
 	openDesignBaseURL             = "https://amr-link.open-design.ai/v1"
@@ -943,9 +946,9 @@ func openDesignThinkingLevelMap(id string) ai.ThinkingLevelMap {
 }
 
 func newOpenDesignModel(record openDesignCatalogRecord) *ai.Model {
-	contextWindow := record.ContextBudget
+	contextWindow := record.ContextLength
 	if contextWindow <= 0 {
-		contextWindow = record.ContextLength
+		contextWindow = record.ContextBudget
 	}
 	maxTokens := record.OutputBudget
 	if maxTokens <= 0 {
@@ -1092,10 +1095,11 @@ func CommandCodeProvider() *ai.Provider {
 func OpenDesignProvider() *ai.Provider {
 	return ai.CreateProvider(ai.CreateProviderOptions{
 		ID: "opendesign", Name: "OpenDesign", BaseURL: openDesignBaseURL,
-		Auth:        ai.ProviderAuth{APIKey: ai.EnvApiKeyAuth("OpenDesign API key", []string{"OPENDESIGN_API_KEY"})},
-		Models:      openDesignModels(),
-		FetchModels: fetchOpenDesignModels,
-		ByAPI:       map[string]ai.ProviderStreams{ai.APIOpenAICompletions: openaiCompletionsStreams{}},
+		Auth:               ai.ProviderAuth{APIKey: ai.EnvApiKeyAuth("OpenDesign API key", []string{"OPENDESIGN_API_KEY"})},
+		Models:             openDesignModels(),
+		FetchModels:        fetchOpenDesignModels,
+		IgnoreStoredModels: true,
+		ByAPI:              map[string]ai.ProviderStreams{ai.APIOpenAICompletions: openaiCompletionsStreams{}},
 	})
 }
 
