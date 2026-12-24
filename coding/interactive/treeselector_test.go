@@ -993,3 +993,47 @@ func TestTreeSelectorToolResultKeepsExplicitEmptyToolName(t *testing.T) {
 		}
 	}
 }
+
+// pi v1.11.0 968e93846 modules/interactive/components/tree-selector.ts reads
+// only the members each branch needs (block.type/text/id/name/arguments and
+// message.role/content/stopReason), so a wrong-typed unrelated member does not
+// discard the text block, tool call or message. The typed Go decode rejected
+// the whole block/message.
+func TestTreeTypedDecodeIgnoresUnrelatedWrongTypedMembers(t *testing.T) {
+	InitTheme("dark", false)
+	parentID := "m1"
+	tree := []*coding.SessionTreeNode{{
+		Entry: coding.SessionEntry{
+			Type:             "message",
+			SessionEntryBase: coding.SessionEntryBase{ID: "m1", Timestamp: "2026-05-01T12:00:00Z"},
+			Message:          json.RawMessage(`{"role":"assistant","stopReason":123,"content":[{"type":"text","text":"hello","id":123},{"type":"toolCall","id":"call1","name":"read","arguments":{"path":"/tmp/file"},"text":123}]}`),
+		},
+		Children: []*coding.SessionTreeNode{{
+			Entry: coding.SessionEntry{
+				Type:             "message",
+				SessionEntryBase: coding.SessionEntryBase{ID: "m2", ParentID: &parentID, Timestamp: "2026-05-01T12:00:01Z"},
+				Message:          json.RawMessage(`{"role":"toolResult","toolCallId":"call1","toolName":"read","content":[{"type":"text","text":"ok"}]}`),
+			},
+		}},
+	}}
+	list := NewTreeList(tree, nil, 40, nil, FilterAll)
+	rendered := coding.StripAnsi(strings.Join(list.Render(120), "\n"))
+	if !strings.Contains(rendered, "assistant: hello") {
+		t.Fatalf("assistant lost its text beside wrong-typed sibling members:\n%s", rendered)
+	}
+	if !strings.Contains(rendered, "[read: /tmp/file]") {
+		t.Fatalf("tool result lost its call beside wrong-typed sibling members:\n%s", rendered)
+	}
+
+	plain := []*coding.SessionTreeNode{{
+		Entry: coding.SessionEntry{
+			Type:             "message",
+			SessionEntryBase: coding.SessionEntryBase{ID: "m3", Timestamp: "2026-05-01T12:00:02Z"},
+			Message:          json.RawMessage(`{"role":"assistant","content":"visible","stopReason":123}`),
+		},
+	}}
+	plainList := NewTreeList(plain, nil, 40, nil, FilterAll)
+	if got := coding.StripAnsi(strings.Join(plainList.Render(120), "\n")); !strings.Contains(got, "assistant: visible") {
+		t.Fatalf("message lost its role/content beside a wrong-typed stopReason:\n%s", got)
+	}
+}

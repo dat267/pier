@@ -1230,8 +1230,37 @@ func hasTextContent(content json.RawMessage, blocks []treeContentBlock) bool {
 
 func decodeTreeMessage(raw json.RawMessage) treeMessage {
 	message := treeMessage{}
-	if len(raw) > 0 {
-		_ = json.Unmarshal(raw, &message)
+	if len(raw) == 0 {
+		return message
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return message
+	}
+	stringMember := func(key string) string {
+		value, ok := fields[key]
+		if !ok {
+			return ""
+		}
+		var text string
+		if json.Unmarshal(value, &text) != nil {
+			return ""
+		}
+		return text
+	}
+	message.Role = stringMember("role")
+	message.StopReason = stringMember("stopReason")
+	message.ErrorMessage = stringMember("errorMessage")
+	message.ToolCallID = stringMember("toolCallId")
+	message.Command = stringMember("command")
+	if value, ok := fields["toolName"]; ok && !bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+		var name string
+		if json.Unmarshal(value, &name) == nil {
+			message.ToolName = &name
+		}
+	}
+	if value, ok := fields["content"]; ok {
+		message.Content = append(json.RawMessage(nil), value...)
 	}
 	return message
 }
@@ -1253,9 +1282,29 @@ func parseContentBlocks(content json.RawMessage) []treeContentBlock {
 		if len(trimmed) == 0 || trimmed[0] != '{' {
 			continue
 		}
-		var block treeContentBlock
-		if err := json.Unmarshal(trimmed, &block); err != nil {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(trimmed, &fields); err != nil || fields == nil {
 			continue
+		}
+		stringMember := func(key string) string {
+			value, ok := fields[key]
+			if !ok {
+				return ""
+			}
+			var text string
+			if json.Unmarshal(value, &text) != nil {
+				return ""
+			}
+			return text
+		}
+		block := treeContentBlock{
+			Type: stringMember("type"),
+			Text: stringMember("text"),
+			ID:   stringMember("id"),
+			Name: stringMember("name"),
+		}
+		if value, ok := fields["arguments"]; ok {
+			block.Arguments = append(json.RawMessage(nil), value...)
 		}
 		blocks = append(blocks, block)
 	}
