@@ -329,6 +329,10 @@ func replaceScrollbarCell(
 			return
 		}
 		wroteTarget = true
+		if pendingAnsi != "" {
+			b.WriteString(pendingAnsi)
+			pendingAnsi = ""
+		}
 		for writtenCol < start {
 			b.WriteByte(' ')
 			writtenCol++

@@ -677,3 +677,39 @@ func TestScrollAnchorThroughUpdateLayoutWrapper(t *testing.T) {
 		t.Fatal("wrapper UpdateLayout was not called")
 	}
 }
+
+// Reference: pi v1.11.0 968e93846 packages/tui/src/layout.ts
+// replaceScrollbarCell builds `before` with sliceByColumn(line, 0, start, true),
+// so every ANSI code up to the target column stays in the before segment before
+// the padding spaces. The single-pass port parked those trailing codes in
+// pendingAnsi and dropped them when no later text flushed the buffer, letting
+// an earlier background style bleed into the padding or discarding it entirely.
+func TestReplaceScrollbarCellKeepsTrailingStylesBeforePadding(t *testing.T) {
+	const style = "\x1b[41m"
+	const reset = "\x1b[0m"
+	const targetStyle = reset + "\x1b]8;;\x07"
+	cases := []struct {
+		name string
+		line string
+		want string
+	}{
+		{
+			name: "trailing reset after text",
+			line: style + "abc" + reset,
+			want: style + "abc" + reset + " " + targetStyle + "X",
+		},
+		{
+			name: "style-only line",
+			line: style,
+			want: style + "    " + targetStyle + "X",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := replaceScrollbarCell(tc.line, 4, 8, "X", false)
+			if got != tc.want {
+				t.Fatalf("replaceScrollbarCell = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
