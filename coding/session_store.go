@@ -1167,8 +1167,11 @@ func coerceSessionTimestamp(data []byte) ([]byte, bool) {
 		// already gives an absent stamp.
 		values["timestamp"], _ = ai.MarshalJSON("")
 	default:
-		var ms float64
-		if err := json.Unmarshal(raw, &ms); err != nil {
+		// JSON.parse admits an out-of-range number as ±Infinity (D845); Go's
+		// json.Unmarshal rejects it, so parse the raw token like JavaScript's
+		// Number instead and keep the entry with the invalid-date stamp.
+		ms, err := strconv.ParseFloat(string(bytes.TrimSpace(raw)), 64)
+		if err != nil && !errors.Is(err, strconv.ErrRange) {
 			return nil, false
 		}
 		values["timestamp"], _ = ai.MarshalJSON(sessionTimestampFromMilliseconds(ms))
@@ -1179,7 +1182,8 @@ func coerceSessionTimestamp(data []byte) ([]byte, bool) {
 // sessionTimestampFromMilliseconds renders milliseconds since the epoch as the
 // session timestamp layout, so a coerced stamp parses back to the same instant.
 func sessionTimestampFromMilliseconds(ms float64) string {
-	if math.IsNaN(ms) || math.IsInf(ms, 0) {
+	const maxJSDateMilliseconds = 8.64e15
+	if math.IsNaN(ms) || math.IsInf(ms, 0) || ms > maxJSDateMilliseconds || ms < -maxJSDateMilliseconds {
 		// new Date(NaN).toISOString() throws, but the value can never reach a
 		// caller that compares times: an unparseable stamp reads as no time.
 		return ""

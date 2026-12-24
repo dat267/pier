@@ -51,6 +51,16 @@ func TestSessionEntryToleratesOutOfRangeNumber(t *testing.T) {
 	if err != nil || usageEntry.Entry == nil {
 		t.Fatalf("usage line dropped: %v", err)
 	}
+	// A timestamp outside float64 range is Infinity to JSON.parse and an
+	// invalid Date to the reference; it must not drop the whole entry (D845).
+	timestampLine := `{"type":"message","id":"c","timestamp":1e400,"message":{"role":"user","content":"hi"}}`
+	timestampEntry, err := UnmarshalFileEntry(timestampLine)
+	if err != nil || timestampEntry.Entry == nil {
+		t.Fatalf("out-of-range timestamp line dropped: %v", err)
+	}
+	if timestampEntry.Entry.Timestamp != "" {
+		t.Fatalf("out-of-range timestamp = %q, want empty", timestampEntry.Entry.Timestamp)
+	}
 }
 
 func TestCustomEntryDataField(t *testing.T) {
