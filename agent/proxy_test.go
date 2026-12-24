@@ -655,3 +655,50 @@ func TestProxyPreservesSamplingParamsOrder(t *testing.T) {
 		t.Fatalf("body = %s, want %s", body, want)
 	}
 }
+
+// Reference: pi v1.11.0 968e93846 packages/agent/src/proxy.ts processLine
+// JSON.parses every event and passes the value to processProxyEvent. A JSON
+// null throws while reading .type; primitive and array values have an
+// undefined .type and fall into the default branch without failing the stream;
+// an object whose type is not a known string also takes the default branch
+// without decoding its other fields.
+func TestStreamProxyNonObjectEventsMatchJSSwitch(t *testing.T) {
+	cases := []struct {
+		name      string
+		payload   string
+		wantError bool
+	}{
+		{"null", "null", true},
+		{"number", "5", false},
+		{"array", "[1]", false},
+		{"string", `"x"`, false},
+		{"boolean", "true", false},
+		{"non-string type", `{"type":5,"contentIndex":"wrong"}`, false},
+		{"unknown type", `{"type":"bogus","contentIndex":"wrong"}`, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, "data: "+tc.payload+"\n\n")
+				_, _ = io.WriteString(w, `data: {"type":"done","reason":"stop"}`+"\n\n")
+			}))
+			defer server.Close()
+			model := &ai.Model{ID: "m", Provider: "p", API: ai.APIOpenAIResponses}
+			result, err := StreamProxy(model, proxyContext(), ProxyStreamOptions{ProxyURL: server.URL}).Result(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.wantError {
+				if result.StopReason != ai.StopError || result.ErrorMessage == nil ||
+					*result.ErrorMessage != "Cannot read properties of null (reading 'type')" {
+					t.Fatalf("result = %+v; want null type error", result)
+				}
+				return
+			}
+			if result.StopReason != ai.StopStop {
+				t.Fatalf("result = %+v; want ignored event followed by done", result)
+			}
+		})
+	}
+}

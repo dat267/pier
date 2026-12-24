@@ -283,13 +283,16 @@ func StreamProxy(model *ai.Model, context ai.TranscriptContext, options ProxyStr
 			if data == "" {
 				return nil
 			}
-			var wire proxyWireEvent
-			if err := json.Unmarshal([]byte(data), &wire); err != nil {
+			wire, ok, err := decodeProxyWireEvent(data)
+			if err != nil {
 				// proxy.ts JSON.parses the line without a try, so a malformed
 				// event fails the stream.
 				return err
 			}
-			event, err := processProxyEvent(&wire, partial, eventScratch)
+			if !ok {
+				return nil
+			}
+			event, err := processProxyEvent(wire, partial, eventScratch)
 			if err != nil {
 				return err
 			}
@@ -341,6 +344,51 @@ func StreamProxy(model *ai.Model, context ai.TranscriptContext, options ProxyStr
 		stream.End(nil)
 	}()
 	return stream
+}
+
+// decodeProxyWireEvent matches the reference's switch on the parsed JSON value's
+// dynamic type. JSON null throws while reading .type; a primitive, array, or
+// object whose type is not a known string takes the default branch and is
+// ignored without decoding its other fields.
+func decodeProxyWireEvent(data string) (*proxyWireEvent, bool, error) {
+	var raw json.RawMessage
+	if err := json.Unmarshal([]byte(data), &raw); err != nil {
+		return nil, false, err
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if bytes.Equal(trimmed, []byte("null")) {
+		return nil, false, errors.New("Cannot read properties of null (reading 'type')")
+	}
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil, false, nil
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &members); err != nil {
+		return nil, false, err
+	}
+	typeRaw, ok := members["type"]
+	if !ok {
+		return nil, false, nil
+	}
+	var eventType string
+	if err := json.Unmarshal(typeRaw, &eventType); err != nil {
+		return nil, false, nil
+	}
+	switch eventType {
+	case "start", "text_start", "text_delta", "text_end",
+		"thinking_start", "thinking_delta", "thinking_end",
+		"toolcall_start", "toolcall_delta", "toolcall_end", "done", "error":
+	default:
+		return nil, false, nil
+	}
+	var wire proxyWireEvent
+	if err := json.Unmarshal(trimmed, &wire); err != nil {
+		return nil, false, err
+	}
+	// encoding/json matches field names case-insensitively; the reference reads
+	// only the exact "type" member selected above.
+	wire.Type = eventType
+	return &wire, true, nil
 }
 
 // proxyEventScratch accumulates each content block without copying its full
