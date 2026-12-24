@@ -305,9 +305,9 @@ func AnsiToHTML(text string) string {
 func stripStrayEscapes(text string) string { return strings.ReplaceAll(text, "\x1b", "") }
 
 // stripControlBytes removes the C0 controls and DEL a browser would drop from a
-// URL anyway, so the scheme check sees what the browser will use. It must run
-// before the URL is trimmed: a control byte followed by spaces would otherwise
-// keep those spaces and fail the scheme check.
+// URL anyway, so the scheme check sees what the browser will use. Callers trim
+// first (D831): a control byte followed by spaces trims to itself, then the
+// strip removes the byte and leaves the spaces before the scheme check.
 func stripControlBytes(url string) string {
 	var cleaned strings.Builder
 	cleaned.Grow(len(url))
