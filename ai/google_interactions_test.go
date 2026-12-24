@@ -666,3 +666,26 @@ func TestStreamGoogleInteractionsRejectsMalformedJSONEvent(t *testing.T) {
 		t.Fatalf("malformed event still produced content: %+v", message.Content)
 	}
 }
+
+// Reference: pi v1.11.0 968e93846 api/google-interactions.ts StepConverter
+// throws new Error(event.error?.message ?? "Google stream error"). An error
+// event carrying an empty string message must keep "", not fall back to the
+// generic text.
+func TestStreamGoogleInteractionsKeepsAnEmptyErrorMessage(t *testing.T) {
+	frames := []string{
+		googleInteractionsFrame("error", `{"event_type":"error","index":0,"error":{"message":""}}`),
+	}
+	server := googleInteractionsSSEServer(t, frames)
+	defer server.Close()
+	model := googleInteractionsTestModel()
+	model.BaseURL = server.URL
+	message, err := StreamGoogleInteractions(model, NormalizeContext(Context{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "Hi"}, Timestamp: 0},
+	}}), &GoogleInteractionsOptions{Headers: googleInteractionsTestHeaders()}).Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message.StopReason != StopError || message.ErrorMessage == nil || *message.ErrorMessage != "" {
+		t.Fatalf("stopReason = %q, errorMessage = %v; want error with empty message", message.StopReason, message.ErrorMessage)
+	}
+}

@@ -513,7 +513,7 @@ type googleInteractionsSSEEvent struct {
 		Usage  *googleInteractionsUsage `json:"usage"`
 	} `json:"interaction"`
 	Error *struct {
-		Message string `json:"message"`
+		Message *string `json:"message"`
 	} `json:"error"`
 }
 
@@ -592,8 +592,8 @@ func (c *googleInteractionsStepConverter) handle(event googleInteractionsSSEEven
 		}
 		c.status = event.Interaction.Status
 	case "error":
-		if event.Error != nil && event.Error.Message != "" {
-			return errors.New(event.Error.Message)
+		if event.Error != nil && event.Error.Message != nil {
+			return errors.New(*event.Error.Message)
 		}
 		return errors.New("Google stream error")
 	}
