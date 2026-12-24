@@ -198,6 +198,8 @@ func jsonEventValue(event *SessionEvent) (jsonEventObject, error) {
 			value.add("id", event.ID)
 		}
 		value.add("delta", event.Delta)
+	case SessionWarning:
+		value.add("warning", event.Warning)
 	case SessionBackgroundCallFinished:
 		value.add("id", event.ID)
 		value.add("isError", event.IsError)

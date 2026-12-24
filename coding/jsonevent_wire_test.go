@@ -366,3 +366,22 @@ func TestToJSONEventIncludesUsageOptionalFields(t *testing.T) {
 		t.Fatalf("totalFromProvider = %v, want true", got)
 	}
 }
+
+// SessionWarning is pier's Radius billing warning event; its text must reach
+// JSON/RPC clients like every other payload field.
+func TestJSONSessionEventSerializesWarning(t *testing.T) {
+	encoded, err := MarshalJSONSessionEvent(&SessionEvent{Type: SessionWarning, Warning: "credits used up"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(encoded) != `{"type":"warning","warning":"credits used up"}` {
+		t.Fatalf("warning event = %s, want the warning text", encoded)
+	}
+	plain, err := ToJSONEvent(&SessionEvent{Type: SessionWarning, Warning: "credits used up"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain["warning"] != "credits used up" {
+		t.Fatalf("plain warning event = %#v", plain)
+	}
+}
