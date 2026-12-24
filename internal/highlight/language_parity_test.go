@@ -132,6 +132,24 @@ func TestLanguageParityRegressions(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.11.0 (968e93846) highlight.js core compiles CSS patterns
+// with the case-insensitive flag, so css.js VENDOR_PREFIX's `(?=[a-z])`
+// lookahead accepts ASCII upper-case letters too. The port's guard only admitted
+// lower-case bytes and dropped the mode's relevance contribution for
+// `-WEBKIT-A`.
+func TestCSSVendorPrefixLookaheadFoldsCase(t *testing.T) {
+	result, err := Highlight("-WEBKIT-A", "css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := RenderHTML(result.Nodes); got != "-WEBKIT-<span class=\"hljs-selector-tag\">A</span>" {
+		t.Fatalf("HTML = %q", got)
+	}
+	if result.Relevance != 2 {
+		t.Fatalf("relevance = %d, want 2", result.Relevance)
+	}
+}
+
 // The reference's keyword guard and JSDoc variable set relevance 0; number
 // variants inherit it from the wrapper mode.
 func TestJavaScriptRelevanceMatchesUpstream(t *testing.T) {

@@ -29,7 +29,12 @@ func CSS() *Language {
 	vendorPrefix := &Mode{Begin: `-(webkit|moz|ms|o)-`}
 	vendorPrefix.beforeBegin = func(m *match, resp *Response) {
 		next := m.index + len(m.lexeme)
-		if next >= len(m.input) || m.input[next] < 'a' || m.input[next] > 'z' {
+		if next >= len(m.input) {
+			resp.IgnoreMatch()
+			return
+		}
+		b := m.input[next]
+		if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z') {
 			resp.IgnoreMatch()
 		}
 	}
