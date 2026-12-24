@@ -74,3 +74,21 @@ func TestOAuthSelectorAnimatesPreferredPartnerNames(t *testing.T) {
 		t.Fatal("a disposed selector still animates")
 	}
 }
+
+// Reference: pi v1.11.0 968e93846 components/provider-brand.ts openRouterGlow
+// evaluates Math.cos against the fractional elapsed milliseconds from
+// performance.now(). The Go port truncated time.Duration with Milliseconds(),
+// shifting the eased color by up to one millisecond; at 42.9 ms the blue
+// channel rendered 67 instead of 68.
+func TestOpenRouterGlowKeepsFractionalMilliseconds(t *testing.T) {
+	theme, err := loadTheme("dark", ColorModeTruecolor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setGlobalTheme("dark", theme)
+	got := openRouterGlow("x", 42*time.Millisecond+900*time.Microsecond)
+	want := "\x1b[38;2;198;242;68mx\x1b[39m"
+	if got != want {
+		t.Fatalf("openRouterGlow = %q, want %q", got, want)
+	}
+}

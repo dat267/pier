@@ -48,7 +48,7 @@ func openRouterGlow(text string, elapsed time.Duration) string {
 	if ActiveTheme().Appearance() != "dark" {
 		palette = openRouterGlowLight
 	}
-	elapsedMS := float64(elapsed.Milliseconds())
+	elapsedMS := float64(elapsed) / float64(time.Millisecond)
 	amount := (1 - math.Cos(2*math.Pi*elapsedMS/openRouterGlowPeriodMS)) / 2
 	color, _ := tui.MixColors(palette[0], palette[1], amount, tui.ColorMixOklch)
 	return tui.ForegroundAnsi(color, tuiColorMode(ActiveTheme().ColorMode())) + text + "\x1b[39m"
