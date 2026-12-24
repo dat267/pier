@@ -54,6 +54,17 @@ func TestContainerTokenizersMatchMarked(t *testing.T) {
 		{"> 1. a \nb\nc", `quote[ol[(p:"a")],space,p:"b\nc"]`},
 		{"> - a\nb", `quote[ul[(p:"a\nb")]]`},
 
+		// pi v1.11.0 (968e93846) packages/tui/src/components/markdown.ts uses
+		// marked 18.0.11. The paragraph-like rules' HTML alternative takes a
+		// block tag followed by a line terminator or `>`/spaces. A final `<div`
+		// with no newline after it is ordinary paragraph, quote, and table-row
+		// text.
+		{"a\n<div", `p:"a\n<div"`},
+		{"a\n<div\n", `p:"a" | html`},
+		{"> a\n<div", `quote[p:"a\n<div"]`},
+		{"a | b\n- | -\n<div", `table:2x1`},
+		{"a | b\n- | -\n<div\n", `table:2x0 | html`},
+
 		// The heading rule takes at most three spaces of indent.
 		{"    # not a heading\n", `code:"# not a heading\n"`},
 		{"- a\n# h\n", `ul[(p:"a")] | h1:"h"`},

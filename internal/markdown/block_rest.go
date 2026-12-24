@@ -7,7 +7,7 @@ import (
 
 // interruptsParagraph reports a line that ends a paragraph (the block starts
 // that may interrupt a paragraph in Marked/CommonMark).
-func interruptsParagraph(line string) bool {
+func interruptsParagraph(line string, hasNewline bool) bool {
 	// The paragraph rule's heading alternative is ` {0,3}#{1,6}(?:\s|$)`, read
 	// with JavaScript's `\s`, which is wider than the heading tokenizer: a `#`
 	// run followed by U+2028 or U+2029 matches here while atxHeading rejects the
@@ -31,8 +31,8 @@ func interruptsParagraph(line string) bool {
 	// does not start `</?tag` for a type-6 tag name or one of
 	// script/pre/style/textarea/comment, and only at the very line start (its
 	// other alternatives carry ` {0,3}` but this one does not, so `  <br>` does
-	// not interrupt either). quoteHTMLInterrupt (quote.go) is that test.
-	return line != "" && line[0] == '<' && quoteHTMLInterrupt.MatchString(line)
+	// not interrupt either). quoteHTMLInterruptLine (quote.go) is that test.
+	return quoteHTMLInterruptLine(line, hasNewline)
 }
 
 // listMarkerInterrupts reports a line whose list marker may interrupt a
@@ -99,7 +99,7 @@ func (l *blockLexer) lexParagraph(start, to int) (*Block, int) {
 				}
 			}
 			// A table header row or another block interrupts the paragraph.
-			if l.looksLikeTableStart(at) || interruptsParagraph(ln.text) || l.latexInterrupts(at, ln.text) {
+			if l.looksLikeTableStart(at) || interruptsParagraph(ln.text, ln.next > at+len(ln.text)) || l.latexInterrupts(at, ln.text) {
 				// marked tries lheading on the block before its paragraph
 				// rule, and lheading's text runs on past an interrupting line
 				// its own lookahead accepts (`a\nb\n---`, `a\n<div>x\n---`).
@@ -907,7 +907,7 @@ func (l *blockLexer) tryTable(start int) (*Block, bool) {
 			}
 			break
 		}
-		if tableBodyEnds(ln.text) {
+		if tableBodyEnds(ln.text, ln.next > at+len(ln.text)) {
 			break
 		}
 		table.Rows = append(table.Rows, tableRowCells(ln.text, len(aligns)))
@@ -925,7 +925,7 @@ func (l *blockLexer) tryTable(start int) (*Block, bool) {
 // alternative is the paragraph's: block tags only, at the very line start, so
 // `<b>x` and `  <div>` are rows. A row is `.*`, which stops at U+2028 and
 // U+2029, so a line holding one ends the body too.
-func tableBodyEnds(line string) bool {
+func tableBodyEnds(line string, hasNewline bool) bool {
 	if isThematicBreak(line) || lheadingHeadingStart(line) || isBlockquoteStart(line) || tableRowExcluded(line) {
 		return true
 	}
@@ -935,7 +935,7 @@ func tableBodyEnds(line string) bool {
 	if tableListStart(line) {
 		return true
 	}
-	if line != "" && line[0] == '<' && quoteHTMLInterrupt.MatchString(line) {
+	if quoteHTMLInterruptLine(line, hasNewline) {
 		return true
 	}
 	return strings.ContainsAny(line, "\u2028\u2029")

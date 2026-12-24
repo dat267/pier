@@ -26,7 +26,20 @@ import (
 // the line start with no indent: a type-6 block tag, or a
 // script/pre/style/textarea/comment opener. Other tags (`<br>`, `<span>`)
 // continue the paragraph.
-var quoteHTMLInterrupt = regexp.MustCompile(`^(?:</?(?:` + markedBlockTags + `)(?: +|$|/?>)|<(?:script|pre|style|textarea|!--))`)
+var quoteHTMLInterrupt = regexp.MustCompile(`^(?:</?(?:` + markedBlockTags + `)(?: +|\n|/?>)|<(?:script|pre|style|textarea|!--))`)
+
+// quoteHTMLInterruptLine tests line, appending the line terminator when the
+// line has one. The block-tag alternative's line-end branch requires a real
+// newline, so a final `<div` with no newline after it is ordinary text.
+func quoteHTMLInterruptLine(line string, hasNewline bool) bool {
+	if line == "" || line[0] != '<' {
+		return false
+	}
+	if hasNewline {
+		line += "\n"
+	}
+	return quoteHTMLInterrupt.MatchString(line)
+}
 
 // markedBlockTags is marked's `_tag` list of type-6 HTML block tags.
 const markedBlockTags = `address|article|aside|base|basefont|blockquote|body|caption` +
@@ -62,7 +75,7 @@ func quoteParagraphInterrupts(line string, atEOF bool) bool {
 	if quoteFenceInterrupt(line) || listLineBreaks(line, 3)&listBreakBullet != 0 {
 		return true
 	}
-	return line[0] == '<' && quoteHTMLInterrupt.MatchString(line)
+	return quoteHTMLInterruptLine(line, !atEOF)
 }
 
 // quoteHeadingInterrupt is ` {0,3}#{1,6}(?:\s|$)`.
