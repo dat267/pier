@@ -764,7 +764,7 @@ func StreamOpenAICodexResponses(model *Model, context TranscriptContext, options
 				return
 			}
 			reportResponse(options.OnResponse, response, model)
-			if response.StatusCode < 400 {
+			if response.StatusCode >= 200 && response.StatusCode < 300 {
 				break
 			}
 			raw, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
@@ -794,7 +794,7 @@ func StreamOpenAICodexResponses(model *Model, context TranscriptContext, options
 			fail(errors.New(info.Message))
 			return
 		}
-		if response == nil || response.StatusCode >= 400 {
+		if response == nil || response.StatusCode < 200 || response.StatusCode >= 300 {
 			if lastErr != nil {
 				fail(lastErr)
 				return

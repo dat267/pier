@@ -1060,3 +1060,24 @@ func TestMapCodexEventsOmitsAnUnknownResponseStatus(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.11.0 968e93846 api/openai-codex-responses.ts checks
+// `if (!response.ok)` (2xx only) after fetch. The port treated statuses below
+// 400 as success, so a 304 reached the SSE loop and failed as a missing stop
+// reason instead of reporting the HTTP status text.
+func TestStreamCodexResponsesRequires2xx(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.WriteHeader(http.StatusNotModified)
+	}))
+	defer server.Close()
+	retries := 0
+	stream := StreamOpenAICodexResponses(codexModel(server.URL), TranscriptContext{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+	}}, &OpenAICodexResponsesOptions{
+		APIKey: codexToken(t, "acct"), MaxRetries: &retries,
+	})
+	message, _ := stream.Result(ctxpkg.Background())
+	if message.StopReason != StopError || message.ErrorMessage == nil || *message.ErrorMessage != "Not Modified" {
+		t.Fatalf("stopReason=%q errorMessage=%v, want Not Modified", message.StopReason, message.ErrorMessage)
+	}
+}

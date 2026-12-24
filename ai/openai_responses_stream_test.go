@@ -661,3 +661,29 @@ func TestResponsesFinalizeToleratesMalformedInputTransformations(t *testing.T) {
 		})
 	}
 }
+
+// Reference: pi v1.11.0 968e93846 api/openai-responses.ts uses the OpenAI SDK,
+// which rejects every status outside 200-299 with APIError. The port checked
+// only status >= 400, so a 304 was parsed as an empty SSE stream instead of
+// failing as "304 status code (no body)".
+func TestStreamOpenAIResponsesRequires2xx(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotModified)
+	}))
+	defer server.Close()
+	model := testResponsesModel()
+	model.BaseURL = server.URL
+	retries := 0
+	message, err := StreamOpenAIResponses(model, TranscriptContext{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+	}}, &OpenAIResponsesOptions{
+		StreamOptions: StreamOptions{APIKey: "sk-test", MaxRetries: &retries},
+	}).Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "OpenAI API error (304): 304 status code (no body)"
+	if message.StopReason != StopError || message.ErrorMessage == nil || *message.ErrorMessage != want {
+		t.Fatalf("stopReason=%q errorMessage=%v, want %q", message.StopReason, message.ErrorMessage, want)
+	}
+}

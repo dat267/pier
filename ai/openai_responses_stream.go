@@ -1409,7 +1409,7 @@ func streamOpenAIResponses(model *Model, context TranscriptContext, options *Ope
 				if rerr != nil {
 					return nil, rerr
 				}
-				if hresp.StatusCode >= 400 {
+				if hresp.StatusCode < 200 || hresp.StatusCode >= 300 {
 					return nil, openAIProviderError(hresp)
 				}
 				return hresp, nil
