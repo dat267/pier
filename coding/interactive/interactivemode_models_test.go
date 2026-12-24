@@ -3,6 +3,7 @@ package interactive
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,8 +35,9 @@ func (s *modelTestSession) SetScopedModels(models []coding.ScopedModel) { s.scop
 
 // modelTestRuntime implements ModelSelectorRuntime and ModelCatalogRuntime.
 type modelTestRuntime struct {
-	models  []*ai.Model
-	refresh func() (ai.ModelsRefreshResult, error)
+	models         []*ai.Model
+	refresh        func() (ai.ModelsRefreshResult, error)
+	refreshContext func(context.Context) (ai.ModelsRefreshResult, error)
 }
 
 func (r *modelTestRuntime) GetAvailableSnapshot() []*ai.Model { return r.models }
@@ -49,6 +51,9 @@ func (r *modelTestRuntime) GetModel(providerID string, modelID string) *ai.Model
 }
 func (r *modelTestRuntime) GetError() string { return "" }
 func (r *modelTestRuntime) Refresh(ctx context.Context, _ *coding.ModelsRefreshCallOptions) (ai.ModelsRefreshResult, error) {
+	if r.refreshContext != nil {
+		return r.refreshContext(ctx)
+	}
 	if r.refresh != nil {
 		return r.refresh()
 	}
@@ -460,21 +465,28 @@ func TestHandleModelCommandSelectsExactMatch(t *testing.T) {
 // : "Could not refresh model catalogs: ..."`, and the port tested err != nil
 // first with no deadline check, so the user saw the raw error text.
 func TestHandleModelCommandReportsATimeout(t *testing.T) {
+	var active atomic.Int32
 	runtime := &modelTestRuntime{
 		models: []*ai.Model{{ID: "a", Provider: "p"}},
-		refresh: func() (ai.ModelsRefreshResult, error) {
-			return ai.ModelsRefreshResult{}, nil
-		},
+	}
+	runtime.refreshContext = func(ctx context.Context) (ai.ModelsRefreshResult, error) {
+		active.Add(1)
+		defer active.Add(-1)
+		<-ctx.Done()
+		return ai.ModelsRefreshResult{Aborted: true}, ctx.Err()
 	}
 	wiring, _, _ := newModelTestWiring(t, runtime)
+	wiring.RefreshTimeout = 10 * time.Millisecond
 	warnings := []string{}
 	wiring.ShowWarning = func(message string) { warnings = append(warnings, message) }
 
-	expired, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
-	defer cancel()
-	if err := wiring.HandleModelCommand(expired, "zzz"); err != nil {
+	if err := wiring.HandleModelCommand(context.Background(), "zzz"); err != nil {
 		t.Fatal(err)
 	}
+	// The timeout warning still opens the selector on the cached snapshot; its
+	// own refresh must be cancelled so no worker outlives the test.
+	wiring.Slot.DisposeActiveSelector()
+	waitForCondition(t, func() bool { return active.Load() == 0 })
 	if len(warnings) != 1 || warnings[0] != "Model refresh timed out; searching cached models." {
 		t.Fatalf("warnings = %q, want the timeout message", warnings)
 	}
@@ -539,6 +551,24 @@ func TestHandleModelCommandReportsOnlyItsOwnTimeout(t *testing.T) {
 	}
 	if len(errWarnings) != 1 || errWarnings[0] != "Could not refresh q; searching cached models." {
 		t.Fatalf("warnings = %q; want the provider-error message", errWarnings)
+	}
+
+	// A shorter inherited deadline is the parent's cancellation, not this
+	// caller's 15-second timeout: it reports the refresh error instead.
+	expiredRuntime := &modelTestRuntime{
+		models: []*ai.Model{{ID: "a", Provider: "p"}},
+	}
+	expiredWiring, _, _ := newModelTestWiring(t, expiredRuntime)
+	var expiredWarnings []string
+	expiredWiring.ShowWarning = func(message string) { expiredWarnings = append(expiredWarnings, message) }
+	expired, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	if err := expiredWiring.HandleModelCommand(expired, "zzz"); err != nil {
+		t.Fatal(err)
+	}
+	expiredWiring.Slot.DisposeActiveSelector()
+	if len(expiredWarnings) != 1 || expiredWarnings[0] != "Could not refresh model catalogs: context deadline exceeded" {
+		t.Fatalf("warnings = %q; want the inherited deadline reported as an error", expiredWarnings)
 	}
 }
 

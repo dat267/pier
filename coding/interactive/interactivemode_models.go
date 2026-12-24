@@ -54,7 +54,15 @@ type ModelWiring struct {
 	RequestRender func()
 	// ScheduleTimer schedules the refresh timeout (test seam).
 	ScheduleTimer func(ms int, fn func()) func()
+	// RefreshTimeout overrides the 15-second /model catalog refresh ceiling
+	// (test seam; zero keeps 15 seconds).
+	RefreshTimeout time.Duration
 }
+
+// errModelRefreshTimeout is the cause attached to the /model refresh deadline,
+// so a shorter inherited deadline is reported as an error, not as this timeout
+// (D673).
+var errModelRefreshTimeout = errors.New("model refresh timed out")
 
 func (w *ModelWiring) showStatus(message string) {
 	if w.ShowStatus != nil {
@@ -122,24 +130,31 @@ func (w *ModelWiring) HandleModelCommand(ctx context.Context, searchTerm string)
 	match := coding.FindExactModelReferenceMatch(searchTerm, cachedModels)
 	if match == nil && len(scoped) == 0 {
 		w.showStatus("Refreshing model catalogs…")
-		refreshCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		timeout := w.RefreshTimeout
+		if timeout <= 0 {
+			timeout = 15 * time.Second
+		}
+		refreshCtx, cancel := context.WithTimeoutCause(ctx, timeout, errModelRefreshTimeout)
 		result, err := RefreshModelCatalogs(refreshCtx, w.Session.ModelRuntime())
-		// Snapshot the deadline before cancel(): a 15-second timeout surfaces as
+		// Snapshot the cause before cancel(): a 15-second timeout surfaces as
 		// ctx.Err(), and the reference reports it as a timeout rather than as the
 		// error's text (interactive-mode.ts findExactModelMatch's catch).
 		//
 		// Only this caller's own deadline counts as a timeout. The reference tests
 		// `result.aborted && timedOut`, with `timedOut` set by its 15-second timer
-		// alone; a refresh aborted for another reason (an inherited cancellation,
-		// or a shared in-flight refresh cancelled by a different waiter) is not a
-		// timeout, so it falls through to the provider-error branch (D673).
-		timedOut := refreshCtx.Err() == context.DeadlineExceeded
+		// alone; a refresh aborted for another reason (an inherited cancellation
+		// or deadline, or a shared in-flight refresh cancelled by a different
+		// waiter) is not a timeout, so it falls through to the provider-error
+		// branch (D673).
+		timedOut := errors.Is(context.Cause(refreshCtx), errModelRefreshTimeout)
 		cancel()
 		switch {
 		case err != nil && timedOut:
 			w.showWarning("Model refresh timed out; searching cached models.")
 		case err != nil:
 			w.showWarning("Could not refresh model catalogs: " + err.Error())
+		case result.Aborted && timedOut:
+			w.showWarning("Model refresh timed out; searching cached models.")
 		case len(result.Errors) > 0:
 			w.showWarning("Could not refresh " + strings.Join(errorProviders(result.Errors), ", ") + "; searching cached models.")
 		}
