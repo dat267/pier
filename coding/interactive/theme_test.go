@@ -603,3 +603,38 @@ func TestThemeValidationMatchesTheReferenceOrderAndExtraKeys(t *testing.T) {
 		t.Fatalf("extra export key err = %v", err)
 	}
 }
+
+// pi v1.11.0 968e93846 packages/coding-agent/src/modes/interactive/theme/theme.ts
+// loadThemeJson checks the builtin themes before registeredThemes, while
+// loadTheme checks registered themes first. getThemeExportColors calls
+// loadThemeJson, so a registered theme shadowing "dark" does not replace the
+// builtin export colors.
+func TestThemeExportPrefersBuiltinOverRegisteredShadow(t *testing.T) {
+	data, err := builtinThemeFS.ReadFile("themes/dark.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["export"] = map[string]any{"pageBg": "#111111", "cardBg": "#222222", "infoBg": "#333333"}
+	customData, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "shadow.json")
+	if err := os.WriteFile(path, customData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	SetRegisteredThemes([]*Theme{CreateTheme(getBuiltinThemes()["dark"], ColorModeTruecolor, path)})
+	t.Cleanup(func() { SetRegisteredThemes(nil) })
+	page, card, info, err := GetThemeExportColors("dark")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := getBuiltinThemes()["dark"].Export
+	if want == nil || page != want.PageBg.Value || card != want.CardBg.Value || info != want.InfoBg.Value {
+		t.Fatalf("GetThemeExportColors(dark) = %q,%q,%q; want builtin %+v", page, card, info, want)
+	}
+}

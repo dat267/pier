@@ -1133,10 +1133,13 @@ func createThemeUnprotected(themeJSON *ThemeJSON, mode ColorMode, sourcePath str
 }
 
 func loadThemeJSON(name string) (*ThemeJSON, error) {
-	// Registered themes win over the built-ins, the same order loadTheme uses:
-	// a theme that shadows "dark" has to be the one the export path resolves
-	// its tokens from, or the rendered theme and the exported document would
-	// disagree.
+	// The built-ins win over registered themes here, unlike loadTheme which
+	// checks the registry first: upstream loadThemeJson checks builtinThemes
+	// before registeredThemes, so export colors of "dark"/"light" stay the
+	// built-in document even when a registered theme shadows the name.
+	if theme, ok := getBuiltinThemes()[name]; ok {
+		return theme, nil
+	}
 	if registered, ok := registeredThemesGet(name); ok {
 		if registered.SourcePath != "" {
 			data, err := os.ReadFile(registered.SourcePath)
@@ -1149,9 +1152,6 @@ func loadThemeJSON(name string) (*ThemeJSON, error) {
 			return registered.json, nil
 		}
 		return nil, fmt.Errorf("Theme \"%s\" does not have a source path for export", name)
-	}
-	if theme, ok := getBuiltinThemes()[name]; ok {
-		return theme, nil
 	}
 	// A discovered theme is resolved by its declared name, which is what the
 	// setting references (upstream keys on the file's name field, not its file
