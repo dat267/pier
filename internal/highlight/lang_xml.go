@@ -114,7 +114,7 @@ func XML() *Language {
 	}
 	styleTag.beforeBegin = func(m *match, resp *Response) {
 		next := m.index + len(m.lexeme)
-		if next < len(m.input) && m.input[next] != '>' && !isJSWhitespaceAt(m.input, next) {
+		if next >= len(m.input) || m.input[next] != '>' && !isJSWhitespaceAt(m.input, next) {
 			resp.IgnoreMatch()
 		}
 	}
@@ -132,7 +132,7 @@ func XML() *Language {
 	}
 	scriptTag.beforeBegin = func(m *match, resp *Response) {
 		next := m.index + len(m.lexeme)
-		if next < len(m.input) && m.input[next] != '>' && !isJSWhitespaceAt(m.input, next) {
+		if next >= len(m.input) || m.input[next] != '>' && !isJSWhitespaceAt(m.input, next) {
 			resp.IgnoreMatch()
 		}
 	}

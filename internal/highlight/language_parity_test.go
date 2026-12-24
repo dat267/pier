@@ -150,6 +150,34 @@ func TestCSSVendorPrefixLookaheadFoldsCase(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.11.0 (968e93846) highlight.js languages/xml.js begins the
+// style and script modes with `<style(?=\s|>)` and `<script(?=\s|>)`, so a
+// bare `<style` or `<script` at EOF is plain text, not a tag. The hand-written
+// guard only checked a following byte when one existed and accepted EOF.
+func TestXMLStyleAndScriptTagsRequireAFollowingSpaceOrBracket(t *testing.T) {
+	for _, tc := range []struct{ code, want string }{
+		{"<style", "&lt;style"},
+		{"<SCRIPT", "&lt;SCRIPT"},
+		{"x<style", "x&lt;style"},
+	} {
+		result, err := Highlight(tc.code, "xml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := RenderHTML(result.Nodes); got != tc.want || result.Relevance != 0 {
+			t.Errorf("Highlight(%q) = %q rel=%d, want %q rel=0", tc.code, got, result.Relevance, tc.want)
+		}
+	}
+	// A valid following character keeps the tag mode.
+	result, err := Highlight("<style>", "xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := RenderHTML(result.Nodes); got != `<span class="hljs-tag">&lt;<span class="hljs-name">style</span>&gt;</span>` {
+		t.Errorf("Highlight(<style>) = %q", got)
+	}
+}
+
 // The reference's keyword guard and JSDoc variable set relevance 0; number
 // variants inherit it from the wrapper mode.
 func TestJavaScriptRelevanceMatchesUpstream(t *testing.T) {
