@@ -110,3 +110,18 @@ func TestSliceLookupsMatchTheReference(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.11.0 (968e93846) packages/tui/src/utils.ts
+// getOsc8LinkAtColumn matches links with /^\x1b\]8;[^;]*;([^\x07\x1b]*)(?:\x07|\x1b\\)$/,
+// so an OSC 8 sequence whose URL carries an embedded ESC is not a link and
+// leaves the active link unchanged.
+func TestGetOsc8LinkAtColumnRejectsMalformedOsc8links(t *testing.T) {
+	malformed := "\x1b]8;;bad\x1binside\x07"
+	if got, ok := GetOsc8LinkAtColumn(malformed+"text", 0); ok {
+		t.Fatalf("malformed OSC 8 got %q, want no link", got)
+	}
+	line := "\x1b]8;;https://ok\x07" + malformed + "x"
+	if got, ok := GetOsc8LinkAtColumn(line, 0); !ok || got != "https://ok" {
+		t.Fatalf("link around malformed OSC 8 = %q (ok=%v), want https://ok", got, ok)
+	}
+}

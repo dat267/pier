@@ -57,9 +57,14 @@ func GetOsc8LinkAtColumn(line string, column int) (string, bool) {
 	for i < len(line) {
 		if code, length := ExtractANSICode(line, i); length > 0 {
 			if hyperlink, ok := parseOsc8Hyperlink(code); ok {
-				// A close sequence clears the active link.
-				activeURL = ""
-				if hyperlink != nil {
+				// The reference matches only a well-formed OSC 8 sequence here:
+				// its URL class excludes ESC and BEL. A malformed sequence is not
+				// a link and leaves the active link unchanged.
+				switch {
+				case hyperlink == nil:
+					// A close sequence clears the active link.
+					activeURL = ""
+				case !strings.ContainsAny(hyperlink.URL, "\x1b\x07"):
 					activeURL = hyperlink.URL
 				}
 			}
