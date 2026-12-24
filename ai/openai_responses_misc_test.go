@@ -539,6 +539,11 @@ func TestParseTextSignatureMatchesUpstream(t *testing.T) {
 		// An unknown phase is dropped, and an empty one is not a phase.
 		{`{"v":1,"id":"abc","phase":"bogus"}`, "abc", "", false},
 		{`{"v":1,"id":"abc","phase":""}`, "abc", "", false},
+		// pi v1.11.0 968e93846 api/openai-responses-shared.ts parseTextSignature:
+		// JSON.parse accepts a non-string phase, the equality test fails, and
+		// the valid id still returns. A typed Go decode failed the whole object.
+		{`{"v":1,"id":"abc","phase":123}`, "abc", "", false},
+		{`{"v":1,"id":"abc","phase":{}}`, "abc", "", false},
 		// JSON numbers: 1.0 and 1e0 are 1.
 		{`{"v":1.0,"id":"abc"}`, "abc", "", false},
 		{`{"v":1e0,"id":"abc"}`, "abc", "", false},

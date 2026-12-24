@@ -296,14 +296,14 @@ func ParseTextSignature(signature string) *TextSignatureV1 {
 		// the generated one", so only the exported function's result differs
 		// from a decoded value here (D620).
 		var parsed struct {
-			V     any    `json:"v"`
-			ID    any    `json:"id"`
-			Phase string `json:"phase"`
+			V     any `json:"v"`
+			ID    any `json:"id"`
+			Phase any `json:"phase"`
 		}
 		if err := json.Unmarshal(json.RawMessage(signature), &parsed); err == nil && jsonNumberIs(parsed.V, 1) {
 			if id, ok := parsed.ID.(string); ok {
-				if parsed.Phase == "commentary" || parsed.Phase == "final_answer" {
-					return &TextSignatureV1{V: 1, ID: id, Phase: parsed.Phase}
+				if phase, ok := parsed.Phase.(string); ok && (phase == "commentary" || phase == "final_answer") {
+					return &TextSignatureV1{V: 1, ID: id, Phase: phase}
 				}
 				return &TextSignatureV1{V: 1, ID: id}
 			}
