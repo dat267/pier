@@ -104,3 +104,42 @@ func TestTakeProgramResumeTokenRemovesItFromTheEnvironment(t *testing.T) {
 		t.Fatalf("empty token = %q, want none", got)
 	}
 }
+
+// Upstream imports isAbsolute from node:path, whose win32 rule accepts any
+// leading separator as rooted; Go's filepath.IsAbs rejects a rooted path with
+// no drive letter. Probe both platform shapes directly.
+func TestProgramResumeAbsolutePathsFollowNodePathIsAbsolute(t *testing.T) {
+	cases := []struct {
+		goos string
+		path string
+		want bool
+	}{
+		{"linux", "/foo", true},
+		{"linux", "//server", true},
+		{"linux", "/", true},
+		{"linux", "foo", false},
+		{"linux", "./foo", false},
+		{"linux", "", false},
+		{"linux", "\\foo", false},
+		{"linux", "C:\\foo", false},
+		{"windows", "\\foo", true},
+		{"windows", "/foo", true},
+		{"windows", "\\", true},
+		{"windows", "/", true},
+		{"windows", "//server", true},
+		{"windows", "\\\\server\\share", true},
+		{"windows", "C:\\x", true},
+		{"windows", "C:/x", true},
+		{"windows", "C:\\", true},
+		{"windows", "C:", false},
+		{"windows", "C:x", false},
+		{"windows", "1:\\x", false},
+		{"windows", "rel", false},
+		{"windows", "", false},
+	}
+	for _, tc := range cases {
+		if got := isAbsoluteProgramResumePath(tc.path, tc.goos); got != tc.want {
+			t.Errorf("isAbsoluteProgramResumePath(%q, %q) = %v, want %v", tc.path, tc.goos, got, tc.want)
+		}
+	}
+}

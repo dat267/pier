@@ -5,7 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"os"
-	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -120,10 +120,10 @@ func isReportableProgramResumeCommand(command ProgramResumeCommand) bool {
 	}
 	program := command.Argv[0]
 	isBareName := program != "" && !strings.HasPrefix(program, "-") && !strings.ContainsAny(program, `/\`)
-	if !isBareName && !filepath.IsAbs(program) {
+	if !isBareName && !isAbsoluteProgramResumePath(program, runtime.GOOS) {
 		return false
 	}
-	if command.Cwd != nil && !(filepath.IsAbs(*command.Cwd) && isReportableProgramResumeText(*command.Cwd)) {
+	if command.Cwd != nil && !(isAbsoluteProgramResumePath(*command.Cwd, runtime.GOOS) && isReportableProgramResumeText(*command.Cwd)) {
 		return false
 	}
 	for _, arg := range command.Argv {
@@ -136,4 +136,22 @@ func isReportableProgramResumeCommand(command ProgramResumeCommand) bool {
 
 func encodeProgramResumeText(text string) string {
 	return base64.StdEncoding.EncodeToString([]byte(text))
+}
+
+// isAbsoluteProgramResumePath follows node:path's isAbsolute for goos.
+// Upstream imports isAbsolute from node:path: POSIX accepts a leading slash;
+// Windows (path.win32) accepts any leading slash or backslash as rooted and a
+// drive letter followed by a separator. Go's filepath.IsAbs rejects a rooted
+// Windows path with no drive letter, so it cannot stand in here.
+func isAbsoluteProgramResumePath(path, goos string) bool {
+	if goos != "windows" {
+		return strings.HasPrefix(path, "/")
+	}
+	if path == "" {
+		return false
+	}
+	if path[0] == '/' || path[0] == '\\' {
+		return true
+	}
+	return len(path) >= 3 && isASCIILetter(rune(path[0])) && path[1] == ':' && (path[2] == '/' || path[2] == '\\')
 }
