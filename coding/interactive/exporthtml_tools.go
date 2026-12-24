@@ -42,16 +42,16 @@ func renderToolHTMLForExport(session *coding.AgentSession, theme *Theme, cwd str
 	rendered := map[string]*renderedToolHTML{}
 	state := map[string]any{}
 	argsByCall := map[string]any{}
-	for _, branchEntry := range session.Sessions.GetBranch("") {
-		// A session loaded from disk keeps message entries as lazy index
-		// shells; hydrate before reading the message bytes (D488).
-		entry := session.Sessions.HydrateEntry(branchEntry)
+	visit := func(branchEntry coding.SessionEntry) error {
+		// EachEntry yields file entries in order and hydrates each lazy index
+		// shell one at a time (D488), matching the reference's getEntries() walk.
+		entry := branchEntry
 		if entry.Type != "message" || len(entry.Message) == 0 {
-			continue
+			return nil
 		}
 		message, err := ai.UnmarshalMessage(entry.Message)
 		if err != nil {
-			continue
+			return nil
 		}
 		switch typed := message.(type) {
 		case *ai.AssistantMessage:
@@ -85,7 +85,7 @@ func renderToolHTMLForExport(session *coding.AgentSession, theme *Theme, cwd str
 		case *ai.ToolResultMessage:
 			definition := renderers(typed.ToolName)
 			if definition == nil || definition.RenderResult == nil {
-				continue
+				return nil
 			}
 			sortResult := &SortToolResultContent{IsError: typed.IsError, Details: typed.Details}
 			for _, block := range typed.Content {
@@ -103,7 +103,7 @@ func renderToolHTMLForExport(session *coding.AgentSession, theme *Theme, cwd str
 			// that renders nothing leaves the id absent and the page falls back to
 			// its structured rendering (D688). A call-only entry is kept.
 			if expanded == "" && collapsed == "" {
-				continue
+				return nil
 			}
 			result := rendered[typed.ToolCallID]
 			if result == nil {
@@ -115,7 +115,9 @@ func renderToolHTMLForExport(session *coding.AgentSession, theme *Theme, cwd str
 				result.ResultHTMLCollapsed = collapsed
 			}
 		}
+		return nil
 	}
+	_ = session.Sessions.EachEntry(visit)
 	if len(rendered) == 0 {
 		return nil
 	}

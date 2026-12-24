@@ -1226,3 +1226,42 @@ func TestExportPrerendersMcpToolCardsFromALoadedSession(t *testing.T) {
 		t.Fatalf("renderedTools = %+v, want the MCP call from the loaded session", rendered)
 	}
 }
+
+// Reference: pi v1.11.0 968e93846 core/export-html/index.ts exportSessionToHtml
+// passes sm.getEntries() to preRenderCustomTools, so custom tool cards on an
+// abandoned branch are pre-rendered too. The port walked only GetBranch("").
+func TestExportPrerendersCardsOnAbandonedBranches(t *testing.T) {
+	theme := newRendererTestTheme(t)
+	dir := t.TempDir()
+	manager := coding.NewSessionManager(dir, &coding.SessionManagerOptions{SessionDir: dir, Persist: new(true)})
+	manager.AppendMessage(&ai.AssistantMessage{Content: ai.ContentList{
+		ai.ToolCall{ID: "call-abandoned", Name: "mcp__docs__search", Arguments: json.RawMessage(`{"uri":"file:///tmp/x"}`)},
+	}, StopReason: ai.StopToolUse})
+	manager.AppendMessage(&ai.ToolResultMessage{ToolCallID: "call-abandoned", ToolName: "mcp__docs__search",
+		Content: ai.UserContentList{ai.TextContent{Text: "abandoned result"}}})
+	manager.ResetLeaf()
+	manager.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "new branch"}})
+	if branch := manager.GetBranch(""); len(branch) != 1 {
+		t.Fatalf("current branch has %d entries, want only the new branch", len(branch))
+	}
+
+	agentSession, err := coding.NewAgentSession(&coding.SessionConfig{
+		Cwd: dir, Model: &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic"},
+		StreamFn: func(*ai.Model, ai.TranscriptContext, *ai.SimpleStreamOptions) *ai.AssistantMessageEventStream {
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("session: %v", err)
+	}
+	defer agentSession.Dispose()
+	agentSession.Sessions = manager
+	agentSession.AttachExtraTools([]agent.AgentTool{{
+		Name: "mcp__docs__search", Label: "docs/search", Description: "search",
+		Parameters: json.RawMessage(`{"type":"object"}`),
+	}})
+	rendered := renderToolHTMLForExport(agentSession, theme, dir)
+	if rendered["call-abandoned"] == nil || !strings.Contains(rendered["call-abandoned"].CallHTML, "docs/search") {
+		t.Fatalf("renderedTools = %+v, want the abandoned branch's MCP call", rendered)
+	}
+}
