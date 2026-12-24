@@ -862,9 +862,10 @@ func TestCPPFunctionDispatchLookaheads(t *testing.T) {
 
 // languages/javascript.js (highlight.js 10.7.3, pi v1.6.0, faac5858) marks a
 // JSDoc `@param` name only where `(?=\s*(-)|$)` holds: `\s` is JavaScript's
-// whitespace (NBSP included) and the multiline `$` matches before any line
-// terminator inside the run, a lone `\r` and U+2028 too. The expected HTML is
-// the reference's.
+// whitespace (NBSP included) before a hyphen, and the multiline `$` matches
+// immediately before a line terminator or at the end, not after trailing
+// whitespace; a lone `\r` and U+2028 are line terminators too. The expected
+// HTML is the reference's.
 func TestJSDocVariableLookahead(t *testing.T) {
 	const open = "<span class=\"hljs-comment\">/** <span class=\"hljs-doctag\">@param "
 	const marked = open + "<span class=\"hljs-variable\">x</span></span>"
@@ -873,6 +874,9 @@ func TestJSDocVariableLookahead(t *testing.T) {
 		{"/** @param x - d */", marked + " - d */</span>"},
 		{"/** @param x y */", marked + " y */</span>"},
 		{"/** @param x y */", open + "</span>x y */</span>"},
+		{"/** @param x  \n*/", open + "</span>x  \n*/</span>"},
+		{"/** @param x\u00a0\n*/", open + "</span>x\u00a0\n*/</span>"},
+		{"/** @param x \n- y */", marked + " \n- y */</span>"},
 		{"/** @param x\r\n * y */", marked + "\r\n * y */</span>"},
 	} {
 		result, err := Highlight(tc.code, "javascript")

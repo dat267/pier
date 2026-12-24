@@ -43,15 +43,19 @@ func jsJSDoc() *Mode {
 	}
 	variable := Zero(Mode{ClassName: "variable", Begin: jsIdentRe, EndsParent: true})
 	variable.beforeBegin = func(m *match, resp *Response) {
-		// `(?=\s*(-)|$)`: `\s` is JavaScript's whitespace, and the multiline
-		// `$` matches before any line terminator inside the run.
+		// `(?=\s*(-)|$)`: `$` matches only at the end or immediately before a
+		// line terminator, while `\s*(-)` allows any JavaScript whitespace
+		// (line terminators included) before a hyphen.
 		rest := m.input[m.index+len(m.lexeme):]
+		if len(rest) == 0 || jsLineTerminatorAt(rest, 0) {
+			return
+		}
 		i := 0
-		for i < len(rest) && !jsLineTerminatorAt(rest, i) && isJSWhitespaceAt(rest, i) {
+		for i < len(rest) && isJSWhitespaceAt(rest, i) {
 			_, width := utf8.DecodeRuneInString(rest[i:])
 			i += width
 		}
-		if i < len(rest) && rest[i] != '-' && !jsLineTerminatorAt(rest, i) {
+		if i >= len(rest) || rest[i] != '-' {
 			resp.IgnoreMatch()
 		}
 	}
