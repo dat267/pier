@@ -40,6 +40,21 @@ func TestMergeClientIdentityJSONParity(t *testing.T) {
 	}
 }
 
+func TestClientIdentityJSONRoundTripPreservesNullAttributionCategories(t *testing.T) {
+	const input = `{"attribution":{"name":"pi","url":"https://pi.dev","categories":null}}`
+	var identity ClientIdentity
+	if err := json.Unmarshal([]byte(input), &identity); err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := MarshalJSON(identity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(encoded) != input {
+		t.Fatalf("round trip = %s; want %s", encoded, input)
+	}
+}
+
 func TestClientIdentityJSONRoundTrip(t *testing.T) {
 	data, err := os.ReadFile("testdata/identity/golden.json")
 	if err != nil {

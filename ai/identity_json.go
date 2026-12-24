@@ -54,10 +54,23 @@ func marshalIdentityJSON(original []identityJSONField, fields ...identityJSONVal
 }
 
 func (a ClientAttribution) MarshalJSON() ([]byte, error) {
+	categoriesPresent := a.Categories != nil
+	if !categoriesPresent {
+		// A loaded attribution may carry an explicit `"categories": null`;
+		// plain JSON preserves that member, while a nil Go slice alone cannot
+		// distinguish it from an absent member (upstream identity.ts is plain
+		// JSON).
+		for _, field := range a.jsonFields {
+			if field.key == "categories" && isJSONNull(field.raw) {
+				categoriesPresent = true
+				break
+			}
+		}
+	}
 	return marshalIdentityJSON(a.jsonFields,
 		identityJSONValue{"name", a.Name, true},
 		identityJSONValue{"url", a.URL, true},
-		identityJSONValue{"categories", a.Categories, a.Categories != nil},
+		identityJSONValue{"categories", a.Categories, categoriesPresent},
 	)
 }
 
