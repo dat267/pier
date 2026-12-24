@@ -101,16 +101,36 @@ func matchDeferredBraceRanges(pattern string, valueSegments []string, nocase boo
 	if len(patternSegments) != len(valueSegments) {
 		return false
 	}
+	matchedDeferred := false
 	for index, segment := range patternSegments {
-		matched, handled := matchDeferredSegmentRange(segment, valueSegments[index], nocase)
-		if !handled {
-			return false
+		value := valueSegments[index]
+		if matched, handled := matchDeferredSegmentRange(segment, value, nocase); handled {
+			matchedDeferred = true
+			if !matched {
+				return false
+			}
+			continue
+		}
+		// The non-deferred segments still carry their brace groups, so expand
+		// them before matching. The fallback must only answer when the pattern
+		// actually held a deferred range, or a literal brace pattern would match
+		// itself after expansion already rejected it.
+		alternatives := []string{segment}
+		if strings.ContainsAny(segment, "{}") {
+			alternatives = expandBraces(segment)
+		}
+		matched := false
+		for _, alternative := range alternatives {
+			if matchGlobSegment(alternative, value, nocase, dot) {
+				matched = true
+				break
+			}
 		}
 		if !matched {
 			return false
 		}
 	}
-	return true
+	return matchedDeferred
 }
 
 // matchDeferredSegmentRange tests one path segment holding exactly one numeric

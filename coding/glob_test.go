@@ -183,6 +183,17 @@ func TestMatchGlobLargeBraceRangeBeyondTheExpansionCap(t *testing.T) {
 	if !MatchGlob("{-100000..100000}", "-50000", false) {
 		t.Error("negative range must match -50000")
 	}
+	// A deferred range in one path segment still matches beside literal and
+	// brace-expanded segments.
+	for _, tc := range []struct{ pattern, value string }{
+		{"foo/{1..200000}", "foo/150000"},
+		{"foo/bar/{1..200000}", "foo/bar/150000"},
+		{"{a,b}/{1..200000}", "b/150000"},
+	} {
+		if !MatchGlob(tc.pattern, tc.value, false) {
+			t.Errorf("MatchGlob(%q, %q) = false, want true", tc.pattern, tc.value)
+		}
+	}
 }
 
 // @isaacs/nonrecursive-glob-match 1.1.0 parse-class.js expands a POSIX class
