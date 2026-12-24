@@ -606,7 +606,7 @@ func consumeMistralChatStream(
 ) error {
 	scanner := newSSEScanner(unicode.UTF8BOM.NewDecoder().Reader(body))
 	decoder := &SSEDecoder{}
-	state := &mistralStreamState{toolBlocks: map[string]int{}, partialArgs: map[int]*streamingArguments{}}
+	state := &mistralStreamState{toolBlocks: map[mistralToolBlockKey]int{}, partialArgs: map[int]*streamingArguments{}}
 
 	handle := func(decoded *ServerSentEvent) (done bool, err error) {
 		event, isDone, err := parseMistralEvent(JSTrim(decoded.Data))
@@ -758,10 +758,19 @@ func applyMistralEvent(model *Model, output *AssistantMessage, stream *Assistant
 	}
 }
 
+// mistralToolBlockKey is the identity upstream's Map uses: a numeric index
+// when the call carries one, otherwise the string id. Keeping the kind apart
+// stops index 0 and a string id such as "#0" from colliding.
+type mistralToolBlockKey struct {
+	hasIndex bool
+	index    int
+	id       string
+}
+
 // mistralStreamState tracks the tool-call blocks of one stream so partial
 // arguments from several deltas land in one block.
 type mistralStreamState struct {
-	toolBlocks map[string]int
+	toolBlocks map[mistralToolBlockKey]int
 	// contentOpen distinguishes an active text/thinking block from the trailing
 	// persisted block, which can already be closed by a continued tool call.
 	contentOpen bool
@@ -868,9 +877,9 @@ func appendMistralToolCall(output *AssistantMessage, stream *AssistantMessageEve
 		}
 		callID = deriveMistralToolCallID(fmt.Sprintf("toolcall:%d", index), 0)
 	}
-	key := callID
+	key := mistralToolBlockKey{id: callID}
 	if toolCall.Index != nil {
-		key = fmt.Sprintf("#%d", *toolCall.Index)
+		key = mistralToolBlockKey{hasIndex: true, index: *toolCall.Index}
 	}
 
 	keys := state.toolBlocks

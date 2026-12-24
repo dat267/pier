@@ -1006,3 +1006,41 @@ func TestMistralDoesNotRetryProviderRequests(t *testing.T) {
 		t.Fatalf("message = %+v", message)
 	}
 }
+
+// Reference: pi v1.11.0 968e93846 api/mistral-conversations.ts consumeChatStream
+// keys tool calls by `toolCall.index ?? callId`. The Map distinguishes a
+// numeric index key from a string id, so an index-0 call and a no-index call
+// whose id is "#0" are different blocks. The port encoded both as "#0".
+func TestMistralStreamingToolCallIndexAndStringIDKeysStayDistinct(t *testing.T) {
+	chunks := []string{
+		`{"choices":[{"delta":{"tool_calls":[{"id":"call1","index":0,"function":{"name":"first","arguments":"{}"}}]}}]}`,
+		`{"choices":[{"delta":{"tool_calls":[{"id":"#0","function":{"name":"second","arguments":"{}"}}]}}]}`,
+		`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
+		`[DONE]`,
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for _, chunk := range chunks {
+			_, _ = w.Write([]byte("data: " + chunk + "\n\n"))
+		}
+	}))
+	defer server.Close()
+	message, err := StreamMistralConversations(mistralModel(server.URL), helloUserContext(), &MistralOptions{APIKey: "test-key"}).
+		Result(ctxpkg.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message.StopReason != StopToolUse {
+		t.Fatalf("stopReason = %q, errorMessage = %v", message.StopReason, message.ErrorMessage)
+	}
+	var calls []ToolCall
+	for _, block := range message.Content {
+		if call, ok := block.(ToolCall); ok {
+			calls = append(calls, call)
+		}
+	}
+	if len(calls) != 2 || calls[0].ID != "call1" || calls[0].Name != "first" ||
+		calls[1].ID != "#0" || calls[1].Name != "second" {
+		t.Fatalf("tool calls = %+v, want call1/first and #0/second", calls)
+	}
+}
