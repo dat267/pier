@@ -938,9 +938,10 @@ func (c *BackgroundTasksSelectorComponent) HandleInput(data string) {
 func (c *BackgroundTasksSelectorComponent) CapturesViewportInput() bool { return true }
 
 // AnimationFrame implements tui.Animator: the list refreshes at the next whole
-// second while any call is running (D870).
+// second while the selector is open, including its empty state, so a call that
+// starts while it is open appears (D870).
 func (c *BackgroundTasksSelectorComponent) AnimationFrame(now time.Time) (bool, time.Duration) {
-	if len(c.tasks) == 0 {
+	if c.refresh == nil {
 		return false, 0
 	}
 	next := now.Truncate(time.Second).Add(time.Second)

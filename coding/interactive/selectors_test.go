@@ -91,6 +91,9 @@ func TestBackgroundTasksSelector(t *testing.T) {
 	if !component.CapturesViewportInput() {
 		t.Fatal("background tasks selector does not capture page keys")
 	}
+	if need, _ := component.AnimationFrame(now); need {
+		t.Fatal("a selector without a refresh callback should not animate")
+	}
 	lines := coding.StripAnsi(strings.Join(component.Render(120), "\n"))
 	for _, expected := range []string{
 		"Background Tasks", "bg-1a2b3c", "(bash)", "running",
@@ -227,8 +230,20 @@ func TestBackgroundTasksSelectorRefreshesAndPreservesSelection(t *testing.T) {
 	if !strings.Contains(rendered, "close") {
 		t.Fatalf("empty state lost the close hint:\n%s", rendered)
 	}
-	if need, _ := component.AnimationFrame(now.Add(3 * time.Second)); need {
-		t.Fatal("empty /tasks selector still asks for animation frames")
+	need, delay = component.AnimationFrame(now.Add(3 * time.Second))
+	if !need || delay != time.Second {
+		t.Fatalf("empty /tasks selector frame = (%v, %v), want polling in 1s", need, delay)
+	}
+	component.SetRefresh(func() []coding.BackgroundCall {
+		return []coding.BackgroundCall{{
+			Handle: "bg-3", ToolCallID: "c3", ToolName: "bash",
+			Arguments: json.RawMessage(`{"command":"make deploy"}`), StartedAt: now,
+		}}
+	})
+	component.AnimationTick()
+	rendered = coding.StripAnsi(strings.Join(component.Render(120), "\n"))
+	if !strings.Contains(rendered, "bg-3") || !strings.Contains(rendered, "make deploy") {
+		t.Fatalf("task started while /tasks was open did not appear:\n%s", rendered)
 	}
 }
 

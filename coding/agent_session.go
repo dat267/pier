@@ -1370,7 +1370,7 @@ func (s *AgentSession) BackgroundCalls() []BackgroundCall {
 	for index, handle := range handles {
 		calls[index] = BackgroundCall{
 			Handle: handle.ID, ToolCallID: handle.ToolCallID, ToolName: handle.ToolName,
-			Arguments:  append(json.RawMessage(nil), handle.Arguments...),
+			Arguments:  handle.Arguments,
 			OutputPath: handle.OutputPath, StartedAt: handle.StartedAt,
 		}
 	}
