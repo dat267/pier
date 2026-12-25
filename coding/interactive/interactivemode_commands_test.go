@@ -481,12 +481,15 @@ func TestCommandTasks(t *testing.T) {
 	}
 	lines := coding.StripAnsi(strings.Join(selector.Render(120), "\n"))
 	for _, expected := range []string{
-		"Background Tasks", "bg-1a2b3c", "(bash)", "running for 1m 5s",
-		"/tmp/pi-background-c1.log", "bg-2", "(github_search)", "running for 0.5s",
+		"Background Tasks", "bg-1a2b3c", "(bash)", "running",
+		"/tmp/pi-background-c1.log", "bg-2", "(github_search)",
 	} {
 		if !strings.Contains(lines, expected) {
 			t.Errorf("missing %q in:\n%s", expected, lines)
 		}
+	}
+	if strings.Contains(lines, "running for") {
+		t.Errorf("/tasks row still shows elapsed time:\n%s", lines)
 	}
 	selector.HandleInput("\x1b[B")
 	selector.HandleInput("\r")

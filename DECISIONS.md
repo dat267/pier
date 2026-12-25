@@ -6974,7 +6974,7 @@ Test: `TestMissingModelFallbackPersistsAcrossReopen`
 `core/slash-commands.ts` has no such command because its tool calls never move
 to the background. Pier opens a selection list in the editor slot, like the
 model list, with each active handle, tool name, a compact summary of the call's
-arguments, elapsed time and output path. Long labels and descriptions end in an
+arguments, status and output path. Long labels and descriptions end in an
 ellipsis instead of being silently cut. The selector refreshes from the session
 once a second while open, preserving the selected call, and shows an empty state
 when every call has finished. Enter selects a row, closes the selector and

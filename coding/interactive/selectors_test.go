@@ -93,12 +93,15 @@ func TestBackgroundTasksSelector(t *testing.T) {
 	}
 	lines := coding.StripAnsi(strings.Join(component.Render(120), "\n"))
 	for _, expected := range []string{
-		"Background Tasks", "bg-1a2b3c", "(bash)", "running for 1m 5s",
-		"/tmp/one.log", "bg-2", "(github_search)", "running for 0.5s",
+		"Background Tasks", "bg-1a2b3c", "(bash)", "running",
+		"/tmp/one.log", "bg-2", "(github_search)",
 	} {
 		if !strings.Contains(lines, expected) {
 			t.Errorf("missing %q in:\n%s", expected, lines)
 		}
+	}
+	if strings.Contains(lines, "running for") {
+		t.Errorf("/tasks row still shows elapsed time:\n%s", lines)
 	}
 	if item, ok := component.GetSelectList().GetSelectedItem(); !ok || item.Value != "c1" {
 		t.Fatalf("initial selection = %+v, %v", item, ok)
@@ -153,7 +156,7 @@ func TestBackgroundTasksSelectorRefreshesAndPreservesSelection(t *testing.T) {
 	refreshes := 0
 	refreshed := []coding.BackgroundCall{
 		{Handle: "bg-1", ToolCallID: "c1", ToolName: "bash", StartedAt: now.Add(-65 * time.Second)},
-		{Handle: "bg-2", ToolCallID: "c2", ToolName: "github_search", StartedAt: now.Add(-65 * time.Second)},
+		{Handle: "bg-2", ToolCallID: "c2", ToolName: "github_search", OutputPath: "/tmp/refreshed.log", StartedAt: now.Add(-65 * time.Second)},
 	}
 	component.SetRefresh(func() []coding.BackgroundCall {
 		refreshes++
@@ -175,8 +178,8 @@ func TestBackgroundTasksSelectorRefreshesAndPreservesSelection(t *testing.T) {
 		t.Fatalf("selection after refresh = %+v, %v, want c2 preserved", item, ok)
 	}
 	rendered := coding.StripAnsi(strings.Join(component.Render(120), "\n"))
-	if !strings.Contains(rendered, "running for 1m 6s") {
-		t.Fatalf("elapsed label did not refresh:\n%s", rendered)
+	if !strings.Contains(rendered, "/tmp/refreshed.log") {
+		t.Fatalf("row did not refresh from the session:\n%s", rendered)
 	}
 
 	component.SetRefresh(func() []coding.BackgroundCall { return nil })

@@ -708,7 +708,6 @@ type BackgroundTasksSelectorComponent struct {
 	selectList *tui.SelectList
 	tasks      []coding.BackgroundCall
 	cancelling map[string]bool
-	lastNow    time.Time
 
 	onSelect     func(toolCallID string)
 	onCancel     func()
@@ -768,7 +767,6 @@ func NewBackgroundTasksSelectorComponent(
 		Container:  &tui.Container{},
 		tasks:      append([]coding.BackgroundCall(nil), tasks...),
 		cancelling: map[string]bool{},
-		lastNow:    now,
 		onSelect:   onSelect,
 		onCancel:   onCancel,
 	}
@@ -796,10 +794,6 @@ func (c *BackgroundTasksSelectorComponent) SetCopyOutput(fn func(path string) bo
 
 func (c *BackgroundTasksSelectorComponent) buildItems() []tui.SelectItem {
 	items := make([]tui.SelectItem, 0, len(c.tasks))
-	now := c.lastNow
-	if now.IsZero() {
-		now = time.Now()
-	}
 	for _, task := range c.tasks {
 		label := tui.SanitizeUntrustedText(task.Handle)
 		if task.ToolName != "" {
@@ -812,10 +806,6 @@ func (c *BackgroundTasksSelectorComponent) buildItems() []tui.SelectItem {
 		status := "running"
 		if c.cancelling[task.Handle] {
 			status = "cancelling"
-		}
-		if !task.StartedAt.IsZero() {
-			elapsed := max(now.Sub(task.StartedAt), 0)
-			status += " for " + formatDuration(float64(elapsed)/float64(time.Millisecond))
 		}
 		parts = append(parts, status)
 		if task.OutputPath != "" {
@@ -934,7 +924,6 @@ func (c *BackgroundTasksSelectorComponent) CapturesViewportInput() bool { return
 // AnimationFrame implements tui.Animator: the list refreshes at the next whole
 // second while any call is running (D870).
 func (c *BackgroundTasksSelectorComponent) AnimationFrame(now time.Time) (bool, time.Duration) {
-	c.lastNow = now
 	if len(c.tasks) == 0 {
 		return false, 0
 	}
@@ -947,7 +936,7 @@ func (c *BackgroundTasksSelectorComponent) AnimationFrame(now time.Time) (bool, 
 }
 
 // AnimationTick implements tui.AnimationTicker: it refreshes the running list
-// and elapsed labels without dropping the selector's render cache.
+// without dropping the selector's render cache.
 func (c *BackgroundTasksSelectorComponent) AnimationTick() {
 	if c.refresh != nil {
 		c.setTasks(c.refresh())

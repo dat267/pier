@@ -64,12 +64,11 @@ hung command hands control back to the agent with its output so far.
   call moves to the background instead of freezing the turn. The agent gets a
   handle, the call keeps running with its output in a temporary file, and it is
   told once when the call ends. `/tasks` opens a selector for the calls still
-  running, with a summary of each call's arguments and live elapsed times;
-  Enter scrolls the transcript back to its tool call frame, `x` cancels the
-  selected call, and `y` copies its output path. The agent can manage those
-  calls without a shell with `get_background_task` (list active handles or read
-  one call's current output) and `cancel_background_task`; `/tools` can turn
-  both off.
+  running, with a summary of each call's arguments and live status; Enter
+  scrolls the transcript back to its tool call frame, `x` cancels the selected
+  call, and `y` copies its output path. The agent can manage those calls without
+  a shell with `get_background_task` (list active handles or read one call's
+  current output) and `cancel_background_task`; `/tools` can turn both off.
 
 `/tools` turns each of the agent's tools on or off for the session, and typing
 there filters the list. Stdio RPC (`pier --mode rpc`) is documented in
