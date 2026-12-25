@@ -709,11 +709,12 @@ type BackgroundTasksSelectorComponent struct {
 	tasks      []coding.BackgroundCall
 	cancelling map[string]bool
 
-	onSelect     func(toolCallID string)
-	onCancel     func()
-	onCancelTask func(handle string) bool
-	onCopyOutput func(path string) bool
-	refresh      func() []coding.BackgroundCall
+	onSelect      func(toolCallID string)
+	onCancel      func()
+	onCancelTask  func(handle string) bool
+	onCopyOutput  func(path string) bool
+	refresh       func() []coding.BackgroundCall
+	requestRender func()
 }
 
 var backgroundTasksSelectListLayout = tui.SelectListLayoutOptions{
@@ -794,6 +795,12 @@ func (c *BackgroundTasksSelectorComponent) SetCancelTask(fn func(handle string) 
 func (c *BackgroundTasksSelectorComponent) SetCopyOutput(fn func(path string) bool) {
 	c.onCopyOutput = fn
 	c.rebuild()
+}
+
+// SetRequestRender wires the owner's repaint request so a changed refresh
+// paints immediately instead of waiting for the next animation wake (D870).
+func (c *BackgroundTasksSelectorComponent) SetRequestRender(fn func()) {
+	c.requestRender = fn
 }
 
 func (c *BackgroundTasksSelectorComponent) buildItems() []tui.SelectItem {
@@ -945,13 +952,34 @@ func (c *BackgroundTasksSelectorComponent) AnimationFrame(now time.Time) (bool, 
 }
 
 // AnimationTick implements tui.AnimationTicker: it refreshes the running list
-// without dropping the selector's render cache.
+// and requests a paint when the list changed.
 func (c *BackgroundTasksSelectorComponent) AnimationTick() {
-	if c.refresh != nil {
-		c.setTasks(c.refresh())
+	if c.refresh == nil {
 		return
 	}
-	c.rebuild()
+	tasks := c.refresh()
+	if backgroundCallsEqual(c.tasks, tasks) {
+		return
+	}
+	c.setTasks(tasks)
+	if c.requestRender != nil {
+		c.requestRender()
+	}
+}
+
+func backgroundCallsEqual(left, right []coding.BackgroundCall) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		a, b := left[index], right[index]
+		if a.Handle != b.Handle || a.ToolCallID != b.ToolCallID || a.ToolName != b.ToolName ||
+			a.OutputPath != b.OutputPath || !bytes.Equal(a.Arguments, b.Arguments) ||
+			!a.StartedAt.Equal(b.StartedAt) {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *BackgroundTasksSelectorComponent) setTasks(tasks []coding.BackgroundCall) {

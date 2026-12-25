@@ -983,6 +983,7 @@ func (w *CommandWiring) HandleTasksCommand() {
 			w.showStatus("Copied background task output path to clipboard")
 			return true
 		})
+		selector.SetRequestRender(w.requestRender)
 		return CreatedSelector{Component: selector, Focus: selector}
 	})
 }

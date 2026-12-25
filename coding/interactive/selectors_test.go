@@ -183,6 +183,8 @@ func TestBackgroundTasksSelectorRefreshesAndPreservesSelection(t *testing.T) {
 		refreshes++
 		return refreshed
 	})
+	renders := 0
+	component.SetRequestRender(func() { renders++ })
 	component.HandleInput("\x1b[B")
 	if item, ok := component.GetSelectList().GetSelectedItem(); !ok || item.Value != "c2" {
 		t.Fatalf("initial selection = %+v, %v", item, ok)
@@ -194,6 +196,13 @@ func TestBackgroundTasksSelectorRefreshesAndPreservesSelection(t *testing.T) {
 	component.AnimationTick()
 	if refreshes != 1 {
 		t.Fatalf("refreshes = %d, want 1", refreshes)
+	}
+	if renders != 1 {
+		t.Fatalf("changed refresh requested %d renders, want 1", renders)
+	}
+	component.AnimationTick()
+	if renders != 1 {
+		t.Fatalf("unchanged refresh requested %d renders, want 1", renders)
 	}
 	if item, ok := component.GetSelectList().GetSelectedItem(); !ok || item.Value != "c2" {
 		t.Fatalf("selection after refresh = %+v, %v, want c2 preserved", item, ok)

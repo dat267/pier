@@ -375,6 +375,8 @@ func TestCommandTasksCancelCopyAndRefresh(t *testing.T) {
 		copied = append(copied, text)
 		return true, ""
 	}
+	renders := 0
+	wiring.RequestRender = func() { renders++ }
 	wiring.HandleTasksCommand()
 	selector, ok := wiring.Slot.ActiveSelectorComponent().(*BackgroundTasksSelectorComponent)
 	if !ok {
@@ -425,8 +427,12 @@ func TestCommandTasksCancelCopyAndRefresh(t *testing.T) {
 		Handle: "bg-3", ToolCallID: "c3", ToolName: "bash",
 		Arguments: json.RawMessage(`{"command":"make deploy"}`), StartedAt: now.Add(-time.Minute),
 	}}
+	renders = 0
 	selector.AnimationFrame(now.Add(1500 * time.Millisecond))
 	selector.AnimationTick()
+	if renders != 1 {
+		t.Fatalf("session refresh requested %d renders, want 1", renders)
+	}
 	rendered = coding.StripAnsi(strings.Join(selector.Render(120), "\n"))
 	if !strings.Contains(rendered, "bg-3") || !strings.Contains(rendered, "make deploy") || strings.Contains(rendered, "bg-1") {
 		t.Fatalf("selector did not refresh from the session:\n%s", rendered)
