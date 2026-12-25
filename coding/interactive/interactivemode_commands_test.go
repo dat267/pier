@@ -375,7 +375,7 @@ func TestCommandTasksCancelCopyAndRefresh(t *testing.T) {
 		copied = append(copied, text)
 		return true, ""
 	}
-	wiring.HandleTasksCommand(now)
+	wiring.HandleTasksCommand()
 	selector, ok := wiring.Slot.ActiveSelectorComponent().(*BackgroundTasksSelectorComponent)
 	if !ok {
 		t.Fatalf("active selector = %T", wiring.Slot.ActiveSelectorComponent())
@@ -383,6 +383,13 @@ func TestCommandTasksCancelCopyAndRefresh(t *testing.T) {
 	rendered := coding.StripAnsi(strings.Join(selector.Render(120), "\n"))
 	if !strings.Contains(rendered, "sleep 30") {
 		t.Fatalf("tool summary missing from /tasks selector:\n%s", rendered)
+	}
+	narrow := coding.StripAnsi(strings.Join(selector.Render(66), "\n"))
+	if !strings.Contains(narrow, "x cancel") || !strings.Contains(narrow, "y copy") || !strings.Contains(narrow, "close") {
+		t.Fatalf("minimal action hints missing:\n%s", narrow)
+	}
+	if strings.Contains(narrow, "to scroll to the call") {
+		t.Fatalf("hint line was not shortened:\n%s", narrow)
 	}
 
 	selector.HandleInput("x")
@@ -454,7 +461,7 @@ func TestCommandTasks(t *testing.T) {
 	wiring.ShowStatus = func(message string) { statuses = append(statuses, message) }
 	now := time.Unix(1000, 0)
 
-	wiring.HandleTasksCommand(now)
+	wiring.HandleTasksCommand()
 	if got := lastStatusMessage(t, statuses); got != "No background tasks are running." {
 		t.Fatalf("empty /tasks status = %q", got)
 	}
@@ -471,7 +478,7 @@ func TestCommandTasks(t *testing.T) {
 		scrolled = append(scrolled, toolCallID)
 		return true
 	}
-	wiring.HandleTasksCommand(now)
+	wiring.HandleTasksCommand()
 	if !wiring.Slot.HasActiveSelector() {
 		t.Fatal("/tasks did not open a selector")
 	}

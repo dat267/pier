@@ -926,7 +926,7 @@ func (w *CommandWiring) HandleGoalCommand(args string) {
 // HandleTasksCommand opens a selector for the background tool calls still
 // running. Selecting one closes the selector and scrolls the transcript to that
 // call's tool frame (D870).
-func (w *CommandWiring) HandleTasksCommand(now time.Time) {
+func (w *CommandWiring) HandleTasksCommand() {
 	var tasks []coding.BackgroundCall
 	if w.Session != nil {
 		tasks = append([]coding.BackgroundCall(nil), w.Session.BackgroundCalls()...)
@@ -940,7 +940,7 @@ func (w *CommandWiring) HandleTasksCommand(now time.Time) {
 		return
 	}
 	w.Slot.Show(func(done func()) CreatedSelector {
-		selector := NewBackgroundTasksSelectorComponent(tasks, now,
+		selector := NewBackgroundTasksSelectorComponent(tasks,
 			func(toolCallID string) {
 				done()
 				if w.ScrollToBackgroundTask == nil || !w.ScrollToBackgroundTask(toolCallID) {

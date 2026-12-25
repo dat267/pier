@@ -851,7 +851,7 @@ func newSubmitWiring(app *App) *SubmitWiring {
 			HandleLoopCommand: func(args string) {
 				app.commands.HandleLoopCommand(args)
 			},
-			HandleTasksCommand:      func() { app.commands.HandleTasksCommand(time.Now()) },
+			HandleTasksCommand:      func() { app.commands.HandleTasksCommand() },
 			HandleHotkeysCommand:    app.commands.HandleHotkeysCommand,
 			ShowUserMessageSelector: func() { app.selectors.ShowUserMessageSelector(context.Background()) },
 			ShowTreeSelector:        func() { app.selectors.ShowTreeSelector(context.Background(), "", false) },

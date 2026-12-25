@@ -132,7 +132,7 @@ func TestTasksSelectorCannotEmitTerminalControls(t *testing.T) {
 		Handle: "bg-" + unsafeCursorHome, ToolCallID: "c1", ToolName: "tool" + unsafeClearScreen,
 		OutputPath: "/tmp/" + unsafeClipboard + ".log", StartedAt: now,
 	}}
-	wiring.HandleTasksCommand(now)
+	wiring.HandleTasksCommand()
 	selector, ok := wiring.Slot.ActiveSelectorComponent().(*BackgroundTasksSelectorComponent)
 	if !ok {
 		t.Fatalf("active selector = %T", wiring.Slot.ActiveSelectorComponent())

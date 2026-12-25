@@ -750,8 +750,13 @@ func backgroundTaskSummary(arguments json.RawMessage) string {
 		}
 	}
 	var compact bytes.Buffer
-	if err := json.Compact(&compact, arguments); err == nil && compact.Len() > 0 {
-		return tui.TruncateToWidth(tui.SanitizeUntrustedText(compact.String()), 80, "…", false)
+	if err := json.Compact(&compact, arguments); err == nil {
+		switch text := compact.String(); text {
+		case "", "{}", "null", "[]":
+			return ""
+		default:
+			return tui.TruncateToWidth(tui.SanitizeUntrustedText(text), 80, "…", false)
+		}
 	}
 	return ""
 }
@@ -759,7 +764,6 @@ func backgroundTaskSummary(arguments json.RawMessage) string {
 // NewBackgroundTasksSelectorComponent creates the selector.
 func NewBackgroundTasksSelectorComponent(
 	tasks []coding.BackgroundCall,
-	now time.Time,
 	onSelect func(toolCallID string),
 	onCancel func(),
 ) *BackgroundTasksSelectorComponent {
@@ -862,14 +866,19 @@ func (c *BackgroundTasksSelectorComponent) rebuild() {
 		c.AddChild(c.selectList)
 	}
 	c.AddChild(tui.NewSpacer(1))
-	hints := []string{KeyDisplayText("tui.select.confirm") + " to scroll to the call"}
-	if c.onCancelTask != nil {
-		hints = append(hints, "x to cancel")
+	var hints []string
+	if len(c.tasks) == 0 {
+		hints = []string{KeyDisplayText("tui.select.cancel") + " close"}
+	} else {
+		hints = []string{KeyDisplayText("tui.select.confirm") + " scroll"}
+		if c.onCancelTask != nil {
+			hints = append(hints, "x cancel")
+		}
+		if c.onCopyOutput != nil {
+			hints = append(hints, "y copy")
+		}
+		hints = append(hints, KeyDisplayText("tui.select.cancel")+" close")
 	}
-	if c.onCopyOutput != nil {
-		hints = append(hints, "y to copy output")
-	}
-	hints = append(hints, KeyDisplayText("tui.select.cancel")+" to close")
 	c.AddChild(tui.NewText(theme.Fg("dim", "  "+strings.Join(hints, " · ")), 0, 0, nil))
 	c.AddChild(NewDynamicBorder(nil))
 }
@@ -899,7 +908,7 @@ func (c *BackgroundTasksSelectorComponent) HandleInput(data string) {
 	switch data {
 	case "x", "X":
 		if c.onCancelTask != nil {
-			if task, ok := c.selectedTask(); ok && c.onCancelTask(task.Handle) {
+			if task, ok := c.selectedTask(); ok && !c.cancelling[task.Handle] && c.onCancelTask(task.Handle) {
 				c.cancelling[task.Handle] = true
 				c.rebuild()
 			}

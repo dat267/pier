@@ -85,7 +85,7 @@ func TestBackgroundTasksSelector(t *testing.T) {
 	}
 	selected := ""
 	cancelled := false
-	component := NewBackgroundTasksSelectorComponent(tasks, now,
+	component := NewBackgroundTasksSelectorComponent(tasks,
 		func(toolCallID string) { selected = toolCallID },
 		func() { cancelled = true })
 	if !component.CapturesViewportInput() {
@@ -131,10 +131,31 @@ func TestBackgroundTasksSelectorShowsToolSummary(t *testing.T) {
 		Handle: "bg-1a2b3c", ToolCallID: "c1", ToolName: "bash",
 		Arguments: json.RawMessage(`{"command":"sleep 30 && make test"}`),
 		StartedAt: now.Add(-5 * time.Second),
-	}}, now, nil, nil)
+	}}, nil, nil)
 	rendered := coding.StripAnsi(strings.Join(component.Render(120), "\n"))
 	if !strings.Contains(rendered, "sleep 30 && make test") {
 		t.Fatalf("tool summary missing from /tasks row:\n%s", rendered)
+	}
+}
+
+// D870: empty argument objects and null arguments add no summary noise.
+func TestBackgroundTasksSelectorOmitsEmptyArgumentSummaries(t *testing.T) {
+	pinKeybindings(t)
+	SetCustomThemesDir(t.TempDir())
+	SetRegisteredThemes(nil)
+	SetTrueColorSupport(true)
+	SetStyleColorsEnabled(true)
+	InitTheme("dark", false)
+	now := time.Unix(1000, 0)
+	component := NewBackgroundTasksSelectorComponent([]coding.BackgroundCall{
+		{Handle: "bg-empty", ToolCallID: "c1", ToolName: "bash", Arguments: json.RawMessage(`{}`), StartedAt: now},
+		{Handle: "bg-second", ToolCallID: "c2", ToolName: "bash", Arguments: json.RawMessage(`null`), StartedAt: now},
+	}, nil, nil)
+	rendered := coding.StripAnsi(strings.Join(component.Render(120), "\n"))
+	for _, noise := range []string{"{}", "null"} {
+		if strings.Contains(rendered, noise) {
+			t.Fatalf("empty arguments rendered %q:\n%s", noise, rendered)
+		}
 	}
 }
 
@@ -152,7 +173,7 @@ func TestBackgroundTasksSelectorRefreshesAndPreservesSelection(t *testing.T) {
 		{Handle: "bg-1", ToolCallID: "c1", ToolName: "bash", StartedAt: now.Add(-65 * time.Second)},
 		{Handle: "bg-2", ToolCallID: "c2", ToolName: "github_search", StartedAt: now.Add(-500 * time.Millisecond)},
 	}
-	component := NewBackgroundTasksSelectorComponent(tasks, now, nil, nil)
+	component := NewBackgroundTasksSelectorComponent(tasks, nil, nil)
 	refreshes := 0
 	refreshed := []coding.BackgroundCall{
 		{Handle: "bg-1", ToolCallID: "c1", ToolName: "bash", StartedAt: now.Add(-65 * time.Second)},
@@ -189,6 +210,14 @@ func TestBackgroundTasksSelectorRefreshesAndPreservesSelection(t *testing.T) {
 	if !strings.Contains(rendered, "No running background tasks.") {
 		t.Fatalf("empty state missing after refresh:\n%s", rendered)
 	}
+	for _, staleHint := range []string{"x cancel", "y copy", "scroll"} {
+		if strings.Contains(rendered, staleHint) {
+			t.Fatalf("empty state still offers %q:\n%s", staleHint, rendered)
+		}
+	}
+	if !strings.Contains(rendered, "close") {
+		t.Fatalf("empty state lost the close hint:\n%s", rendered)
+	}
 	if need, _ := component.AnimationFrame(now.Add(3 * time.Second)); need {
 		t.Fatal("empty /tasks selector still asks for animation frames")
 	}
@@ -206,7 +235,7 @@ func TestBackgroundTasksSelectorActions(t *testing.T) {
 	component := NewBackgroundTasksSelectorComponent([]coding.BackgroundCall{{
 		Handle: "bg-1", ToolCallID: "c1", ToolName: "bash",
 		OutputPath: "/tmp/one.log", StartedAt: now.Add(-65 * time.Second),
-	}}, now, nil, nil)
+	}}, nil, nil)
 	cancelled := []string{}
 	copied := []string{}
 	component.SetCancelTask(func(handle string) bool {
@@ -220,6 +249,10 @@ func TestBackgroundTasksSelectorActions(t *testing.T) {
 	component.HandleInput("x")
 	if !slices.Equal(cancelled, []string{"bg-1"}) {
 		t.Fatalf("cancelled = %v, want [bg-1]", cancelled)
+	}
+	component.HandleInput("x")
+	if !slices.Equal(cancelled, []string{"bg-1"}) {
+		t.Fatalf("repeated x called cancel again: %v", cancelled)
 	}
 	rendered := coding.StripAnsi(strings.Join(component.Render(120), "\n"))
 	if !strings.Contains(rendered, "cancelling") {
@@ -247,7 +280,7 @@ func TestBackgroundTasksSelectorEllipsis(t *testing.T) {
 	component := NewBackgroundTasksSelectorComponent([]coding.BackgroundCall{{
 		Handle: "bg-1a2b3c", ToolCallID: "c1", ToolName: longTool,
 		OutputPath: longPath, StartedAt: now.Add(-5 * time.Second),
-	}}, now, nil, nil)
+	}}, nil, nil)
 	rendered := coding.StripAnsi(strings.Join(component.Render(60), "\n"))
 	if strings.Contains(rendered, longTool) || strings.Contains(rendered, longPath) {
 		t.Fatalf("long task row was not clipped:\n%s", rendered)
