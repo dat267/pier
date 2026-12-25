@@ -204,6 +204,7 @@ func (r *backgroundRegistry) handles() []ToolCallHandle {
 	handles := make([]ToolCallHandle, len(r.calls))
 	for index, call := range r.calls {
 		handles[index] = call.handle
+		handles[index].Cancelling = call.cancelled
 	}
 	return handles
 }

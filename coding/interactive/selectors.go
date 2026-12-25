@@ -728,27 +728,76 @@ var backgroundTasksSelectListLayout = tui.SelectListLayoutOptions{
 	},
 }
 
+// backgroundTaskSummaryArgumentLimit bounds how much of a call's arguments the
+// /tasks row inspects, so a backgrounded write with a large payload does not
+// stall the UI owner loop (D870).
+const backgroundTaskSummaryArgumentLimit = 64 * 1024
+
+func truncateTaskSummary(text string) string {
+	return tui.TruncateToWidth(tui.SanitizeUntrustedText(text), 80, "…", false)
+}
+
+func backgroundSummaryKey(key string) bool {
+	switch key {
+	case "command", "cmd", "path", "file_path", "filePath", "pattern", "query", "url", "prompt", "name":
+		return true
+	default:
+		return false
+	}
+}
+
+// summaryFieldFromObject decodes top-level fields until it finds a known string
+// member, stopping before any later large payload.
+func summaryFieldFromObject(input []byte) string {
+	decoder := json.NewDecoder(bytes.NewReader(input))
+	token, err := decoder.Token()
+	if err != nil || token != json.Delim('{') {
+		return ""
+	}
+	for decoder.More() {
+		keyToken, err := decoder.Token()
+		if err != nil {
+			return ""
+		}
+		key, ok := keyToken.(string)
+		if !ok {
+			return ""
+		}
+		if backgroundSummaryKey(key) {
+			var value string
+			if err := decoder.Decode(&value); err != nil {
+				return ""
+			}
+			if trimmed := strings.TrimSpace(value); trimmed != "" {
+				return truncateTaskSummary(trimmed)
+			}
+			continue
+		}
+		var discard json.RawMessage
+		if err := decoder.Decode(&discard); err != nil {
+			return ""
+		}
+	}
+	return ""
+}
+
 // backgroundTaskSummary returns a one-line hint of the call's arguments for
 // the /tasks row, preferring the member that names what the call does.
 func backgroundTaskSummary(arguments json.RawMessage) string {
 	if len(arguments) == 0 {
 		return ""
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(arguments, &fields); err == nil {
-		for _, key := range []string{"command", "cmd", "path", "file_path", "filePath", "pattern", "query", "url", "prompt", "name"} {
-			raw, ok := fields[key]
-			if !ok {
-				continue
-			}
-			var value string
-			if json.Unmarshal(raw, &value) != nil {
-				continue
-			}
-			if value = strings.TrimSpace(value); value != "" {
-				return tui.TruncateToWidth(tui.SanitizeUntrustedText(value), 80, "…", false)
-			}
-		}
+	input := arguments
+	truncated := false
+	if len(input) > backgroundTaskSummaryArgumentLimit {
+		input = input[:backgroundTaskSummaryArgumentLimit]
+		truncated = true
+	}
+	if summary := summaryFieldFromObject(input); summary != "" {
+		return summary
+	}
+	if truncated {
+		return truncateTaskSummary(string(input))
 	}
 	var compact bytes.Buffer
 	if err := json.Compact(&compact, arguments); err == nil {
@@ -756,7 +805,7 @@ func backgroundTaskSummary(arguments json.RawMessage) string {
 		case "", "{}", "null", "[]":
 			return ""
 		default:
-			return tui.TruncateToWidth(tui.SanitizeUntrustedText(text), 80, "…", false)
+			return truncateTaskSummary(text)
 		}
 	}
 	return ""
@@ -815,7 +864,7 @@ func (c *BackgroundTasksSelectorComponent) buildItems() []tui.SelectItem {
 			parts = append(parts, summary)
 		}
 		status := "running"
-		if c.cancelling[task.Handle] {
+		if task.Cancelling || c.cancelling[task.Handle] {
 			status = "cancelling"
 		}
 		parts = append(parts, status)
@@ -915,7 +964,7 @@ func (c *BackgroundTasksSelectorComponent) HandleInput(data string) {
 	switch data {
 	case "x", "X":
 		if c.onCancelTask != nil {
-			if task, ok := c.selectedTask(); ok && !c.cancelling[task.Handle] && c.onCancelTask(task.Handle) {
+			if task, ok := c.selectedTask(); ok && !task.Cancelling && !c.cancelling[task.Handle] && c.onCancelTask(task.Handle) {
 				c.cancelling[task.Handle] = true
 				c.rebuild()
 			}
@@ -975,8 +1024,8 @@ func backgroundCallsEqual(left, right []coding.BackgroundCall) bool {
 	for index := range left {
 		a, b := left[index], right[index]
 		if a.Handle != b.Handle || a.ToolCallID != b.ToolCallID || a.ToolName != b.ToolName ||
-			a.OutputPath != b.OutputPath || !bytes.Equal(a.Arguments, b.Arguments) ||
-			!a.StartedAt.Equal(b.StartedAt) {
+			a.Cancelling != b.Cancelling || a.OutputPath != b.OutputPath ||
+			!bytes.Equal(a.Arguments, b.Arguments) || !a.StartedAt.Equal(b.StartedAt) {
 			return false
 		}
 	}

@@ -307,6 +307,8 @@ type ToolCallHandle struct {
 	ToolName   string
 	// Arguments is the foreground call's raw JSON arguments, for host display.
 	Arguments json.RawMessage
+	// Cancelling reports that cancellation was requested for this call.
+	Cancelling bool
 	// OutputPath is the file the call's output is being written to.
 	OutputPath string
 	// StartedAt is when the call began, so a notice can say how long it took. The

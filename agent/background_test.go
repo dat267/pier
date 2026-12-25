@@ -546,6 +546,10 @@ func TestCancelBackgroundCall(t *testing.T) {
 	if registry.active() != 2 {
 		t.Fatalf("registry has %d calls, want both still registered", registry.active())
 	}
+	handles := agentInstance.BackgroundCalls()
+	if len(handles) != 2 || !handles[0].Cancelling || handles[1].Cancelling {
+		t.Fatalf("cancelling state = %+v, want only bg-1 cancelling", handles)
+	}
 	select {
 	case got := <-cancelled:
 		t.Fatalf("cancelling bg-1 also cancelled %q", got)

@@ -1352,6 +1352,7 @@ type BackgroundCall struct {
 	ToolCallID string
 	ToolName   string
 	Arguments  json.RawMessage
+	Cancelling bool
 	OutputPath string
 	StartedAt  time.Time
 }
@@ -1370,7 +1371,7 @@ func (s *AgentSession) BackgroundCalls() []BackgroundCall {
 	for index, handle := range handles {
 		calls[index] = BackgroundCall{
 			Handle: handle.ID, ToolCallID: handle.ToolCallID, ToolName: handle.ToolName,
-			Arguments:  handle.Arguments,
+			Arguments: handle.Arguments, Cancelling: handle.Cancelling,
 			OutputPath: handle.OutputPath, StartedAt: handle.StartedAt,
 		}
 	}

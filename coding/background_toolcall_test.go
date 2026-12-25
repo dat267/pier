@@ -354,6 +354,9 @@ func TestSessionBackgroundCallsSnapshot(t *testing.T) {
 	if session.CancelBackgroundCall(calls[0].Handle) {
 		t.Fatal("CancelBackgroundCall reported true twice for one handle")
 	}
+	if after := session.BackgroundCalls(); len(after) != 1 || !after[0].Cancelling {
+		t.Fatalf("BackgroundCalls after cancel = %+v, want cancelling", after)
+	}
 	releaseTool()
 	deadline := time.Now().Add(5 * time.Second)
 	for len(session.BackgroundCalls()) != 0 {

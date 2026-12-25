@@ -141,6 +141,27 @@ func TestBackgroundTasksSelectorShowsToolSummary(t *testing.T) {
 	}
 }
 
+// D870: a large argument object is summarized within a bounded prefix instead
+// of parsing the whole payload on the UI loop.
+func TestBackgroundTaskSummaryIsBoundedForLargeArguments(t *testing.T) {
+	large := make([]byte, 1<<20)
+	for index := range large {
+		large[index] = 'a'
+	}
+	pathFirst := json.RawMessage(`{"path":"/tmp/big","content":"` + string(large) + `"}`)
+	if got := backgroundTaskSummary(pathFirst); got != "/tmp/big" {
+		t.Fatalf("large path-first summary = %q, want /tmp/big", got)
+	}
+	unknownFirst := json.RawMessage(`{"blob":"` + string(large) + `","path":"/tmp/later"}`)
+	got := backgroundTaskSummary(unknownFirst)
+	if strings.Contains(got, "/tmp/later") {
+		t.Fatalf("large unknown-first summary parsed past the prefix: %q", got)
+	}
+	if got == "" || len(got) > 100 {
+		t.Fatalf("large unknown-first summary = %q, want a bounded prefix", got)
+	}
+}
+
 // D870: empty argument objects and null arguments add no summary noise.
 func TestBackgroundTasksSelectorOmitsEmptyArgumentSummaries(t *testing.T) {
 	pinKeybindings(t)
@@ -244,6 +265,21 @@ func TestBackgroundTasksSelectorRefreshesAndPreservesSelection(t *testing.T) {
 	rendered = coding.StripAnsi(strings.Join(component.Render(120), "\n"))
 	if !strings.Contains(rendered, "bg-3") || !strings.Contains(rendered, "make deploy") {
 		t.Fatalf("task started while /tasks was open did not appear:\n%s", rendered)
+	}
+	before := renders
+	component.SetRefresh(func() []coding.BackgroundCall {
+		return []coding.BackgroundCall{{
+			Handle: "bg-3", ToolCallID: "c3", ToolName: "bash",
+			Arguments: json.RawMessage(`{"command":"make deploy"}`), StartedAt: now, Cancelling: true,
+		}}
+	})
+	component.AnimationTick()
+	if renders != before+1 {
+		t.Fatalf("external cancellation requested %d renders, want %d", renders, before+1)
+	}
+	rendered = coding.StripAnsi(strings.Join(component.Render(120), "\n"))
+	if !strings.Contains(rendered, "cancelling") {
+		t.Fatalf("external cancellation did not show cancelling:\n%s", rendered)
 	}
 }
 
