@@ -534,6 +534,7 @@ func backgroundOutcome(
 		ID:         policy.nextID(),
 		ToolCallID: prepared.toolCall.ID,
 		ToolName:   prepared.toolCall.Name,
+		Arguments:  append(json.RawMessage(nil), prepared.toolCall.Arguments...),
 		OutputPath: output.path,
 		StartedAt:  startedAt,
 	}

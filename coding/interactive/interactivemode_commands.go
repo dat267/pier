@@ -41,6 +41,7 @@ type CommandSession interface {
 	IsStreaming() bool
 	IsCompacting() bool
 	BackgroundCalls() []coding.BackgroundCall
+	CancelBackgroundCall(handle string) bool
 }
 
 // CommandWiring handles the slash commands.
@@ -951,6 +952,37 @@ func (w *CommandWiring) HandleTasksCommand(now time.Time) {
 				done()
 				w.requestRender()
 			})
+		selector.SetRefresh(func() []coding.BackgroundCall {
+			if w.Session == nil {
+				return nil
+			}
+			return w.Session.BackgroundCalls()
+		})
+		selector.SetCancelTask(func(handle string) bool {
+			if w.Session == nil || !w.Session.CancelBackgroundCall(handle) {
+				w.showWarning("Background task " + handle + " is no longer running.")
+				return false
+			}
+			w.showStatus("Cancelling background task " + handle + "…")
+			return true
+		})
+		selector.SetCopyOutput(func(path string) bool {
+			if path == "" {
+				w.showWarning("This background task has no output path.")
+				return false
+			}
+			if w.CopyToClipboard == nil {
+				w.showError("Clipboard is not available")
+				return false
+			}
+			ok, message := w.CopyToClipboard(path)
+			if !ok {
+				w.showError(message)
+				return false
+			}
+			w.showStatus("Copied background task output path to clipboard")
+			return true
+		})
 		return CreatedSelector{Component: selector, Focus: selector}
 	})
 }

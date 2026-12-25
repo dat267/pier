@@ -305,6 +305,8 @@ type ToolCallHandle struct {
 	// ToolCallID and ToolName identify the foreground call that was displaced.
 	ToolCallID string
 	ToolName   string
+	// Arguments is the foreground call's raw JSON arguments, for host display.
+	Arguments json.RawMessage
 	// OutputPath is the file the call's output is being written to.
 	OutputPath string
 	// StartedAt is when the call began, so a notice can say how long it took. The

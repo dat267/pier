@@ -2,6 +2,7 @@ package interactive
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -23,17 +24,18 @@ type commandTestSession struct {
 	compacting bool
 	stats      *coding.SessionStats
 	// statsBlock, when set, holds GetSessionStats (test seam: the panel's work).
-	statsBlock      chan struct{}
-	lastText        string
-	name            string
-	exported        []string
-	exportErr       error
-	compacted       []string
-	cacheStatus     *coding.CacheWarmingStatus
-	runtime         *coding.ModelRuntime
-	model           *ai.Model
-	messages        []ai.Message
-	backgroundCalls []coding.BackgroundCall
+	statsBlock           chan struct{}
+	lastText             string
+	name                 string
+	exported             []string
+	exportErr            error
+	compacted            []string
+	cacheStatus          *coding.CacheWarmingStatus
+	runtime              *coding.ModelRuntime
+	model                *ai.Model
+	messages             []ai.Message
+	backgroundCalls      []coding.BackgroundCall
+	cancelBackgroundCall func(handle string) bool
 }
 
 func (s *commandTestSession) GetSessionStats() *coding.SessionStats {
@@ -62,6 +64,12 @@ func (s *commandTestSession) ModelRuntime() *coding.ModelRuntime                
 func (s *commandTestSession) IsStreaming() bool                                 { return s.streaming }
 func (s *commandTestSession) IsCompacting() bool                                { return s.compacting }
 func (s *commandTestSession) BackgroundCalls() []coding.BackgroundCall          { return s.backgroundCalls }
+func (s *commandTestSession) CancelBackgroundCall(handle string) bool {
+	if s.cancelBackgroundCall != nil {
+		return s.cancelBackgroundCall(handle)
+	}
+	return false
+}
 
 func newCommandTestWiring(t *testing.T) (*CommandWiring, *commandTestSession, *coding.SettingsManager) {
 	t.Helper()
@@ -338,6 +346,102 @@ func TestCommandSessionInfo(t *testing.T) {
 		if !strings.Contains(lines, expected) {
 			t.Errorf("missing %q in:\n%s", expected, lines)
 		}
+	}
+}
+
+// D870: /tasks refreshes its rows while open, cancels with x, and copies an
+// output path with y; each action reports its result through the status line.
+func TestCommandTasksCancelCopyAndRefresh(t *testing.T) {
+	wiring, session, _ := newCommandTestWiring(t)
+	statuses := []string{}
+	warnings := []string{}
+	errorsShown := []string{}
+	wiring.ShowStatus = func(message string) { statuses = append(statuses, message) }
+	wiring.ShowWarning = func(message string) { warnings = append(warnings, message) }
+	wiring.ShowError = func(message string) { errorsShown = append(errorsShown, message) }
+	now := time.Unix(1000, 0)
+	session.backgroundCalls = []coding.BackgroundCall{
+		{Handle: "bg-1", ToolCallID: "c1", ToolName: "bash",
+			Arguments: json.RawMessage(`{"command":"sleep 30"}`), OutputPath: "/tmp/one.log", StartedAt: now.Add(-65 * time.Second)},
+		{Handle: "bg-2", ToolCallID: "c2", ToolName: "github_search", StartedAt: now.Add(-time.Second)},
+	}
+	cancelled := []string{}
+	session.cancelBackgroundCall = func(handle string) bool {
+		cancelled = append(cancelled, handle)
+		return true
+	}
+	copied := []string{}
+	wiring.CopyToClipboard = func(text string) (bool, string) {
+		copied = append(copied, text)
+		return true, ""
+	}
+	wiring.HandleTasksCommand(now)
+	selector, ok := wiring.Slot.ActiveSelectorComponent().(*BackgroundTasksSelectorComponent)
+	if !ok {
+		t.Fatalf("active selector = %T", wiring.Slot.ActiveSelectorComponent())
+	}
+	rendered := coding.StripAnsi(strings.Join(selector.Render(120), "\n"))
+	if !strings.Contains(rendered, "sleep 30") {
+		t.Fatalf("tool summary missing from /tasks selector:\n%s", rendered)
+	}
+
+	selector.HandleInput("x")
+	if !slices.Equal(cancelled, []string{"bg-1"}) {
+		t.Fatalf("cancelled = %v, want [bg-1]", cancelled)
+	}
+	if got := lastStatusMessage(t, statuses); got != "Cancelling background task bg-1…" {
+		t.Fatalf("cancel status = %q", got)
+	}
+	if rendered := coding.StripAnsi(strings.Join(selector.Render(120), "\n")); !strings.Contains(rendered, "cancelling") {
+		t.Fatalf("selector did not show cancelling:\n%s", rendered)
+	}
+	selector.HandleInput("y")
+	if !slices.Equal(copied, []string{"/tmp/one.log"}) {
+		t.Fatalf("copied = %v, want [/tmp/one.log]", copied)
+	}
+	if got := lastStatusMessage(t, statuses); got != "Copied background task output path to clipboard" {
+		t.Fatalf("copy status = %q", got)
+	}
+
+	// The second call has no output path: y warns without touching the clipboard.
+	selector.HandleInput("\x1b[B")
+	selector.HandleInput("y")
+	if len(copied) != 1 {
+		t.Fatalf("copy with no path touched the clipboard: %v", copied)
+	}
+	if got := lastStatusMessage(t, warnings); got != "This background task has no output path." {
+		t.Fatalf("missing-path warning = %q", got)
+	}
+
+	// A refresh from the session replaces the rows while the selector is open.
+	session.backgroundCalls = []coding.BackgroundCall{{
+		Handle: "bg-3", ToolCallID: "c3", ToolName: "bash",
+		Arguments: json.RawMessage(`{"command":"make deploy"}`), StartedAt: now.Add(-time.Minute),
+	}}
+	selector.AnimationFrame(now.Add(1500 * time.Millisecond))
+	selector.AnimationTick()
+	rendered = coding.StripAnsi(strings.Join(selector.Render(120), "\n"))
+	if !strings.Contains(rendered, "bg-3") || !strings.Contains(rendered, "make deploy") || strings.Contains(rendered, "bg-1") {
+		t.Fatalf("selector did not refresh from the session:\n%s", rendered)
+	}
+
+	// A task that already stopped reports a warning instead of silently doing nothing.
+	session.cancelBackgroundCall = func(string) bool { return false }
+	selector.HandleInput("x")
+	if got := lastStatusMessage(t, warnings); got != "Background task bg-3 is no longer running." {
+		t.Fatalf("stale-cancel warning = %q", got)
+	}
+
+	// Clipboard failures surface the clipboard message.
+	session.backgroundCalls = []coding.BackgroundCall{{
+		Handle: "bg-4", ToolCallID: "c4", ToolName: "bash", OutputPath: "/tmp/four.log", StartedAt: now,
+	}}
+	selector.AnimationFrame(now.Add(2500 * time.Millisecond))
+	selector.AnimationTick()
+	wiring.CopyToClipboard = func(string) (bool, string) { return false, "Clipboard busy" }
+	selector.HandleInput("y")
+	if got := lastStatusMessage(t, errorsShown); got != "Clipboard busy" {
+		t.Fatalf("clipboard error = %q", got)
 	}
 }
 

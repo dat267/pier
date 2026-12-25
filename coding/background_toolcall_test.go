@@ -310,7 +310,7 @@ func TestSessionBackgroundCallsSnapshot(t *testing.T) {
 	}
 	script := []*ai.AssistantMessage{
 		{API: "anthropic-messages", Provider: "anthropic", Model: "m", StopReason: ai.StopToolUse,
-			Content: ai.ContentList{ai.ToolCall{ID: "call-slow", Name: "slow", Arguments: json.RawMessage(`{}`)}}},
+			Content: ai.ContentList{ai.ToolCall{ID: "call-slow", Name: "slow", Arguments: json.RawMessage(`{"note":"hi"}`)}}},
 		{API: "anthropic-messages", Provider: "anthropic", Model: "m", StopReason: ai.StopStop,
 			Content: ai.ContentList{ai.TextContent{Text: "still running"}}},
 	}
@@ -342,11 +342,18 @@ func TestSessionBackgroundCallsSnapshot(t *testing.T) {
 	}
 	calls := session.BackgroundCalls()
 	if len(calls) != 1 || calls[0].Handle == "" || calls[0].ToolCallID != "call-slow" ||
-		calls[0].ToolName != "slow" || calls[0].OutputPath == "" || calls[0].StartedAt.IsZero() {
+		calls[0].ToolName != "slow" || calls[0].OutputPath == "" || calls[0].StartedAt.IsZero() ||
+		string(calls[0].Arguments) != `{"note":"hi"}` {
 		t.Fatalf("BackgroundCalls = %+v", calls)
 	}
 	outputPath := calls[0].OutputPath
 	defer os.Remove(outputPath)
+	if !session.CancelBackgroundCall(calls[0].Handle) {
+		t.Fatalf("CancelBackgroundCall(%q) = false, want true", calls[0].Handle)
+	}
+	if session.CancelBackgroundCall(calls[0].Handle) {
+		t.Fatal("CancelBackgroundCall reported true twice for one handle")
+	}
 	releaseTool()
 	deadline := time.Now().Add(5 * time.Second)
 	for len(session.BackgroundCalls()) != 0 {

@@ -1,6 +1,8 @@
 package interactive
 
 import (
+	"bytes"
+	"encoding/json"
 	"strconv"
 	"strings"
 	"time"
@@ -697,11 +699,22 @@ func safeMessageRender(renderer MessageRenderer, message CustomMessagePayload, o
 
 // BackgroundTasksSelectorComponent lists the background tool calls still
 // running; selecting one hands its tool call id to onSelect so the transcript
-// can scroll to that call's frame (D870).
+// can scroll to that call's frame (D870). It refreshes from the session once a
+// second while open, cancels the selected call with x, and copies its output
+// path with y.
 type BackgroundTasksSelectorComponent struct {
 	*tui.Container
 
 	selectList *tui.SelectList
+	tasks      []coding.BackgroundCall
+	cancelling map[string]bool
+	lastNow    time.Time
+
+	onSelect     func(toolCallID string)
+	onCancel     func()
+	onCancelTask func(handle string) bool
+	onCopyOutput func(path string) bool
+	refresh      func() []coding.BackgroundCall
 }
 
 var backgroundTasksSelectListLayout = tui.SelectListLayoutOptions{
@@ -715,6 +728,35 @@ var backgroundTasksSelectListLayout = tui.SelectListLayoutOptions{
 	},
 }
 
+// backgroundTaskSummary returns a one-line hint of the call's arguments for
+// the /tasks row, preferring the member that names what the call does.
+func backgroundTaskSummary(arguments json.RawMessage) string {
+	if len(arguments) == 0 {
+		return ""
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(arguments, &fields); err == nil {
+		for _, key := range []string{"command", "cmd", "path", "file_path", "filePath", "pattern", "query", "url", "prompt", "name"} {
+			raw, ok := fields[key]
+			if !ok {
+				continue
+			}
+			var value string
+			if json.Unmarshal(raw, &value) != nil {
+				continue
+			}
+			if value = strings.TrimSpace(value); value != "" {
+				return tui.TruncateToWidth(tui.SanitizeUntrustedText(value), 80, "…", false)
+			}
+		}
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, arguments); err == nil && compact.Len() > 0 {
+		return tui.TruncateToWidth(tui.SanitizeUntrustedText(compact.String()), 80, "…", false)
+	}
+	return ""
+}
+
 // NewBackgroundTasksSelectorComponent creates the selector.
 func NewBackgroundTasksSelectorComponent(
 	tasks []coding.BackgroundCall,
@@ -722,63 +764,213 @@ func NewBackgroundTasksSelectorComponent(
 	onSelect func(toolCallID string),
 	onCancel func(),
 ) *BackgroundTasksSelectorComponent {
-	theme := ActiveTheme()
-	items := make([]tui.SelectItem, 0, len(tasks))
-	for _, task := range tasks {
+	component := &BackgroundTasksSelectorComponent{
+		Container:  &tui.Container{},
+		tasks:      append([]coding.BackgroundCall(nil), tasks...),
+		cancelling: map[string]bool{},
+		lastNow:    now,
+		onSelect:   onSelect,
+		onCancel:   onCancel,
+	}
+	component.rebuild()
+	return component
+}
+
+// SetRefresh makes the selector poll the session for the live list of running
+// calls each animation tick (D870).
+func (c *BackgroundTasksSelectorComponent) SetRefresh(refresh func() []coding.BackgroundCall) {
+	c.refresh = refresh
+}
+
+// SetCancelTask wires x to cancel the selected call (D870).
+func (c *BackgroundTasksSelectorComponent) SetCancelTask(fn func(handle string) bool) {
+	c.onCancelTask = fn
+	c.rebuild()
+}
+
+// SetCopyOutput wires y to copy the selected call's output path (D870).
+func (c *BackgroundTasksSelectorComponent) SetCopyOutput(fn func(path string) bool) {
+	c.onCopyOutput = fn
+	c.rebuild()
+}
+
+func (c *BackgroundTasksSelectorComponent) buildItems() []tui.SelectItem {
+	items := make([]tui.SelectItem, 0, len(c.tasks))
+	now := c.lastNow
+	if now.IsZero() {
+		now = time.Now()
+	}
+	for _, task := range c.tasks {
 		label := tui.SanitizeUntrustedText(task.Handle)
 		if task.ToolName != "" {
 			label += " (" + tui.SanitizeUntrustedText(task.ToolName) + ")"
 		}
-		description := "running"
+		parts := make([]string, 0, 3)
+		if summary := backgroundTaskSummary(task.Arguments); summary != "" {
+			parts = append(parts, summary)
+		}
+		status := "running"
+		if c.cancelling[task.Handle] {
+			status = "cancelling"
+		}
 		if !task.StartedAt.IsZero() {
 			elapsed := max(now.Sub(task.StartedAt), 0)
-			description += " for " + formatDuration(float64(elapsed)/float64(time.Millisecond))
+			status += " for " + formatDuration(float64(elapsed)/float64(time.Millisecond))
 		}
+		parts = append(parts, status)
 		if task.OutputPath != "" {
-			description += " · " + tui.SanitizeUntrustedText(task.OutputPath)
+			parts = append(parts, tui.SanitizeUntrustedText(task.OutputPath))
 		}
 		items = append(items, tui.SelectItem{
 			Value:       task.ToolCallID,
 			Label:       label,
-			Description: description,
+			Description: strings.Join(parts, " · "),
 		})
 	}
-	selectList := tui.NewSelectList(items, 10, GetSelectListTheme(), backgroundTasksSelectListLayout)
-	selectList.OnSelect = func(item tui.SelectItem) {
-		if onSelect != nil {
-			onSelect(item.Value)
-		}
-	}
-	selectList.OnCancel = func() {
-		if onCancel != nil {
-			onCancel()
-		}
-	}
+	return items
+}
 
-	component := &BackgroundTasksSelectorComponent{
-		Container:  &tui.Container{},
-		selectList: selectList,
+func (c *BackgroundTasksSelectorComponent) rebuild() {
+	theme := ActiveTheme()
+	selectedValue := ""
+	if c.selectList != nil {
+		if item, ok := c.selectList.GetSelectedItem(); ok {
+			selectedValue = item.Value
+		}
 	}
-	component.AddChild(NewDynamicBorder(nil))
-	component.AddChild(tui.NewText(theme.Bold(theme.Fg("accent", "Background Tasks")), 1, 0, nil))
-	component.AddChild(tui.NewSpacer(1))
-	component.AddChild(selectList)
-	component.AddChild(tui.NewSpacer(1))
-	component.AddChild(tui.NewText(theme.Fg("dim",
-		"  "+KeyDisplayText("tui.select.confirm")+" to scroll to the call · "+
-			KeyDisplayText("tui.select.cancel")+" to cancel"), 0, 0, nil))
-	component.AddChild(NewDynamicBorder(nil))
-	return component
+	items := c.buildItems()
+	c.selectList = tui.NewSelectList(items, 10, GetSelectListTheme(), backgroundTasksSelectListLayout)
+	c.selectList.OnSelect = func(item tui.SelectItem) {
+		if c.onSelect != nil {
+			c.onSelect(item.Value)
+		}
+	}
+	c.selectList.OnCancel = func() {
+		if c.onCancel != nil {
+			c.onCancel()
+		}
+	}
+	if selectedValue != "" {
+		for index, item := range items {
+			if item.Value == selectedValue {
+				c.selectList.SetSelectedIndex(index)
+				break
+			}
+		}
+	}
+	c.Container.Clear()
+	c.AddChild(NewDynamicBorder(nil))
+	title := "Background Tasks"
+	if len(c.tasks) > 0 {
+		title += " (" + strconv.Itoa(len(c.tasks)) + ")"
+	}
+	c.AddChild(tui.NewText(theme.Bold(theme.Fg("accent", title)), 1, 0, nil))
+	c.AddChild(tui.NewSpacer(1))
+	if len(c.tasks) == 0 {
+		c.AddChild(tui.NewText(theme.Fg("muted", "  No running background tasks."), 0, 0, nil))
+	} else {
+		c.AddChild(c.selectList)
+	}
+	c.AddChild(tui.NewSpacer(1))
+	hints := []string{KeyDisplayText("tui.select.confirm") + " to scroll to the call"}
+	if c.onCancelTask != nil {
+		hints = append(hints, "x to cancel")
+	}
+	if c.onCopyOutput != nil {
+		hints = append(hints, "y to copy output")
+	}
+	hints = append(hints, KeyDisplayText("tui.select.cancel")+" to close")
+	c.AddChild(tui.NewText(theme.Fg("dim", "  "+strings.Join(hints, " · ")), 0, 0, nil))
+	c.AddChild(NewDynamicBorder(nil))
 }
 
 // GetSelectList returns the underlying select list (test seam).
 func (c *BackgroundTasksSelectorComponent) GetSelectList() *tui.SelectList { return c.selectList }
 
-// HandleInput forwards input to the select list.
-func (c *BackgroundTasksSelectorComponent) HandleInput(data string) { c.selectList.HandleInput(data) }
+func (c *BackgroundTasksSelectorComponent) selectedTask() (coding.BackgroundCall, bool) {
+	if c.selectList == nil {
+		return coding.BackgroundCall{}, false
+	}
+	item, ok := c.selectList.GetSelectedItem()
+	if !ok {
+		return coding.BackgroundCall{}, false
+	}
+	for _, task := range c.tasks {
+		if task.ToolCallID == item.Value {
+			return task, true
+		}
+	}
+	return coding.BackgroundCall{}, false
+}
+
+// HandleInput forwards input to the select list, handling the task actions
+// x (cancel) and y (copy output path) first.
+func (c *BackgroundTasksSelectorComponent) HandleInput(data string) {
+	switch data {
+	case "x", "X":
+		if c.onCancelTask != nil {
+			if task, ok := c.selectedTask(); ok && c.onCancelTask(task.Handle) {
+				c.cancelling[task.Handle] = true
+				c.rebuild()
+			}
+		}
+		return
+	case "y", "Y":
+		if c.onCopyOutput != nil {
+			if task, ok := c.selectedTask(); ok {
+				c.onCopyOutput(task.OutputPath)
+			}
+		}
+		return
+	}
+	if c.selectList != nil {
+		c.selectList.HandleInput(data)
+	}
+}
 
 // CapturesViewportInput reports that the open selector owns page keys.
 func (c *BackgroundTasksSelectorComponent) CapturesViewportInput() bool { return true }
+
+// AnimationFrame implements tui.Animator: the list refreshes at the next whole
+// second while any call is running (D870).
+func (c *BackgroundTasksSelectorComponent) AnimationFrame(now time.Time) (bool, time.Duration) {
+	c.lastNow = now
+	if len(c.tasks) == 0 {
+		return false, 0
+	}
+	next := now.Truncate(time.Second).Add(time.Second)
+	delay := next.Sub(now)
+	if delay <= 0 {
+		delay = time.Second
+	}
+	return true, delay
+}
+
+// AnimationTick implements tui.AnimationTicker: it refreshes the running list
+// and elapsed labels without dropping the selector's render cache.
+func (c *BackgroundTasksSelectorComponent) AnimationTick() {
+	if c.refresh != nil {
+		c.setTasks(c.refresh())
+		return
+	}
+	c.rebuild()
+}
+
+func (c *BackgroundTasksSelectorComponent) setTasks(tasks []coding.BackgroundCall) {
+	c.tasks = append([]coding.BackgroundCall(nil), tasks...)
+	if len(c.cancelling) > 0 {
+		present := make(map[string]bool, len(c.tasks))
+		for _, task := range c.tasks {
+			present[task.Handle] = true
+		}
+		for handle := range c.cancelling {
+			if !present[handle] {
+				delete(c.cancelling, handle)
+			}
+		}
+	}
+	c.rebuild()
+}
 
 // delayMillis sleeps for the given duration (the upstream setTimeout seam;
 // tests replace it).

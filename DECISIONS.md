@@ -6973,15 +6973,21 @@ Test: `TestMissingModelFallbackPersistsAcrossReopen`
 `/tasks` is pier-only like backgrounding itself (D538): pi v1.10.0
 `core/slash-commands.ts` has no such command because its tool calls never move
 to the background. Pier opens a selection list in the editor slot, like the
-model list, with each active handle, tool name, elapsed time and output path.
-Long labels and descriptions end in an ellipsis instead of being silently cut.
-Selecting a row closes the selector and scrolls the fullscreen transcript so
-that call's tool frame is at the top of the viewport; in regular mode it says
-to switch to fullscreen. Finished calls leave the listing and appear as notices
-instead.
+model list, with each active handle, tool name, a compact summary of the call's
+arguments, elapsed time and output path. Long labels and descriptions end in an
+ellipsis instead of being silently cut. The selector refreshes from the session
+once a second while open, preserving the selected call, and shows an empty state
+when every call has finished. Enter selects a row, closes the selector and
+scrolls the fullscreen transcript so that call's tool frame is at the top of the
+viewport; in regular mode it says to switch to fullscreen. `x` cancels the
+selected call and marks it cancelling, and `y` copies its output path. Finished
+calls leave the listing and appear as notices instead.
 
-Test: `TestCommandTasks`, `TestBackgroundTasksSelector`,
-`TestBackgroundTasksSelectorEllipsis`, `TestAppScrollsToBackgroundTaskFrame`
+Test: `TestCommandTasks`, `TestCommandTasksCancelCopyAndRefresh`,
+`TestBackgroundTasksSelector`, `TestBackgroundTasksSelectorEllipsis`,
+`TestBackgroundTasksSelectorShowsToolSummary`,
+`TestBackgroundTasksSelectorRefreshesAndPreservesSelection`,
+`TestBackgroundTasksSelectorActions`, `TestAppScrollsToBackgroundTaskFrame`
 
 ### D871
 

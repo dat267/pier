@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -110,6 +111,120 @@ func TestBackgroundTasksSelector(t *testing.T) {
 	component.HandleInput("\x1b")
 	if !cancelled {
 		t.Fatal("cancel did not call onCancel")
+	}
+}
+
+// D870: /tasks rows include a compact summary of the call's arguments so a
+// background task is recognizable without opening its tool frame.
+func TestBackgroundTasksSelectorShowsToolSummary(t *testing.T) {
+	pinKeybindings(t)
+	SetCustomThemesDir(t.TempDir())
+	SetRegisteredThemes(nil)
+	SetTrueColorSupport(true)
+	SetStyleColorsEnabled(true)
+	InitTheme("dark", false)
+	now := time.Unix(1000, 0)
+	component := NewBackgroundTasksSelectorComponent([]coding.BackgroundCall{{
+		Handle: "bg-1a2b3c", ToolCallID: "c1", ToolName: "bash",
+		Arguments: json.RawMessage(`{"command":"sleep 30 && make test"}`),
+		StartedAt: now.Add(-5 * time.Second),
+	}}, now, nil, nil)
+	rendered := coding.StripAnsi(strings.Join(component.Render(120), "\n"))
+	if !strings.Contains(rendered, "sleep 30 && make test") {
+		t.Fatalf("tool summary missing from /tasks row:\n%s", rendered)
+	}
+}
+
+// D870: the /tasks selector refreshes its list and elapsed labels while open,
+// keeps the selected call, and shows an empty state once every call finishes.
+func TestBackgroundTasksSelectorRefreshesAndPreservesSelection(t *testing.T) {
+	pinKeybindings(t)
+	SetCustomThemesDir(t.TempDir())
+	SetRegisteredThemes(nil)
+	SetTrueColorSupport(true)
+	SetStyleColorsEnabled(true)
+	InitTheme("dark", false)
+	now := time.Unix(1000, 0)
+	tasks := []coding.BackgroundCall{
+		{Handle: "bg-1", ToolCallID: "c1", ToolName: "bash", StartedAt: now.Add(-65 * time.Second)},
+		{Handle: "bg-2", ToolCallID: "c2", ToolName: "github_search", StartedAt: now.Add(-500 * time.Millisecond)},
+	}
+	component := NewBackgroundTasksSelectorComponent(tasks, now, nil, nil)
+	refreshes := 0
+	refreshed := []coding.BackgroundCall{
+		{Handle: "bg-1", ToolCallID: "c1", ToolName: "bash", StartedAt: now.Add(-65 * time.Second)},
+		{Handle: "bg-2", ToolCallID: "c2", ToolName: "github_search", StartedAt: now.Add(-65 * time.Second)},
+	}
+	component.SetRefresh(func() []coding.BackgroundCall {
+		refreshes++
+		return refreshed
+	})
+	component.HandleInput("\x1b[B")
+	if item, ok := component.GetSelectList().GetSelectedItem(); !ok || item.Value != "c2" {
+		t.Fatalf("initial selection = %+v, %v", item, ok)
+	}
+	need, delay := component.AnimationFrame(now.Add(1500 * time.Millisecond))
+	if !need || delay != 500*time.Millisecond {
+		t.Fatalf("AnimationFrame = (%v, %v), want a frame in 500ms", need, delay)
+	}
+	component.AnimationTick()
+	if refreshes != 1 {
+		t.Fatalf("refreshes = %d, want 1", refreshes)
+	}
+	if item, ok := component.GetSelectList().GetSelectedItem(); !ok || item.Value != "c2" {
+		t.Fatalf("selection after refresh = %+v, %v, want c2 preserved", item, ok)
+	}
+	rendered := coding.StripAnsi(strings.Join(component.Render(120), "\n"))
+	if !strings.Contains(rendered, "running for 1m 6s") {
+		t.Fatalf("elapsed label did not refresh:\n%s", rendered)
+	}
+
+	component.SetRefresh(func() []coding.BackgroundCall { return nil })
+	component.AnimationFrame(now.Add(2500 * time.Millisecond))
+	component.AnimationTick()
+	rendered = coding.StripAnsi(strings.Join(component.Render(120), "\n"))
+	if !strings.Contains(rendered, "No running background tasks.") {
+		t.Fatalf("empty state missing after refresh:\n%s", rendered)
+	}
+	if need, _ := component.AnimationFrame(now.Add(3 * time.Second)); need {
+		t.Fatal("empty /tasks selector still asks for animation frames")
+	}
+}
+
+// D870: x cancels the selected background task and y copies its output path.
+func TestBackgroundTasksSelectorActions(t *testing.T) {
+	pinKeybindings(t)
+	SetCustomThemesDir(t.TempDir())
+	SetRegisteredThemes(nil)
+	SetTrueColorSupport(true)
+	SetStyleColorsEnabled(true)
+	InitTheme("dark", false)
+	now := time.Unix(1000, 0)
+	component := NewBackgroundTasksSelectorComponent([]coding.BackgroundCall{{
+		Handle: "bg-1", ToolCallID: "c1", ToolName: "bash",
+		OutputPath: "/tmp/one.log", StartedAt: now.Add(-65 * time.Second),
+	}}, now, nil, nil)
+	cancelled := []string{}
+	copied := []string{}
+	component.SetCancelTask(func(handle string) bool {
+		cancelled = append(cancelled, handle)
+		return true
+	})
+	component.SetCopyOutput(func(path string) bool {
+		copied = append(copied, path)
+		return true
+	})
+	component.HandleInput("x")
+	if !slices.Equal(cancelled, []string{"bg-1"}) {
+		t.Fatalf("cancelled = %v, want [bg-1]", cancelled)
+	}
+	rendered := coding.StripAnsi(strings.Join(component.Render(120), "\n"))
+	if !strings.Contains(rendered, "cancelling") {
+		t.Fatalf("cancelling state missing:\n%s", rendered)
+	}
+	component.HandleInput("y")
+	if !slices.Equal(copied, []string{"/tmp/one.log"}) {
+		t.Fatalf("copied = %v, want [/tmp/one.log]", copied)
 	}
 }
 

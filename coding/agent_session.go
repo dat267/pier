@@ -1351,6 +1351,7 @@ type BackgroundCall struct {
 	Handle     string
 	ToolCallID string
 	ToolName   string
+	Arguments  json.RawMessage
 	OutputPath string
 	StartedAt  time.Time
 }
@@ -1369,10 +1370,20 @@ func (s *AgentSession) BackgroundCalls() []BackgroundCall {
 	for index, handle := range handles {
 		calls[index] = BackgroundCall{
 			Handle: handle.ID, ToolCallID: handle.ToolCallID, ToolName: handle.ToolName,
+			Arguments:  append(json.RawMessage(nil), handle.Arguments...),
 			OutputPath: handle.OutputPath, StartedAt: handle.StartedAt,
 		}
 	}
 	return calls
+}
+
+// CancelBackgroundCall cancels one running background call by its handle
+// (D870), so the /tasks selector can stop a call from the UI.
+func (s *AgentSession) CancelBackgroundCall(handle string) bool {
+	if s.Agent == nil {
+		return false
+	}
+	return s.Agent.CancelBackgroundCall(handle)
 }
 
 func (s *AgentSession) watchBackgroundCall(handle agent.ToolCallHandle) {
