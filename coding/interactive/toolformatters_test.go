@@ -59,6 +59,27 @@ func TestFormatShellCallTimeoutSuffix(t *testing.T) {
 	}
 }
 
+// D873: pier highlights the shell command line with the bash grammar, while
+// upstream renders the whole header in toolTitle.
+func TestFormatShellCallHighlightsCommand(t *testing.T) {
+	useBuiltinPierThemeForTest(t)
+	InitTheme("dark", false)
+	theme := ActiveTheme()
+	command := `if true; then echo "hi"; fi`
+	got := formatShellCall(map[string]any{"command": command, "timeout": 2}, "bash", theme)
+	if plain := coding.StripAnsi(got); plain != "bash "+command+" (timeout 2s)" {
+		t.Fatalf("plain header = %q", plain)
+	}
+	highlighted := strings.Join(highlightCode(command, "bash", theme), "\n")
+	want := theme.Fg("toolTitle", theme.Bold("bash ")) + theme.Bold(highlighted) + theme.Fg("muted", " (timeout 2s)")
+	if got != want {
+		t.Fatalf("header = %q, want highlighted command %q", got, want)
+	}
+	if plain := formatShellCall(map[string]any{"command": "ls"}, "bash", theme); plain == theme.Fg("toolTitle", theme.Bold("bash ls")) {
+		t.Fatal("command line stayed plain toolTitle")
+	}
+}
+
 // Upstream search/ls result renderers show every line when expanded
 // (`maxLines = options.expanded ? lines.length : N`).
 func TestFormatSearchResultExpandedShowsAllLines(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/dat267/pier/coding"
@@ -69,6 +70,15 @@ func TestBashToolRenderUpstreamParity(t *testing.T) {
 	}
 
 	golden := loadGoldenFile(t, "testdata/bashtool_parity_golden.txt")
+	// D873: the command line is syntax-highlighted unlike the upstream golden,
+	// so compare the header rows by visible text and everything else exactly.
+	for key, value := range golden {
+		var lines []string
+		if err := json.Unmarshal([]byte(value), &lines); err != nil {
+			t.Fatalf("parse golden %q: %v", key, err)
+		}
+		golden[key] = mustJSON(normalizeShellHeaderLines(lines))
+	}
 
 	for _, label := range sortedKeys(corpus.Cases) {
 		spec := corpus.Cases[label]
@@ -106,6 +116,21 @@ func TestBashToolRenderUpstreamParity(t *testing.T) {
 		}
 		component.UpdateResult(result, spec.IsPartial)
 
-		checkGolden(t, golden, label+"@"+strconv.Itoa(spec.Width), normalizeRender(component.Render(spec.Width)))
+		checkGolden(t, golden, label+"@"+strconv.Itoa(spec.Width),
+			normalizeRender(normalizeShellHeaderLines(component.Render(spec.Width))))
 	}
+}
+
+// normalizeShellHeaderLines returns each rendered header row (the rows after
+// the top padding row and before the first blank row) with its ANSI stripped.
+func normalizeShellHeaderLines(lines []string) []string {
+	normalized := append([]string(nil), lines...)
+	for index := 2; index < len(normalized); index++ {
+		plain := coding.StripAnsi(normalized[index])
+		if strings.TrimSpace(plain) == "" {
+			break
+		}
+		normalized[index] = plain
+	}
+	return normalized
 }

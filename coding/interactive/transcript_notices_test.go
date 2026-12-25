@@ -422,7 +422,7 @@ func TestReplayedBashFrameKeepsItsPositionAmongTheTurn(t *testing.T) {
 	lines := renderChat(t, renderer.Chat)
 	position := func(text string) int {
 		for index, line := range lines {
-			if strings.Contains(line, text) {
+			if strings.Contains(coding.StripAnsi(line), text) {
 				return index
 			}
 		}
@@ -471,7 +471,7 @@ func TestReplayedIdleBashFrameStaysInPlace(t *testing.T) {
 	lines := renderChat(t, renderer.Chat)
 	position := func(text string) int {
 		for index, line := range lines {
-			if strings.Contains(line, text) {
+			if strings.Contains(coding.StripAnsi(line), text) {
 				return index
 			}
 		}

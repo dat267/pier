@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D872)
+# Deliberate divergences from pi (D1–D873)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -7021,3 +7021,14 @@ names and lookup rules otherwise match upstream.
 Tests: `TestClassifierAPIRegistryRegistrationAndMismatch`,
 `TestImageCatalogDoesNotRegisterUnportedPiImage`,
 `TestRadiusClassifierBaselineIsUnported`, `TestImageCatalog`
+
+### D873
+
+**The shell tool's command line is syntax-highlighted as bash.**
+
+Upstream `core/tools/renderers/bash.ts` (pi v1.11.0 968e93846) renders the shell
+header, prompt and command together in the `toolTitle` color with bold. Pier
+keeps the prompt in that style and passes the non-empty command through the
+bash highlighter, keeping bold. Empty and invalid commands stay as before.
+
+Test: `TestFormatShellCallHighlightsCommand`

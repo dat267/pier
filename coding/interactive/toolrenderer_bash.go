@@ -27,7 +27,10 @@ func formatShellCall(args map[string]any, prompt string, theme *Theme) string {
 	} else if command == "" {
 		commandDisplay = theme.Fg("toolOutput", "...")
 	} else {
-		commandDisplay = command
+		// D873: the command line is highlighted with the bash grammar while
+		// upstream renders the whole header in toolTitle.
+		highlighted := strings.Join(highlightCode(command, "bash", theme), "\n")
+		return theme.Fg("toolTitle", theme.Bold(prompt+" ")) + theme.Bold(highlighted) + timeoutSuffix
 	}
 	return theme.Fg("toolTitle", theme.Bold(prompt+" "+commandDisplay)) + timeoutSuffix
 }
