@@ -764,9 +764,13 @@ func summaryFieldFromObject(input []byte) string {
 			return ""
 		}
 		if backgroundSummaryKey(key) {
-			var value string
-			if err := decoder.Decode(&value); err != nil {
+			var raw json.RawMessage
+			if err := decoder.Decode(&raw); err != nil {
 				return ""
+			}
+			var value string
+			if json.Unmarshal(raw, &value) != nil {
+				continue
 			}
 			if trimmed := strings.TrimSpace(value); trimmed != "" {
 				return truncateTaskSummary(trimmed)

@@ -141,6 +141,26 @@ func TestBackgroundTasksSelectorShowsToolSummary(t *testing.T) {
 	}
 }
 
+// D870: a non-string value for an early known key is skipped so a later
+// known string key still summarizes the row.
+func TestBackgroundTasksSelectorSkipsNonStringKnownArguments(t *testing.T) {
+	pinKeybindings(t)
+	SetCustomThemesDir(t.TempDir())
+	SetRegisteredThemes(nil)
+	SetTrueColorSupport(true)
+	SetStyleColorsEnabled(true)
+	InitTheme("dark", false)
+	now := time.Unix(1000, 0)
+	component := NewBackgroundTasksSelectorComponent([]coding.BackgroundCall{{
+		Handle: "bg-1", ToolCallID: "c1", ToolName: "bash",
+		Arguments: json.RawMessage(`{"path":123,"command":"sleep 1"}`), StartedAt: now,
+	}}, nil, nil)
+	rendered := coding.StripAnsi(strings.Join(component.Render(120), "\n"))
+	if !strings.Contains(rendered, "sleep 1") || strings.Contains(rendered, `{"path"`) {
+		t.Fatalf("non-string known argument stopped the summary:\n%s", rendered)
+	}
+}
+
 // D870: a large argument object is summarized within a bounded prefix instead
 // of parsing the whole payload on the UI loop.
 func TestBackgroundTaskSummaryIsBoundedForLargeArguments(t *testing.T) {
