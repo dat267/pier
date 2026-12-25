@@ -38,7 +38,6 @@ var allowed = map[string]string{
 	"ai/models_runtime.go (*Models).publishProviderModels publication.Update": "the per-provider publication lock orders each publish, Update included",
 	"coding/authstorage.go (*InMemoryAuthStorageBackend).WithLock fn":         "WithLock's contract is to run fn under the lock",
 	"coding/bashexecutor.go (*killGate).runKill kill":                         "the gate serializes the kill with the wait's completion",
-	"coding/mutationqueue.go WithFileMutationQueue fn":                        "the queue's contract is to run fn under the file's lock",
 	"coding/settingsmanager.go (*InMemorySettingsStorage).WithLock fn":        "WithLock's contract is to run fn under the lock",
 	"coding/timings.go ResetTimings timingNow":                                "an injectable clock",
 	"mcp/oauth/provider.go (*McpOAuthProvider).update mutate":                 "the write lock makes the read-modify-write atomic",

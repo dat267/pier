@@ -340,7 +340,7 @@ func TestUndoStackContract(t *testing.T) {
 // most UNDO_STACK_LIMIT snapshots; a push past 1,000 drops the oldest.
 func TestUndoStackKeepsAtMostLimit(t *testing.T) {
 	var stack UndoStack[int]
-	for step := 0; step < UndoStackLimit+5; step++ {
+	for step := range UndoStackLimit + 5 {
 		stack.Push(step)
 	}
 	if stack.Len() != UndoStackLimit {

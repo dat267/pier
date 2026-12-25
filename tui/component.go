@@ -616,7 +616,7 @@ func (cl *childLines) followPath(path []int, component Component) (int, []int, b
 		if index < 0 || index >= len(current.entries) {
 			return 0, nil, false
 		}
-		for previous := 0; previous < index; previous++ {
+		for previous := range index {
 			row += current.entries[previous].height()
 		}
 		entry := &current.entries[index]

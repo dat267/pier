@@ -96,7 +96,7 @@ func TestFileMutationQueuesOrderAndParallelism(t *testing.T) {
 	keyC, _ := getMutationQueueKey(c)
 	waitFor := func(cond func() bool) {
 		t.Helper()
-		for deadline := 0; deadline < 2000; deadline++ {
+		for range 2000 {
 			mutationQueuesMu.Lock()
 			ok := cond()
 			mutationQueuesMu.Unlock()

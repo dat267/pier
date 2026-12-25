@@ -2480,13 +2480,7 @@ func (e *Editor) insertCompletionLocked(item AutocompleteItem, prefix string) {
 		cursorCol >= start+len(trigger) {
 		line = line[:start] + line[start+len(trigger):]
 		cursorCol -= len(trigger)
-		insertedEnd := start + len(item.Value) - len(trigger)
-		if insertedEnd > cursorCol {
-			insertedEnd = cursorCol
-		}
-		if insertedEnd < start {
-			insertedEnd = start
-		}
+		insertedEnd := max(min(start+len(item.Value)-len(trigger), cursorCol), start)
 		e.removedTrigger = &removedTriggerInfo{
 			trigger: trigger,
 			line:    cursorLine,

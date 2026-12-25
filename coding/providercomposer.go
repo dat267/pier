@@ -978,8 +978,8 @@ func rawModelHeaders(model *ai.Model, config *ModelsJSONProvider) map[string]str
 	}
 	modelType := ai.GetModelType(model)
 	headers := map[string]string{}
-	for index := len(config.Models) - 1; index >= 0; index-- {
-		definition := config.Models[index]
+	for _, definition := range slices.Backward(config.Models) {
+
 		if cmp.Or(definition.Type, "chat") == modelType && definition.ID == model.ID {
 			maps.Copy(headers, definition.Headers)
 			break

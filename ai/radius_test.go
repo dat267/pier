@@ -956,7 +956,7 @@ func TestRadiusCredentialGatewayBinding(t *testing.T) {
 	defer server.Close()
 	oauth := CreateRadiusOAuth(RadiusOAuthOptions{Name: "Radius", Gateway: server.URL + "/"})
 	wrong := &OAuthCredential{
-		OAuthCredentials: OAuthCredentials{Access: "secret-access", Refresh: "secret-refresh", Expires: nowMillisApprox() + 60_000},
+		Access: "secret-access", Refresh: "secret-refresh", Expires: nowMillisApprox() + 60_000,
 	}
 	wrong.Extra = map[string]json.RawMessage{RadiusCredentialGatewayKey: json.RawMessage(`"https://other-radius.example"`)}
 	wantErr := "This Radius sign-in is from https://other-radius.example, not " + server.URL + ". Sign in to Radius again."
@@ -973,7 +973,7 @@ func TestRadiusCredentialGatewayBinding(t *testing.T) {
 		t.Fatalf("wrong-gateway credential reached the gateway: %v", seen)
 	}
 
-	legacy := &OAuthCredential{OAuthCredentials: OAuthCredentials{Access: "old-access", Refresh: "old-refresh", Expires: 0}}
+	legacy := &OAuthCredential{Access: "old-access", Refresh: "old-refresh", Expires: 0}
 	modelAuth, err := oauth.ToAuth(legacy)
 	if err != nil || modelAuth.APIKey != "old-access" {
 		t.Fatalf("legacy ToAuth = %+v, %v", modelAuth, err)
@@ -1070,7 +1070,7 @@ func TestRadiusProviderCatalogSourceAndGatewayRefusal(t *testing.T) {
 		before := requests.Load()
 		credentials := NewInMemoryCredentialStore()
 		if _, err := credentials.Modify(ctx, "radius", func(*Credential) (*Credential, error) {
-			oauth := &OAuthCredential{OAuthCredentials: OAuthCredentials{Access: "secret-access", Refresh: "secret-refresh", Expires: nowMillisApprox() + 60*60_000}}
+			oauth := &OAuthCredential{Access: "secret-access", Refresh: "secret-refresh", Expires: nowMillisApprox() + 60*60_000}
 			oauth.Extra = map[string]json.RawMessage{RadiusCredentialGatewayKey: json.RawMessage(`"https://other-radius.example"`)}
 			return &Credential{Type: CredentialOAuth, OAuth: oauth}, nil
 		}); err != nil {
@@ -1116,7 +1116,7 @@ func TestRadiusProviderDiscardsLegacyCredentialCatalog(t *testing.T) {
 	credentials := NewInMemoryCredentialStore()
 	configJSON := json.RawMessage(`{"baseUrl":"https://radius.example/v1","models":[{"id":"legacy","name":"Legacy","reasoning":false,"input":["text"],"cost":{"input":1,"output":2},"contextWindow":1000,"maxTokens":100}]}`)
 	if _, err := credentials.Modify(ctx, "radius", func(*Credential) (*Credential, error) {
-		legacy := &OAuthCredential{OAuthCredentials: OAuthCredentials{Access: "legacy-access", Refresh: "legacy-refresh", Expires: nowMillisApprox() + 60*60_000}}
+		legacy := &OAuthCredential{Access: "legacy-access", Refresh: "legacy-refresh", Expires: nowMillisApprox() + 60*60_000}
 		legacy.Extra = map[string]json.RawMessage{RadiusCredentialConfigKey: configJSON}
 		return &Credential{Type: CredentialOAuth, OAuth: legacy}, nil
 	}); err != nil {

@@ -1080,7 +1080,7 @@ func TestStreamOpenAICompletionsRequires2xx(t *testing.T) {
 	message, err := StreamOpenAICompletions(model, TranscriptContext{Messages: []Message{
 		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
 	}}, &OpenAICompletionsOptions{
-		StreamOptions: StreamOptions{APIKey: "k", MaxRetries: &retries},
+		APIKey: "k", MaxRetries: &retries,
 	}).Result(context.Background())
 	if err != nil {
 		t.Fatal(err)

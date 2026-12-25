@@ -985,7 +985,7 @@ func TestComposeModelProviderDeclaresTypedModelsAndDispatchesRegistries(t *testi
 			BoolCriteria: ai.ClassifierBoolCriteria{True: "Approval", False: "No approval"},
 		}},
 	}
-	result := provider.Classify(classifier, context, &ai.ClassifierOptions{StreamOptions: ai.StreamOptions{APIKey: "home-key"}})
+	result := provider.Classify(classifier, context, &ai.ClassifierOptions{APIKey: "home-key"})
 	if result.StopReason != ai.ClassifierStopStop || result.ErrorMessage != nil {
 		t.Fatalf("classify result = %+v", result)
 	}
@@ -997,7 +997,7 @@ func TestComposeModelProviderDeclaresTypedModelsAndDispatchesRegistries(t *testi
 		t.Fatalf("classifier request = count %d path %q auth %q opt-in %v", classifierRequests, classifierPath, classifierAuth, classifierHasOptIn)
 	}
 
-	imageResult := provider.GenerateImages(image, ai.ImagesContext{Input: []ai.ImagesInputContent{ai.TextContent{Text: "a red circle"}}}, &ai.ImagesOptions{StreamOptions: ai.StreamOptions{APIKey: "home-key"}})
+	imageResult := provider.GenerateImages(image, ai.ImagesContext{Input: []ai.ImagesInputContent{ai.TextContent{Text: "a red circle"}}}, &ai.ImagesOptions{APIKey: "home-key"})
 	if imageResult.StopReason != ai.ImagesStopStop || imageResult.ErrorMessage != nil || len(imageResult.Output) != 1 {
 		t.Fatalf("image result = %+v", imageResult)
 	}
@@ -1235,7 +1235,7 @@ func TestComposeModelProviderNonChatSupportAndUnknownAPIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := provider.Classify(findTypedModel(provider, "classifier", "typo"), ai.ClassifierContext{}, &ai.ClassifierOptions{StreamOptions: ai.StreamOptions{APIKey: "secret"}})
+	result := provider.Classify(findTypedModel(provider, "classifier", "typo"), ai.ClassifierContext{}, &ai.ClassifierOptions{APIKey: "secret"})
 	if result.ErrorMessage == nil || !strings.Contains(*result.ErrorMessage, `has no classifier implementation for "openai-decision"`) {
 		t.Fatalf("unknown classifier result = %+v", result)
 	}

@@ -677,7 +677,7 @@ func TestStreamOpenAIResponsesRequires2xx(t *testing.T) {
 	message, err := StreamOpenAIResponses(model, TranscriptContext{Messages: []Message{
 		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
 	}}, &OpenAIResponsesOptions{
-		StreamOptions: StreamOptions{APIKey: "sk-test", MaxRetries: &retries},
+		APIKey: "sk-test", MaxRetries: &retries,
 	}).Result(context.Background())
 	if err != nil {
 		t.Fatal(err)

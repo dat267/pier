@@ -29,7 +29,7 @@ func subscriptionBillingRuntime(t *testing.T) *ModelRuntime {
 	store := newMemoryCredentialStore()
 	expires := time.Now().Add(time.Hour).UnixMilli()
 	store.entries["sub"] = &ai.Credential{Type: ai.CredentialOAuth, OAuth: &ai.OAuthCredential{
-		OAuthCredentials: ai.OAuthCredentials{Access: "a", Refresh: "r", Expires: expires},
+		Access: "a", Refresh: "r", Expires: expires,
 	}}
 	provider := ai.CreateProvider(ai.CreateProviderOptions{
 		ID: "sub", Name: "sub",
