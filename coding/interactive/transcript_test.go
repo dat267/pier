@@ -116,7 +116,7 @@ func TestTranscriptSpecialMessages(t *testing.T) {
 		t.Fatalf("bash children = %d", len(renderer.Chat.Children))
 	}
 	bashLines := strings.Join(renderChat(t, renderer.Chat), "\n")
-	if !strings.Contains(bashLines, "ls -la") {
+	if !strings.Contains(coding.StripAnsi(bashLines), "ls -la") {
 		t.Fatalf("bash render = %q", bashLines)
 	}
 

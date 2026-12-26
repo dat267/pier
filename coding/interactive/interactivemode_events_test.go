@@ -169,7 +169,7 @@ func TestEventDispatcherMessages(t *testing.T) {
 		t.Fatalf("pending after end = %d", len(dispatcher.PendingTools()))
 	}
 	lines := strings.Join(renderChat(t, transcript.Chat), "\n")
-	if !strings.Contains(lines, "ls -la") {
+	if !strings.Contains(coding.StripAnsi(lines), "ls -la") {
 		t.Fatalf("tool render = %q", lines)
 	}
 

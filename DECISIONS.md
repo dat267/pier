@@ -7024,11 +7024,15 @@ Tests: `TestClassifierAPIRegistryRegistrationAndMismatch`,
 
 ### D873
 
-**The shell tool's command line is syntax-highlighted as bash.**
+**The shell tool's command line uses VS Code's shell grammar scopes.**
 
 Upstream `core/tools/renderers/bash.ts` (pi v1.11.0 968e93846) renders the shell
 header, prompt and command together in the `toolTitle` color with bold. Pier
-keeps the prompt in that style and passes the non-empty command through the
-bash highlighter, keeping bold. Empty and invalid commands stay as before.
+keeps the prompt in that style and highlights a non-empty command with a Go
+tokenizer following the command, keyword, option, variable, string, comment and
+operator scopes of VS Code's `shell-unix-bash.tmLanguage.json`, keeping bold.
+Empty and invalid commands stay as before; the read and write renderers keep
+the shared highlight.js grammars.
 
-Test: `TestFormatShellCallHighlightsCommand`
+Tests: `TestFormatShellCallHighlightsCommand`,
+`TestShellCommandHighlighterMatchesVSCodeScopes`

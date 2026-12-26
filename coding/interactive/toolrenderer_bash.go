@@ -27,9 +27,9 @@ func formatShellCall(args map[string]any, prompt string, theme *Theme) string {
 	} else if command == "" {
 		commandDisplay = theme.Fg("toolOutput", "...")
 	} else {
-		// D873: the command line is highlighted with the bash grammar while
-		// upstream renders the whole header in toolTitle.
-		highlighted := strings.Join(highlightCode(command, "bash", theme), "\n")
+		// D873: the command line uses the shell command scopes of VS Code's
+		// shell grammar while upstream renders the whole header in toolTitle.
+		highlighted := highlightShellCommand(command, theme)
 		return theme.Fg("toolTitle", theme.Bold(prompt+" ")) + theme.Bold(highlighted) + timeoutSuffix
 	}
 	return theme.Fg("toolTitle", theme.Bold(prompt+" "+commandDisplay)) + timeoutSuffix
@@ -405,6 +405,479 @@ func (c *bashExpandedComponent) wrapLine(line string, width int) []string {
 		}
 	}
 	return wrapped
+}
+
+// shellControlKeywords are the shell words that start a command or control a
+// compound command in VS Code's shell-unix-bash.tmLanguage.json.
+var shellControlKeywords = map[string]bool{
+	"if": true, "then": true, "else": true, "elif": true, "fi": true,
+	"for": true, "in": true, "do": true, "done": true,
+	"while": true, "until": true, "case": true, "esac": true, "select": true,
+	"function": true, "time": true, "return": true, "continue": true, "break": true,
+	"export": true, "declare": true, "typeset": true, "local": true, "readonly": true,
+}
+
+// highlightShellCommand colors a shell command line with the command, keyword,
+// option, variable, string, comment and operator scopes of VS Code's
+// shell-unix-bash TextMate grammar. It is used for the shell tool header only.
+func highlightShellCommand(command string, theme *Theme) string {
+	h := shellCommandHighlighter{s: command, theme: theme}
+	h.commandStart = true
+	h.run()
+	return h.out.String()
+}
+
+type shellCommandHighlighter struct {
+	s              string
+	i              int
+	theme          *Theme
+	out            strings.Builder
+	commandStart   bool
+	expectVar      bool
+	expectFunction bool
+}
+
+func (h *shellCommandHighlighter) writeStyled(color ThemeColor, text string) {
+	if text == "" {
+		return
+	}
+	for {
+		index := strings.IndexByte(text, '\n')
+		if index < 0 {
+			h.out.WriteString(h.theme.Fg(color, text))
+			return
+		}
+		if index > 0 {
+			h.out.WriteString(h.theme.Fg(color, text[:index]))
+		}
+		h.out.WriteByte('\n')
+		text = text[index+1:]
+	}
+}
+
+func (h *shellCommandHighlighter) run() {
+	for h.i < len(h.s) {
+		c := h.s[h.i]
+		switch {
+		case c == ' ' || c == '\t' || c == '\r':
+			h.out.WriteByte(c)
+			h.i++
+		case c == '\n':
+			h.out.WriteByte(c)
+			h.i++
+			h.commandStart = true
+		case c == '#' && h.commentStart():
+			start := h.i
+			for h.i < len(h.s) && h.s[h.i] != '\n' {
+				h.i++
+			}
+			h.writeStyled("syntaxComment", h.s[start:h.i])
+		case c == '\'':
+			h.writeSingleQuoted()
+		case c == '"':
+			h.writeDoubleQuoted()
+		case c == '$':
+			h.writeDollar()
+		case c == '`':
+			h.writeBacktick()
+		case c == '\\':
+			h.writeEscape()
+		case isShellOperatorStart(c):
+			h.writeOperator()
+		default:
+			h.writeWord()
+		}
+	}
+}
+
+func (h *shellCommandHighlighter) commentStart() bool {
+	if h.i == 0 || h.commandStart {
+		return true
+	}
+	previous := h.s[h.i-1]
+	return previous == ' ' || previous == '\t' || previous == '\n'
+}
+
+func isShellWordTerminator(c byte) bool {
+	switch c {
+	case ' ', '\t', '\r', '\n', '|', '&', ';', '<', '>', '(', ')', '{', '}',
+		'\'', '"', '$', '`', '\\':
+		return true
+	default:
+		return false
+	}
+}
+
+func isShellOperatorStart(c byte) bool {
+	switch c {
+	case '|', '&', ';', '<', '>', '(', ')', '{', '}', '!', '=':
+		return true
+	default:
+		return false
+	}
+}
+
+func isShellNumber(text string) bool {
+	if text == "" {
+		return false
+	}
+	for i := 0; i < len(text); i++ {
+		if text[i] < '0' || text[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func validShellVariableName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || (i > 0 && c >= '0' && c <= '9') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func (h *shellCommandHighlighter) writeAssignment(token string) bool {
+	eq := strings.IndexByte(token, '=')
+	if eq <= 0 {
+		return false
+	}
+	name := token[:eq]
+	operator := "="
+	if strings.HasSuffix(name, "+") || strings.HasSuffix(name, "-") {
+		operator = name[len(name)-1:] + "="
+		name = name[:len(name)-1]
+	}
+	if !validShellVariableName(name) {
+		return false
+	}
+	h.writeStyled("syntaxVariable", name)
+	h.writeStyled("syntaxOperator", operator)
+	h.out.WriteString(token[eq+1:])
+	return true
+}
+
+func (h *shellCommandHighlighter) writeWord() {
+	start := h.i
+	for h.i < len(h.s) && !isShellWordTerminator(h.s[h.i]) {
+		h.i++
+	}
+	token := h.s[start:h.i]
+	if token == "" {
+		h.out.WriteByte(h.s[h.i])
+		h.i++
+		return
+	}
+	if h.expectFunction {
+		h.expectFunction = false
+		h.commandStart = false
+		h.writeStyled("syntaxFunction", token)
+		return
+	}
+	if h.expectVar {
+		h.expectVar = false
+		h.commandStart = false
+		h.writeStyled("syntaxVariable", token)
+		return
+	}
+	if h.commandStart {
+		if h.writeAssignment(token) {
+			return
+		}
+		if shellControlKeywords[token] {
+			h.writeStyled("syntaxKeyword", token)
+			switch token {
+			case "if", "then", "else", "elif", "while", "until", "do", "time":
+				h.commandStart = true
+			case "for", "select", "case":
+				h.expectVar = true
+				h.commandStart = false
+			case "function":
+				h.expectFunction = true
+				h.commandStart = false
+			default:
+				h.commandStart = false
+			}
+			return
+		}
+		h.writeStyled("syntaxFunction", token)
+		h.commandStart = false
+		return
+	}
+	switch {
+	case token == "true" || token == "false":
+		h.writeStyled("syntaxVariable", token)
+	case len(token) > 1 && token[0] == '-':
+		h.writeStyled("syntaxVariable", token)
+	case isShellNumber(token):
+		h.writeStyled("syntaxNumber", token)
+	default:
+		h.out.WriteString(token)
+	}
+}
+
+func (h *shellCommandHighlighter) writeSingleQuoted() {
+	start := h.i
+	h.i++
+	for h.i < len(h.s) {
+		if h.s[h.i] == '\'' {
+			h.i++
+			break
+		}
+		h.i++
+	}
+	h.writeStyled("syntaxString", h.s[start:h.i])
+}
+
+func (h *shellCommandHighlighter) writeDoubleQuoted() {
+	h.writeStyled("syntaxString", `"`)
+	h.i++
+	segment := h.i
+	flush := func() {
+		if h.i > segment {
+			h.writeStyled("syntaxString", h.s[segment:h.i])
+		}
+	}
+	for h.i < len(h.s) {
+		switch h.s[h.i] {
+		case '"':
+			flush()
+			h.writeStyled("syntaxString", `"`)
+			h.i++
+			return
+		case '\\':
+			flush()
+			start := h.i
+			h.i++
+			if h.i < len(h.s) {
+				h.i++
+			}
+			h.writeStyled("syntaxString", h.s[start:h.i])
+			segment = h.i
+		case '$':
+			flush()
+			h.writeDollar()
+			segment = h.i
+		case '`':
+			flush()
+			h.writeBacktick()
+			segment = h.i
+		default:
+			h.i++
+		}
+	}
+	flush()
+}
+
+func (h *shellCommandHighlighter) writeEscape() {
+	start := h.i
+	h.i++
+	if h.i < len(h.s) {
+		if h.s[h.i] == '\n' {
+			h.i++
+		} else {
+			h.i++
+		}
+	}
+	h.writeStyled("syntaxString", h.s[start:h.i])
+}
+
+func (h *shellCommandHighlighter) writeBacktick() {
+	h.writeStyled("syntaxOperator", "`")
+	h.i++
+	start := h.i
+	for h.i < len(h.s) {
+		if h.s[h.i] == '\\' && h.i+1 < len(h.s) {
+			h.i += 2
+			continue
+		}
+		if h.s[h.i] == '`' {
+			break
+		}
+		h.i++
+	}
+	inner := h.s[start:h.i]
+	if inner != "" {
+		h.out.WriteString(highlightShellCommand(inner, h.theme))
+	}
+	if h.i < len(h.s) {
+		h.writeStyled("syntaxOperator", "`")
+		h.i++
+	}
+}
+
+func (h *shellCommandHighlighter) writeDollar() {
+	rest := h.s[h.i:]
+	if strings.HasPrefix(rest, "$((") {
+		end := strings.Index(rest, "))")
+		if end < 0 {
+			h.writeStyled("syntaxVariable", rest)
+			h.i = len(h.s)
+			return
+		}
+		h.writeStyled("syntaxVariable", rest[:end+2])
+		h.i += end + 2
+		return
+	}
+	if strings.HasPrefix(rest, "$(") {
+		h.writeStyled("syntaxOperator", "$(")
+		h.i += 2
+		start := h.i
+		depth := 1
+		for h.i < len(h.s) && depth > 0 {
+			switch h.s[h.i] {
+			case '\\':
+				if h.i+1 < len(h.s) {
+					h.i += 2
+					continue
+				}
+			case '\'':
+				h.i++
+				for h.i < len(h.s) && h.s[h.i] != '\'' {
+					h.i++
+				}
+				if h.i < len(h.s) {
+					h.i++
+				}
+				continue
+			case '"':
+				h.i++
+				for h.i < len(h.s) && h.s[h.i] != '"' {
+					if h.s[h.i] == '\\' && h.i+1 < len(h.s) {
+						h.i += 2
+						continue
+					}
+					h.i++
+				}
+				if h.i < len(h.s) {
+					h.i++
+				}
+				continue
+			case '(':
+				depth++
+			case ')':
+				depth--
+				if depth == 0 {
+					inner := h.s[start:h.i]
+					if inner != "" {
+						h.out.WriteString(highlightShellCommand(inner, h.theme))
+					}
+					h.writeStyled("syntaxOperator", ")")
+					h.i++
+					return
+				}
+			}
+			h.i++
+		}
+		inner := h.s[start:h.i]
+		if inner != "" {
+			h.out.WriteString(highlightShellCommand(inner, h.theme))
+		}
+		return
+	}
+	if strings.HasPrefix(rest, "${") {
+		start := h.i
+		h.i += 2
+		depth := 1
+		for h.i < len(h.s) && depth > 0 {
+			switch h.s[h.i] {
+			case '\\':
+				if h.i+1 < len(h.s) {
+					h.i += 2
+					continue
+				}
+			case '{':
+				depth++
+			case '}':
+				depth--
+			}
+			h.i++
+		}
+		h.writeStyled("syntaxVariable", h.s[start:h.i])
+		return
+	}
+	if strings.HasPrefix(rest, "$'") {
+		start := h.i
+		h.i += 2
+		for h.i < len(h.s) {
+			if h.s[h.i] == '\\' && h.i+1 < len(h.s) {
+				h.i += 2
+				continue
+			}
+			if h.s[h.i] == '\'' {
+				h.i++
+				break
+			}
+			h.i++
+		}
+		h.writeStyled("syntaxString", h.s[start:h.i])
+		return
+	}
+	if strings.HasPrefix(rest, `$"`) {
+		h.writeStyled("syntaxString", "$")
+		h.i++
+		h.writeDoubleQuoted()
+		return
+	}
+	if len(rest) > 1 {
+		next := rest[1]
+		if (next >= 'a' && next <= 'z') || (next >= 'A' && next <= 'Z') || next == '_' || (next >= '0' && next <= '9') ||
+			strings.ContainsRune("@*#?$!-_", rune(next)) {
+			start := h.i
+			h.i += 2
+			if next == '_' || (next >= 'a' && next <= 'z') || (next >= 'A' && next <= 'Z') || (next >= '0' && next <= '9') {
+				for h.i < len(h.s) {
+					c := h.s[h.i]
+					if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' {
+						h.i++
+					} else {
+						break
+					}
+				}
+			}
+			h.writeStyled("syntaxVariable", h.s[start:h.i])
+			return
+		}
+	}
+	h.out.WriteByte('$')
+	h.i++
+}
+
+func (h *shellCommandHighlighter) writeOperator() {
+	rest := h.s[h.i:]
+	for _, operator := range []string{"<<<", "&&", "||", ";;", ">>", "<<", ">&", "<&", "<>", ">|", "&>", "==", "!=", "=~"} {
+		if strings.HasPrefix(rest, operator) {
+			h.writeStyled("syntaxOperator", operator)
+			h.i += len(operator)
+			if operator == "&&" || operator == "||" {
+				h.commandStart = true
+			}
+			return
+		}
+	}
+	c := h.s[h.i]
+	h.i++
+	switch c {
+	case '(', '{':
+		h.writeStyled("syntaxPunctuation", string(c))
+		h.commandStart = true
+	case ')', '}':
+		h.writeStyled("syntaxPunctuation", string(c))
+		h.commandStart = false
+	case '|', '&', ';', '!':
+		h.writeStyled("syntaxOperator", string(c))
+		h.commandStart = true
+	case '<', '>', '=':
+		h.writeStyled("syntaxOperator", string(c))
+	default:
+		h.out.WriteByte(c)
+	}
 }
 
 // shellNow is time.Now for the shell elapsed timer. Tests stub it so the label

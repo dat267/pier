@@ -59,24 +59,96 @@ func TestFormatShellCallTimeoutSuffix(t *testing.T) {
 	}
 }
 
-// D873: pier highlights the shell command line with the bash grammar, while
-// upstream renders the whole header in toolTitle.
+// D873: pier highlights the shell command line with the VS Code shell
+// grammar's command/argument scopes, including commands after && and |.
 func TestFormatShellCallHighlightsCommand(t *testing.T) {
 	useBuiltinPierThemeForTest(t)
 	InitTheme("dark", false)
 	theme := ActiveTheme()
-	command := `if true; then echo "hi"; fi`
+	command := `if true; then cd /tmp && git status | grep -n "$HOME"; fi # done`
 	got := formatShellCall(map[string]any{"command": command, "timeout": 2}, "bash", theme)
 	if plain := coding.StripAnsi(got); plain != "bash "+command+" (timeout 2s)" {
 		t.Fatalf("plain header = %q", plain)
 	}
-	highlighted := strings.Join(highlightCode(command, "bash", theme), "\n")
-	want := theme.Fg("toolTitle", theme.Bold("bash ")) + theme.Bold(highlighted) + theme.Fg("muted", " (timeout 2s)")
-	if got != want {
-		t.Fatalf("header = %q, want highlighted command %q", got, want)
+	for _, want := range []string{
+		theme.Fg("syntaxKeyword", "if"),
+		theme.Fg("syntaxKeyword", "then"),
+		theme.Fg("syntaxFunction", "cd"),
+		theme.Fg("syntaxFunction", "git"),
+		theme.Fg("syntaxFunction", "grep"),
+		theme.Fg("syntaxVariable", "$HOME"),
+		theme.Fg("syntaxVariable", "-n"),
+		theme.Fg("syntaxOperator", "&&"),
+		theme.Fg("syntaxComment", "# done"),
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("header missing %q: %q", want, got)
+		}
 	}
 	if plain := formatShellCall(map[string]any{"command": "ls"}, "bash", theme); plain == theme.Fg("toolTitle", theme.Bold("bash ls")) {
 		t.Fatal("command line stayed plain toolTitle")
+	}
+}
+
+// D873: the shell command highlighter follows VS Code's shell scopes for
+// separators, assignments, compound commands, strings, variables and
+// substitutions, and preserves the command text byte for byte.
+func TestShellCommandHighlighterMatchesVSCodeScopes(t *testing.T) {
+	useBuiltinPierThemeForTest(t)
+	InitTheme("dark", false)
+	theme := ActiveTheme()
+	commands := []string{
+		`echo a && git status || npm test | grep -n x`,
+		`FOO=bar npm run build`,
+		"for f in a b; do echo \"$f\" # loop\ndone",
+		`printf '%s' "hi $USER"`,
+		`echo $(git rev-parse HEAD)`,
+		`function deploy() { git push; }`,
+		`echo a; cd /tmp; ls -la`,
+		`echo 'unterminated`,
+		`echo "escaped \" quote"`,
+		"echo héllo 世界",
+	}
+	for _, command := range commands {
+		got := highlightShellCommand(command, theme)
+		if plain := coding.StripAnsi(got); plain != command {
+			t.Fatalf("plain command = %q, want %q", plain, command)
+		}
+	}
+	got := highlightShellCommand(`echo a && git status || npm test | grep -n x`, theme)
+	for _, want := range []string{
+		theme.Fg("syntaxFunction", "git"),
+		theme.Fg("syntaxFunction", "npm"),
+		theme.Fg("syntaxFunction", "grep"),
+		theme.Fg("syntaxOperator", "&&"),
+		theme.Fg("syntaxOperator", "||"),
+		theme.Fg("syntaxOperator", "|"),
+		theme.Fg("syntaxVariable", "-n"),
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("command missing %q: %q", want, got)
+		}
+	}
+	if got := highlightShellCommand(`FOO=bar npm run build`, theme); !strings.Contains(got, theme.Fg("syntaxVariable", "FOO")) ||
+		!strings.Contains(got, theme.Fg("syntaxOperator", "=")) || !strings.Contains(got, theme.Fg("syntaxFunction", "npm")) {
+		t.Fatalf("assignment command = %q", got)
+	}
+	if got := highlightShellCommand("for f in a b; do echo \"$f\" # loop\ndone", theme); !strings.Contains(got, theme.Fg("syntaxKeyword", "for")) ||
+		!strings.Contains(got, theme.Fg("syntaxVariable", "f")) || !strings.Contains(got, theme.Fg("syntaxVariable", "$f")) ||
+		!strings.Contains(got, theme.Fg("syntaxComment", "# loop")) || !strings.Contains(got, theme.Fg("syntaxKeyword", "done")) {
+		t.Fatalf("loop command = %q", got)
+	}
+	if got := highlightShellCommand(`printf '%s' "hi $USER"`, theme); !strings.Contains(got, theme.Fg("syntaxString", "'%s'")) ||
+		!strings.Contains(got, theme.Fg("syntaxVariable", "$USER")) {
+		t.Fatalf("quoted command = %q", got)
+	}
+	if got := highlightShellCommand(`echo $(git rev-parse HEAD)`, theme); !strings.Contains(got, theme.Fg("syntaxOperator", "$(")) ||
+		!strings.Contains(got, theme.Fg("syntaxFunction", "git")) {
+		t.Fatalf("substitution command = %q", got)
+	}
+	if got := highlightShellCommand(`function deploy() { git push; }`, theme); !strings.Contains(got, theme.Fg("syntaxKeyword", "function")) ||
+		!strings.Contains(got, theme.Fg("syntaxFunction", "deploy")) || !strings.Contains(got, theme.Fg("syntaxFunction", "git")) {
+		t.Fatalf("function command = %q", got)
 	}
 }
 
