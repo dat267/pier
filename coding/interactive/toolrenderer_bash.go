@@ -1256,7 +1256,7 @@ func shellBacktickEnd(s string, start int) int {
 			quote = '"'
 			i++
 		case '#':
-			if i == start+1 || s[i-1] == ' ' || s[i-1] == '\t' || s[i-1] == '\n' || s[i-1] == ';' || s[i-1] == '&' || s[i-1] == '|' {
+			if i == start+1 || s[i-1] == ' ' || s[i-1] == '\t' || s[i-1] == '\n' || s[i-1] == ';' || s[i-1] == '&' || s[i-1] == '|' || s[i-1] == '(' {
 				for i < len(s) && s[i] != '\n' {
 					i++
 				}
@@ -1501,7 +1501,7 @@ func shellSubstitutionEnd(s string, start int) int {
 			heredocs = nil
 			commandStart = true
 		case '#':
-			if i == start || s[i-1] == ' ' || s[i-1] == '\t' || s[i-1] == '\n' || s[i-1] == ';' || s[i-1] == '&' || s[i-1] == '|' {
+			if i == start || s[i-1] == ' ' || s[i-1] == '\t' || s[i-1] == '\n' || s[i-1] == ';' || s[i-1] == '&' || s[i-1] == '|' || s[i-1] == '(' {
 				for i < len(s) && s[i] != '\n' {
 					i++
 				}

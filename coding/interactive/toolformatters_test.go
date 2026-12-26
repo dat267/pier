@@ -622,6 +622,10 @@ func TestShellCommandHighlighterHandlesBashEdgeCases(t *testing.T) {
 	if !strings.Contains(got, theme.Fg("syntaxVariable", "$(( $(case x in a) echo 1;; esac) + 1 ))")) {
 		t.Fatalf("command substitution inside arithmetic: %q", got)
 	}
+	got = checkPlain("echo $(echo $(# )\n))")
+	if strings.Count(got, theme.Fg("syntaxOperator", ")")) != 2 {
+		t.Fatalf("comment after nested command substitution: %q", got)
+	}
 	got = checkPlain(`echo ${X:-$(echo })}`)
 	if !strings.Contains(got, theme.Fg("syntaxVariable", `${X:-$(echo })}`)) {
 		t.Fatalf("command substitution inside braces: %q", got)
