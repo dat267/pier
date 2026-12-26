@@ -1006,6 +1006,7 @@ func (h *shellCommandHighlighter) writeWord() {
 		}
 	}
 	if h.commandStart {
+		h.expectInKeyword = false
 		if h.writeAssignment(token) {
 			if h.i < len(h.s) && h.s[h.i] == '(' {
 				h.writeArrayAssignment()
@@ -2015,7 +2016,7 @@ func (h *shellCommandHighlighter) writeOperator() {
 		h.expectRedirectTarget = j == 2
 		return
 	}
-	for _, operator := range []string{"&&", "||", ";;", ">>", "<>", ">|", "&>", "==", "!=", "=~"} {
+	for _, operator := range []string{"&&", "||", ";;&", ";;", ";&", ">>", "<>", ">|", "&>", "==", "!=", "=~"} {
 		if strings.HasPrefix(rest, operator) {
 			h.writeStyled("syntaxOperator", operator)
 			h.i += len(operator)
@@ -2026,7 +2027,7 @@ func (h *shellCommandHighlighter) writeOperator() {
 				h.functionDefinition = false
 				h.functionParams = false
 				h.expectRedirectTarget = false
-			case ";;":
+			case ";;", ";&", ";;&":
 				if len(h.caseStack) > 0 {
 					h.caseStack[len(h.caseStack)-1].pattern = true
 					h.commandStart = false
