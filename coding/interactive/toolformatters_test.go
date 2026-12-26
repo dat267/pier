@@ -663,6 +663,10 @@ func TestShellCommandHighlighterHandlesBashEdgeCases(t *testing.T) {
 	if !strings.Contains(got, theme.Fg("syntaxFunction", "echo")) {
 		t.Fatalf("brace group: %q", got)
 	}
+	got = checkPlain(`echo { foo`)
+	if strings.Contains(got, theme.Fg("syntaxFunction", "foo")) {
+		t.Fatalf("brace argument: %q", got)
+	}
 	for _, assignment := range []string{`FOO=$dir/file cmd`, `FOO="a b"suffix cmd`, `arr[$i]=$dir/file cmd`} {
 		got = checkPlain(assignment)
 		if !strings.Contains(got, theme.Fg("syntaxFunction", "cmd")) ||
