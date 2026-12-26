@@ -635,6 +635,10 @@ func TestShellCommandHighlighterHandlesBashEdgeCases(t *testing.T) {
 	if strings.Count(got, theme.Fg("syntaxOperator", "`")) != 2 || !strings.Contains(got, theme.Fg("syntaxString", "'`'")) {
 		t.Fatalf("quoted heredoc marker inside backticks: %q", got)
 	}
+	got = checkPlain("echo `echo '\\`'`")
+	if strings.Count(got, theme.Fg("syntaxOperator", "`")) != 2 || !strings.Contains(got, theme.Fg("syntaxString", "'\\`'")) {
+		t.Fatalf("escaped backtick inside single quote: %q", got)
+	}
 	got = checkPlain(`echo $(( ${X:-)} + 1 ))`)
 	if !strings.Contains(got, theme.Fg("syntaxVariable", "$(( ${X:-)} + 1 ))")) {
 		t.Fatalf("parameter expansion inside arithmetic substitution: %q", got)

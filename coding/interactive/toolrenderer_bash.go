@@ -1247,6 +1247,15 @@ func shellBacktickEnd(s string, start int) int {
 	quote := byte(0)
 	for i := start + 1; i < len(s); {
 		if quote == '\'' {
+			if s[i] == '\\' && i+1 < len(s) {
+				next := s[i+1]
+				if next == '`' || next == '\\' || next == '$' || next == '\n' {
+					i += 2
+					continue
+				}
+				i++
+				continue
+			}
 			if s[i] == '\'' {
 				quote = 0
 				i++
