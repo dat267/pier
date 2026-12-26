@@ -196,6 +196,34 @@ func TestMatchGlobLargeBraceRangeBeyondTheExpansionCap(t *testing.T) {
 	}
 }
 
+// minimatch 11.0.9 marks each numeric range with at least RANGE_MIN values
+// before brace expansion, so the range can combine with comma groups, other
+// ranges and glob wildcards in the same segment. Pier only tested a range
+// alone or beside a fully expanded segment.
+func TestMatchGlobLargeBraceRangeCombinesWithBracesAndGlobMagic(t *testing.T) {
+	for _, testCase := range []struct {
+		pattern string
+		value   string
+		want    bool
+	}{
+		{"{a,b}{1..200000}", "b150000", true},
+		{"{1..200000}{a,b}", "150000b", true},
+		{"foo{a,}{1..200000}", "foo150000", true},
+		{"{a,{1..200000}}", "150000", true},
+		{"foo*{001..200000}z", "foobar150000z", true},
+		{"foo(bar){1..200000}", "foo(bar)150000", true},
+		{"{1..200000}{2..300000}", "150000250000", true},
+		{"{1..200000}[a-z]", "150000z", true},
+		{"{1..200000}[a-z]", "1500000z", false},
+		{"foo/{1..200000}{a,b}", "foo/150000b", true},
+		{"{1..200000}", "200001", false},
+	} {
+		if got := MatchGlob(testCase.pattern, testCase.value, true); got != testCase.want {
+			t.Errorf("MatchGlob(%q, %q) = %v, want %v", testCase.pattern, testCase.value, got, testCase.want)
+		}
+	}
+}
+
 // @isaacs/nonrecursive-glob-match 1.1.0 parse-class.js expands a POSIX class
 // through its table: alpha/alnum/word include `\p{Nl}` (a Roman numeral is a
 // letter), and upper/lower are `\p{Lu}`/`\p{Ll}` under the caller's nocase flag

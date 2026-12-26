@@ -95,78 +95,247 @@ func matchGlobBody(pattern, value string, nocase bool, emptyRow bool, dot bool) 
 }
 
 // matchDeferredBraceRanges matches a pattern whose numeric brace sequences are
-// too large to expand, testing each through its bounds instead.
+// too large to expand. The ranges are replaced by markers first, so the other
+// brace groups still expand around them and each remaining range is tested
+// numerically inside its segment (minimatch 11.0.9 #expandBraces marks ranges
+// before braceExpand).
 func matchDeferredBraceRanges(pattern string, valueSegments []string, nocase bool, dot bool) bool {
-	patternSegments := canonicalGlobPattern(pattern)
-	if len(patternSegments) != len(valueSegments) {
+	expanded, hasDeferred := expandBracesKeepingDeferred(pattern)
+	if !hasDeferred {
 		return false
 	}
-	matchedDeferred := false
-	for index, segment := range patternSegments {
-		value := valueSegments[index]
-		if matched, handled := matchDeferredSegmentRange(segment, value, nocase); handled {
-			matchedDeferred = true
-			if !matched {
-				return false
-			}
-			continue
-		}
-		// The non-deferred segments still carry their brace groups, so expand
-		// them before matching. The fallback must only answer when the pattern
-		// actually held a deferred range, or a literal brace pattern would match
-		// itself after expansion already rejected it.
-		alternatives := []string{segment}
-		if strings.ContainsAny(segment, "{}") {
-			alternatives = expandBraces(segment)
-		}
-		matched := false
-		for _, alternative := range alternatives {
-			if matchGlobSegment(alternative, value, nocase, dot) {
-				matched = true
-				break
-			}
-		}
-		if !matched {
-			return false
+	for _, variant := range expanded {
+		patternSegments := canonicalGlobPattern(variant)
+		if matchSegmentListWith(patternSegments, valueSegments, nocase, dot, matchGlobSegmentDeferred) {
+			return true
 		}
 	}
-	return matchedDeferred
+	return false
 }
 
-// matchDeferredSegmentRange tests one path segment holding exactly one numeric
-// brace sequence too large to expand. handled is false when the segment is not
-// of that shape, so the caller keeps the expansion's answer.
-func matchDeferredSegmentRange(segment, value string, nocase bool) (matched bool, handled bool) {
-	open := strings.IndexByte(segment, '{')
-	if open < 0 {
-		return false, false
+// expandBracesKeepingDeferred expands every brace group except numeric
+// sequences too large for the expansion cap. Each large range is replaced by
+// an unused private-use rune while the other groups expand, then restored so
+// the segment matcher sees the range in its original position.
+func expandBracesKeepingDeferred(pattern string) ([]string, bool) {
+	var marked strings.Builder
+	markers := map[rune]string{}
+	nextMarker := rune(0xE000)
+	hasDeferred := false
+	for i := 0; i < len(pattern); {
+		if pattern[i] == '\\' && i+1 < len(pattern) {
+			marked.WriteByte(pattern[i])
+			marked.WriteByte(pattern[i+1])
+			i += 2
+			continue
+		}
+		if pattern[i] == '{' && (i == 0 || (pattern[i-1] != '$' && pattern[i-1] != '\\')) {
+			if closeRel := strings.IndexByte(pattern[i+1:], '}'); closeRel >= 0 {
+				closeAt := i + 1 + closeRel
+				body := pattern[i+1 : closeAt]
+				isAlpha, isSequence := braceSequenceKind(body)
+				if isSequence && !isAlpha && braceSequenceCount(body) > globBraceExpansionMax {
+					for strings.ContainsRune(pattern, nextMarker) {
+						nextMarker++
+						if nextMarker > 0xF8FF {
+							return nil, false
+						}
+					}
+					marker := nextMarker
+					nextMarker++
+					markers[marker] = body
+					marked.WriteRune(marker)
+					hasDeferred = true
+					i = closeAt + 1
+					continue
+				}
+			}
+		}
+		marked.WriteByte(pattern[i])
+		i++
 	}
-	closeAt := strings.IndexByte(segment[open:], '}')
-	if closeAt < 0 {
-		return false, false
+	if !hasDeferred {
+		return nil, false
 	}
-	closeAt += open
-	body := segment[open+1 : closeAt]
-	isAlpha, isSequence := braceSequenceKind(body)
-	if !isSequence || isAlpha {
-		return false, false
+	expanded := expandBraces(marked.String())
+	for index, variant := range expanded {
+		for marker, body := range markers {
+			variant = strings.ReplaceAll(variant, string(marker), "{"+body+"}")
+		}
+		expanded[index] = variant
 	}
-	if braceSequenceCount(body) <= globBraceExpansionMax {
-		// Expansion already answered this one exactly.
-		return false, false
+	return expanded, true
+}
+
+// matchGlobSegmentDeferred matches one path segment whose brace-expanded form
+// may still contain large numeric ranges, testing those ranges numerically
+// while ordinary glob syntax around them matches as usual.
+func matchGlobSegmentDeferred(pattern, value string, nocase bool, dot bool) bool {
+	if !patternHasDeferredRange(pattern) {
+		return matchGlobSegment(pattern, value, nocase, dot)
 	}
-	prefix, suffix := segment[:open], segment[closeAt+1:]
-	if len(value) < len(prefix)+len(suffix) {
-		return false, true
+	if rest, ok := strings.CutPrefix(pattern, "[.]"); ok && !nocase {
+		pattern = "." + rest
 	}
-	if !matchGlobSegment(prefix, value[:len(prefix)], nocase, false) {
-		return false, true
+	if value == "" && pattern != "" {
+		return false
 	}
-	if !matchGlobSegment(suffix, value[len(value)-len(suffix):], nocase, false) {
-		return false, true
+	if value == "." || value == ".." {
+		return strings.ReplaceAll(pattern, "[.]", ".") == value
 	}
-	text := value[len(prefix) : len(value)-len(suffix)]
-	return braceSequenceContains(body, text), true
+	p := []rune(pattern)
+	s := []rune(value)
+	if nocase {
+		for index := range p {
+			p[index] = toLowerRune(p[index])
+		}
+		for index := range s {
+			s[index] = toLowerRune(s[index])
+		}
+	}
+	if strings.Contains(pattern, "(") && globExtSegment(p) != nil {
+		// Extglob patterns need the extglob matcher, which has no numeric-range
+		// token; the normal expansion path already handled sizes it can expand.
+		return false
+	}
+	if len(s) > 0 && s[0] == '.' && len(p) > 0 {
+		switch p[0] {
+		case '*', '?', '[':
+			if !dot {
+				return false
+			}
+		}
+	}
+	tokens := deferredRangeTokens(p)
+	if len(tokens) == 0 {
+		return matchSegmentHere([]rune(pattern), []rune(value), nocase)
+	}
+	type state struct{ pattern, value int }
+	memo := make(map[state]uint8)
+	var match func(patternIndex, valueIndex int) bool
+	match = func(patternIndex, valueIndex int) bool {
+		key := state{patternIndex, valueIndex}
+		if cached := memo[key]; cached != 0 {
+			return cached == 2
+		}
+		result := false
+		if token, ok := tokens[patternIndex]; ok {
+			maxLen := deferredRangeMaxTextLength(token.body, len(s)-valueIndex)
+			for end := valueIndex + 1; end <= len(s) && end-valueIndex <= maxLen; end++ {
+				if braceSequenceContains(token.body, string(s[valueIndex:end])) && match(token.end, end) {
+					result = true
+					break
+				}
+			}
+		} else {
+			switch {
+			case patternIndex == len(p):
+				result = valueIndex == len(s)
+			case p[patternIndex] == '*':
+				next := patternIndex + 1
+				for next < len(p) && p[next] == '*' {
+					next++
+				}
+				result = match(next, valueIndex) ||
+					(valueIndex < len(s) && match(patternIndex, valueIndex+1))
+			case p[patternIndex] == '?':
+				result = valueIndex < len(s) && match(patternIndex+1, valueIndex+1)
+			case p[patternIndex] == '[':
+				if valueIndex < len(s) {
+					consumed, ok := matchClass(p[patternIndex:], s[valueIndex], nocase)
+					result = ok && match(patternIndex+consumed, valueIndex+1)
+				}
+			case p[patternIndex] == '\\':
+				escaped := patternIndex + 1
+				if escaped >= len(p) {
+					escaped = patternIndex
+				}
+				result = valueIndex < len(s) && s[valueIndex] == p[escaped] &&
+					match(escaped+1, valueIndex+1)
+			default:
+				result = valueIndex < len(s) && s[valueIndex] == p[patternIndex] &&
+					match(patternIndex+1, valueIndex+1)
+			}
+		}
+		if result {
+			memo[key] = 2
+		} else {
+			memo[key] = 1
+		}
+		return result
+	}
+	return match(0, 0)
+}
+
+type deferredRangeToken struct {
+	body string
+	end  int
+}
+
+// patternHasDeferredRange reports whether the segment contains a numeric brace
+// sequence too large to expand.
+func patternHasDeferredRange(pattern string) bool {
+	return len(deferredRangeTokens([]rune(pattern))) > 0
+}
+
+// deferredRangeTokens finds each deferred numeric range in the pattern runes.
+func deferredRangeTokens(pattern []rune) map[int]deferredRangeToken {
+	tokens := map[int]deferredRangeToken{}
+	for index := 0; index < len(pattern); index++ {
+		switch pattern[index] {
+		case '\\':
+			index++
+		case '[':
+			// Skip a character class: a range inside one is not a numeric token.
+			for j := index + 1; j < len(pattern); j++ {
+				if pattern[j] == '\\' {
+					j++
+					continue
+				}
+				if pattern[j] == ']' {
+					index = j
+					break
+				}
+			}
+		case '{':
+			if index > 0 && (pattern[index-1] == '$' || pattern[index-1] == '\\') {
+				continue
+			}
+			closeAt := -1
+			for j := index + 1; j < len(pattern); j++ {
+				if pattern[j] == '}' {
+					closeAt = j
+					break
+				}
+			}
+			if closeAt < 0 {
+				continue
+			}
+			body := string(pattern[index+1 : closeAt])
+			isAlpha, isSequence := braceSequenceKind(body)
+			if isSequence && !isAlpha && braceSequenceCount(body) > globBraceExpansionMax {
+				tokens[index] = deferredRangeToken{body: body, end: closeAt + 1}
+				index = closeAt
+			}
+		}
+	}
+	return tokens
+}
+
+// deferredRangeMaxTextLength bounds the candidate substring a deferred range
+// can match: a padded sequence has its pattern width, and JavaScript's number
+// spelling is at most 32 characters for the finite values brace-expansion uses.
+func deferredRangeMaxTextLength(body string, remaining int) int {
+	parts := strings.Split(body, "..")
+	width := 0
+	if len(parts) >= 2 && (globPaddedSequenceRegex.MatchString(parts[0]) || globPaddedSequenceRegex.MatchString(parts[1])) {
+		width = max(len(parts[0]), len(parts[1]))
+	}
+	limit := max(width, 32)
+	if remaining < limit {
+		return remaining
+	}
+	return limit
 }
 
 // braceSequenceCount is how many values a numeric sequence body produces,
@@ -639,6 +808,10 @@ func globSegments(path string) []string {
 // treating a whole-segment `**` as a globstar and every other segment as a
 // single-segment glob.
 func matchSegmentList(pattern, value []string, nocase bool, dot bool) bool {
+	return matchSegmentListWith(pattern, value, nocase, dot, matchGlobSegment)
+}
+
+func matchSegmentListWith(pattern, value []string, nocase bool, dot bool, segmentMatcher func(pattern, value string, nocase bool, dot bool) bool) bool {
 	// dotFreeFrom[index] reports that no segment from index on starts with a
 	// dot, which a globstar will not enter. With dot enabled a leading dot is
 	// free, so a globstar crosses an ordinary dotfile or dot directory — but
@@ -697,7 +870,7 @@ func matchSegmentList(pattern, value []string, nocase bool, dot bool) bool {
 			// absolute pattern (or consumed by a globstar, above).
 			root := valueIndex == 0 && valueIndex < len(value) && value[0] == "" && pattern[patternIndex] != ""
 			result = !root && valueIndex < len(value) &&
-				matchGlobSegment(pattern[patternIndex], value[valueIndex], nocase, dot) &&
+				segmentMatcher(pattern[patternIndex], value[valueIndex], nocase, dot) &&
 				match(patternIndex+1, valueIndex+1)
 		}
 		seen[key] = true
