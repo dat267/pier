@@ -517,6 +517,10 @@ func (h *shellCommandHighlighter) run() {
 			h.writeArithmeticCommand()
 			continue
 		}
+		if (c == '<' || c == '>') && h.i+1 < len(h.s) && h.s[h.i+1] == '(' {
+			h.writeProcessSubstitution()
+			continue
+		}
 		if h.expectRedirectTarget && c != ' ' && c != '\t' && c != '\r' && c != '\n' {
 			h.expectRedirectTarget = false
 			switch c {
@@ -874,6 +878,22 @@ func highlightShellArrayContent(text string, theme *Theme, depth int) string {
 		}
 	}
 	return sub.out.String()
+}
+
+func (h *shellCommandHighlighter) writeProcessSubstitution() {
+	end := shellSubstitutionEnd(h.s, h.i+2)
+	if end < 0 {
+		h.writeStyled("syntaxPunctuation", h.s[h.i:h.i+2])
+		h.i += 2
+		return
+	}
+	h.writeStyled("syntaxPunctuation", h.s[h.i:h.i+2])
+	h.out.WriteString(highlightShellCommandDepth(h.s[h.i+2:end], h.theme, h.depth+1))
+	h.writeStyled("syntaxPunctuation", ")")
+	h.i = end + 1
+	h.expectRedirectTarget = false
+	h.expectVar, h.expectFunction, h.expectInKeyword = false, false, false
+	h.commandStart = false
 }
 
 func (h *shellCommandHighlighter) writeArrayAssignment() {
