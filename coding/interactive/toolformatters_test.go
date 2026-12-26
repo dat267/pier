@@ -399,6 +399,35 @@ Get-Item x`
 	if !strings.Contains(got, theme.Fg("syntaxVariable", "Mandatory")) {
 		t.Fatalf("attribute parameter name was not highlighted: %q", got)
 	}
+	for _, expression := range []string{`1 - 2`, `-$x`, `-(1+2)`} {
+		got = highlightPowerShellCommand(expression, theme)
+		if !strings.Contains(got, theme.Fg("syntaxOperator", "-")) {
+			t.Fatalf("PowerShell minus operator missing in %q: %q", expression, got)
+		}
+	}
+	got = highlightPowerShellCommand(`-5`, theme)
+	if !strings.Contains(got, theme.Fg("syntaxNumber", "-5")) {
+		t.Fatalf("negative number = %q", got)
+	}
+	for _, text := range []string{`Get-Item class`, `Write-Host enum`} {
+		got = highlightPowerShellCommand(text, theme)
+		if strings.Contains(got, theme.Fg("syntaxKeyword", "class")) || strings.Contains(got, theme.Fg("syntaxKeyword", "enum")) {
+			t.Fatalf("class/enum outside a class declaration was highlighted: %q", got)
+		}
+	}
+	got = highlightPowerShellCommand(`class Foo`, theme)
+	if !strings.Contains(got, theme.Fg("syntaxKeyword", "class")) || !strings.Contains(got, theme.Fg("syntaxType", "Foo")) {
+		t.Fatalf("class declaration = %q", got)
+	}
+	for _, quoted := range []string{`Write-Host ‘hi’`, `Write-Host “hi”`} {
+		got = highlightPowerShellCommand(quoted, theme)
+		if plain := coding.StripAnsi(got); plain != quoted {
+			t.Fatalf("smart quote plain = %q, want %q", plain, quoted)
+		}
+		if !strings.Contains(got, theme.Fg("syntaxString", strings.TrimPrefix(quoted, "Write-Host "))) {
+			t.Fatalf("smart-quoted string = %q", got)
+		}
+	}
 }
 
 // Upstream search/ls result renderers show every line when expanded

@@ -1022,7 +1022,7 @@ var powerShellKeywordSet = map[string]bool{
 	"parallel": true, "param": true, "process": true, "return": true,
 	"sequence": true, "switch": true, "throw": true, "trap": true, "try": true,
 	"until": true, "var": true, "while": true, "foreach": true, "where": true,
-	"hidden": true, "static": true, "class": true, "enum": true,
+	"hidden": true, "static": true,
 }
 
 var powerShellFunctionKeywords = map[string]bool{
@@ -1076,6 +1076,14 @@ func (h *powerShellHighlighter) writeStyled(color ThemeColor, text string) {
 
 func (h *powerShellHighlighter) run() {
 	for h.i < len(h.s) {
+		if kind, _, ok := powerShellQuoteAt(h.s, h.i); ok {
+			if kind == '\'' {
+				h.writeSingleQuoted()
+			} else {
+				h.writeDoubleQuoted()
+			}
+			continue
+		}
 		c := h.s[h.i]
 		switch {
 		case c == ' ' || c == '\t' || c == '\r':
@@ -1090,10 +1098,6 @@ func (h *powerShellHighlighter) run() {
 			h.writeBlockComment()
 		case c == '#' && powerShellCommentStart(h.s, h.i):
 			h.writeLineComment()
-		case c == '\'':
-			h.writeSingleQuoted()
-		case c == '"':
-			h.writeDoubleQuoted()
 		case c == '@':
 			if _, ok := powerShellHereStringAt(h.s, h.i); ok {
 				h.writeHereString()
@@ -1259,89 +1263,137 @@ func (h *powerShellHighlighter) writeBacktickEscape() {
 	h.writeStyled("syntaxString", h.s[start:h.i])
 }
 
+func powerShellQuoteAt(s string, index int) (kind byte, size int, ok bool) {
+	if index >= len(s) {
+		return 0, 0, false
+	}
+	switch s[index] {
+	case '\'':
+		return '\'', 1, true
+	case '"':
+		return '"', 1, true
+	}
+	r, size := utf8.DecodeRuneInString(s[index:])
+	if r >= 0x2018 && r <= 0x201B {
+		return '\'', size, true
+	}
+	if r >= 0x201C && r <= 0x201E {
+		return '"', size, true
+	}
+	return 0, 0, false
+}
+
 func powerShellSingleQuotedEnd(s string, start int) int {
-	i := start + 1
+	_, quoteSize, ok := powerShellQuoteAt(s, start)
+	if !ok {
+		return start + 1
+	}
+	i := start + quoteSize
 	for i < len(s) {
-		if s[i] == '\'' {
-			if i+1 < len(s) && s[i+1] == '\'' {
-				i += 2
-				continue
-			}
-			return i + 1
+		kind, size, ok := powerShellQuoteAt(s, i)
+		if !ok {
+			i++
+			continue
 		}
-		i++
+		if kind != '\'' {
+			i += size
+			continue
+		}
+		if nextKind, nextSize, nextOK := powerShellQuoteAt(s, i+size); nextOK && nextKind == '\'' {
+			i += size + nextSize
+			continue
+		}
+		return i + size
 	}
 	return len(s)
 }
 
 func powerShellDoubleQuotedEnd(s string, start int) int {
-	i := start + 1
+	_, quoteSize, ok := powerShellQuoteAt(s, start)
+	if !ok {
+		return start + 1
+	}
+	i := start + quoteSize
 	for i < len(s) {
-		switch s[i] {
-		case '`':
+		if s[i] == '`' {
 			i = powerShellBacktickEnd(s, i)
-		case '"':
-			if i+1 < len(s) && s[i+1] == '"' {
-				i += 2
-				continue
-			}
-			return i + 1
-		default:
-			i++
+			continue
 		}
+		kind, size, ok := powerShellQuoteAt(s, i)
+		if !ok {
+			i++
+			continue
+		}
+		if kind != '"' {
+			i += size
+			continue
+		}
+		if nextKind, nextSize, nextOK := powerShellQuoteAt(s, i+size); nextOK && nextKind == '"' {
+			i += size + nextSize
+			continue
+		}
+		return i + size
 	}
 	return len(s)
 }
 
 func powerShellHereStringAt(s string, start int) (int, bool) {
-	if start+1 >= len(s) || (s[start+1] != '\'' && s[start+1] != '"') {
+	quoteKind, quoteSize, ok := powerShellQuoteAt(s, start+1)
+	if !ok {
 		return 0, false
 	}
-	quote := s[start+1]
-	lineEnd := strings.IndexByte(s[start+2:], '\n')
+	lineStart := start + 1 + quoteSize
+	lineEnd := strings.IndexByte(s[lineStart:], '\n')
 	if lineEnd < 0 {
-		for i := start + 2; i < len(s); i++ {
+		for i := lineStart; i < len(s); i++ {
 			if s[i] != ' ' && s[i] != '\t' && s[i] != '\r' {
 				return 0, false
 			}
 		}
 		return len(s), true
 	}
-	for i := start + 2; i < start+2+lineEnd; i++ {
+	for i := lineStart; i < lineStart+lineEnd; i++ {
 		if s[i] != ' ' && s[i] != '\t' && s[i] != '\r' {
 			return 0, false
 		}
 	}
-	i := start + 2 + lineEnd + 1
+	i := lineStart + lineEnd + 1
 	for i < len(s) {
 		lineStart := i
 		next := strings.IndexByte(s[lineStart:], '\n')
-		lineEnd := len(s)
+		lineEndAbs := len(s)
 		if next >= 0 {
-			lineEnd = lineStart + next
+			lineEndAbs = lineStart + next
 		}
-		line := strings.TrimSuffix(s[lineStart:lineEnd], "\r")
-		if len(line) >= 2 && line[0] == quote && line[1] == '@' {
-			return lineStart + 2, true
+		line := strings.TrimSuffix(s[lineStart:lineEndAbs], "\r")
+		closeKind, closeSize, closeOK := powerShellQuoteAt(line, 0)
+		if closeOK && closeKind == quoteKind && len(line) >= closeSize+1 && line[closeSize] == '@' {
+			return lineStart + closeSize + 1, true
 		}
 		if next < 0 {
 			return len(s), true
 		}
-		i = lineEnd + 1
+		i = lineEndAbs + 1
 	}
 	return len(s), true
 }
 
 func (h *powerShellHighlighter) writeHereString() {
 	start := h.i
-	quote := h.s[start+1]
-	lineEnd := strings.IndexByte(h.s[start+2:], '\n')
+	quoteKind, quoteSize, ok := powerShellQuoteAt(h.s, start+1)
+	if !ok {
+		h.out.WriteByte('@')
+		h.i++
+		return
+	}
+	lineStart := start + 1 + quoteSize
+	lineEnd := strings.IndexByte(h.s[lineStart:], '\n')
 	if lineEnd < 0 {
 		h.writeStyled("syntaxString", h.s[start:])
 		h.i = len(h.s)
 		return
 	}
-	contentStart := start + 2 + lineEnd + 1
+	contentStart := lineStart + lineEnd + 1
 	closeStart := -1
 	closeEnd := -1
 	for i := contentStart; i < len(h.s); {
@@ -1352,9 +1404,10 @@ func (h *powerShellHighlighter) writeHereString() {
 			lineEndAbs = lineStart + next
 		}
 		line := strings.TrimSuffix(h.s[lineStart:lineEndAbs], "\r")
-		if len(line) >= 2 && line[0] == quote && line[1] == '@' {
+		closeKind, closeSize, closeOK := powerShellQuoteAt(line, 0)
+		if closeOK && closeKind == quoteKind && len(line) >= closeSize+1 && line[closeSize] == '@' {
 			closeStart = lineStart
-			closeEnd = lineStart + 2
+			closeEnd = lineStart + closeSize + 1
 			break
 		}
 		if next < 0 {
@@ -1368,7 +1421,7 @@ func (h *powerShellHighlighter) writeHereString() {
 		return
 	}
 	h.writeStyled("syntaxString", h.s[start:contentStart])
-	if quote == '\'' {
+	if quoteKind == '\'' {
 		h.writeStyled("syntaxString", h.s[contentStart:closeStart])
 	} else {
 		h.writeHereStringDoubleContent(h.s[contentStart:closeStart])
@@ -1415,21 +1468,36 @@ func (h *powerShellHighlighter) writeSingleQuoted() {
 
 func (h *powerShellHighlighter) writeDoubleQuoted() {
 	start := h.i
+	_, openSize, ok := powerShellQuoteAt(h.s, start)
+	if !ok {
+		h.out.WriteByte(h.s[h.i])
+		h.i++
+		return
+	}
 	end := powerShellDoubleQuotedEnd(h.s, start)
 	simple := true
-	for i := start + 1; i < end-1; i++ {
-		if h.s[i] == '$' || h.s[i] == '`' || (h.s[i] == '"' && i+1 < end-1 && h.s[i+1] == '"') {
+	for i := start + openSize; i < end; {
+		if h.s[i] == '$' || h.s[i] == '`' {
 			simple = false
 			break
 		}
+		kind, size, ok := powerShellQuoteAt(h.s, i)
+		if ok && kind == '"' {
+			if i+size >= end {
+				break
+			}
+			simple = false
+			break
+		}
+		i++
 	}
 	if simple {
 		h.writeStyled("syntaxString", h.s[start:end])
 		h.i = end
 		return
 	}
-	h.writeStyled("syntaxString", `"`)
-	h.i++
+	h.writeStyled("syntaxString", h.s[start:start+openSize])
+	h.i = start + openSize
 	segment := h.i
 	flush := func() {
 		if h.i > segment {
@@ -1437,19 +1505,20 @@ func (h *powerShellHighlighter) writeDoubleQuoted() {
 		}
 	}
 	for h.i < len(h.s) {
-		switch h.s[h.i] {
-		case '"':
-			if h.i+1 < len(h.s) && h.s[h.i+1] == '"' {
+		if kind, size, ok := powerShellQuoteAt(h.s, h.i); ok && kind == '"' {
+			if nextKind, nextSize, nextOK := powerShellQuoteAt(h.s, h.i+size); nextOK && nextKind == '"' {
 				flush()
-				h.writeStyled("syntaxString", `""`)
-				h.i += 2
+				h.writeStyled("syntaxString", h.s[h.i:h.i+size+nextSize])
+				h.i += size + nextSize
 				segment = h.i
 				continue
 			}
 			flush()
-			h.writeStyled("syntaxString", `"`)
-			h.i++
+			h.writeStyled("syntaxString", h.s[h.i:h.i+size])
+			h.i += size
 			return
+		}
+		switch h.s[h.i] {
 		case '`':
 			flush()
 			h.writeBacktickEscape()
@@ -1468,13 +1537,17 @@ func (h *powerShellHighlighter) writeDoubleQuoted() {
 func powerShellMatchingDelimiter(s string, start int, open, close byte) int {
 	depth := 1
 	for i := start; i < len(s); {
+		if kind, _, ok := powerShellQuoteAt(s, i); ok {
+			if kind == '\'' {
+				i = powerShellSingleQuotedEnd(s, i)
+			} else {
+				i = powerShellDoubleQuotedEnd(s, i)
+			}
+			continue
+		}
 		switch s[i] {
 		case '`':
 			i = powerShellBacktickEnd(s, i)
-		case '\'':
-			i = powerShellSingleQuotedEnd(s, i)
-		case '"':
-			i = powerShellDoubleQuotedEnd(s, i)
 		case '#':
 			if powerShellCommentStart(s, i) {
 				i = powerShellCommentLine(s, i)
@@ -1564,6 +1637,17 @@ func highlightPowerShellType(inner string, theme *Theme) string {
 	var out strings.Builder
 	i := 0
 	for i < len(inner) {
+		if kind, _, ok := powerShellQuoteAt(inner, i); ok {
+			sub := powerShellHighlighter{s: inner, i: i, theme: theme}
+			if kind == '\'' {
+				sub.writeSingleQuoted()
+			} else {
+				sub.writeDoubleQuoted()
+			}
+			out.WriteString(sub.out.String())
+			i = sub.i
+			continue
+		}
 		c := inner[i]
 		switch {
 		case c == ' ' || c == '\t' || c == '\r' || c == '\n':
@@ -1599,17 +1683,13 @@ func highlightPowerShellType(inner string, theme *Theme) string {
 			}
 			out.WriteString(theme.Fg("syntaxPunctuation", string(close)))
 			i = end + 1
-		case c == '$' || c == '@' || c == '\'' || c == '"' || c == '`':
+		case c == '$' || c == '@' || c == '`':
 			sub := powerShellHighlighter{s: inner, i: i, theme: theme}
 			switch c {
 			case '$':
 				sub.writeDollar(false)
 			case '@':
 				sub.writeAt()
-			case '\'':
-				sub.writeSingleQuoted()
-			case '"':
-				sub.writeDoubleQuoted()
 			case '`':
 				sub.writeBacktickEscape()
 			}
@@ -1822,6 +1902,11 @@ func (h *powerShellHighlighter) writeDash() {
 			return
 		}
 	}
+	if h.i+1 >= len(h.s) || !(isPowerShellIdentByte(h.s[h.i+1]) || h.s[h.i+1] == '-' || h.s[h.i+1] == '.' || h.s[h.i+1] == ':' || h.s[h.i+1] == '?') {
+		h.writeStyled("syntaxOperator", "-")
+		h.i++
+		return
+	}
 	start := h.i
 	h.i++
 	for h.i < len(h.s) && (isPowerShellIdentByte(h.s[h.i]) || h.s[h.i] == '-' || h.s[h.i] == '.' || h.s[h.i] == ':' || h.s[h.i] == '?') {
@@ -1978,6 +2063,24 @@ func isPowerShellCmdlet(token string) bool {
 	return powerShellVerbSet[base[:dash]]
 }
 
+func powerShellClassKeywordAt(s string, end int) bool {
+	if end >= len(s) || (s[end] != ' ' && s[end] != '\t' && s[end] != '\r' && s[end] != '\n') {
+		return false
+	}
+	i := end
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n') {
+		i++
+	}
+	start := i
+	for i < len(s) && (isPowerShellIdentByte(s[i]) || s[i] == '-') {
+		i++
+	}
+	if i == start {
+		return false
+	}
+	return isPowerShellIdentByte(s[i-1])
+}
+
 func (h *powerShellHighlighter) writeWord() {
 	start := h.i
 	for h.i < len(h.s) && !isPowerShellWordTerminator(h.s[h.i]) {
@@ -2012,16 +2115,17 @@ func (h *powerShellHighlighter) writeWord() {
 	if lower == "using" && h.writeUsingDirective(token) {
 		return
 	}
+	if lower == "class" && powerShellClassKeywordAt(h.s, h.i) {
+		h.writeStyled("syntaxKeyword", token)
+		h.expectType = true
+		return
+	}
 	if isPowerShellCmdlet(token) {
 		h.writeStyled("syntaxFunction", token)
 		return
 	}
 	if powerShellKeywordSet[lower] {
 		h.writeStyled("syntaxKeyword", token)
-		switch lower {
-		case "class", "enum":
-			h.expectType = true
-		}
 		return
 	}
 	h.out.WriteString(token)
