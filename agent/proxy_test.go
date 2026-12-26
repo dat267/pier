@@ -302,6 +302,49 @@ func TestStreamProxyReconstructsMessage(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.11.0 968e93846 packages/agent/src/proxy.ts
+// processProxyEvent reads only the members its branch uses. A recognized event
+// with an unrelated wrong-typed member must still be handled, not fail the
+// stream while decoding the whole record into one Go struct.
+func TestStreamProxyKnownEventsIgnoreUnrelatedWrongTypedMembers(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		events := []string{
+			`{"type":"start","contentIndex":"bad"}`,
+			`{"type":"text_start","contentIndex":0,"reason":5,"usage":"bad"}`,
+			`{"type":"text_delta","contentIndex":0,"delta":"hi","toolCall":"bad"}`,
+			`{"type":"text_end","contentIndex":0,"contentSignature":"sig","delta":5}`,
+			`{"type":"toolcall_start","contentIndex":1,"id":"c1","toolName":"read","delta":7}`,
+			`{"type":"toolcall_delta","contentIndex":1,"delta":"{\"path\":\"a\"}","id":5}`,
+			`{"type":"toolcall_end","contentIndex":1,"toolCall":{"id":"c1","name":"read","arguments":{"path":"a"}},"reason":5}`,
+			`{"type":"done","reason":"stop","contentSignature":5}`,
+		}
+		for _, event := range events {
+			_, _ = io.WriteString(w, "data: "+event+"\n\n")
+		}
+	}))
+	defer server.Close()
+	model := &ai.Model{ID: "m", Provider: "p", API: ai.APIOpenAIResponses}
+	result, err := StreamProxy(model, proxyContext(), ProxyStreamOptions{ProxyURL: server.URL}).Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.StopReason != ai.StopStop {
+		t.Fatalf("result = %+v, want a completed stream", result)
+	}
+	if len(result.Content) != 2 {
+		t.Fatalf("content = %+v", result.Content)
+	}
+	text, ok := result.Content[0].(ai.TextContent)
+	if !ok || text.Text != "hi" || text.TextSignature == nil || *text.TextSignature != "sig" {
+		t.Fatalf("text = %+v", result.Content[0])
+	}
+	call, ok := result.Content[1].(ai.ToolCall)
+	if !ok || call.ID != "c1" || call.Name != "read" || string(call.Arguments) != `{"path":"a"}` {
+		t.Fatalf("toolcall = %+v", result.Content[1])
+	}
+}
+
 // TestStreamProxyCleanEOFFails covers a server that drops the response without a
 // terminal event.
 func TestStreamProxyCleanEOFFails(t *testing.T) {

@@ -381,13 +381,58 @@ func decodeProxyWireEvent(data string) (*proxyWireEvent, bool, error) {
 	default:
 		return nil, false, nil
 	}
-	var wire proxyWireEvent
-	if err := json.Unmarshal(trimmed, &wire); err != nil {
-		return nil, false, err
+	wire := proxyWireEvent{Type: eventType}
+	// processProxyEvent reads only the members of the branch it takes, so a
+	// wrong-typed unrelated member must not fail the event.
+	decode := func(name string, target any) error {
+		raw, ok := members[name]
+		if !ok {
+			return nil
+		}
+		return json.Unmarshal(raw, target)
 	}
-	// encoding/json matches field names case-insensitively; the reference reads
-	// only the exact "type" member selected above.
-	wire.Type = eventType
+	var decodeErr error
+	switch eventType {
+	case "start":
+	case "text_start", "thinking_start", "toolcall_start":
+		decodeErr = decode("contentIndex", &wire.ContentIndex)
+		if decodeErr == nil && eventType == "toolcall_start" {
+			if err := decode("id", &wire.ID); err != nil {
+				decodeErr = err
+			} else if err := decode("toolName", &wire.ToolName); err != nil {
+				decodeErr = err
+			}
+		}
+	case "text_delta", "thinking_delta", "toolcall_delta":
+		if decodeErr = decode("contentIndex", &wire.ContentIndex); decodeErr == nil {
+			decodeErr = decode("delta", &wire.Delta)
+		}
+	case "text_end", "thinking_end":
+		if decodeErr = decode("contentIndex", &wire.ContentIndex); decodeErr == nil {
+			decodeErr = decode("contentSignature", &wire.ContentSignature)
+		}
+	case "toolcall_end":
+		if decodeErr = decode("contentIndex", &wire.ContentIndex); decodeErr == nil {
+			decodeErr = decode("toolCall", &wire.ToolCall)
+		}
+	case "done":
+		if decodeErr = decode("reason", &wire.Reason); decodeErr == nil {
+			if decodeErr = decode("usage", &wire.Usage); decodeErr == nil {
+				decodeErr = decode("providerThinkingLevel", &wire.ProviderThinkingLevel)
+			}
+		}
+	case "error":
+		if decodeErr = decode("reason", &wire.Reason); decodeErr == nil {
+			if decodeErr = decode("errorMessage", &wire.ErrorMessage); decodeErr == nil {
+				if decodeErr = decode("usage", &wire.Usage); decodeErr == nil {
+					decodeErr = decode("providerThinkingLevel", &wire.ProviderThinkingLevel)
+				}
+			}
+		}
+	}
+	if decodeErr != nil {
+		return nil, false, decodeErr
+	}
 	return &wire, true, nil
 }
 
