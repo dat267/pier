@@ -579,7 +579,7 @@ func (h *shellCommandHighlighter) commentStart() bool {
 
 func isShellWordTerminator(c byte) bool {
 	switch c {
-	case ' ', '\t', '\r', '\n', '|', '&', ';', '<', '>', '(', ')', '{', '}',
+	case ' ', '\t', '\r', '\n', '|', '&', ';', '<', '>', '(', ')',
 		'\'', '"', '$', '`', '\\':
 		return true
 	default:
@@ -589,7 +589,7 @@ func isShellWordTerminator(c byte) bool {
 
 func isShellOperatorStart(c byte) bool {
 	switch c {
-	case '|', '&', ';', '<', '>', '(', ')', '{', '}', '!', '=':
+	case '|', '&', ';', '<', '>', '(', ')', '!', '=':
 		return true
 	default:
 		return false
@@ -713,7 +713,7 @@ func (h *shellCommandHighlighter) writeAssignmentValue() {
 	}
 	for h.i < len(h.s) {
 		switch h.s[h.i] {
-		case ' ', '\t', '\r', '\n', '|', '&', ';', '<', '>', '(', ')', '{', '}':
+		case ' ', '\t', '\r', '\n', '|', '&', ';', '<', '>', '(', ')':
 			flush()
 			return
 		case '$':
@@ -931,6 +931,16 @@ func (h *shellCommandHighlighter) writeWord() {
 	if h.expectRedirectTarget {
 		h.expectRedirectTarget = false
 		h.out.WriteString(token)
+		return
+	}
+	if token == "{" {
+		h.writeStyled("syntaxPunctuation", token)
+		h.commandStart = true
+		return
+	}
+	if token == "}" {
+		h.writeStyled("syntaxPunctuation", token)
+		h.commandStart = false
 		return
 	}
 	if h.expectInKeyword && token == "in" {
