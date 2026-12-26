@@ -894,24 +894,42 @@ func parseShellHeredocDelimiter(s string, start int) (delimiter string, quoted b
 	if i >= len(s) {
 		return "", false, i
 	}
-	if quote := s[i]; quote == '\'' || quote == '"' {
-		i++
-		begin := i
-		for i < len(s) && s[i] != quote && s[i] != '\n' {
-			i++
-		}
-		delimiter = s[begin:i]
-		if i < len(s) && s[i] == quote {
-			i++
-		}
-		return delimiter, true, i
-	}
 	var builder strings.Builder
 	for i < len(s) {
 		c := s[i]
 		if c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '|' || c == '&' || c == ';' ||
 			c == '<' || c == '>' || c == '(' || c == ')' || c == '{' || c == '}' {
 			break
+		}
+		if c == '\'' {
+			quoted = true
+			i++
+			for i < len(s) && s[i] != '\'' {
+				builder.WriteByte(s[i])
+				i++
+			}
+			if i < len(s) {
+				i++
+			}
+			continue
+		}
+		if c == '"' {
+			quoted = true
+			i++
+			for i < len(s) && s[i] != '"' {
+				if s[i] == '\\' && i+1 < len(s) && (s[i+1] == '"' || s[i+1] == '\\' || s[i+1] == '$' || s[i+1] == '`') {
+					i++
+					builder.WriteByte(s[i])
+					i++
+					continue
+				}
+				builder.WriteByte(s[i])
+				i++
+			}
+			if i < len(s) {
+				i++
+			}
+			continue
 		}
 		if c == '\\' && i+1 < len(s) {
 			quoted = true
@@ -954,20 +972,44 @@ func skipShellHeredocBody(s string, start int, heredoc shellHeredoc) int {
 	return len(s)
 }
 
+type shellCaseScanState struct {
+	awaitIn bool
+	pattern bool
+}
+
+func isShellKeywordByte(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+}
+
 func shellSubstitutionEnd(s string, start int) int {
 	depth := 1
+	commandStart := true
+	var cases []shellCaseScanState
 	var heredocs []shellHeredoc
 	for i := start; i < len(s); {
 		c := s[i]
 		switch c {
 		case '\\':
 			i = shellEscapeEnd(s, i)
+			commandStart = false
 		case '\'':
 			i = shellSingleQuotedEnd(s, i)
+			commandStart = false
 		case '"':
 			i = shellDoubleQuotedEnd(s, i)
+			commandStart = false
 		case '`':
 			i = shellBacktickEnd(s, i)
+			commandStart = false
+		case ' ', '\t', '\r':
+			i++
+		case '\n':
+			i++
+			for _, heredoc := range heredocs {
+				i = skipShellHeredocBody(s, i, heredoc)
+			}
+			heredocs = nil
+			commandStart = true
 		case '#':
 			if i == start || s[i-1] == ' ' || s[i-1] == '\t' || s[i-1] == '\n' || s[i-1] == ';' || s[i-1] == '&' || s[i-1] == '|' {
 				for i < len(s) && s[i] != '\n' {
@@ -976,9 +1018,11 @@ func shellSubstitutionEnd(s string, start int) int {
 				continue
 			}
 			i++
+			commandStart = false
 		case '<':
 			if strings.HasPrefix(s[i:], "<<<") {
 				i += 3
+				commandStart = false
 				continue
 			}
 			if strings.HasPrefix(s[i:], "<<-") || strings.HasPrefix(s[i:], "<<") {
@@ -993,26 +1037,97 @@ func shellSubstitutionEnd(s string, start int) int {
 				if delimiter != "" {
 					heredocs = append(heredocs, shellHeredoc{delimiter: delimiter, stripTabs: stripTabs, quoted: quoted})
 				}
+				commandStart = false
 				continue
 			}
 			i++
-		case '\n':
-			i++
-			for _, heredoc := range heredocs {
-				i = skipShellHeredocBody(s, i, heredoc)
+			commandStart = false
+		case ';':
+			if strings.HasPrefix(s[i:], ";;") {
+				i += 2
+				if len(cases) > 0 {
+					cases[len(cases)-1].pattern = true
+				}
+				commandStart = false
+				continue
 			}
-			heredocs = nil
+			i++
+			commandStart = true
+		case '&':
+			if strings.HasPrefix(s[i:], "&&") {
+				i += 2
+			} else {
+				i++
+			}
+			commandStart = true
+		case '|':
+			if len(cases) > 0 && cases[len(cases)-1].pattern {
+				i++
+				commandStart = false
+				continue
+			}
+			if strings.HasPrefix(s[i:], "||") {
+				i += 2
+			} else {
+				i++
+			}
+			commandStart = true
 		case '(':
+			if len(cases) > 0 && cases[len(cases)-1].pattern {
+				i++
+				commandStart = false
+				continue
+			}
 			depth++
 			i++
+			commandStart = true
 		case ')':
+			if len(cases) > 0 && cases[len(cases)-1].pattern {
+				cases[len(cases)-1].pattern = false
+				i++
+				commandStart = true
+				continue
+			}
 			depth--
 			if depth == 0 {
 				return i
 			}
 			i++
-		default:
+			commandStart = false
+		case '{':
 			i++
+			commandStart = true
+		case '}':
+			i++
+			commandStart = false
+		default:
+			if isShellKeywordByte(c) {
+				wordStart := i
+				for i < len(s) && isShellKeywordByte(s[i]) {
+					i++
+				}
+				word := strings.ToLower(s[wordStart:i])
+				if commandStart && word == "case" {
+					cases = append(cases, shellCaseScanState{awaitIn: true})
+					commandStart = false
+					continue
+				}
+				if len(cases) > 0 && cases[len(cases)-1].awaitIn && word == "in" {
+					cases[len(cases)-1].awaitIn = false
+					cases[len(cases)-1].pattern = true
+					commandStart = false
+					continue
+				}
+				if len(cases) > 0 && word == "esac" {
+					cases = cases[:len(cases)-1]
+					commandStart = false
+					continue
+				}
+				commandStart = false
+				continue
+			}
+			i++
+			commandStart = false
 		}
 	}
 	return -1
@@ -1124,49 +1239,14 @@ func (h *shellCommandHighlighter) readHeredocDelimiter(stripTabs bool) {
 		return
 	}
 	start := h.i
-	if quote := h.s[h.i]; quote == '\'' || quote == '"' {
-		h.i++
-		delimiterStart := h.i
-		for h.i < len(h.s) && h.s[h.i] != quote && h.s[h.i] != '\n' {
-			h.i++
-		}
-		delimiter := h.s[delimiterStart:h.i]
-		if h.i < len(h.s) && h.s[h.i] == quote {
-			h.i++
-		} else {
-			h.writeStyled("syntaxString", h.s[start:h.i])
-			return
-		}
-		h.writeStyled("syntaxString", h.s[start:h.i])
-		if delimiter != "" {
-			h.heredocs = append(h.heredocs, shellHeredoc{delimiter: delimiter, stripTabs: stripTabs, quoted: true})
-		}
+	delimiter, quoted, next := parseShellHeredocDelimiter(h.s, h.i)
+	if next == h.i {
 		return
 	}
-	var delimiter strings.Builder
-	quoted := false
-	for h.i < len(h.s) {
-		c := h.s[h.i]
-		if c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '|' || c == '&' || c == ';' ||
-			c == '<' || c == '>' || c == '(' || c == ')' || c == '{' || c == '}' {
-			break
-		}
-		if c == '\\' && h.i+1 < len(h.s) {
-			quoted = true
-			h.i++
-			delimiter.WriteByte(h.s[h.i])
-			h.i++
-			continue
-		}
-		delimiter.WriteByte(c)
-		h.i++
-	}
-	if h.i == start {
-		return
-	}
+	h.i = next
 	h.writeStyled("syntaxString", h.s[start:h.i])
-	if delimiter.Len() > 0 {
-		h.heredocs = append(h.heredocs, shellHeredoc{delimiter: delimiter.String(), stripTabs: stripTabs, quoted: quoted})
+	if delimiter != "" {
+		h.heredocs = append(h.heredocs, shellHeredoc{delimiter: delimiter, stripTabs: stripTabs, quoted: quoted})
 	}
 }
 
@@ -1333,7 +1413,11 @@ func (h *shellCommandHighlighter) writeOperator() {
 	switch c {
 	case '(', '{':
 		h.writeStyled("syntaxPunctuation", string(c))
-		h.commandStart = true
+		if h.casePattern {
+			h.commandStart = false
+		} else {
+			h.commandStart = true
+		}
 		h.expectRedirectTarget = false
 	case ')', '}':
 		h.writeStyled("syntaxPunctuation", string(c))
@@ -1346,7 +1430,11 @@ func (h *shellCommandHighlighter) writeOperator() {
 		h.expectRedirectTarget = false
 	case '|', '&', ';', '!':
 		h.writeStyled("syntaxOperator", string(c))
-		h.commandStart = true
+		if c == '|' && h.casePattern {
+			h.commandStart = false
+		} else {
+			h.commandStart = true
+		}
 		h.expectRedirectTarget = false
 	case '<', '>':
 		h.writeStyled("syntaxOperator", string(c))

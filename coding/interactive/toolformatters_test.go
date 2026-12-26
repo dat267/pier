@@ -481,6 +481,22 @@ func TestShellCommandHighlighterHandlesBashEdgeCases(t *testing.T) {
 	if !strings.Contains(got, theme.Fg("syntaxKeyword", "esac")) || strings.Count(got, theme.Fg("syntaxFunction", "echo")) != 2 {
 		t.Fatalf("case body: %q", got)
 	}
+	got = checkPlain(`case $x in a|b) echo one;; esac`)
+	if strings.Contains(got, theme.Fg("syntaxFunction", "b")) || !strings.Contains(got, theme.Fg("syntaxFunction", "echo")) {
+		t.Fatalf("case alternative pattern: %q", got)
+	}
+	got = checkPlain(`case $x in (a) echo one;; esac`)
+	if strings.Contains(got, theme.Fg("syntaxFunction", "a")) || !strings.Contains(got, theme.Fg("syntaxFunction", "echo")) {
+		t.Fatalf("case parenthesized pattern: %q", got)
+	}
+	got = checkPlain(`echo $(case $x in a) echo one;; esac)`)
+	if !strings.Contains(got, theme.Fg("syntaxFunction", "echo")) || !strings.Contains(got, theme.Fg("syntaxKeyword", "esac")) {
+		t.Fatalf("case inside substitution: %q", got)
+	}
+	got = checkPlain("cat <<E\"O\"F\nbody\nEOF\necho done")
+	if !strings.Contains(got, theme.Fg("syntaxFunction", "echo")) {
+		t.Fatalf("quoted heredoc delimiter with embedded quotes: %q", got)
+	}
 	got = checkPlain("cat <<EOF\nhello $name\nEOF\nls")
 	if !strings.Contains(got, theme.Fg("syntaxVariable", "$name")) || !strings.Contains(got, theme.Fg("syntaxFunction", "ls")) {
 		t.Fatalf("unquoted heredoc: %q", got)
