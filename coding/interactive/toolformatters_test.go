@@ -693,6 +693,11 @@ func TestShellCommandHighlighterHandlesBashEdgeCases(t *testing.T) {
 	if !strings.Contains(got, theme.Fg("syntaxVariable", "arr[$i]")) {
 		t.Fatalf("declaration indexed name: %q", got)
 	}
+	got = checkPlain(`time -p echo hi`)
+	if !strings.Contains(got, theme.Fg("syntaxVariable", "-p")) ||
+		!strings.Contains(got, theme.Fg("syntaxFunction", "echo")) {
+		t.Fatalf("time option before command: %q", got)
+	}
 	got = checkPlain(`arr=(<(echo }))`)
 	if !strings.Contains(got, theme.Fg("syntaxPunctuation", "<(")) ||
 		!strings.Contains(got, theme.Fg("syntaxFunction", "echo")) {

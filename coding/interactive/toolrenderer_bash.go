@@ -1068,6 +1068,10 @@ func (h *shellCommandHighlighter) writeWord() {
 			}
 			return
 		}
+		if len(token) > 1 && token[0] == '-' {
+			h.writeStyled("syntaxVariable", token)
+			return
+		}
 		h.writeStyled("syntaxFunction", token)
 		h.commandStart = false
 		return
