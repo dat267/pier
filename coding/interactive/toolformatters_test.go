@@ -511,6 +511,12 @@ func TestShellCommandHighlighterHandlesBashEdgeCases(t *testing.T) {
 	if strings.Contains(got, theme.Fg("syntaxFunction", "b")) || !strings.Contains(got, theme.Fg("syntaxFunction", "echo")) {
 		t.Fatalf("case alternative pattern: %q", got)
 	}
+	for _, quoted := range []string{`case "$x" in a) echo one;; esac`, "case `echo x` in a) echo one;; esac", `case \x in a) echo one;; esac`} {
+		got = checkPlain(quoted)
+		if !strings.Contains(got, theme.Fg("syntaxKeyword", "in")) || !strings.Contains(got, theme.Fg("syntaxFunction", "echo")) {
+			t.Fatalf("quoted case word %q: %q", quoted, got)
+		}
+	}
 	got = checkPlain(`case $x in (a) echo one;; esac`)
 	if strings.Contains(got, theme.Fg("syntaxFunction", "a")) || !strings.Contains(got, theme.Fg("syntaxFunction", "echo")) {
 		t.Fatalf("case parenthesized pattern: %q", got)

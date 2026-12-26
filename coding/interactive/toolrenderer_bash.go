@@ -466,6 +466,14 @@ func (h *shellCommandHighlighter) casePatternNow() bool {
 	return len(h.caseStack) > 0 && h.caseStack[len(h.caseStack)-1].pattern
 }
 
+func (h *shellCommandHighlighter) consumeCaseWord() {
+	if h.expectVar {
+		h.expectVar = false
+		h.expectInKeyword = true
+		h.commandStart = false
+	}
+}
+
 func (h *shellCommandHighlighter) writeStyled(color ThemeColor, text string) {
 	if text == "" {
 		return
@@ -519,23 +527,23 @@ func (h *shellCommandHighlighter) run() {
 			}
 			h.writeStyled("syntaxComment", h.s[start:h.i])
 		case c == '\'':
+			h.consumeCaseWord()
 			h.expectRedirectTarget = false
 			h.writeSingleQuoted()
 		case c == '"':
+			h.consumeCaseWord()
 			h.expectRedirectTarget = false
 			h.writeDoubleQuoted()
 		case c == '$':
-			if h.expectVar {
-				h.expectVar = false
-				h.expectInKeyword = true
-				h.commandStart = false
-			}
+			h.consumeCaseWord()
 			h.expectRedirectTarget = false
 			h.writeDollar(false)
 		case c == '`':
+			h.consumeCaseWord()
 			h.expectRedirectTarget = false
 			h.writeBacktick()
 		case c == '\\':
+			h.consumeCaseWord()
 			h.expectRedirectTarget = false
 			h.writeEscape()
 		case isShellOperatorStart(c):
