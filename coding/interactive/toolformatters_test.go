@@ -657,6 +657,10 @@ func TestShellCommandHighlighterHandlesBashEdgeCases(t *testing.T) {
 	if !strings.Contains(got, theme.Fg("syntaxVariable", "FOO")) {
 		t.Fatalf("declaration name: %q", got)
 	}
+	got = checkPlain(`declare arr[$i]`)
+	if !strings.Contains(got, theme.Fg("syntaxVariable", "arr[$i]")) {
+		t.Fatalf("declaration indexed name: %q", got)
+	}
 	got = checkPlain(`echo > =x`)
 	if strings.Contains(got, theme.Fg("syntaxOperator", "=")) || !strings.Contains(got, "=x") {
 		t.Fatalf("redirection target starting with equals: %q", got)

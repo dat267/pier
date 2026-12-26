@@ -648,17 +648,17 @@ func isShellVariableByte(c byte) bool {
 	return isShellVariableStart(c) || (c >= '0' && c <= '9')
 }
 
-func shellIndexedAssignmentAt(s string, start int) (nameEnd, opEnd int, ok bool) {
+func shellIndexedNameAt(s string, start int) (int, bool) {
 	i := start
 	if i >= len(s) || !isShellVariableStart(s[i]) {
-		return 0, 0, false
+		return 0, false
 	}
 	i++
 	for i < len(s) && isShellVariableByte(s[i]) {
 		i++
 	}
 	if i >= len(s) || s[i] != '[' {
-		return 0, 0, false
+		return 0, false
 	}
 	i++
 	depth := 1
@@ -693,18 +693,25 @@ func shellIndexedAssignmentAt(s string, start int) (nameEnd, opEnd int, ok bool)
 			depth--
 			i++
 			if depth == 0 {
-				nameEnd = i
-				if i+1 < len(s) && (s[i] == '+' || s[i] == '-') && s[i+1] == '=' {
-					return nameEnd, i + 2, true
-				}
-				if i < len(s) && s[i] == '=' {
-					return nameEnd, i + 1, true
-				}
-				return 0, 0, false
+				return i, true
 			}
 		default:
 			i++
 		}
+	}
+	return 0, false
+}
+
+func shellIndexedAssignmentAt(s string, start int) (nameEnd, opEnd int, ok bool) {
+	nameEnd, ok = shellIndexedNameAt(s, start)
+	if !ok {
+		return 0, 0, false
+	}
+	if nameEnd+1 < len(s) && (s[nameEnd] == '+' || s[nameEnd] == '-') && s[nameEnd+1] == '=' {
+		return nameEnd, nameEnd + 2, true
+	}
+	if nameEnd < len(s) && s[nameEnd] == '=' {
+		return nameEnd, nameEnd + 1, true
 	}
 	return 0, 0, false
 }
@@ -911,6 +918,11 @@ func (h *shellCommandHighlighter) writeWord() {
 				return
 			}
 			h.writeAssignmentValue()
+			return
+		}
+		if nameEnd, ok := shellIndexedNameAt(h.s, start); ok {
+			h.writeStyled("syntaxVariable", h.s[start:nameEnd])
+			h.i = nameEnd
 			return
 		}
 	}
