@@ -1331,6 +1331,22 @@ func shellDoubleQuotedEnd(s string, start int) int {
 			i = shellEscapeEnd(s, i)
 			continue
 		}
+		if s[i] == '$' && i+1 < len(s) && s[i+1] == '(' {
+			if end := shellSubstitutionEnd(s, i+2); end >= 0 {
+				i = end + 1
+				continue
+			}
+		}
+		if s[i] == '$' && i+1 < len(s) && s[i+1] == '{' {
+			if end := shellBraceEnd(s, i+2); end >= 0 {
+				i = end
+				continue
+			}
+		}
+		if s[i] == '`' {
+			i = shellBacktickEnd(s, i)
+			continue
+		}
 		if s[i] == '"' {
 			return i + 1
 		}
@@ -2235,8 +2251,6 @@ func (h *powerShellHighlighter) run() {
 		case c == '\n':
 			h.out.WriteByte(c)
 			h.i++
-			h.expectFunction = false
-			h.expectType = false
 		case c == '<' && strings.HasPrefix(h.s[h.i:], "<#"):
 			h.writeBlockComment()
 		case c == '#' && powerShellCommentStart(h.s, h.i):

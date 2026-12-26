@@ -485,6 +485,15 @@ Get-Item x`
 			t.Fatalf("decrement operator %q = %q", decrement, got)
 		}
 	}
+	got = highlightPowerShellCommand("function\nFoo { Write-Host }", theme)
+	if !strings.Contains(got, theme.Fg("syntaxFunction", "Foo")) ||
+		!strings.Contains(got, theme.Fg("syntaxFunction", "Write-Host")) {
+		t.Fatalf("function name on next line = %q", got)
+	}
+	got = highlightPowerShellCommand("class\nFoo { }", theme)
+	if !strings.Contains(got, theme.Fg("syntaxFunction", "Foo")) {
+		t.Fatalf("class name on next line = %q", got)
+	}
 	got = highlightPowerShellCommand(`{ "$(Write-Host "}")" }`, theme)
 	if plain := coding.StripAnsi(got); plain != `{ "$(Write-Host "}")" }` {
 		t.Fatalf("subexpression quote plain = %q", plain)
@@ -660,6 +669,12 @@ func TestShellCommandHighlighterHandlesBashEdgeCases(t *testing.T) {
 	got = checkPlain(`declare arr[$i]`)
 	if !strings.Contains(got, theme.Fg("syntaxVariable", "arr[$i]")) {
 		t.Fatalf("declaration indexed name: %q", got)
+	}
+	got = checkPlain(`echo $(echo "$(echo ")")")`)
+	opIdx := strings.Index(got, theme.Fg("syntaxOperator", ")"))
+	strIdx := strings.Index(got, theme.Fg("syntaxString", ")"))
+	if opIdx < 0 || strIdx < 0 || opIdx < strIdx {
+		t.Fatalf("quoted subexpression inside substitution: %q", got)
 	}
 	got = checkPlain(`echo $(case x in a) echo a;& b) echo b;; esac)`)
 	if !strings.Contains(got, theme.Fg("syntaxKeyword", "esac")) ||
