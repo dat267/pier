@@ -688,6 +688,46 @@ func shellIndexedAssignmentAt(s string, start int) (nameEnd, opEnd int, ok bool)
 	return 0, 0, false
 }
 
+func (h *shellCommandHighlighter) writeAssignmentValue() {
+	start := h.i
+	flush := func() {
+		if h.i > start {
+			h.out.WriteString(h.s[start:h.i])
+		}
+		start = h.i
+	}
+	for h.i < len(h.s) {
+		switch h.s[h.i] {
+		case ' ', '\t', '\r', '\n', '|', '&', ';', '<', '>', '(', ')', '{', '}':
+			flush()
+			return
+		case '$':
+			flush()
+			h.writeDollar(false)
+			start = h.i
+		case '\'':
+			flush()
+			h.writeSingleQuoted()
+			start = h.i
+		case '"':
+			flush()
+			h.writeDoubleQuoted()
+			start = h.i
+		case '`':
+			flush()
+			h.writeBacktick()
+			start = h.i
+		case '\\':
+			flush()
+			h.writeEscape()
+			start = h.i
+		default:
+			h.i++
+		}
+	}
+	flush()
+}
+
 func (h *shellCommandHighlighter) writeAssignment(token string) bool {
 	eq := strings.IndexByte(token, '=')
 	if eq <= 0 {
@@ -810,11 +850,7 @@ func (h *shellCommandHighlighter) writeWord() {
 				h.writeArrayAssignment()
 				return
 			}
-			valueStart := h.i
-			for h.i < len(h.s) && !isShellWordTerminator(h.s[h.i]) {
-				h.i++
-			}
-			h.out.WriteString(h.s[valueStart:h.i])
+			h.writeAssignmentValue()
 			return
 		}
 	}
@@ -866,6 +902,8 @@ func (h *shellCommandHighlighter) writeWord() {
 		if h.writeAssignment(token) {
 			if h.i < len(h.s) && h.s[h.i] == '(' {
 				h.writeArrayAssignment()
+			} else {
+				h.writeAssignmentValue()
 			}
 			return
 		}

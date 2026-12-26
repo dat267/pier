@@ -592,6 +592,14 @@ func TestShellCommandHighlighterHandlesBashEdgeCases(t *testing.T) {
 	if !strings.Contains(got, theme.Fg("syntaxVariable", "arr[${i}]")) {
 		t.Fatalf("braced-indexed assignment: %q", got)
 	}
+	for _, assignment := range []string{`FOO=$dir/file cmd`, `FOO="a b"suffix cmd`, `arr[$i]=$dir/file cmd`} {
+		got = checkPlain(assignment)
+		if !strings.Contains(got, theme.Fg("syntaxFunction", "cmd")) ||
+			strings.Contains(got, theme.Fg("syntaxFunction", "file")) ||
+			strings.Contains(got, theme.Fg("syntaxFunction", "suffix")) {
+			t.Fatalf("assignment value %q: %q", assignment, got)
+		}
+	}
 	got = checkPlain("echo `cat <<EOF\nfoo`\nEOF\n` && ls")
 	if !strings.Contains(got, theme.Fg("syntaxFunction", "cat")) || !strings.Contains(got, theme.Fg("syntaxFunction", "ls")) ||
 		strings.Contains(got, theme.Fg("syntaxFunction", "EOF")) || !strings.Contains(got, theme.Fg("syntaxString", "EOF")) {
