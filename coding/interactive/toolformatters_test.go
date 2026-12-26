@@ -512,6 +512,15 @@ func TestShellCommandHighlighterHandlesBashEdgeCases(t *testing.T) {
 	if strings.Contains(got, theme.Fg("syntaxFunction", "out")) || !strings.Contains(got, theme.Fg("syntaxFunction", "cmd")) {
 		t.Fatalf("redirection target: %q", got)
 	}
+	got = checkPlain(`>$dir/file cmd`)
+	if !strings.Contains(got, theme.Fg("syntaxVariable", "$dir")) || strings.Contains(got, theme.Fg("syntaxFunction", "/file")) ||
+		!strings.Contains(got, theme.Fg("syntaxFunction", "cmd")) {
+		t.Fatalf("expanded redirection target: %q", got)
+	}
+	got = checkPlain(`>arr[$i]=x cmd`)
+	if strings.Contains(got, theme.Fg("syntaxVariable", "arr[$i]")) || !strings.Contains(got, theme.Fg("syntaxFunction", "cmd")) {
+		t.Fatalf("assignment-shaped redirection target: %q", got)
+	}
 	got = checkPlain(`echo a 2>&1`)
 	if !strings.Contains(got, theme.Fg("syntaxOperator", "2>&1")) || strings.Contains(got, theme.Fg("syntaxNumber", "2")) {
 		t.Fatalf("fd redirection: %q", got)

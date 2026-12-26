@@ -509,6 +509,15 @@ func (h *shellCommandHighlighter) run() {
 			h.writeArithmeticCommand()
 			continue
 		}
+		if h.expectRedirectTarget && c != ' ' && c != '\t' && c != '\r' && c != '\n' {
+			h.expectRedirectTarget = false
+			switch c {
+			case '<', '>', '&', '|', ';', '(', ')', '{', '}', '=':
+			default:
+				h.writeAssignmentValue()
+				continue
+			}
+		}
 		switch {
 		case c == ' ' || c == '\t' || c == '\r':
 			h.out.WriteByte(c)
