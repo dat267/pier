@@ -540,7 +540,7 @@ func (h *shellCommandHighlighter) run() {
 			if len(h.heredocs) > 0 {
 				h.consumeHeredocs()
 			}
-			h.commandStart = true
+			h.commandStart = !h.casePatternNow()
 			h.declarationCommand = false
 			h.functionDefinition = false
 			h.functionParams = false
@@ -1673,7 +1673,7 @@ func shellSubstitutionEnd(s string, start int) int {
 				i = skipShellHeredocBody(s, i, heredoc)
 			}
 			heredocs = nil
-			commandStart = true
+			commandStart = !(len(cases) > 0 && cases[len(cases)-1].pattern)
 		case '#':
 			if i == start || s[i-1] == ' ' || s[i-1] == '\t' || s[i-1] == '\n' || s[i-1] == ';' || s[i-1] == '&' || s[i-1] == '|' || s[i-1] == '(' {
 				for i < len(s) && s[i] != '\n' {

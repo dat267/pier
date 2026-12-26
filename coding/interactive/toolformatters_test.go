@@ -693,6 +693,17 @@ func TestShellCommandHighlighterHandlesBashEdgeCases(t *testing.T) {
 	if !strings.Contains(got, theme.Fg("syntaxVariable", "arr[$i]")) {
 		t.Fatalf("declaration indexed name: %q", got)
 	}
+	got = checkPlain("case x in\n  a)\n    echo hi\n    ;;\nesac")
+	if strings.Contains(got, theme.Fg("syntaxFunction", "a")) ||
+		!strings.Contains(got, theme.Fg("syntaxFunction", "echo")) ||
+		!strings.Contains(got, theme.Fg("syntaxKeyword", "esac")) {
+		t.Fatalf("multiline case pattern: %q", got)
+	}
+	got = checkPlain("case x in\n  case) echo hi ;;\nesac")
+	if strings.Count(got, theme.Fg("syntaxKeyword", "case")) != 1 ||
+		!strings.Contains(got, theme.Fg("syntaxKeyword", "esac")) {
+		t.Fatalf("case word as multiline pattern: %q", got)
+	}
 	got = checkPlain(`time -p echo hi`)
 	if !strings.Contains(got, theme.Fg("syntaxVariable", "-p")) ||
 		!strings.Contains(got, theme.Fg("syntaxFunction", "echo")) {
