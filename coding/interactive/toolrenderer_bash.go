@@ -712,6 +712,14 @@ func shellParenEnd(s string, start int) int {
 			i = shellDoubleQuotedEnd(s, i)
 		case '`':
 			i = shellBacktickEnd(s, i)
+		case '$':
+			if i+1 < len(s) && s[i+1] == '{' {
+				if end := shellBraceEnd(s, i+2); end >= 0 {
+					i = end
+					continue
+				}
+			}
+			i++
 		case '(':
 			depth++
 			i++
@@ -951,12 +959,23 @@ func (h *shellCommandHighlighter) writeEscape() {
 	h.writeStyled("syntaxString", h.s[start:h.i])
 }
 
+func shellBacktickClosed(s string, start, end int) bool {
+	if end <= start+1 || end > len(s) || s[end-1] != '`' {
+		return false
+	}
+	backslashes := 0
+	for i := end - 2; i >= start+1 && s[i] == '\\'; i-- {
+		backslashes++
+	}
+	return backslashes%2 == 0
+}
+
 func (h *shellCommandHighlighter) writeBacktick() {
 	start := h.i
 	end := shellBacktickEnd(h.s, start)
 	h.writeStyled("syntaxOperator", "`")
 	innerEnd := end
-	hasClose := end > start+1 && end <= len(h.s) && h.s[end-1] == '`'
+	hasClose := shellBacktickClosed(h.s, start, end)
 	if hasClose {
 		innerEnd = end - 1
 	}
@@ -2934,24 +2953,24 @@ func (h *powerShellHighlighter) writeOperator() {
 	}
 }
 
-func powerShellReservedCmdletSuffix(token string) (prefix, suffix, rest string, ok bool) {
+func powerShellReservedCmdletSuffix(token string) (prefix, suffix string, ok bool) {
 	lower := strings.ToLower(token)
-	base := lower
-	prefixLen := 0
-	if index := strings.LastIndexAny(lower, `\/`); index >= 0 {
-		base = lower[index+1:]
-		prefixLen = index + 1
-	}
 	for _, name := range []string{"foreach-object", "where-object", "sort-object", "tee-object"} {
-		if base == name {
-			return token[:prefixLen], token[prefixLen:], "", true
-		}
-		if strings.HasPrefix(base, name+".") {
-			suffixEnd := prefixLen + len(name)
-			return token[:prefixLen], token[prefixLen:suffixEnd], token[suffixEnd:], true
+		for index := 0; index+len(name) <= len(lower); index++ {
+			if lower[index:index+len(name)] != name {
+				continue
+			}
+			if index > 0 && isPowerShellIdentByte(lower[index-1]) {
+				continue
+			}
+			end := index + len(name)
+			if end < len(lower) && isPowerShellIdentByte(lower[end]) {
+				continue
+			}
+			return token[:index], token[index:end], true
 		}
 	}
-	return "", "", "", false
+	return "", "", false
 }
 
 func isPowerShellCmdlet(token string) bool {
@@ -3037,10 +3056,10 @@ func (h *powerShellHighlighter) writeWord() {
 		h.expectType = true
 		return
 	}
-	if prefix, suffix, rest, ok := powerShellReservedCmdletSuffix(token); ok {
+	if prefix, suffix, ok := powerShellReservedCmdletSuffix(token); ok {
 		h.out.WriteString(prefix)
 		h.writeStyled("syntaxFunction", suffix)
-		h.out.WriteString(rest)
+		h.i = start + len(prefix) + len(suffix)
 		return
 	}
 	if isPowerShellCmdlet(token) {

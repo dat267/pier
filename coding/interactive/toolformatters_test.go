@@ -440,6 +440,15 @@ Get-Item x`
 	if !strings.Contains(got, theme.Fg("syntaxFunction", "Where-Object")) || !strings.Contains(got, ".ps1") {
 		t.Fatalf("reserved-verb suffix = %q", got)
 	}
+	got = highlightPowerShellCommand(`Where-Object-1`, theme)
+	if !strings.Contains(got, theme.Fg("syntaxFunction", "Where-Object")) ||
+		!strings.Contains(got, theme.Fg("syntaxOperator", "-")) || !strings.Contains(got, theme.Fg("syntaxNumber", "1")) {
+		t.Fatalf("reserved-verb dash suffix = %q", got)
+	}
+	got = highlightPowerShellCommand(`Where-Object/Foo`, theme)
+	if !strings.Contains(got, theme.Fg("syntaxFunction", "Where-Object")) {
+		t.Fatalf("reserved-verb slash suffix = %q", got)
+	}
 	got = highlightPowerShellCommand(`1-2`, theme)
 	if !strings.Contains(got, theme.Fg("syntaxOperator", "-")) || !strings.Contains(got, theme.Fg("syntaxNumber", "2")) ||
 		strings.Contains(got, theme.Fg("syntaxNumber", "-2")) {
@@ -593,6 +602,14 @@ func TestShellCommandHighlighterHandlesBashEdgeCases(t *testing.T) {
 	got = checkPlain(`echo ${X:-$(echo })}`)
 	if !strings.Contains(got, theme.Fg("syntaxVariable", `${X:-$(echo })}`)) {
 		t.Fatalf("command substitution inside braces: %q", got)
+	}
+	got = checkPlain(`arr=( ${X:-)} two )`)
+	if !strings.Contains(got, theme.Fg("syntaxVariable", `${X:-)}`)) {
+		t.Fatalf("parameter expansion inside array: %q", got)
+	}
+	got = checkPlain("echo `echo \\`")
+	if strings.Count(got, theme.Fg("syntaxOperator", "`")) != 1 {
+		t.Fatalf("escaped closing backtick: %q", got)
 	}
 	got = checkPlain(`echo $(echo ${X:-)})`)
 	if !strings.Contains(got, theme.Fg("syntaxVariable", `${X:-)}`)) || strings.Count(got, theme.Fg("syntaxOperator", "$(")) != 1 {
