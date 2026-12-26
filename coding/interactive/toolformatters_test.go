@@ -479,6 +479,12 @@ Get-Item x`
 	if !strings.Contains(got, theme.Fg("syntaxFunction", "Where-Object")) {
 		t.Fatalf("reserved cmdlet after unicode punctuation = %q", got)
 	}
+	for _, decrement := range []string{`$x--`, `--$x`} {
+		got = highlightPowerShellCommand(decrement, theme)
+		if strings.Count(got, theme.Fg("syntaxOperator", "-")) != 2 {
+			t.Fatalf("decrement operator %q = %q", decrement, got)
+		}
+	}
 }
 
 // D873: bash edge cases keep plain text and use the right scopes.

@@ -3000,6 +3000,11 @@ func (h *powerShellHighlighter) writeDash() {
 		return
 	}
 	_, nextWord := powerShellWordRuneAt(h.s, h.i+1)
+	if h.i+1 < len(h.s) && h.s[h.i+1] == '-' {
+		h.writeStyled("syntaxOperator", "-")
+		h.i++
+		return
+	}
 	if h.i+1 >= len(h.s) || !(nextWord || h.s[h.i+1] == '-' || h.s[h.i+1] == '.' || h.s[h.i+1] == ':' || h.s[h.i+1] == '?') {
 		h.writeStyled("syntaxOperator", "-")
 		h.i++
