@@ -333,6 +333,52 @@ func TestGitHubCopilotPollRejectsNonOKStatusBeforeParsing(t *testing.T) {
 	})
 }
 
+// D867 class: fetchJson lets response.json() reject malformed JSON, so the
+// decoder message surfaces instead of the wrong-shape message. The same
+// applies to the device, poll, refresh and model endpoints.
+func TestGitHubCopilotMalformedJSONSurfacesDecoderError(t *testing.T) {
+	fastDeviceCodeFlows(t)
+	_, _, wantErr := decodeCopilotJSONObject([]byte(`not json`))
+	if wantErr == nil {
+		t.Fatal("fixture must be malformed JSON")
+	}
+	badServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`not json`))
+	}))
+	defer badServer.Close()
+	withGitHubDomain(t, badServer.URL, func(domain string) {
+		if _, err := StartGitHubDeviceFlow(context.Background(), domain); err == nil || err.Error() != wantErr.Error() {
+			t.Errorf("device flow err = %v, want %v", err, wantErr)
+		}
+		if _, err := RefreshGitHubCopilotAccessToken(context.Background(), "gho_token", domain); err == nil || err.Error() != wantErr.Error() {
+			t.Errorf("refresh err = %v, want %v", err, wantErr)
+		}
+		if _, err := FetchGitHubCopilotModels(context.Background(), "copilot_token", domain, CopilotRetryPolicy{}); err == nil || err.Error() != wantErr.Error() {
+			t.Errorf("models err = %v, want %v", err, wantErr)
+		}
+	})
+	pollServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		if request.URL.Path == "/login/device/code" {
+			_, _ = writer.Write([]byte(`{"device_code":"d","user_code":"u","verification_uri":"https://github.com/login/device","expires_in":60,"interval":1}`))
+			return
+		}
+		_, _ = writer.Write([]byte(`not json`))
+	}))
+	defer pollServer.Close()
+	withGitHubDomain(t, pollServer.URL, func(domain string) {
+		device, err := StartGitHubDeviceFlow(context.Background(), domain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = PollForGitHubAccessToken(context.Background(), domain, device)
+		if err == nil || err.Error() != wantErr.Error() {
+			t.Errorf("poll err = %v, want %v", err, wantErr)
+		}
+	})
+}
+
 func TestRefreshGitHubCopilotAccessToken(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.Header.Get("Authorization") != "Bearer gho_token" {

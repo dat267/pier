@@ -428,7 +428,7 @@ func FetchGitHubCopilotModels(ctx context.Context, copilotToken, enterpriseDomai
 	}
 	payload, object, decodeErr := decodeCopilotJSONObject(raw)
 	if decodeErr != nil {
-		return nil, errors.New("Invalid Copilot models response")
+		return nil, decodeErr
 	}
 	if !object {
 		return nil, errors.New("Invalid Copilot models response")
@@ -468,7 +468,10 @@ func StartGitHubDeviceFlow(ctx context.Context, domain string) (*GitHubDeviceCod
 		return nil, err
 	}
 	data, object, decodeErr := decodeCopilotJSONObject(raw)
-	if decodeErr != nil || !object {
+	if decodeErr != nil {
+		return nil, decodeErr
+	}
+	if !object {
 		return nil, errors.New("Invalid device code response")
 	}
 	// The reference's field test is `typeof x !== "string"`, so an empty string
@@ -536,7 +539,7 @@ func PollForGitHubAccessToken(ctx context.Context, domain string, device *GitHub
 			}
 			payload, object, decodeErr := decodeCopilotJSONObject(raw)
 			if decodeErr != nil {
-				return OAuthDeviceCodePollResult[string]{Status: "failed", Message: "Invalid device token response"}, nil
+				return OAuthDeviceCodePollResult[string]{Status: "failed", Message: decodeErr.Error()}, nil
 			}
 			if !object {
 				payload = map[string]any{}
@@ -594,7 +597,10 @@ func RefreshGitHubCopilotAccessToken(ctx context.Context, refreshToken, enterpri
 		return nil, err
 	}
 	payload, object, decodeErr := decodeCopilotJSONObject(raw)
-	if decodeErr != nil || !object {
+	if decodeErr != nil {
+		return nil, decodeErr
+	}
+	if !object {
 		return nil, errors.New("Invalid Copilot token response")
 	}
 	token, _ := payload["token"].(string)
