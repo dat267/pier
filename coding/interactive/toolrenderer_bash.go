@@ -1477,6 +1477,14 @@ func shellBraceEnd(s string, start int) int {
 			if depth == 0 {
 				return i
 			}
+		case '<', '>':
+			if i+1 < len(s) && s[i+1] == '(' {
+				if end := shellSubstitutionEnd(s, i+2); end >= 0 {
+					i = end + 1
+					continue
+				}
+			}
+			i++
 		default:
 			i++
 		}

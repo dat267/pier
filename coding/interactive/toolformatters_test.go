@@ -693,6 +693,10 @@ func TestShellCommandHighlighterHandlesBashEdgeCases(t *testing.T) {
 	if !strings.Contains(got, theme.Fg("syntaxVariable", "arr[$i]")) {
 		t.Fatalf("declaration indexed name: %q", got)
 	}
+	got = checkPlain(`echo ${x:-<(echo })}`)
+	if !strings.Contains(got, theme.Fg("syntaxVariable", `${x:-<(echo })}`)) {
+		t.Fatalf("process substitution inside brace expansion: %q", got)
+	}
 	got = checkPlain(`echo $(echo "$(echo ")")")`)
 	opIdx := strings.Index(got, theme.Fg("syntaxOperator", ")"))
 	strIdx := strings.Index(got, theme.Fg("syntaxString", ")"))
