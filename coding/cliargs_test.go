@@ -413,7 +413,7 @@ func TestPrintHelpContent(t *testing.T) {
 		"--list-models [search]",
 		"--thinking <level>             Set thinking level: off, minimal, low, medium, high, xhigh, max",
 		"read       - Read file contents",
-		"powershell - Execute PowerShell commands on Windows",
+		"powershell - Execute PowerShell commands",
 		"ls         - List directory contents (read-only, off by default)",
 	} {
 		if !strings.Contains(help, needle) {

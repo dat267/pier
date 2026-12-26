@@ -140,13 +140,17 @@ func TestWindowsNoBashMessageNamesTheGitOnPathSearch(t *testing.T) {
 }
 
 func TestGetPowerShellConfigWindowsOnly(t *testing.T) {
-	config, err := GetPowerShellConfig()
 	if runtime.GOOS != "windows" {
-		if err == nil || err.Error() != "The powershell tool is only available on Windows." {
+		// D875: non-Windows hosts resolve pwsh on PATH instead of rejecting
+		// the tool as Windows-only.
+		t.Setenv("PATH", t.TempDir())
+		_, err := GetPowerShellConfig()
+		if err == nil || err.Error() != "No PowerShell executable found. Install PowerShell or add pwsh to PATH." {
 			t.Fatalf("err = %v", err)
 		}
 		return
 	}
+	config, err := GetPowerShellConfig()
 	if err != nil {
 		t.Fatalf("err = %v", err)
 	}
@@ -199,6 +203,9 @@ func TestPowerShellToolMetadataAndExecFailure(t *testing.T) {
 	if got := PowerShellShellToolConfig.TransformCommand("Get-Date", ShellConfig{Shell: "pwsh.exe"}); got != utf8OutputPrefix+"Get-Date" {
 		t.Fatalf("transformed = %q", got)
 	}
+	if got := PowerShellShellToolConfig.TransformCommand("Get-Date", ShellConfig{Shell: "/usr/bin/pwsh"}); got != utf8OutputPrefix+"Get-Date" {
+		t.Fatalf("non-Windows pwsh transformed = %q", got)
+	}
 	wantWindows := utf8OutputPrefix + "Get-Date" + windowsPowerShellExitSuffix
 	if got := PowerShellShellToolConfig.TransformCommand("Get-Date", ShellConfig{Shell: `C:\Program Files\WindowsPowerShell\v1.0\powershell.exe`}); got != wantWindows {
 		t.Fatalf("Windows PowerShell command = %q, want %q", got, wantWindows)
@@ -213,13 +220,39 @@ func TestPowerShellToolMetadataAndExecFailure(t *testing.T) {
 		t.Fatalf("schema = %s", tool.Parameters)
 	}
 
-	// Off Windows, execution fails with the Windows-only error (the tool never
-	// falls back to bash).
+	// Off Windows without pwsh, execution fails with the missing-pwsh error (the
+	// tool never falls back to bash).
 	if runtime.GOOS != "windows" {
+		t.Setenv("PATH", t.TempDir())
 		_, err := tool.Execute(context.Background(), "call-1", json.RawMessage(`{"command":"Get-Date"}`), nil)
-		if err == nil || err.Error() != "The powershell tool is only available on Windows." {
+		if err == nil || err.Error() != "No PowerShell executable found. Install PowerShell or add pwsh to PATH." {
 			t.Fatalf("err = %v", err)
 		}
+	}
+}
+
+// D875: non-Windows hosts run the powershell tool through pwsh on PATH.
+func TestPowerShellToolRunsPwshOnNonWindows(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix shell script fixture")
+	}
+	binDir := t.TempDir()
+	pwsh := filepath.Join(binDir, "pwsh")
+	if err := os.WriteFile(pwsh, []byte("#!/bin/sh\nprintf 'fake-pwsh\\n'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	tool := CreatePowerShellTool(t.TempDir(), nil)
+	result, err := tool.Execute(context.Background(), "call-1", json.RawMessage(`{"command":"Get-Date"}`), nil)
+	if err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if result.IsError || len(result.Content) != 1 {
+		t.Fatalf("result = %+v", result)
+	}
+	text, ok := result.Content[0].(ai.TextContent)
+	if !ok || text.Text != "fake-pwsh\n" {
+		t.Fatalf("content = %#v", result.Content)
 	}
 }
 
@@ -359,6 +392,8 @@ func TestNormalizeWindowsPathMatchesNode(t *testing.T) {
 // not on PATH. Upstream v1.4.0 61060ddf8: %ProgramFiles%\PowerShell\7\pwsh.exe is
 // checked before powershell.exe on PATH, and %SystemRoot%\System32\WindowsPowerShell\v1.0
 // last, so an install on another drive without a PATH entry still works.
+// D875: non-Windows hosts resolve pwsh on PATH; Windows keeps the pwsh.exe,
+// ProgramFiles, powershell.exe and SystemRoot order.
 func TestResolvePowerShellShellOrder(t *testing.T) {
 	onDisk := map[string]bool{}
 	onPath := map[string]string{}
@@ -416,9 +451,18 @@ func TestResolvePowerShellShellOrder(t *testing.T) {
 	if _, err := resolvePowerShellShell("windows", emptyEnv, findOnPath, exists); err == nil {
 		t.Fatal("missing installation directories should fail the same way")
 	}
+	clear(onPath)
 	if _, err := resolvePowerShellShell("linux", env, findOnPath, exists); err == nil ||
-		err.Error() != "The powershell tool is only available on Windows." {
+		err.Error() != "No PowerShell executable found. Install PowerShell or add pwsh to PATH." {
 		t.Fatalf("err = %v", err)
+	}
+	onPath["pwsh"] = "/usr/bin/pwsh"
+	config, err := resolvePowerShellShell("linux", env, findOnPath, exists)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.Shell != "/usr/bin/pwsh" || !slices.Equal(config.Args, PowerShellArgs) {
+		t.Fatalf("linux config = %+v", config)
 	}
 }
 

@@ -569,7 +569,7 @@ func helpToolLines() []string {
 	return []string{
 		"  read       - Read file contents",
 		"  bash       - Execute bash commands",
-		"  powershell - Execute PowerShell commands on Windows",
+		"  powershell - Execute PowerShell commands",
 		"  edit       - Edit files with find/replace",
 		"  write      - Write files (creates/overwrites)",
 		"  grep       - Search file contents (read-only, off by default)",

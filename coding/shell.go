@@ -408,20 +408,24 @@ func cacheShellConfigResolver[K comparable](goos string, resolve func(K) (ShellC
 }
 
 // GetPowerShellConfig resolves PowerShell, preferring PowerShell 7 (upstream
-// getPowerShellConfig).
+// getPowerShellConfig). D875: non-Windows hosts resolve pwsh on PATH.
 func GetPowerShellConfig() (ShellConfig, error) {
 	return resolvePowerShellShell(runtime.GOOS, os.Getenv, findExecutableOnPath, shellPathExists)
 }
 
 // resolvePowerShellShell is the discovery order, with the platform and the two
-// lookups injected so it is testable off Windows: pwsh.exe on PATH, then
-// %ProgramFiles%\PowerShell\7\pwsh.exe, then powershell.exe on PATH, then
-// %SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe. The
-// installation directories may sit on another drive and need no PATH entry
-// (upstream v1.4.0 61060ddf8).
+// lookups injected so it is testable off Windows. On Windows it checks pwsh.exe
+// on PATH, then %ProgramFiles%\PowerShell\7\pwsh.exe, then powershell.exe on
+// PATH, then %SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe;
+// the installation directories may sit on another drive and need no PATH entry
+// (upstream v1.4.0 61060ddf8). On other platforms D875 resolves pwsh on PATH.
 func resolvePowerShellShell(goos string, getenv func(string) string, findOnPath func(string) string, exists func(string) bool) (ShellConfig, error) {
 	if goos != "windows" {
-		return ShellConfig{}, errors.New("The powershell tool is only available on Windows.")
+		shell := findOnPath("pwsh")
+		if shell == "" {
+			return ShellConfig{}, errors.New("No PowerShell executable found. Install PowerShell or add pwsh to PATH.")
+		}
+		return ShellConfig{Shell: shell, Args: append([]string{}, PowerShellArgs...)}, nil
 	}
 	shell := findOnPath("pwsh.exe")
 	if shell == "" && getenv("ProgramFiles") != "" {

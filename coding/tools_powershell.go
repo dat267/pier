@@ -84,9 +84,8 @@ func powerShellCommandEnv(env []string) []string {
 }
 
 // CreatePowerShellTool builds the PowerShell tool (upstream
-// createPowerShellTool). Shell resolution happens at exec time, so creating the
-// tool off Windows succeeds and the execution fails with the Windows-only
-// error, matching upstream.
+// createPowerShellTool). Shell resolution happens at exec time; off Windows
+// D875 resolves pwsh on PATH instead of rejecting the tool.
 func CreatePowerShellTool(cwd string, options *BashToolOptions) agent.AgentTool {
 	// The powershell variant ignores the bash shellPath override: it always
 	// resolves PowerShell (upstream createLocalPowerShellOperations).

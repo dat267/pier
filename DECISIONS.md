@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D874)
+# Deliberate divergences from pi (D1–D875)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -7057,3 +7057,12 @@ here-strings. Read and write renderers keep the shared highlight.js grammars.
 
 Tests: `TestFormatPowerShellCallUsesVSCodeScopes`,
 `TestPowerShellCommandHighlighterMatchesVSCodeScopes`
+
+### D875
+
+**The powershell tool runs PowerShell 7 on non-Windows hosts when `pwsh` is on PATH.**
+
+Upstream `utils/shell.ts` (pi v1.11.0 968e93846) rejects non-Windows hosts with `The powershell tool is only available on Windows.` and only searches `pwsh.exe` and `powershell.exe`. Pier keeps the Windows discovery order unchanged, but on other platforms resolves `pwsh` on PATH and returns the same PowerShell arguments, so Linux and macOS hosts with PowerShell 7 installed can run the tool. Without `pwsh`, non-Windows hosts report `No PowerShell executable found. Install PowerShell or add pwsh to PATH.` The Windows PowerShell 5.1 exit suffix, the UTF-8 output prefix and the ignored bash `shellPath` override stay unchanged.
+
+Tests: `TestGetPowerShellConfigWindowsOnly`, `TestResolvePowerShellShellOrder`,
+`TestPowerShellToolMetadataAndExecFailure`, `TestPowerShellToolRunsPwshOnNonWindows`
