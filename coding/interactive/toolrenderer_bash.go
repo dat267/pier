@@ -3248,6 +3248,14 @@ func (h *powerShellHighlighter) writeWord() {
 	}
 	if h.expectFunction {
 		h.expectFunction = false
+		lower := strings.ToLower(token)
+		for _, scope := range []string{"global:", "local:", "script:", "private:"} {
+			if strings.HasPrefix(lower, scope) && len(token) > len(scope) {
+				h.writeStyled("syntaxKeyword", token[:len(scope)])
+				h.writeStyled("syntaxFunction", token[len(scope):])
+				return
+			}
+		}
 		h.writeStyled("syntaxFunction", token)
 		return
 	}

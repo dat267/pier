@@ -440,6 +440,10 @@ Get-Item x`
 	if !strings.Contains(got, theme.Fg("syntaxFunction", "Where-Object")) || !strings.Contains(got, ".ps1") {
 		t.Fatalf("reserved-verb suffix = %q", got)
 	}
+	got = highlightPowerShellCommand(`function global:Foo`, theme)
+	if !strings.Contains(got, theme.Fg("syntaxKeyword", "global:")) || !strings.Contains(got, theme.Fg("syntaxFunction", "Foo")) {
+		t.Fatalf("function scope prefix = %q", got)
+	}
 	got = highlightPowerShellCommand(`Where-Object-1`, theme)
 	if !strings.Contains(got, theme.Fg("syntaxFunction", "Where-Object")) ||
 		!strings.Contains(got, theme.Fg("syntaxOperator", "-")) || !strings.Contains(got, theme.Fg("syntaxNumber", "1")) {
