@@ -493,6 +493,10 @@ func (h *shellCommandHighlighter) run() {
 				continue
 			}
 		}
+		if c == '(' && h.i+1 < len(h.s) && h.s[h.i+1] == '(' && !h.casePattern {
+			h.writeArithmeticCommand()
+			continue
+		}
 		switch {
 		case c == ' ' || c == '\t' || c == '\r':
 			h.out.WriteByte(c)
@@ -650,7 +654,7 @@ func (h *shellCommandHighlighter) writeWord() {
 		h.commandStart = false
 		return
 	}
-	if h.inCase && token == "esac" {
+	if h.inCase && token == "esac" && (h.commandStart || h.casePattern) {
 		h.writeStyled("syntaxKeyword", token)
 		h.inCase = false
 		h.casePattern = false
@@ -778,6 +782,137 @@ func (h *shellCommandHighlighter) writeBacktick() {
 	}
 }
 
+func (h *shellCommandHighlighter) writeArithmeticCommand() {
+	start := h.i
+	end := shellDoubleParenEnd(h.s, h.i+2)
+	if end < 0 {
+		h.writeStyled("syntaxPunctuation", "((")
+		h.i += 2
+		return
+	}
+	h.writeStyled("syntaxPunctuation", "((")
+	inner := h.s[start+2 : end-2]
+	h.out.WriteString(highlightShellArithmetic(inner, h.theme, h.depth+1))
+	h.writeStyled("syntaxPunctuation", "))")
+	h.i = end
+	h.commandStart = false
+	h.expectVar, h.expectFunction, h.expectInKeyword = false, false, false
+	h.expectRedirectTarget = false
+}
+
+func isShellArithmeticIdentStart(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+}
+
+func isShellArithmeticIdentByte(c byte) bool {
+	return isShellArithmeticIdentStart(c) || (c >= '0' && c <= '9')
+}
+
+func shellArithmeticNumberEnd(s string, start int) int {
+	i := start
+	if i+1 < len(s) && s[i] == '0' && (s[i+1] == 'x' || s[i+1] == 'X') {
+		i += 2
+		for i < len(s) && ((s[i] >= '0' && s[i] <= '9') || (s[i] >= 'a' && s[i] <= 'f') || (s[i] >= 'A' && s[i] <= 'F')) {
+			i++
+		}
+		return i
+	}
+	digits := i
+	for digits < len(s) && s[digits] >= '0' && s[digits] <= '9' {
+		digits++
+	}
+	if digits < len(s) && s[digits] == '#' && digits-i >= 1 && digits-i <= 2 {
+		j := digits + 1
+		for j < len(s) && (isShellArithmeticIdentByte(s[j]) || s[j] == '@') {
+			j++
+		}
+		if j > digits+1 {
+			return j
+		}
+	}
+	if digits == i {
+		return start
+	}
+	return digits
+}
+
+func shellArithmeticOperatorAt(s string, index int) string {
+	rest := s[index:]
+	for _, op := range []string{"<<=", ">>=", "++", "--", "<<", ">>", "<=", ">=", "==", "!=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "^=", "|="} {
+		if strings.HasPrefix(rest, op) {
+			return op
+		}
+	}
+	switch s[index] {
+	case '+', '-', '!', '~', '*', '/', '%', '<', '>', '^', '|', '&', '?', ':', ',', '=', ';':
+		return string(s[index])
+	}
+	return ""
+}
+
+func highlightShellArithmetic(text string, theme *Theme, depth int) string {
+	if depth > maxShellHighlightDepth {
+		return text
+	}
+	sub := shellCommandHighlighter{s: text, theme: theme, depth: depth}
+	i := 0
+	for i < len(text) {
+		c := text[i]
+		switch {
+		case c == ' ' || c == '\t' || c == '\r' || c == '\n':
+			sub.out.WriteByte(c)
+			i++
+		case c == '\'':
+			sub.i = i
+			sub.writeSingleQuoted()
+			i = sub.i
+		case c == '"':
+			sub.i = i
+			sub.writeDoubleQuoted()
+			i = sub.i
+		case c == '$':
+			sub.i = i
+			sub.writeDollar(false)
+			i = sub.i
+		case c == '`':
+			sub.i = i
+			sub.writeBacktick()
+			i = sub.i
+		case c == '(' || c == ')':
+			sub.out.WriteString(theme.Fg("syntaxPunctuation", string(c)))
+			i++
+		case isShellArithmeticIdentStart(c):
+			start := i
+			for i < len(text) && isShellArithmeticIdentByte(text[i]) {
+				i++
+			}
+			sub.out.WriteString(theme.Fg("syntaxVariable", text[start:i]))
+		case c >= '0' && c <= '9':
+			end := shellArithmeticNumberEnd(text, i)
+			if end > i {
+				sub.out.WriteString(theme.Fg("syntaxNumber", text[i:end]))
+				i = end
+			} else {
+				sub.out.WriteByte(c)
+				i++
+			}
+		default:
+			if op := shellArithmeticOperatorAt(text, i); op != "" {
+				color := ThemeColor("syntaxOperator")
+				if op == ";" {
+					color = "syntaxPunctuation"
+				}
+				sub.out.WriteString(theme.Fg(color, op))
+				i += len(op)
+			} else {
+				sub.out.WriteByte(c)
+				i++
+			}
+		}
+	}
+	return sub.out.String()
+}
+
 func shellEscapeEnd(s string, start int) int {
 	i := start + 1
 	if i >= len(s) {
@@ -844,6 +979,8 @@ func shellBraceEnd(s string, start int) int {
 			i = shellSingleQuotedEnd(s, i)
 		case '"':
 			i = shellDoubleQuotedEnd(s, i)
+		case '`':
+			i = shellBacktickEnd(s, i)
 		case '{':
 			depth++
 			i++
@@ -870,6 +1007,8 @@ func shellDoubleParenEnd(s string, start int) int {
 			i = shellSingleQuotedEnd(s, i)
 		case '"':
 			i = shellDoubleQuotedEnd(s, i)
+		case '`':
+			i = shellBacktickEnd(s, i)
 		case '(':
 			depth++
 			i++
@@ -1118,7 +1257,7 @@ func shellSubstitutionEnd(s string, start int) int {
 					commandStart = false
 					continue
 				}
-				if len(cases) > 0 && word == "esac" {
+				if len(cases) > 0 && (commandStart || cases[len(cases)-1].pattern) && word == "esac" {
 					cases = cases[:len(cases)-1]
 					commandStart = false
 					continue
@@ -2355,7 +2494,8 @@ func (h *powerShellHighlighter) writeDash() {
 	for h.i < len(h.s) && (isPowerShellIdentByte(h.s[h.i]) || h.s[h.i] == '-' || h.s[h.i] == '.' || h.s[h.i] == ':' || h.s[h.i] == '?') {
 		h.i++
 	}
-	h.out.WriteString(h.s[start:h.i])
+	h.writeStyled("syntaxOperator", "-")
+	h.out.WriteString(h.s[start+1 : h.i])
 }
 
 func powerShellNumberEnd(s string, start int) int {
@@ -2558,7 +2698,7 @@ func (h *powerShellHighlighter) writeWord() {
 	}
 	if h.expectType {
 		h.expectType = false
-		h.writeStyled("syntaxType", token)
+		h.writeStyled("syntaxFunction", token)
 		return
 	}
 	lower := strings.ToLower(token)

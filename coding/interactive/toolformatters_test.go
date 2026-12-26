@@ -416,7 +416,7 @@ Get-Item x`
 		}
 	}
 	got = highlightPowerShellCommand(`class Foo`, theme)
-	if !strings.Contains(got, theme.Fg("syntaxKeyword", "class")) || !strings.Contains(got, theme.Fg("syntaxType", "Foo")) {
+	if !strings.Contains(got, theme.Fg("syntaxKeyword", "class")) || !strings.Contains(got, theme.Fg("syntaxFunction", "Foo")) {
 		t.Fatalf("class declaration = %q", got)
 	}
 	for _, quoted := range []string{`Write-Host ‘hi’`, `Write-Host “hi”`} {
@@ -431,6 +431,10 @@ Get-Item x`
 	got = highlightPowerShellCommand(`C:\tools\Where-Object foo`, theme)
 	if !strings.Contains(got, theme.Fg("syntaxFunction", "Where-Object")) {
 		t.Fatalf("path-prefixed reserved-verb cmdlet = %q", got)
+	}
+	got = highlightPowerShellCommand(`Get-Item -Path .`, theme)
+	if !strings.Contains(got, theme.Fg("syntaxOperator", "-")) || !strings.Contains(got, "Path") {
+		t.Fatalf("parameter dash = %q", got)
 	}
 }
 
@@ -493,9 +497,32 @@ func TestShellCommandHighlighterHandlesBashEdgeCases(t *testing.T) {
 	if !strings.Contains(got, theme.Fg("syntaxFunction", "echo")) || !strings.Contains(got, theme.Fg("syntaxKeyword", "esac")) {
 		t.Fatalf("case inside substitution: %q", got)
 	}
+	got = checkPlain(`echo $(case x in a) echo esac;; esac)`)
+	if strings.Count(got, theme.Fg("syntaxKeyword", "esac")) != 1 {
+		t.Fatalf("esac argument in substitution: %q", got)
+	}
 	got = checkPlain("cat <<E\"O\"F\nbody\nEOF\necho done")
 	if !strings.Contains(got, theme.Fg("syntaxFunction", "echo")) {
 		t.Fatalf("quoted heredoc delimiter with embedded quotes: %q", got)
+	}
+	got = checkPlain(`for ((i=0; i<10; i++)); do echo $i; done`)
+	if strings.Contains(got, theme.Fg("syntaxFunction", "i")) || strings.Contains(got, theme.Fg("syntaxFunction", "i++")) ||
+		!strings.Contains(got, theme.Fg("syntaxVariable", "i")) || !strings.Contains(got, theme.Fg("syntaxOperator", "<")) ||
+		!strings.Contains(got, theme.Fg("syntaxNumber", "10")) {
+		t.Fatalf("for arithmetic: %q", got)
+	}
+	got = checkPlain(`((1+2))`)
+	if strings.Contains(got, theme.Fg("syntaxFunction", "1+2")) || !strings.Contains(got, theme.Fg("syntaxNumber", "1")) ||
+		!strings.Contains(got, theme.Fg("syntaxNumber", "2")) || !strings.Contains(got, theme.Fg("syntaxOperator", "+")) {
+		t.Fatalf("arithmetic command: %q", got)
+	}
+	got = checkPlain("echo ${X:-`echo }`}")
+	if !strings.Contains(got, theme.Fg("syntaxVariable", "${X:-`echo }`}")) {
+		t.Fatalf("backtick inside braces: %q", got)
+	}
+	got = checkPlain("echo $(( `echo )` + 1 ))")
+	if !strings.Contains(got, theme.Fg("syntaxVariable", "$(( `echo )` + 1 ))")) {
+		t.Fatalf("backtick inside arithmetic substitution: %q", got)
 	}
 	got = checkPlain("cat <<EOF\nhello $name\nEOF\nls")
 	if !strings.Contains(got, theme.Fg("syntaxVariable", "$name")) || !strings.Contains(got, theme.Fg("syntaxFunction", "ls")) {
