@@ -457,6 +457,7 @@ type shellCommandHighlighter struct {
 	expectVar            bool
 	expectFunction       bool
 	expectInKeyword      bool
+	declarationCommand   bool
 	caseStack            []shellCaseScanState
 	expectRedirectTarget bool
 	heredocs             []shellHeredoc
@@ -471,6 +472,9 @@ func (h *shellCommandHighlighter) consumeCaseWord() {
 	if h.expectVar {
 		h.expectVar = false
 		h.expectInKeyword = true
+	}
+	if h.commandStart {
+		h.declarationCommand = false
 	}
 	h.commandStart = false
 }
@@ -529,6 +533,7 @@ func (h *shellCommandHighlighter) run() {
 				h.consumeHeredocs()
 			}
 			h.commandStart = true
+			h.declarationCommand = false
 			h.expectRedirectTarget = false
 		case c == '#' && h.commentStart():
 			start := h.i
@@ -876,6 +881,19 @@ func (h *shellCommandHighlighter) writeArrayAssignment() {
 func (h *shellCommandHighlighter) writeWord() {
 	start := h.i
 	if h.commandStart {
+		h.declarationCommand = false
+		if nameEnd, opEnd, ok := shellIndexedAssignmentAt(h.s, start); ok {
+			h.writeStyled("syntaxVariable", h.s[start:nameEnd])
+			h.writeStyled("syntaxOperator", h.s[nameEnd:opEnd])
+			h.i = opEnd
+			if h.i < len(h.s) && h.s[h.i] == '(' {
+				h.writeArrayAssignment()
+				return
+			}
+			h.writeAssignmentValue()
+			return
+		}
+	} else if h.declarationCommand {
 		if nameEnd, opEnd, ok := shellIndexedAssignmentAt(h.s, start); ok {
 			h.writeStyled("syntaxVariable", h.s[start:nameEnd])
 			h.writeStyled("syntaxOperator", h.s[nameEnd:opEnd])
@@ -942,6 +960,7 @@ func (h *shellCommandHighlighter) writeWord() {
 			return
 		}
 		if shellControlKeywords[token] {
+			h.declarationCommand = token == "declare" || token == "local" || token == "export" || token == "readonly" || token == "typeset"
 			h.writeStyled("syntaxKeyword", token)
 			switch token {
 			case "if", "then", "else", "elif", "while", "until", "do", "time":
@@ -1083,6 +1102,7 @@ func (h *shellCommandHighlighter) writeArithmeticCommand() {
 	h.writeStyled("syntaxPunctuation", "))")
 	h.i = end
 	h.commandStart = false
+	h.declarationCommand = false
 	h.expectVar, h.expectFunction, h.expectInKeyword = false, false, false
 	h.expectRedirectTarget = false
 }
@@ -1945,12 +1965,14 @@ func (h *shellCommandHighlighter) writeOperator() {
 			switch operator {
 			case "&&", "||":
 				h.commandStart = true
+				h.declarationCommand = false
 				h.expectRedirectTarget = false
 			case ";;":
 				if len(h.caseStack) > 0 {
 					h.caseStack[len(h.caseStack)-1].pattern = true
 					h.commandStart = false
 				}
+				h.declarationCommand = false
 				h.expectRedirectTarget = false
 			case ">>", "<>", ">|", "&>":
 				h.expectRedirectTarget = true
@@ -1972,6 +1994,7 @@ func (h *shellCommandHighlighter) writeOperator() {
 		} else {
 			h.commandStart = true
 		}
+		h.declarationCommand = false
 		h.expectRedirectTarget = false
 	case ')', '}':
 		h.writeStyled("syntaxPunctuation", string(c))
@@ -1981,6 +2004,7 @@ func (h *shellCommandHighlighter) writeOperator() {
 		} else {
 			h.commandStart = false
 		}
+		h.declarationCommand = false
 		h.expectRedirectTarget = false
 	case '|', '&', ';', '!':
 		h.writeStyled("syntaxOperator", string(c))
@@ -1989,6 +2013,7 @@ func (h *shellCommandHighlighter) writeOperator() {
 		} else {
 			h.commandStart = true
 		}
+		h.declarationCommand = false
 		h.expectRedirectTarget = false
 	case '<', '>':
 		h.writeStyled("syntaxOperator", string(c))
