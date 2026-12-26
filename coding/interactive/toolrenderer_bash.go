@@ -2444,6 +2444,14 @@ func powerShellDoubleQuotedEnd(s string, start int) int {
 			i = powerShellBacktickEnd(s, i)
 			continue
 		}
+		if s[i] == '$' && i+1 < len(s) && s[i+1] == '(' {
+			end := powerShellMatchingDelimiter(s, i+2, '(', ')')
+			if end < 0 {
+				return len(s)
+			}
+			i = end + 1
+			continue
+		}
 		kind, size, ok := powerShellQuoteAt(s, i)
 		if !ok {
 			i++

@@ -485,6 +485,14 @@ Get-Item x`
 			t.Fatalf("decrement operator %q = %q", decrement, got)
 		}
 	}
+	got = highlightPowerShellCommand(`{ "$(Write-Host "}")" }`, theme)
+	if plain := coding.StripAnsi(got); plain != `{ "$(Write-Host "}")" }` {
+		t.Fatalf("subexpression quote plain = %q", plain)
+	}
+	if strings.Count(got, theme.Fg("syntaxPunctuation", "}")) != 1 ||
+		!strings.Contains(got, theme.Fg("syntaxString", `"}"`)) {
+		t.Fatalf("closing brace inside quoted subexpression = %q", got)
+	}
 }
 
 // D873: bash edge cases keep plain text and use the right scopes.
