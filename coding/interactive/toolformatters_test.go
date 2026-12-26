@@ -493,6 +493,14 @@ Get-Item x`
 		!strings.Contains(got, theme.Fg("syntaxString", `"}"`)) {
 		t.Fatalf("closing brace inside quoted subexpression = %q", got)
 	}
+	deepPowerShell := strings.Repeat("{", 100) + "Get-Item" + strings.Repeat("}", 100)
+	got = highlightPowerShellCommand(deepPowerShell, theme)
+	if plain := coding.StripAnsi(got); plain != deepPowerShell {
+		t.Fatalf("deep PowerShell plain = %q", plain)
+	}
+	if strings.Contains(got, theme.Fg("syntaxFunction", "Get-Item")) {
+		t.Fatalf("PowerShell nesting was not bounded: %q", got)
+	}
 }
 
 // D873: bash edge cases keep plain text and use the right scopes.

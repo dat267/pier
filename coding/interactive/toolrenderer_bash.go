@@ -2127,7 +2127,14 @@ var powerShellAttributeParameterSet = map[string]bool{
 // scopes of VS Code's powershell.tmLanguage.json. It is used for the PowerShell
 // tool header only.
 func highlightPowerShellCommand(command string, theme *Theme) string {
-	h := powerShellHighlighter{s: command, theme: theme}
+	return highlightPowerShellCommandDepth(command, theme, 0)
+}
+
+func highlightPowerShellCommandDepth(command string, theme *Theme, depth int) string {
+	if depth > maxShellHighlightDepth {
+		return command
+	}
+	h := powerShellHighlighter{s: command, theme: theme, depth: depth}
 	h.run()
 	return h.out.String()
 }
@@ -2140,6 +2147,7 @@ type powerShellHighlighter struct {
 	expectFunction bool
 	expectType     bool
 	attributeArgs  bool
+	depth          int
 }
 
 func (h *powerShellHighlighter) writeStyled(color ThemeColor, text string) {
@@ -2564,7 +2572,7 @@ func (h *powerShellHighlighter) writeHereString() {
 }
 
 func (h *powerShellHighlighter) writeHereStringDoubleContent(content string) {
-	sub := powerShellHighlighter{s: content, theme: h.theme}
+	sub := powerShellHighlighter{s: content, theme: h.theme, depth: h.depth}
 	segment := 0
 	for sub.i < len(sub.s) {
 		switch sub.s[sub.i] {
@@ -2730,7 +2738,7 @@ func (h *powerShellHighlighter) writeDelimited(open byte) {
 		return
 	}
 	h.writeStyled("syntaxPunctuation", string(open))
-	h.out.WriteString(highlightPowerShellCommand(h.s[h.i+1:end], h.theme))
+	h.out.WriteString(highlightPowerShellCommandDepth(h.s[h.i+1:end], h.theme, h.depth+1))
 	h.writeStyled("syntaxPunctuation", string(close))
 	h.i = end + 1
 }
@@ -2743,7 +2751,7 @@ func (h *powerShellHighlighter) writeBracket() {
 		return
 	}
 	h.writeStyled("syntaxPunctuation", "[")
-	h.out.WriteString(highlightPowerShellType(h.s[h.i+1:end], h.theme))
+	h.out.WriteString(highlightPowerShellType(h.s[h.i+1:end], h.theme, h.depth+1))
 	h.writeStyled("syntaxPunctuation", "]")
 	h.i = end + 1
 }
@@ -2760,18 +2768,24 @@ func powerShellLineStart(s string, index int) bool {
 	return true
 }
 
-func highlightPowerShellAttributeArguments(text string, theme *Theme) string {
-	h := powerShellHighlighter{s: text, theme: theme, attributeArgs: true}
+func highlightPowerShellAttributeArguments(text string, theme *Theme, depth int) string {
+	if depth > maxShellHighlightDepth {
+		return text
+	}
+	h := powerShellHighlighter{s: text, theme: theme, attributeArgs: true, depth: depth}
 	h.run()
 	return h.out.String()
 }
 
-func highlightPowerShellType(inner string, theme *Theme) string {
+func highlightPowerShellType(inner string, theme *Theme, depth int) string {
+	if depth > maxShellHighlightDepth {
+		return inner
+	}
 	var out strings.Builder
 	i := 0
 	for i < len(inner) {
 		if kind, _, ok := powerShellQuoteAt(inner, i); ok {
-			sub := powerShellHighlighter{s: inner, i: i, theme: theme}
+			sub := powerShellHighlighter{s: inner, i: i, theme: theme, depth: depth}
 			if kind == '\'' {
 				sub.writeSingleQuoted()
 			} else {
@@ -2810,7 +2824,7 @@ func highlightPowerShellType(inner string, theme *Theme) string {
 				continue
 			}
 			out.WriteString(theme.Fg("syntaxPunctuation", "["))
-			out.WriteString(highlightPowerShellType(inner[i+1:end], theme))
+			out.WriteString(highlightPowerShellType(inner[i+1:end], theme, depth+1))
 			out.WriteString(theme.Fg("syntaxPunctuation", "]"))
 			i = end + 1
 		case c == '(' || c == '{':
@@ -2826,14 +2840,14 @@ func highlightPowerShellType(inner string, theme *Theme) string {
 			}
 			out.WriteString(theme.Fg("syntaxPunctuation", string(c)))
 			if c == '(' {
-				out.WriteString(highlightPowerShellAttributeArguments(inner[i+1:end], theme))
+				out.WriteString(highlightPowerShellAttributeArguments(inner[i+1:end], theme, depth+1))
 			} else {
-				out.WriteString(highlightPowerShellCommand(inner[i+1:end], theme))
+				out.WriteString(highlightPowerShellCommandDepth(inner[i+1:end], theme, depth+1))
 			}
 			out.WriteString(theme.Fg("syntaxPunctuation", string(close)))
 			i = end + 1
 		case c == '$' || c == '@' || c == '`':
-			sub := powerShellHighlighter{s: inner, i: i, theme: theme}
+			sub := powerShellHighlighter{s: inner, i: i, theme: theme, depth: depth}
 			switch c {
 			case '$':
 				sub.writeDollar(false)
@@ -2845,12 +2859,12 @@ func highlightPowerShellType(inner string, theme *Theme) string {
 			out.WriteString(sub.out.String())
 			i = sub.i
 		case c == '#' && powerShellCommentStart(inner, i):
-			sub := powerShellHighlighter{s: inner, i: i, theme: theme}
+			sub := powerShellHighlighter{s: inner, i: i, theme: theme, depth: depth}
 			sub.writeLineComment()
 			out.WriteString(sub.out.String())
 			i = sub.i
 		case c == '<' && strings.HasPrefix(inner[i:], "<#"):
-			sub := powerShellHighlighter{s: inner, i: i, theme: theme}
+			sub := powerShellHighlighter{s: inner, i: i, theme: theme, depth: depth}
 			sub.writeBlockComment()
 			out.WriteString(sub.out.String())
 			i = sub.i
@@ -2943,11 +2957,11 @@ func (h *powerShellHighlighter) writeDollar(inString bool) {
 		h.i += 2
 		end := powerShellMatchingDelimiter(h.s, h.i, '(', ')')
 		if end < 0 {
-			h.out.WriteString(highlightPowerShellCommand(h.s[h.i:], h.theme))
+			h.out.WriteString(highlightPowerShellCommandDepth(h.s[h.i:], h.theme, h.depth+1))
 			h.i = len(h.s)
 			return
 		}
-		h.out.WriteString(highlightPowerShellCommand(h.s[h.i:end], h.theme))
+		h.out.WriteString(highlightPowerShellCommandDepth(h.s[h.i:end], h.theme, h.depth+1))
 		h.writeStyled("syntaxPunctuation", ")")
 		h.i = end + 1
 		return
@@ -2975,11 +2989,11 @@ func (h *powerShellHighlighter) writeAt() {
 		h.i += 2
 		end := powerShellMatchingDelimiter(h.s, h.i, '{', '}')
 		if end < 0 {
-			h.out.WriteString(highlightPowerShellCommand(h.s[h.i:], h.theme))
+			h.out.WriteString(highlightPowerShellCommandDepth(h.s[h.i:], h.theme, h.depth+1))
 			h.i = len(h.s)
 			return
 		}
-		h.out.WriteString(highlightPowerShellCommand(h.s[h.i:end], h.theme))
+		h.out.WriteString(highlightPowerShellCommandDepth(h.s[h.i:end], h.theme, h.depth+1))
 		h.writeStyled("syntaxPunctuation", "}")
 		h.i = end + 1
 		return
@@ -2989,11 +3003,11 @@ func (h *powerShellHighlighter) writeAt() {
 		h.i += 2
 		end := powerShellMatchingDelimiter(h.s, h.i, '(', ')')
 		if end < 0 {
-			h.out.WriteString(highlightPowerShellCommand(h.s[h.i:], h.theme))
+			h.out.WriteString(highlightPowerShellCommandDepth(h.s[h.i:], h.theme, h.depth+1))
 			h.i = len(h.s)
 			return
 		}
-		h.out.WriteString(highlightPowerShellCommand(h.s[h.i:end], h.theme))
+		h.out.WriteString(highlightPowerShellCommandDepth(h.s[h.i:end], h.theme, h.depth+1))
 		h.writeStyled("syntaxPunctuation", ")")
 		h.i = end + 1
 		return
