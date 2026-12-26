@@ -768,6 +768,12 @@ func shellParenEnd(s string, start int) int {
 					continue
 				}
 			}
+			if i+1 < len(s) && s[i+1] == '(' {
+				if end := shellSubstitutionEnd(s, i+2); end >= 0 {
+					i = end + 1
+					continue
+				}
+			}
 			i++
 		case '(':
 			depth++
@@ -1344,6 +1350,12 @@ func shellDoubleParenEnd(s string, start int) int {
 			if i+1 < len(s) && s[i+1] == '{' {
 				if end := shellBraceEnd(s, i+2); end >= 0 {
 					i = end
+					continue
+				}
+			}
+			if i+1 < len(s) && s[i+1] == '(' {
+				if end := shellSubstitutionEnd(s, i+2); end >= 0 {
+					i = end + 1
 					continue
 				}
 			}
