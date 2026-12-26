@@ -3199,12 +3199,15 @@ func powerShellNumberEnd(s string, start int) int {
 	hex := func(c byte) bool {
 		return isPowerShellDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == '_'
 	}
+	kind := 0 // 0 integer, 1 float, 2 hex, 3 binary
 	if i+1 < len(s) && s[i] == '0' && (s[i+1] == 'x' || s[i+1] == 'X') {
+		kind = 2
 		i += 2
 		if !digits(hex) {
 			return start
 		}
 	} else if i+1 < len(s) && s[i] == '0' && (s[i+1] == 'b' || s[i+1] == 'B') {
+		kind = 3
 		i += 2
 		if !digits(func(c byte) bool { return c == '0' || c == '1' || c == '_' }) {
 			return start
@@ -3215,9 +3218,11 @@ func powerShellNumberEnd(s string, start int) int {
 			digits(func(c byte) bool { return isPowerShellDigit(c) || c == '_' })
 			hasInt = true
 		}
+		hasFloat := false
 		if i+1 < len(s) && s[i] == '.' && (isPowerShellDigit(s[i+1]) || s[i+1] == '_') {
 			i++
 			digits(func(c byte) bool { return isPowerShellDigit(c) || c == '_' })
+			hasFloat = true
 		} else if !hasInt {
 			return start
 		}
@@ -3229,10 +3234,42 @@ func powerShellNumberEnd(s string, start int) int {
 			if !digits(func(c byte) bool { return isPowerShellDigit(c) || c == '_' }) {
 				return start
 			}
+			hasFloat = true
+		}
+		if hasFloat {
+			kind = 1
 		}
 	}
-	for i < len(s) && strings.ContainsRune("uUlLfFdDmM", rune(s[i])) {
-		i++
+	isU := func(c byte) bool { return c == 'u' || c == 'U' }
+	isL := func(c byte) bool { return c == 'l' || c == 'L' }
+	if kind == 1 {
+		if i < len(s) && strings.ContainsRune("fFdDmM", rune(s[i])) {
+			if !((s[i] == 'm' || s[i] == 'M') && i+1 < len(s) && (s[i+1] == 'b' || s[i+1] == 'B')) {
+				i++
+			}
+		}
+	} else if kind == 2 || kind == 3 {
+		if i < len(s) && (isU(s[i]) || isL(s[i])) {
+			first := s[i]
+			i++
+			if i < len(s) && ((isU(first) && isL(s[i])) || (isL(first) && isU(s[i]))) {
+				i++
+			}
+		}
+	} else if i < len(s) {
+		c := s[i]
+		switch {
+		case c == 'f' || c == 'F' || c == 'd' || c == 'D' || c == 'm' || c == 'M':
+			if !((c == 'm' || c == 'M') && i+1 < len(s) && (s[i+1] == 'b' || s[i+1] == 'B')) {
+				i++
+			}
+		case isU(c) || isL(c):
+			first := c
+			i++
+			if i < len(s) && ((isU(first) && isL(s[i])) || (isL(first) && isU(s[i]))) {
+				i++
+			}
+		}
 	}
 	if i+1 < len(s) {
 		multiplier := strings.ToLower(s[i : i+2])
@@ -3247,7 +3284,6 @@ func powerShellNumberEnd(s string, start int) int {
 	}
 	return i
 }
-
 func powerShellRedirectionEnd(s string, start int) int {
 	rest := s[start:]
 	for _, op := range []string{"2>&1", "3>&1", "4>&1", "5>&1", "6>&1", ">>", ">|", ">", "<<", "<"} {

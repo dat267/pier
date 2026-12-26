@@ -337,6 +337,22 @@ Get-Item x`
 			t.Fatalf("PowerShell number missing %q: %q", want, got)
 		}
 	}
+	got = highlightPowerShellCommand(`Write-Host 10mb 1.5MB 1.5fMB`, theme)
+	for _, want := range []string{
+		theme.Fg("syntaxNumber", "10mb"),
+		theme.Fg("syntaxNumber", "1.5MB"),
+		theme.Fg("syntaxNumber", "1.5fMB"),
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("PowerShell multiplier number missing %q: %q", want, got)
+		}
+	}
+	got = highlightPowerShellCommand(`Write-Host 1uu 1.5u`, theme)
+	for _, bad := range []string{"1uu", "1.5u"} {
+		if strings.Contains(got, theme.Fg("syntaxNumber", bad)) {
+			t.Fatalf("invalid PowerShell number suffix %q highlighted: %q", bad, got)
+		}
+	}
 	got = highlightPowerShellCommand("Write-Host 'it''s' \"a\"\"b\" `u{7B}", theme)
 	for _, want := range []string{theme.Fg("syntaxString", `'it''s'`), theme.Fg("syntaxString", `""`)} {
 		if !strings.Contains(got, want) {
