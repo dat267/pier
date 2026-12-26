@@ -485,6 +485,13 @@ Get-Item x`
 			t.Fatalf("decrement operator %q = %q", decrement, got)
 		}
 	}
+	for _, assignment := range []string{`$x -= 1`, `$x-=1`} {
+		got = highlightPowerShellCommand(assignment, theme)
+		if strings.Count(got, theme.Fg("syntaxOperator", "-=")) != 1 ||
+			strings.Contains(got, theme.Fg("syntaxOperator", "-")) {
+			t.Fatalf("minus assignment operator %q = %q", assignment, got)
+		}
+	}
 	got = highlightPowerShellCommand("function\nFoo { Write-Host }", theme)
 	if !strings.Contains(got, theme.Fg("syntaxFunction", "Foo")) ||
 		!strings.Contains(got, theme.Fg("syntaxFunction", "Write-Host")) {

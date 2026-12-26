@@ -3119,6 +3119,11 @@ func powerShellDashOperatorLen(lower string) int {
 }
 
 func (h *powerShellHighlighter) writeDash() {
+	if strings.HasPrefix(h.s[h.i:], "-=") {
+		h.writeStyled("syntaxOperator", "-=")
+		h.i += 2
+		return
+	}
 	prevBoundary := h.i == 0 || !powerShellWordBefore(h.s, h.i)
 	lower := strings.ToLower(h.s[h.i:])
 	if prevBoundary && strings.HasPrefix(lower, "--%") {
