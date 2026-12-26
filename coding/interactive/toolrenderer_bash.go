@@ -861,6 +861,18 @@ func highlightShellArrayContent(text string, theme *Theme, depth int) string {
 		case '(', ')':
 			sub.writeStyled("syntaxPunctuation", string(text[i]))
 			i++
+		case '<', '>':
+			if i+1 < len(text) && text[i+1] == '(' {
+				if end := shellSubstitutionEnd(text, i+2); end >= 0 {
+					sub.writeStyled("syntaxPunctuation", text[i:i+2])
+					sub.out.WriteString(highlightShellCommandDepth(text[i+2:end], sub.theme, sub.depth+1))
+					sub.writeStyled("syntaxPunctuation", ")")
+					i = end + 1
+					continue
+				}
+			}
+			sub.out.WriteByte(text[i])
+			i++
 		case '#':
 			if i == 0 || text[i-1] == ' ' || text[i-1] == '\t' || text[i-1] == '\n' || text[i-1] == ';' || text[i-1] == '&' || text[i-1] == '|' || text[i-1] == '(' {
 				start := i
