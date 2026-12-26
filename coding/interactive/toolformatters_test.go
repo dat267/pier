@@ -445,6 +445,10 @@ Get-Item x`
 		strings.Contains(got, theme.Fg("syntaxNumber", "-2")) {
 		t.Fatalf("binary minus after number = %q", got)
 	}
+	got = highlightPowerShellCommand(`1.0.0`, theme)
+	if strings.Contains(got, theme.Fg("syntaxNumber", ".0")) || !strings.Contains(got, theme.Fg("syntaxNumber", "1.0")) {
+		t.Fatalf("dotted numeric literal = %q", got)
+	}
 }
 
 // D873: bash edge cases keep plain text and use the right scopes.
@@ -564,6 +568,19 @@ func TestShellCommandHighlighterHandlesBashEdgeCases(t *testing.T) {
 	got = checkPlain(`arr[0]=x`)
 	if !strings.Contains(got, theme.Fg("syntaxVariable", "arr[0]")) || !strings.Contains(got, theme.Fg("syntaxOperator", "=")) {
 		t.Fatalf("indexed assignment: %q", got)
+	}
+	got = checkPlain(`arr[$i]=x`)
+	if !strings.Contains(got, theme.Fg("syntaxVariable", "arr[$i]")) || !strings.Contains(got, theme.Fg("syntaxOperator", "=")) {
+		t.Fatalf("variable-indexed assignment: %q", got)
+	}
+	got = checkPlain(`arr[${i}]=x`)
+	if !strings.Contains(got, theme.Fg("syntaxVariable", "arr[${i}]")) {
+		t.Fatalf("braced-indexed assignment: %q", got)
+	}
+	got = checkPlain("echo `cat <<EOF\nfoo`\nEOF\n` && ls")
+	if !strings.Contains(got, theme.Fg("syntaxFunction", "cat")) || !strings.Contains(got, theme.Fg("syntaxFunction", "ls")) ||
+		strings.Contains(got, theme.Fg("syntaxFunction", "EOF")) || !strings.Contains(got, theme.Fg("syntaxString", "EOF")) {
+		t.Fatalf("backtick heredoc: %q", got)
 	}
 	got = checkPlain(`echo $(( ${X:-)} + 1 ))`)
 	if !strings.Contains(got, theme.Fg("syntaxVariable", "$(( ${X:-)} + 1 ))")) {

@@ -611,6 +611,75 @@ func validShellAssignmentName(name string) bool {
 	return inner != "" && !strings.ContainsAny(inner, "[]")
 }
 
+func isShellVariableStart(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+}
+
+func isShellVariableByte(c byte) bool {
+	return isShellVariableStart(c) || (c >= '0' && c <= '9')
+}
+
+func shellIndexedAssignmentAt(s string, start int) (nameEnd, opEnd int, ok bool) {
+	i := start
+	if i >= len(s) || !isShellVariableStart(s[i]) {
+		return 0, 0, false
+	}
+	i++
+	for i < len(s) && isShellVariableByte(s[i]) {
+		i++
+	}
+	if i >= len(s) || s[i] != '[' {
+		return 0, 0, false
+	}
+	i++
+	depth := 1
+	for i < len(s) {
+		switch s[i] {
+		case '\\':
+			i = shellEscapeEnd(s, i)
+		case '\'':
+			i = shellSingleQuotedEnd(s, i)
+		case '"':
+			i = shellDoubleQuotedEnd(s, i)
+		case '`':
+			i = shellBacktickEnd(s, i)
+		case '$':
+			if i+1 < len(s) && s[i+1] == '(' {
+				if end := shellSubstitutionEnd(s, i+2); end >= 0 {
+					i = end + 1
+					continue
+				}
+			}
+			if i+1 < len(s) && s[i+1] == '{' {
+				if end := shellBraceEnd(s, i+2); end >= 0 {
+					i = end
+					continue
+				}
+			}
+			i++
+		case '[':
+			depth++
+			i++
+		case ']':
+			depth--
+			i++
+			if depth == 0 {
+				nameEnd = i
+				if i+1 < len(s) && (s[i] == '+' || s[i] == '-') && s[i+1] == '=' {
+					return nameEnd, i + 2, true
+				}
+				if i < len(s) && s[i] == '=' {
+					return nameEnd, i + 1, true
+				}
+				return 0, 0, false
+			}
+		default:
+			i++
+		}
+	}
+	return 0, 0, false
+}
+
 func (h *shellCommandHighlighter) writeAssignment(token string) bool {
 	eq := strings.IndexByte(token, '=')
 	if eq <= 0 {
@@ -716,6 +785,23 @@ func (h *shellCommandHighlighter) writeArrayAssignment() {
 
 func (h *shellCommandHighlighter) writeWord() {
 	start := h.i
+	if h.commandStart {
+		if nameEnd, opEnd, ok := shellIndexedAssignmentAt(h.s, start); ok {
+			h.writeStyled("syntaxVariable", h.s[start:nameEnd])
+			h.writeStyled("syntaxOperator", h.s[nameEnd:opEnd])
+			h.i = opEnd
+			if h.i < len(h.s) && h.s[h.i] == '(' {
+				h.writeArrayAssignment()
+				return
+			}
+			valueStart := h.i
+			for h.i < len(h.s) && !isShellWordTerminator(h.s[h.i]) {
+				h.i++
+			}
+			h.out.WriteString(h.s[valueStart:h.i])
+			return
+		}
+	}
 	for h.i < len(h.s) && !isShellWordTerminator(h.s[h.i]) {
 		h.i++
 	}
@@ -866,27 +952,22 @@ func (h *shellCommandHighlighter) writeEscape() {
 }
 
 func (h *shellCommandHighlighter) writeBacktick() {
-	h.writeStyled("syntaxOperator", "`")
-	h.i++
 	start := h.i
-	for h.i < len(h.s) {
-		if h.s[h.i] == '\\' && h.i+1 < len(h.s) {
-			h.i += 2
-			continue
-		}
-		if h.s[h.i] == '`' {
-			break
-		}
-		h.i++
+	end := shellBacktickEnd(h.s, start)
+	h.writeStyled("syntaxOperator", "`")
+	innerEnd := end
+	hasClose := end > start+1 && end <= len(h.s) && h.s[end-1] == '`'
+	if hasClose {
+		innerEnd = end - 1
 	}
-	inner := h.s[start:h.i]
+	inner := h.s[start+1 : innerEnd]
 	if inner != "" {
 		h.out.WriteString(highlightShellCommandDepth(inner, h.theme, h.depth+1))
 	}
-	if h.i < len(h.s) {
+	if hasClose {
 		h.writeStyled("syntaxOperator", "`")
-		h.i++
 	}
+	h.i = end
 }
 
 func (h *shellCommandHighlighter) writeArithmeticCommand() {
@@ -1062,16 +1143,50 @@ func shellDoubleQuotedEnd(s string, start int) int {
 }
 
 func shellBacktickEnd(s string, start int) int {
-	i := start + 1
-	for i < len(s) {
-		if s[i] == '\\' {
+	var heredocs []shellHeredoc
+	for i := start + 1; i < len(s); {
+		switch s[i] {
+		case '\\':
 			i = shellEscapeEnd(s, i)
-			continue
-		}
-		if s[i] == '`' {
+		case '#':
+			if i == start+1 || s[i-1] == ' ' || s[i-1] == '\t' || s[i-1] == '\n' || s[i-1] == ';' || s[i-1] == '&' || s[i-1] == '|' {
+				for i < len(s) && s[i] != '\n' {
+					i++
+				}
+				continue
+			}
+			i++
+		case '<':
+			if strings.HasPrefix(s[i:], "<<<") {
+				i += 3
+				continue
+			}
+			if strings.HasPrefix(s[i:], "<<-") || strings.HasPrefix(s[i:], "<<") {
+				stripTabs := strings.HasPrefix(s[i:], "<<-")
+				if stripTabs {
+					i += 3
+				} else {
+					i += 2
+				}
+				delimiter, quoted, next := parseShellHeredocDelimiter(s, i)
+				i = next
+				if delimiter != "" {
+					heredocs = append(heredocs, shellHeredoc{delimiter: delimiter, stripTabs: stripTabs, quoted: quoted})
+				}
+				continue
+			}
+			i++
+		case '\n':
+			i++
+			for _, heredoc := range heredocs {
+				i = skipShellHeredocBody(s, i, heredoc)
+			}
+			heredocs = nil
+		case '`':
 			return i + 1
+		default:
+			i++
 		}
-		i++
 	}
 	return len(s)
 }
@@ -1853,11 +1968,16 @@ func (h *powerShellHighlighter) run() {
 		case c == '.':
 			rest := h.s[h.i:]
 			if h.i+1 < len(h.s) && isPowerShellDigit(h.s[h.i+1]) {
-				if end := powerShellNumberEnd(h.s, h.i); end > h.i {
-					h.writeStyled("syntaxNumber", h.s[h.i:end])
-					h.i = end
+				if h.i == 0 || !isPowerShellIdentByte(h.s[h.i-1]) {
+					if end := powerShellNumberEnd(h.s, h.i); end > h.i {
+						h.writeStyled("syntaxNumber", h.s[h.i:end])
+						h.i = end
+					} else {
+						h.writeWord()
+					}
 				} else {
-					h.writeWord()
+					h.out.WriteByte('.')
+					h.i++
 				}
 			} else if strings.HasPrefix(rest, "..") || len(rest) == 1 || rest[1] == ' ' || rest[1] == '\t' || rest[1] == '\r' || rest[1] == '\n' {
 				h.writeOperator()
