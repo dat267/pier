@@ -456,11 +456,14 @@ type shellCommandHighlighter struct {
 	expectVar            bool
 	expectFunction       bool
 	expectInKeyword      bool
-	inCase               bool
-	casePattern          bool
+	caseStack            []shellCaseScanState
 	expectRedirectTarget bool
 	heredocs             []shellHeredoc
 	depth                int
+}
+
+func (h *shellCommandHighlighter) casePatternNow() bool {
+	return len(h.caseStack) > 0 && h.caseStack[len(h.caseStack)-1].pattern
 }
 
 func (h *shellCommandHighlighter) writeStyled(color ThemeColor, text string) {
@@ -493,7 +496,7 @@ func (h *shellCommandHighlighter) run() {
 				continue
 			}
 		}
-		if c == '(' && h.i+1 < len(h.s) && h.s[h.i+1] == '(' && !h.casePattern {
+		if c == '(' && h.i+1 < len(h.s) && h.s[h.i+1] == '(' && !h.casePatternNow() {
 			h.writeArithmeticCommand()
 			continue
 		}
@@ -743,16 +746,16 @@ func (h *shellCommandHighlighter) writeWord() {
 	if h.expectInKeyword && token == "in" {
 		h.expectInKeyword = false
 		h.writeStyled("syntaxKeyword", token)
-		if h.inCase {
-			h.casePattern = true
+		if len(h.caseStack) > 0 && h.caseStack[len(h.caseStack)-1].awaitIn {
+			h.caseStack[len(h.caseStack)-1].awaitIn = false
+			h.caseStack[len(h.caseStack)-1].pattern = true
 		}
 		h.commandStart = false
 		return
 	}
-	if h.inCase && token == "esac" && (h.commandStart || h.casePattern) {
+	if len(h.caseStack) > 0 && token == "esac" && (h.commandStart || h.casePatternNow()) {
 		h.writeStyled("syntaxKeyword", token)
-		h.inCase = false
-		h.casePattern = false
+		h.caseStack = h.caseStack[:len(h.caseStack)-1]
 		h.expectInKeyword = false
 		h.commandStart = false
 		return
@@ -773,7 +776,7 @@ func (h *shellCommandHighlighter) writeWord() {
 				h.expectVar = true
 				h.commandStart = false
 			case "case":
-				h.inCase = true
+				h.caseStack = append(h.caseStack, shellCaseScanState{awaitIn: true})
 				h.expectVar = true
 				h.commandStart = false
 			case "function":
@@ -1662,8 +1665,8 @@ func (h *shellCommandHighlighter) writeOperator() {
 				h.commandStart = true
 				h.expectRedirectTarget = false
 			case ";;":
-				if h.inCase {
-					h.casePattern = true
+				if len(h.caseStack) > 0 {
+					h.caseStack[len(h.caseStack)-1].pattern = true
 					h.commandStart = false
 				}
 				h.expectRedirectTarget = false
@@ -1682,7 +1685,7 @@ func (h *shellCommandHighlighter) writeOperator() {
 	switch c {
 	case '(', '{':
 		h.writeStyled("syntaxPunctuation", string(c))
-		if h.casePattern {
+		if h.casePatternNow() {
 			h.commandStart = false
 		} else {
 			h.commandStart = true
@@ -1690,16 +1693,16 @@ func (h *shellCommandHighlighter) writeOperator() {
 		h.expectRedirectTarget = false
 	case ')', '}':
 		h.writeStyled("syntaxPunctuation", string(c))
-		if c == ')' && h.casePattern {
+		if c == ')' && h.casePatternNow() {
 			h.commandStart = true
-			h.casePattern = false
+			h.caseStack[len(h.caseStack)-1].pattern = false
 		} else {
 			h.commandStart = false
 		}
 		h.expectRedirectTarget = false
 	case '|', '&', ';', '!':
 		h.writeStyled("syntaxOperator", string(c))
-		if c == '|' && h.casePattern {
+		if c == '|' && h.casePatternNow() {
 			h.commandStart = false
 		} else {
 			h.commandStart = true
