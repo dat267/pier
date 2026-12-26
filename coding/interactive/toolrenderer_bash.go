@@ -770,6 +770,14 @@ func shellParenEnd(s string, start int) int {
 			i = shellDoubleQuotedEnd(s, i)
 		case '`':
 			i = shellBacktickEnd(s, i)
+		case '#':
+			if i == start+1 || s[i-1] == ' ' || s[i-1] == '\t' || s[i-1] == '\n' || s[i-1] == ';' || s[i-1] == '&' || s[i-1] == '|' || s[i-1] == '(' {
+				for i < len(s) && s[i] != '\n' {
+					i++
+				}
+				continue
+			}
+			i++
 		case '$':
 			if i+1 < len(s) && s[i+1] == '{' {
 				if end := shellBraceEnd(s, i+2); end >= 0 {
@@ -830,6 +838,17 @@ func highlightShellArrayContent(text string, theme *Theme, depth int) string {
 			i = sub.i
 		case '(', ')':
 			sub.writeStyled("syntaxPunctuation", string(text[i]))
+			i++
+		case '#':
+			if i == 0 || text[i-1] == ' ' || text[i-1] == '\t' || text[i-1] == '\n' || text[i-1] == ';' || text[i-1] == '&' || text[i-1] == '|' || text[i-1] == '(' {
+				start := i
+				for i < len(text) && text[i] != '\n' {
+					i++
+				}
+				sub.writeStyled("syntaxComment", text[start:i])
+				continue
+			}
+			sub.out.WriteByte(text[i])
 			i++
 		default:
 			sub.out.WriteByte(text[i])
