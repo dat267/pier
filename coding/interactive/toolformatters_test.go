@@ -358,6 +358,19 @@ Get-Item x`
 	if strings.Contains(got, theme.Fg("syntaxKeyword", "?")) {
 		t.Fatalf("-? parameter was treated as the ? alias: %q", got)
 	}
+	got = highlightPowerShellCommand(`$items[$i] + $items[0]`, theme)
+	if !strings.Contains(got, theme.Fg("syntaxVariable", "$i")) || !strings.Contains(got, theme.Fg("syntaxNumber", "0")) ||
+		strings.Contains(got, theme.Fg("syntaxType", "i")) {
+		t.Fatalf("PowerShell index expression = %q", got)
+	}
+	got = highlightPowerShellCommand(`Get-Item foo?`, theme)
+	if strings.Contains(got, theme.Fg("syntaxKeyword", "?")) {
+		t.Fatalf("a trailing wildcard ? was treated as the alias: %q", got)
+	}
+	got = highlightPowerShellCommand(`5%2`, theme)
+	if !strings.Contains(got, theme.Fg("syntaxOperator", "%")) {
+		t.Fatalf("modulo percent was not an operator: %q", got)
+	}
 }
 
 // Upstream search/ls result renderers show every line when expanded

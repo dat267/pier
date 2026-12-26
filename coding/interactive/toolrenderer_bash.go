@@ -1551,6 +1551,40 @@ func highlightPowerShellType(inner string, theme *Theme) string {
 			out.WriteString(highlightPowerShellCommand(inner[i+1:end], theme))
 			out.WriteString(theme.Fg("syntaxPunctuation", string(close)))
 			i = end + 1
+		case c == '$' || c == '@' || c == '\'' || c == '"' || c == '`':
+			sub := powerShellHighlighter{s: inner, i: i, theme: theme}
+			switch c {
+			case '$':
+				sub.writeDollar(false)
+			case '@':
+				sub.writeAt()
+			case '\'':
+				sub.writeSingleQuoted()
+			case '"':
+				sub.writeDoubleQuoted()
+			case '`':
+				sub.writeBacktickEscape()
+			}
+			out.WriteString(sub.out.String())
+			i = sub.i
+		case c == '#' && powerShellCommentStart(inner, i):
+			sub := powerShellHighlighter{s: inner, i: i, theme: theme}
+			sub.writeLineComment()
+			out.WriteString(sub.out.String())
+			i = sub.i
+		case c == '<' && strings.HasPrefix(inner[i:], "<#"):
+			sub := powerShellHighlighter{s: inner, i: i, theme: theme}
+			sub.writeBlockComment()
+			out.WriteString(sub.out.String())
+			i = sub.i
+		case c >= '0' && c <= '9':
+			if end := powerShellNumberEnd(inner, i); end > i {
+				out.WriteString(theme.Fg("syntaxNumber", inner[i:end]))
+				i = end
+			} else {
+				out.WriteByte(c)
+				i++
+			}
 		case isPowerShellIdentByte(c) || c == '.':
 			start := i
 			for i < len(inner) && (isPowerShellIdentByte(inner[i]) || inner[i] == '.' || inner[i] == '-') {
@@ -1841,15 +1875,19 @@ func (h *powerShellHighlighter) writeOperator() {
 			return
 		}
 	}
+	index := h.i
 	c := h.s[h.i]
 	h.i++
 	switch c {
 	case '%', '?':
-		if h.i >= len(h.s) || h.s[h.i] == ' ' || h.s[h.i] == '\t' || h.s[h.i] == '\r' || h.s[h.i] == '\n' ||
-			h.s[h.i] == ';' || h.s[h.i] == '|' || h.s[h.i] == ')' {
+		prevOK := index == 0 || !(isPowerShellIdentByte(h.s[index-1]) || h.s[index-1] == '-' || h.s[index-1] == '.')
+		nextOK := h.i >= len(h.s) || !isPowerShellIdentByte(h.s[h.i])
+		if prevOK && nextOK {
 			h.writeStyled("syntaxKeyword", string(c))
-		} else {
+		} else if c == '%' {
 			h.writeStyled("syntaxOperator", string(c))
+		} else {
+			h.out.WriteByte(c)
 		}
 	case '|', ';', '&', '!', '=', '+', '-', '*', '/', '.', ',':
 		h.writeStyled("syntaxOperator", string(c))
