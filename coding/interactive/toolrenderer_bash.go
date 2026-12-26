@@ -1144,10 +1144,45 @@ func shellDoubleQuotedEnd(s string, start int) int {
 
 func shellBacktickEnd(s string, start int) int {
 	var heredocs []shellHeredoc
+	quote := byte(0)
 	for i := start + 1; i < len(s); {
+		if quote == '\'' {
+			if s[i] == '\'' {
+				quote = 0
+				i++
+				continue
+			}
+			if s[i] == '`' {
+				return i + 1
+			}
+			i++
+			continue
+		}
+		if quote == '"' {
+			if s[i] == '\\' {
+				i = shellEscapeEnd(s, i)
+				continue
+			}
+			if s[i] == '"' {
+				quote = 0
+				i++
+				continue
+			}
+			if s[i] == '`' {
+				return i + 1
+			}
+			i++
+			continue
+		}
 		switch s[i] {
 		case '\\':
 			i = shellEscapeEnd(s, i)
+		case '\'':
+			quote = '\''
+			i++
+		case '"':
+			quote = '"'
+			i++
 		case '#':
 			if i == start+1 || s[i-1] == ' ' || s[i-1] == '\t' || s[i-1] == '\n' || s[i-1] == ';' || s[i-1] == '&' || s[i-1] == '|' {
 				for i < len(s) && s[i] != '\n' {
