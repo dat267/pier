@@ -1,4 +1,4 @@
-# Deliberate divergences from pi (D1–D873)
+# Deliberate divergences from pi (D1–D874)
 
 Each D-row records a deliberate difference from pi: a Go runtime constraint, a
 corrected upstream defect, or a project choice. Rows are in numeric order and
@@ -7039,3 +7039,20 @@ highlight.js grammars.
 Tests: `TestFormatShellCallHighlightsCommand`,
 `TestShellCommandHighlighterMatchesVSCodeScopes`,
 `TestShellCommandHighlighterHeredocs`
+
+### D874
+
+**The PowerShell tool's command line uses VS Code's PowerShell grammar scopes.**
+
+Upstream `core/tools/renderers/bash.ts` (pi v1.11.0 968e93846) shares the shell
+renderer between bash and PowerShell and renders the whole header in
+`toolTitle`; highlight.js's PowerShell grammar also does not match VS Code's
+PowerShell scopes for operators, cmdlets, types, block comments and
+here-strings. Pier keeps the prompt in the header style and highlights a
+non-empty PowerShell command with a Go tokenizer following VS Code's
+`powershell.tmLanguage.json`: cmdlets and executables, keywords, variables,
+types and attributes, numbers, operators, strings, comments, scriptblocks and
+here-strings. Read and write renderers keep the shared highlight.js grammars.
+
+Tests: `TestFormatPowerShellCallUsesVSCodeScopes`,
+`TestPowerShellCommandHighlighterMatchesVSCodeScopes`

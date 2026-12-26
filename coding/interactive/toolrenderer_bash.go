@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/coding"
@@ -13,7 +14,7 @@ import (
 // bashPreviewLines is the collapsed bash output preview height.
 const bashPreviewLines = 5
 
-func formatShellCall(args map[string]any, prompt string, theme *Theme) string {
+func formatShellCall(args map[string]any, prompt string, theme *Theme, language ...string) string {
 	command, commandOK := argString(args, "command")
 	timeoutSuffix := ""
 	// Upstream tests the raw argument for truthiness and interpolates it
@@ -27,9 +28,13 @@ func formatShellCall(args map[string]any, prompt string, theme *Theme) string {
 	} else if command == "" {
 		commandDisplay = theme.Fg("toolOutput", "...")
 	} else {
-		// D873: the command line uses the shell command scopes of VS Code's
-		// shell grammar while upstream renders the whole header in toolTitle.
+		// D873/D874: the command line uses the shell command scopes of VS Code's
+		// bash or PowerShell grammar while upstream renders the whole header in
+		// toolTitle.
 		highlighted := highlightShellCommand(command, theme)
+		if len(language) > 0 && language[0] == "powershell" {
+			highlighted = highlightPowerShellCommand(command, theme)
+		}
 		return theme.Fg("toolTitle", theme.Bold(prompt+" ")) + theme.Bold(highlighted) + timeoutSuffix
 	}
 	return theme.Fg("toolTitle", theme.Bold(prompt+" "+commandDisplay)) + timeoutSuffix
@@ -999,13 +1004,864 @@ func (h *shellCommandHighlighter) writeOperator() {
 	}
 }
 
+const powerShellVerbList = "add|approve|assert|backup|block|build|checkpoint|clear|close|compare|complete|compress|confirm|connect|convert|convertfrom|convertto|copy|debug|deny|deploy|disable|disconnect|dismount|edit|enable|enter|exit|expand|export|find|format|get|grant|group|hide|import|initialize|install|invoke|join|limit|lock|measure|merge|mount|move|new|open|optimize|out|ping|pop|protect|publish|push|read|receive|redo|register|remove|rename|repair|request|reset|resize|resolve|restart|restore|resume|revoke|save|search|select|send|set|show|skip|split|start|step|stop|submit|suspend|switch|sync|test|trace|unblock|undo|uninstall|unlock|unprotect|unpublish|unregister|update|use|wait|watch|write"
+
+var powerShellVerbSet = func() map[string]bool {
+	set := map[string]bool{}
+	for verb := range strings.SplitSeq(powerShellVerbList, "|") {
+		set[verb] = true
+	}
+	return set
+}()
+
+var powerShellKeywordSet = map[string]bool{
+	"begin": true, "break": true, "catch": true, "clean": true, "continue": true,
+	"data": true, "default": true, "define": true, "do": true, "dynamicparam": true,
+	"else": true, "elseif": true, "end": true, "exit": true, "finally": true,
+	"for": true, "from": true, "if": true, "in": true, "inlinescript": true,
+	"parallel": true, "param": true, "process": true, "return": true,
+	"sequence": true, "switch": true, "throw": true, "trap": true, "try": true,
+	"until": true, "var": true, "while": true, "foreach": true, "where": true,
+	"hidden": true, "static": true, "class": true, "enum": true,
+	"function": true, "filter": true, "configuration": true, "workflow": true,
+	"using": true, "namespace": true, "module": true,
+}
+
+// highlightPowerShellCommand colors a PowerShell command line with the
+// command, keyword, variable, type, string, comment, number and operator
+// scopes of VS Code's powershell.tmLanguage.json. It is used for the PowerShell
+// tool header only.
+func highlightPowerShellCommand(command string, theme *Theme) string {
+	h := powerShellHighlighter{s: command, theme: theme}
+	h.run()
+	return h.out.String()
+}
+
+type powerShellHighlighter struct {
+	s              string
+	i              int
+	theme          *Theme
+	out            strings.Builder
+	expectFunction bool
+	expectType     bool
+}
+
+func (h *powerShellHighlighter) writeStyled(color ThemeColor, text string) {
+	if text == "" {
+		return
+	}
+	for {
+		index := strings.IndexByte(text, '\n')
+		if index < 0 {
+			h.out.WriteString(h.theme.Fg(color, text))
+			return
+		}
+		if index > 0 {
+			h.out.WriteString(h.theme.Fg(color, text[:index]))
+		}
+		h.out.WriteByte('\n')
+		text = text[index+1:]
+	}
+}
+
+func (h *powerShellHighlighter) run() {
+	for h.i < len(h.s) {
+		c := h.s[h.i]
+		switch {
+		case c == ' ' || c == '\t' || c == '\r':
+			h.out.WriteByte(c)
+			h.i++
+		case c == '\n':
+			h.out.WriteByte(c)
+			h.i++
+			h.expectFunction = false
+			h.expectType = false
+		case c == '<' && strings.HasPrefix(h.s[h.i:], "<#"):
+			h.writeBlockComment()
+		case c == '#' && powerShellCommentStart(h.s, h.i):
+			h.writeLineComment()
+		case c == '\'':
+			h.writeSingleQuoted()
+		case c == '"':
+			h.writeDoubleQuoted()
+		case c == '@':
+			if end, ok := powerShellHereStringAt(h.s, h.i); ok {
+				h.writeStyled("syntaxString", h.s[h.i:end])
+				h.i = end
+			} else {
+				h.writeAt()
+			}
+		case c == '$':
+			h.writeDollar(false)
+		case c == '`':
+			h.writeBacktickEscape()
+		case c == '[':
+			h.writeBracket()
+		case c == '(' || c == '{':
+			h.writeDelimited(c)
+		case c == ')' || c == '}':
+			h.writeStyled("syntaxPunctuation", string(c))
+			h.i++
+		case c == '-':
+			h.writeDash()
+		case c == '.':
+			rest := h.s[h.i:]
+			if strings.HasPrefix(rest, "..") || len(rest) == 1 || rest[1] == ' ' || rest[1] == '\t' || rest[1] == '\r' || rest[1] == '\n' {
+				h.writeOperator()
+			} else {
+				h.writeWord()
+			}
+		case c == '/':
+			if h.i+1 < len(h.s) && h.s[h.i+1] != ' ' && h.s[h.i+1] != '\t' && h.s[h.i+1] != '\r' && h.s[h.i+1] != '\n' &&
+				(h.i == 0 || !isPowerShellValueEnd(h.s[h.i-1])) {
+				h.writeWord()
+			} else {
+				h.writeOperator()
+			}
+		case c == ':' && strings.HasPrefix(h.s[h.i:], "::"):
+			h.writeOperator()
+		case powerShellRedirectionEnd(h.s, h.i) > h.i:
+			end := powerShellRedirectionEnd(h.s, h.i)
+			h.writeStyled("syntaxOperator", h.s[h.i:end])
+			h.i = end
+		case c >= '0' && c <= '9':
+			if end := powerShellNumberEnd(h.s, h.i); end > h.i {
+				h.writeStyled("syntaxNumber", h.s[h.i:end])
+				h.i = end
+			} else {
+				h.writeWord()
+			}
+		case isPowerShellOperatorStart(c):
+			h.writeOperator()
+		default:
+			h.writeWord()
+		}
+	}
+}
+
+func powerShellCommentStart(s string, index int) bool {
+	if index == 0 {
+		return true
+	}
+	switch s[index-1] {
+	case '`', '\\', '-':
+		return false
+	}
+	return true
+}
+
+func isPowerShellOperatorStart(c byte) bool {
+	switch c {
+	case '|', '&', ';', ',', '=', '+', '*', '%', '!', '?', '<', '>', '(', ')', '{', '}', '[', ']':
+		return true
+	default:
+		return false
+	}
+}
+
+func isPowerShellValueEnd(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == ')' || c == ']' || c == '}'
+}
+
+func isPowerShellWordTerminator(c byte) bool {
+	switch c {
+	case ' ', '\t', '\r', '\n', '#', '<', '>', '|', '&', ';', ',', '=', '+', '*', '%', '!', '?',
+		'(', ')', '{', '}', '[', ']', '\'', '"', '$', '@', '`':
+		return true
+	default:
+		return false
+	}
+}
+
+func isPowerShellWordByte(c byte) bool {
+	return !isPowerShellWordTerminator(c)
+}
+
+func isPowerShellLetter(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+func isPowerShellDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+func isPowerShellIdentByte(c byte) bool {
+	return isPowerShellLetter(c) || isPowerShellDigit(c) || c == '_' || c >= 0x80
+}
+
+func powerShellCommentLine(s string, index int) int {
+	for index < len(s) && s[index] != '\n' {
+		index++
+	}
+	return index
+}
+
+func (h *powerShellHighlighter) writeBlockComment() {
+	start := h.i
+	h.i += 2
+	if end := strings.Index(h.s[h.i:], "#>"); end >= 0 {
+		h.i += end + 2
+	} else {
+		h.i = len(h.s)
+	}
+	h.writeStyled("syntaxComment", h.s[start:h.i])
+}
+
+func (h *powerShellHighlighter) writeLineComment() {
+	start := h.i
+	h.i = powerShellCommentLine(h.s, h.i)
+	h.writeStyled("syntaxComment", h.s[start:h.i])
+}
+
+func (h *powerShellHighlighter) writeBacktickEscape() {
+	start := h.i
+	h.i++
+	if h.i >= len(h.s) {
+		h.writeStyled("syntaxString", h.s[start:h.i])
+		return
+	}
+	if h.s[h.i] == 'u' && h.i+1 < len(h.s) && h.s[h.i+1] == '{' {
+		if end := strings.IndexByte(h.s[h.i+2:], '}'); end >= 0 {
+			h.i += 2 + end + 1
+			h.writeStyled("syntaxString", h.s[start:h.i])
+			return
+		}
+	}
+	_, size := utf8.DecodeRuneInString(h.s[h.i:])
+	if size <= 0 {
+		size = 1
+	}
+	h.i += size
+	h.writeStyled("syntaxString", h.s[start:h.i])
+}
+
+func powerShellSingleQuotedEnd(s string, start int) int {
+	i := start + 1
+	for i < len(s) {
+		if s[i] == '\'' {
+			if i+1 < len(s) && s[i+1] == '\'' {
+				i += 2
+				continue
+			}
+			return i + 1
+		}
+		i++
+	}
+	return len(s)
+}
+
+func powerShellDoubleQuotedEnd(s string, start int) int {
+	i := start + 1
+	for i < len(s) {
+		switch s[i] {
+		case '`':
+			i++
+			if i < len(s) {
+				_, size := utf8.DecodeRuneInString(s[i:])
+				if size <= 0 {
+					size = 1
+				}
+				i += size
+			}
+		case '"':
+			if i+1 < len(s) && s[i+1] == '"' {
+				i += 2
+				continue
+			}
+			return i + 1
+		default:
+			i++
+		}
+	}
+	return len(s)
+}
+
+func powerShellHereStringAt(s string, start int) (int, bool) {
+	if start+1 >= len(s) || (s[start+1] != '\'' && s[start+1] != '"') {
+		return 0, false
+	}
+	quote := s[start+1]
+	lineEnd := strings.IndexByte(s[start+2:], '\n')
+	if lineEnd < 0 {
+		for i := start + 2; i < len(s); i++ {
+			if s[i] != ' ' && s[i] != '\t' && s[i] != '\r' {
+				return 0, false
+			}
+		}
+		return len(s), true
+	}
+	for i := start + 2; i < start+2+lineEnd; i++ {
+		if s[i] != ' ' && s[i] != '\t' && s[i] != '\r' {
+			return 0, false
+		}
+	}
+	i := start + 2 + lineEnd + 1
+	for i < len(s) {
+		lineStart := i
+		next := strings.IndexByte(s[lineStart:], '\n')
+		lineEnd := len(s)
+		if next >= 0 {
+			lineEnd = lineStart + next
+		}
+		line := strings.TrimSuffix(s[lineStart:lineEnd], "\r")
+		if len(line) >= 2 && line[0] == quote && line[1] == '@' {
+			return lineStart + 2, true
+		}
+		if next < 0 {
+			return len(s), true
+		}
+		i = lineEnd + 1
+	}
+	return len(s), true
+}
+
+func (h *powerShellHighlighter) writeSingleQuoted() {
+	end := powerShellSingleQuotedEnd(h.s, h.i)
+	h.writeStyled("syntaxString", h.s[h.i:end])
+	h.i = end
+}
+
+func (h *powerShellHighlighter) writeDoubleQuoted() {
+	start := h.i
+	end := powerShellDoubleQuotedEnd(h.s, start)
+	simple := true
+	for i := start + 1; i < end-1; i++ {
+		if h.s[i] == '$' || h.s[i] == '`' || (h.s[i] == '"' && i+1 < end-1 && h.s[i+1] == '"') {
+			simple = false
+			break
+		}
+	}
+	if simple {
+		h.writeStyled("syntaxString", h.s[start:end])
+		h.i = end
+		return
+	}
+	h.writeStyled("syntaxString", `"`)
+	h.i++
+	segment := h.i
+	flush := func() {
+		if h.i > segment {
+			h.writeStyled("syntaxString", h.s[segment:h.i])
+		}
+	}
+	for h.i < len(h.s) {
+		switch h.s[h.i] {
+		case '"':
+			if h.i+1 < len(h.s) && h.s[h.i+1] == '"' {
+				flush()
+				h.writeStyled("syntaxString", `""`)
+				h.i += 2
+				segment = h.i
+				continue
+			}
+			flush()
+			h.writeStyled("syntaxString", `"`)
+			h.i++
+			return
+		case '`':
+			flush()
+			h.writeBacktickEscape()
+			segment = h.i
+		case '$':
+			flush()
+			h.writeDollar(true)
+			segment = h.i
+		default:
+			h.i++
+		}
+	}
+	flush()
+}
+
+func powerShellMatchingDelimiter(s string, start int, open, close byte) int {
+	depth := 1
+	for i := start; i < len(s); {
+		switch s[i] {
+		case '`':
+			i++
+			if i < len(s) {
+				_, size := utf8.DecodeRuneInString(s[i:])
+				if size <= 0 {
+					size = 1
+				}
+				i += size
+			}
+		case '\'':
+			i = powerShellSingleQuotedEnd(s, i)
+		case '"':
+			i = powerShellDoubleQuotedEnd(s, i)
+		case '#':
+			if powerShellCommentStart(s, i) {
+				i = powerShellCommentLine(s, i)
+			} else {
+				i++
+			}
+		case '<':
+			if strings.HasPrefix(s[i:], "<#") {
+				if end := strings.Index(s[i+2:], "#>"); end >= 0 {
+					i += 2 + end + 2
+				} else {
+					return -1
+				}
+			} else {
+				i++
+			}
+		case '@':
+			if end, ok := powerShellHereStringAt(s, i); ok {
+				i = end
+			} else {
+				i++
+			}
+		default:
+			if s[i] == open {
+				depth++
+			} else if s[i] == close {
+				depth--
+				if depth == 0 {
+					return i
+				}
+			}
+			i++
+		}
+	}
+	return -1
+}
+
+func (h *powerShellHighlighter) writeDelimited(open byte) {
+	close := byte(')')
+	if open == '{' {
+		close = '}'
+	}
+	end := powerShellMatchingDelimiter(h.s, h.i+1, open, close)
+	if end < 0 {
+		h.writeStyled("syntaxPunctuation", string(open))
+		h.i++
+		return
+	}
+	h.writeStyled("syntaxPunctuation", string(open))
+	h.out.WriteString(highlightPowerShellCommand(h.s[h.i+1:end], h.theme))
+	h.writeStyled("syntaxPunctuation", string(close))
+	h.i = end + 1
+}
+
+func (h *powerShellHighlighter) writeBracket() {
+	end := powerShellMatchingDelimiter(h.s, h.i+1, '[', ']')
+	if end < 0 {
+		h.writeStyled("syntaxPunctuation", "[")
+		h.i++
+		return
+	}
+	h.writeStyled("syntaxPunctuation", "[")
+	h.out.WriteString(highlightPowerShellType(h.s[h.i+1:end], h.theme))
+	h.writeStyled("syntaxPunctuation", "]")
+	h.i = end + 1
+}
+
+func highlightPowerShellType(inner string, theme *Theme) string {
+	var out strings.Builder
+	i := 0
+	for i < len(inner) {
+		c := inner[i]
+		switch {
+		case c == ' ' || c == '\t' || c == '\r' || c == '\n':
+			out.WriteByte(c)
+			i++
+		case c == '[':
+			end := powerShellMatchingDelimiter(inner, i+1, '[', ']')
+			if end < 0 {
+				out.WriteString(theme.Fg("syntaxPunctuation", "["))
+				i++
+				continue
+			}
+			out.WriteString(theme.Fg("syntaxPunctuation", "["))
+			out.WriteString(highlightPowerShellType(inner[i+1:end], theme))
+			out.WriteString(theme.Fg("syntaxPunctuation", "]"))
+			i = end + 1
+		case c == '(' || c == '{':
+			close := byte(')')
+			if c == '{' {
+				close = '}'
+			}
+			end := powerShellMatchingDelimiter(inner, i+1, c, close)
+			if end < 0 {
+				out.WriteString(theme.Fg("syntaxPunctuation", string(c)))
+				i++
+				continue
+			}
+			out.WriteString(theme.Fg("syntaxPunctuation", string(c)))
+			out.WriteString(highlightPowerShellCommand(inner[i+1:end], theme))
+			out.WriteString(theme.Fg("syntaxPunctuation", string(close)))
+			i = end + 1
+		case isPowerShellIdentByte(c) || c == '.':
+			start := i
+			for i < len(inner) && (isPowerShellIdentByte(inner[i]) || inner[i] == '.' || inner[i] == '-') {
+				i++
+			}
+			out.WriteString(theme.Fg("syntaxType", inner[start:i]))
+		default:
+			out.WriteByte(c)
+			i++
+		}
+	}
+	return out.String()
+}
+
+func (h *powerShellHighlighter) scanVariable(start int) int {
+	i := start + 1
+	if i >= len(h.s) {
+		return i
+	}
+	if h.s[i] == '{' {
+		if end := powerShellMatchingDelimiter(h.s, i+1, '{', '}'); end >= 0 {
+			return end + 1
+		}
+		return len(h.s)
+	}
+	if h.s[i] == '?' || h.s[i] == '^' || h.s[i] == '$' || h.s[i] == '_' {
+		return i + 1
+	}
+	for i < len(h.s) && isPowerShellIdentByte(h.s[i]) {
+		i++
+	}
+	if i < len(h.s) && h.s[i] == ':' {
+		j := i + 1
+		for j < len(h.s) && isPowerShellIdentByte(h.s[j]) {
+			j++
+		}
+		if j > i+1 {
+			i = j
+		}
+	}
+	for i < len(h.s) && h.s[i] == '.' {
+		j := i + 1
+		for j < len(h.s) && isPowerShellIdentByte(h.s[j]) {
+			j++
+		}
+		if j == i+1 {
+			break
+		}
+		i = j
+	}
+	return i
+}
+
+func (h *powerShellHighlighter) writeDollar(inString bool) {
+	rest := h.s[h.i:]
+	if strings.HasPrefix(rest, "$(") {
+		h.writeStyled("syntaxOperator", "$(")
+		h.i += 2
+		end := powerShellMatchingDelimiter(h.s, h.i, '(', ')')
+		if end < 0 {
+			h.out.WriteString(highlightPowerShellCommand(h.s[h.i:], h.theme))
+			h.i = len(h.s)
+			return
+		}
+		h.out.WriteString(highlightPowerShellCommand(h.s[h.i:end], h.theme))
+		h.writeStyled("syntaxPunctuation", ")")
+		h.i = end + 1
+		return
+	}
+	if len(rest) > 1 && (isPowerShellIdentByte(rest[1]) || rest[1] == '?' || rest[1] == '^' || rest[1] == '$' || rest[1] == '{') {
+		end := h.scanVariable(h.i)
+		if end > h.i+1 {
+			h.writeStyled("syntaxVariable", h.s[h.i:end])
+			h.i = end
+			return
+		}
+	}
+	if inString {
+		h.writeStyled("syntaxString", "$")
+	} else {
+		h.out.WriteByte('$')
+	}
+	h.i++
+}
+
+func (h *powerShellHighlighter) writeAt() {
+	rest := h.s[h.i:]
+	if strings.HasPrefix(rest, "@{") {
+		h.writeStyled("syntaxPunctuation", "@{")
+		h.i += 2
+		end := powerShellMatchingDelimiter(h.s, h.i, '{', '}')
+		if end < 0 {
+			h.out.WriteString(highlightPowerShellCommand(h.s[h.i:], h.theme))
+			h.i = len(h.s)
+			return
+		}
+		h.out.WriteString(highlightPowerShellCommand(h.s[h.i:end], h.theme))
+		h.writeStyled("syntaxPunctuation", "}")
+		h.i = end + 1
+		return
+	}
+	if strings.HasPrefix(rest, "@(") {
+		h.writeStyled("syntaxPunctuation", "@(")
+		h.i += 2
+		end := powerShellMatchingDelimiter(h.s, h.i, '(', ')')
+		if end < 0 {
+			h.out.WriteString(highlightPowerShellCommand(h.s[h.i:], h.theme))
+			h.i = len(h.s)
+			return
+		}
+		h.out.WriteString(highlightPowerShellCommand(h.s[h.i:end], h.theme))
+		h.writeStyled("syntaxPunctuation", ")")
+		h.i = end + 1
+		return
+	}
+	if len(rest) > 1 && isPowerShellIdentByte(rest[1]) {
+		end := h.scanVariable(h.i)
+		if end > h.i+1 {
+			h.writeStyled("syntaxVariable", h.s[h.i:end])
+			h.i = end
+			return
+		}
+	}
+	h.out.WriteByte('@')
+	h.i++
+}
+
+func powerShellDashOperatorLen(lower string) int {
+	if !strings.HasPrefix(lower, "-") {
+		return 0
+	}
+	body := lower[1:]
+	check := func(op string) int {
+		if !strings.HasPrefix(body, op) {
+			return 0
+		}
+		if len(body) > len(op) && isPowerShellLetter(body[len(op)]) {
+			return 0
+		}
+		return len(op) + 1
+	}
+	for _, op := range []string{"isnot", "is", "as", "and", "or", "not", "xor", "band", "bor", "bnot", "bxor", "shl", "shr", "join", "split", "f"} {
+		if length := check(op); length > 0 {
+			return length
+		}
+	}
+	for _, prefix := range []string{"", "c", "i"} {
+		for _, op := range []string{"eq", "ne", "gt", "ge", "lt", "le", "like", "notlike", "match", "notmatch", "contains", "notcontains", "in", "notin", "replace"} {
+			if length := check(prefix + op); length > 0 {
+				return length
+			}
+		}
+	}
+	return 0
+}
+
+func (h *powerShellHighlighter) writeDash() {
+	lower := strings.ToLower(h.s[h.i:])
+	if strings.HasPrefix(lower, "--%") {
+		h.writeStyled("syntaxKeyword", "--%")
+		h.i += 3
+		start := h.i
+		h.i = powerShellCommentLine(h.s, h.i)
+		h.writeStyled("syntaxString", h.s[start:h.i])
+		return
+	}
+	if length := powerShellDashOperatorLen(lower); length > 0 {
+		h.writeStyled("syntaxOperator", h.s[h.i:h.i+length])
+		h.i += length
+		return
+	}
+	if h.i+1 < len(h.s) && (isPowerShellDigit(h.s[h.i+1]) || (h.s[h.i+1] == '.' && h.i+2 < len(h.s) && isPowerShellDigit(h.s[h.i+2]))) {
+		if end := powerShellNumberEnd(h.s, h.i); end > h.i {
+			h.writeStyled("syntaxNumber", h.s[h.i:end])
+			h.i = end
+			return
+		}
+	}
+	start := h.i
+	h.i++
+	for h.i < len(h.s) && (isPowerShellIdentByte(h.s[h.i]) || h.s[h.i] == '-' || h.s[h.i] == '.' || h.s[h.i] == ':') {
+		h.i++
+	}
+	h.out.WriteString(h.s[start:h.i])
+}
+
+func powerShellNumberEnd(s string, start int) int {
+	i := start
+	if i < len(s) && (s[i] == '+' || s[i] == '-') {
+		i++
+	}
+	if i >= len(s) {
+		return start
+	}
+	digits := func(valid func(byte) bool) bool {
+		begin := i
+		for i < len(s) && valid(s[i]) {
+			i++
+		}
+		return i > begin
+	}
+	hex := func(c byte) bool {
+		return isPowerShellDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == '_'
+	}
+	if i+1 < len(s) && s[i] == '0' && (s[i+1] == 'x' || s[i+1] == 'X') {
+		i += 2
+		if !digits(hex) {
+			return start
+		}
+	} else if i+1 < len(s) && s[i] == '0' && (s[i+1] == 'b' || s[i+1] == 'B') {
+		i += 2
+		if !digits(func(c byte) bool { return c == '0' || c == '1' || c == '_' }) {
+			return start
+		}
+	} else {
+		if !digits(func(c byte) bool { return isPowerShellDigit(c) || c == '_' }) {
+			return start
+		}
+		if i+1 < len(s) && s[i] == '.' && (isPowerShellDigit(s[i+1]) || s[i+1] == '_') {
+			i++
+			digits(func(c byte) bool { return isPowerShellDigit(c) || c == '_' })
+		}
+		if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
+			i++
+			if i < len(s) && (s[i] == '+' || s[i] == '-') {
+				i++
+			}
+			if !digits(func(c byte) bool { return isPowerShellDigit(c) || c == '_' }) {
+				return start
+			}
+		}
+	}
+	for i < len(s) && strings.ContainsRune("uUlLfFdDmM", rune(s[i])) {
+		i++
+	}
+	if i+1 < len(s) {
+		multiplier := strings.ToLower(s[i : i+2])
+		if multiplier == "kb" || multiplier == "mb" || multiplier == "gb" || multiplier == "tb" || multiplier == "pb" {
+			i += 2
+		}
+	}
+	if i < len(s) && isPowerShellIdentByte(s[i]) {
+		return start
+	}
+	return i
+}
+
+func powerShellRedirectionEnd(s string, start int) int {
+	rest := s[start:]
+	for _, op := range []string{"2>&1", "3>&1", "4>&1", "5>&1", "6>&1", ">>", ">|", ">", "<<", "<"} {
+		if strings.HasPrefix(rest, op) {
+			return start + len(op)
+		}
+	}
+	if start+1 < len(s) && s[start] >= '1' && s[start] <= '6' {
+		rest = s[start+1:]
+		for _, op := range []string{">>", ">&1", ">"} {
+			if strings.HasPrefix(rest, op) {
+				return start + 1 + len(op)
+			}
+		}
+	}
+	return start
+}
+
+func (h *powerShellHighlighter) writeOperator() {
+	if end := powerShellRedirectionEnd(h.s, h.i); end > h.i {
+		h.writeStyled("syntaxOperator", h.s[h.i:end])
+		h.i = end
+		return
+	}
+	rest := h.s[h.i:]
+	for _, op := range []string{"&&", "||", "::", "..", "+=", "-=", "*=", "/=", "%="} {
+		if strings.HasPrefix(rest, op) {
+			h.writeStyled("syntaxOperator", op)
+			h.i += len(op)
+			return
+		}
+	}
+	c := h.s[h.i]
+	h.i++
+	switch c {
+	case '%', '?':
+		if h.i >= len(h.s) || h.s[h.i] == ' ' || h.s[h.i] == '\t' || h.s[h.i] == '\r' || h.s[h.i] == '\n' ||
+			h.s[h.i] == ';' || h.s[h.i] == '|' || h.s[h.i] == ')' {
+			h.writeStyled("syntaxKeyword", string(c))
+		} else {
+			h.writeStyled("syntaxOperator", string(c))
+		}
+	case '|', ';', '&', '!', '=', '+', '-', '*', '/', '.', ',':
+		h.writeStyled("syntaxOperator", string(c))
+	case '(', ')', '{', '}', '[', ']':
+		h.writeStyled("syntaxPunctuation", string(c))
+	case '<', '>':
+		h.writeStyled("syntaxOperator", string(c))
+	default:
+		h.out.WriteByte(c)
+	}
+}
+
+func isPowerShellCmdlet(token string) bool {
+	lower := strings.ToLower(token)
+	switch lower {
+	case "foreach-object", "where-object", "sort-object", "tee-object":
+		return true
+	}
+	if strings.HasSuffix(lower, ".exe") || strings.HasSuffix(lower, ".cmd") || strings.HasSuffix(lower, ".bat") || strings.HasSuffix(lower, ".com") {
+		return true
+	}
+	base := lower
+	for _, suffix := range []string{".ps1", ".exe", ".cmd", ".bat", ".com"} {
+		if before, ok := strings.CutSuffix(base, suffix); ok {
+			base = before
+			break
+		}
+	}
+	if index := strings.LastIndexAny(base, `\/`); index >= 0 {
+		base = base[index+1:]
+	}
+	dash := strings.IndexByte(base, '-')
+	if dash <= 0 || dash == len(base)-1 {
+		return false
+	}
+	return powerShellVerbSet[base[:dash]]
+}
+
+func (h *powerShellHighlighter) writeWord() {
+	start := h.i
+	for h.i < len(h.s) && !isPowerShellWordTerminator(h.s[h.i]) {
+		h.i++
+	}
+	token := h.s[start:h.i]
+	if token == "" {
+		h.out.WriteByte(h.s[h.i])
+		h.i++
+		return
+	}
+	if h.expectFunction {
+		h.expectFunction = false
+		h.writeStyled("syntaxFunction", token)
+		return
+	}
+	if h.expectType {
+		h.expectType = false
+		h.writeStyled("syntaxType", token)
+		return
+	}
+	lower := strings.ToLower(token)
+	if isPowerShellCmdlet(token) {
+		h.writeStyled("syntaxFunction", token)
+		return
+	}
+	if powerShellKeywordSet[lower] {
+		h.writeStyled("syntaxKeyword", token)
+		switch lower {
+		case "function", "filter", "configuration", "workflow":
+			h.expectFunction = true
+		case "class", "enum":
+			h.expectType = true
+		}
+		return
+	}
+	h.out.WriteString(token)
+}
+
 // shellNow is time.Now for the shell elapsed timer. Tests stub it so the label
 // can be advanced without sleeping a real second.
 var shellNow = time.Now
 
 // CreateShellRenderers builds the shell tool renderers (bash and powershell
 // differ only in the prompt they display).
-func CreateShellRenderers(prompt string) ToolRenderers {
+func CreateShellRenderers(prompt string, language ...string) ToolRenderers {
 	return ToolRenderers{
 		RenderCall: func(args any, theme *Theme, context *ToolRenderContext) tui.Component {
 			state := shellCallStateFor(context)
@@ -1014,7 +1870,7 @@ func CreateShellRenderers(prompt string) ToolRenderers {
 				state.endedAtMS = 0
 			}
 			text := toolTextComponent(context)
-			text.SetText(formatShellCall(toolArgs(args), prompt, theme))
+			text.SetText(formatShellCall(toolArgs(args), prompt, theme, language...))
 			return text
 		},
 		RenderResult: func(result *SortToolResultContent, options ToolRenderResultOptions, theme *Theme, context *ToolRenderContext) tui.Component {
@@ -1120,7 +1976,7 @@ func shellCallStateFor(context *ToolRenderContext) *shellCallState {
 
 var bashRenderers = CreateShellRenderers("$")
 
-var powershellRenderers = CreateShellRenderers("PS>")
+var powershellRenderers = CreateShellRenderers("PS>", "powershell")
 
 // manualShellRenderers render a manual `!` command with the shell-mode `!`
 // prompt, so it reads as user-invoked while a model bash call keeps `$`

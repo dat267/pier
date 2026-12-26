@@ -192,6 +192,152 @@ func TestShellCommandHighlighterHeredocs(t *testing.T) {
 	}
 }
 
+// D874: PowerShell command lines use the VS Code PowerShell scopes, not the
+// bash highlighter.
+func TestFormatPowerShellCallUsesVSCodeScopes(t *testing.T) {
+	useBuiltinPierThemeForTest(t)
+	InitTheme("dark", false)
+	theme := ActiveTheme()
+	command := `Get-ChildItem -Path . | Where-Object { $_.Name -like "*.go" } # list`
+	component := NewToolExecutionComponent("powershell", "call-1", map[string]any{"command": command},
+		ToolExecutionOptions{}, &powershellRenderers, nil, "")
+	rendered := strings.Join(component.Render(120), "\n")
+	if plain := coding.StripAnsi(rendered); !strings.Contains(plain, "PS> "+command) {
+		t.Fatalf("plain render = %q, want command %q", plain, command)
+	}
+	for _, want := range []string{
+		theme.Fg("syntaxFunction", "Get-ChildItem"),
+		theme.Fg("syntaxFunction", "Where-Object"),
+		theme.Fg("syntaxVariable", "$_"),
+		theme.Fg("syntaxOperator", "-like"),
+		theme.Fg("syntaxString", `"*.go"`),
+		theme.Fg("syntaxComment", "# list"),
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Fatalf("powershell render missing %q: %q", want, rendered)
+		}
+	}
+}
+
+// D874: the PowerShell command highlighter follows VS Code's PowerShell
+// scopes for cmdlets, keywords, variables, types, numbers, operators, strings,
+// comments and here-strings, and preserves the command text byte for byte.
+func TestPowerShellCommandHighlighterMatchesVSCodeScopes(t *testing.T) {
+	useBuiltinPierThemeForTest(t)
+	InitTheme("dark", false)
+	theme := ActiveTheme()
+	commands := []string{
+		`Get-ChildItem -Path . -Filter *.go | Where-Object { $_.Length -gt 10 }`,
+		`$items = Get-Content -Path $env:TEMP\file.txt; $items | ForEach-Object { "$_!" }`,
+		`[Parameter(Mandatory=$true)] param([string]$Name)`,
+		`function Get-Thing { <# block #> Write-Host 'single' "double $x" }`,
+		`if ($true -and -not $false) { 1..10 | % { $_ * 2 } }`,
+		`Get-Item .\script.ps1 2>&1`,
+		`Write-Host hi # comment`,
+		`Get-Item -Path 'unterminated`,
+		`Write-Host 0x10 1.5 10kb`,
+	}
+	for _, command := range commands {
+		got := highlightPowerShellCommand(command, theme)
+		if plain := coding.StripAnsi(got); plain != command {
+			t.Fatalf("plain PowerShell command = %q, want %q", plain, command)
+		}
+	}
+	got := highlightPowerShellCommand(`Get-ChildItem -Path . -Filter *.go | Where-Object { $_.Length -gt 10 }`, theme)
+	for _, want := range []string{
+		theme.Fg("syntaxFunction", "Get-ChildItem"),
+		theme.Fg("syntaxFunction", "Where-Object"),
+		theme.Fg("syntaxVariable", "$_"),
+		theme.Fg("syntaxOperator", "-gt"),
+		theme.Fg("syntaxNumber", "10"),
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("PowerShell command missing %q: %q", want, got)
+		}
+	}
+	got = highlightPowerShellCommand(`$items = Get-Content -Path $env:TEMP\file.txt; $items | ForEach-Object { "$_!" }`, theme)
+	for _, want := range []string{
+		theme.Fg("syntaxVariable", "$items"),
+		theme.Fg("syntaxFunction", "Get-Content"),
+		theme.Fg("syntaxVariable", "$env:TEMP"),
+		theme.Fg("syntaxFunction", "ForEach-Object"),
+		theme.Fg("syntaxVariable", "$_"),
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("PowerShell variables missing %q: %q", want, got)
+		}
+	}
+	got = highlightPowerShellCommand(`[Parameter(Mandatory=$true)] param([string]$Name)`, theme)
+	for _, want := range []string{
+		theme.Fg("syntaxType", "Parameter"),
+		theme.Fg("syntaxVariable", "$true"),
+		theme.Fg("syntaxKeyword", "param"),
+		theme.Fg("syntaxType", "string"),
+		theme.Fg("syntaxVariable", "$Name"),
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("PowerShell type/param missing %q: %q", want, got)
+		}
+	}
+	got = highlightPowerShellCommand(`function Get-Thing { <# block #> Write-Host 'single' "double $x" }`, theme)
+	for _, want := range []string{
+		theme.Fg("syntaxKeyword", "function"),
+		theme.Fg("syntaxFunction", "Get-Thing"),
+		theme.Fg("syntaxComment", "<# block #>"),
+		theme.Fg("syntaxFunction", "Write-Host"),
+		theme.Fg("syntaxString", "'single'"),
+		theme.Fg("syntaxVariable", "$x"),
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("PowerShell function/string missing %q: %q", want, got)
+		}
+	}
+	got = highlightPowerShellCommand(`if ($true -and -not $false) { 1..10 | % { $_ * 2 } }`, theme)
+	for _, want := range []string{
+		theme.Fg("syntaxKeyword", "if"),
+		theme.Fg("syntaxVariable", "$true"),
+		theme.Fg("syntaxOperator", "-and"),
+		theme.Fg("syntaxOperator", "-not"),
+		theme.Fg("syntaxVariable", "$false"),
+		theme.Fg("syntaxNumber", "1"),
+		theme.Fg("syntaxNumber", "10"),
+		theme.Fg("syntaxKeyword", "%"),
+		theme.Fg("syntaxVariable", "$_"),
+		theme.Fg("syntaxNumber", "2"),
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("PowerShell control missing %q: %q", want, got)
+		}
+	}
+	got = highlightPowerShellCommand(`Get-Item .\script.ps1 2>&1`, theme)
+	if !strings.Contains(got, theme.Fg("syntaxFunction", "Get-Item")) || !strings.Contains(got, theme.Fg("syntaxOperator", "2>&1")) {
+		t.Fatalf("PowerShell redirection = %q", got)
+	}
+	got = highlightPowerShellCommand("Write-Host hi # comment", theme)
+	if !strings.Contains(got, theme.Fg("syntaxComment", "# comment")) {
+		t.Fatalf("PowerShell line comment = %q", got)
+	}
+	hereString := `Write-Host @"
+hello $name
+"@
+Get-Item x`
+	got = highlightPowerShellCommand(hereString, theme)
+	if plain := coding.StripAnsi(got); plain != hereString {
+		t.Fatalf("PowerShell here-string plain = %q", plain)
+	}
+	if !strings.Contains(got, theme.Fg("syntaxFunction", "Write-Host")) ||
+		!strings.Contains(got, theme.Fg("syntaxString", `@"`)) ||
+		!strings.Contains(got, theme.Fg("syntaxFunction", "Get-Item")) {
+		t.Fatalf("PowerShell here-string = %q", got)
+	}
+	got = highlightPowerShellCommand(`Write-Host 0x10 1.5 10kb`, theme)
+	for _, want := range []string{theme.Fg("syntaxNumber", "0x10"), theme.Fg("syntaxNumber", "1.5"), theme.Fg("syntaxNumber", "10kb")} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("PowerShell number missing %q: %q", want, got)
+		}
+	}
+}
+
 // Upstream search/ls result renderers show every line when expanded
 // (`maxLines = options.expanded ? lines.length : N`).
 func TestFormatSearchResultExpandedShowsAllLines(t *testing.T) {
