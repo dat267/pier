@@ -427,6 +427,11 @@ func highlightShellCommand(command string, theme *Theme) string {
 	return h.out.String()
 }
 
+type shellHeredoc struct {
+	delimiter string
+	stripTabs bool
+}
+
 type shellCommandHighlighter struct {
 	s              string
 	i              int
@@ -435,6 +440,7 @@ type shellCommandHighlighter struct {
 	commandStart   bool
 	expectVar      bool
 	expectFunction bool
+	heredocs       []shellHeredoc
 }
 
 func (h *shellCommandHighlighter) writeStyled(color ThemeColor, text string) {
@@ -465,6 +471,9 @@ func (h *shellCommandHighlighter) run() {
 		case c == '\n':
 			h.out.WriteByte(c)
 			h.i++
+			if len(h.heredocs) > 0 {
+				h.consumeHeredocs()
+			}
 			h.commandStart = true
 		case c == '#' && h.commentStart():
 			start := h.i
@@ -849,9 +858,119 @@ func (h *shellCommandHighlighter) writeDollar() {
 	h.i++
 }
 
+func (h *shellCommandHighlighter) readHeredocDelimiter(stripTabs bool) {
+	for h.i < len(h.s) && (h.s[h.i] == ' ' || h.s[h.i] == '\t') {
+		h.out.WriteByte(h.s[h.i])
+		h.i++
+	}
+	if h.i >= len(h.s) {
+		return
+	}
+	start := h.i
+	if quote := h.s[h.i]; quote == '\'' || quote == '"' {
+		h.i++
+		delimiterStart := h.i
+		for h.i < len(h.s) && h.s[h.i] != quote && h.s[h.i] != '\n' {
+			h.i++
+		}
+		delimiter := h.s[delimiterStart:h.i]
+		if h.i < len(h.s) && h.s[h.i] == quote {
+			h.i++
+		} else {
+			h.writeStyled("syntaxString", h.s[start:h.i])
+			return
+		}
+		h.writeStyled("syntaxString", h.s[start:h.i])
+		if delimiter != "" {
+			h.heredocs = append(h.heredocs, shellHeredoc{delimiter: delimiter, stripTabs: stripTabs})
+		}
+		return
+	}
+	var delimiter strings.Builder
+	for h.i < len(h.s) {
+		c := h.s[h.i]
+		if c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '|' || c == '&' || c == ';' ||
+			c == '<' || c == '>' || c == '(' || c == ')' || c == '{' || c == '}' {
+			break
+		}
+		if c == '\\' && h.i+1 < len(h.s) {
+			h.i++
+			delimiter.WriteByte(h.s[h.i])
+			h.i++
+			continue
+		}
+		delimiter.WriteByte(c)
+		h.i++
+	}
+	if h.i == start {
+		return
+	}
+	h.writeStyled("syntaxString", h.s[start:h.i])
+	if delimiter.Len() > 0 {
+		h.heredocs = append(h.heredocs, shellHeredoc{delimiter: delimiter.String(), stripTabs: stripTabs})
+	}
+}
+
+func (h *shellCommandHighlighter) consumeHeredocs() {
+	for _, heredoc := range h.heredocs {
+		h.consumeHeredoc(heredoc)
+	}
+	h.heredocs = nil
+}
+
+func (h *shellCommandHighlighter) consumeHeredoc(heredoc shellHeredoc) {
+	bodyStart := h.i
+	for h.i < len(h.s) {
+		lineStart := h.i
+		newline := strings.IndexByte(h.s[lineStart:], '\n')
+		lineEnd := len(h.s)
+		if newline >= 0 {
+			lineEnd = lineStart + newline
+		}
+		line := strings.TrimSuffix(h.s[lineStart:lineEnd], "\r")
+		candidate := line
+		if heredoc.stripTabs {
+			candidate = strings.TrimLeft(candidate, "\t")
+		}
+		if candidate == heredoc.delimiter {
+			h.writeStyled("syntaxString", h.s[bodyStart:lineStart])
+			next := lineEnd
+			if newline >= 0 {
+				next++
+			}
+			h.writeStyled("syntaxString", h.s[lineStart:next])
+			h.i = next
+			return
+		}
+		if newline < 0 {
+			break
+		}
+		h.i = lineEnd + 1
+	}
+	h.writeStyled("syntaxString", h.s[bodyStart:])
+	h.i = len(h.s)
+}
+
 func (h *shellCommandHighlighter) writeOperator() {
 	rest := h.s[h.i:]
-	for _, operator := range []string{"<<<", "&&", "||", ";;", ">>", "<<", ">&", "<&", "<>", ">|", "&>", "==", "!=", "=~"} {
+	if strings.HasPrefix(rest, "<<<") {
+		h.writeStyled("syntaxOperator", "<<<")
+		h.i += 3
+		return
+	}
+	if strings.HasPrefix(rest, "<<-") {
+		h.writeStyled("syntaxOperator", "<<-")
+		h.i += 3
+		h.readHeredocDelimiter(true)
+		return
+	}
+	if strings.HasPrefix(rest, "<<") {
+		h.writeStyled("syntaxOperator", "<<")
+		h.i += 2
+		h.readHeredocDelimiter(false)
+		return
+	}
+	for _, operator := range []string{"&&", "||", ";;", ">>", ">&", "<&", "<>", ">|", "&>", "==", "!=", "=~"} {
 		if strings.HasPrefix(rest, operator) {
 			h.writeStyled("syntaxOperator", operator)
 			h.i += len(operator)

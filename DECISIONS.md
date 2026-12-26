@@ -7031,8 +7031,11 @@ header, prompt and command together in the `toolTitle` color with bold. Pier
 keeps the prompt in that style and highlights a non-empty command with a Go
 tokenizer following the command, keyword, option, variable, string, comment and
 operator scopes of VS Code's `shell-unix-bash.tmLanguage.json`, keeping bold.
-Empty and invalid commands stay as before; the read and write renderers keep
-the shared highlight.js grammars.
+Heredoc delimiters are parsed as strings and their bodies stay string-colored
+until the terminator line, so later commands are highlighted again. Empty and
+invalid commands stay as before; the read and write renderers keep the shared
+highlight.js grammars.
 
 Tests: `TestFormatShellCallHighlightsCommand`,
-`TestShellCommandHighlighterMatchesVSCodeScopes`
+`TestShellCommandHighlighterMatchesVSCodeScopes`,
+`TestShellCommandHighlighterHeredocs`

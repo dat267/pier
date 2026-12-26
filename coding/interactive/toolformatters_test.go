@@ -152,6 +152,46 @@ func TestShellCommandHighlighterMatchesVSCodeScopes(t *testing.T) {
 	}
 }
 
+// D873: a quoted heredoc delimiter does not open a string that swallows the
+// body and the commands after the terminator.
+func TestShellCommandHighlighterHeredocs(t *testing.T) {
+	useBuiltinPierThemeForTest(t)
+	InitTheme("dark", false)
+	theme := ActiveTheme()
+	command := "cat > /tmp/msg.txt <<'EOF'\nfeat: do it\nEOF\ngit add -A\ngit commit -F /tmp/msg.txt"
+	got := highlightShellCommand(command, theme)
+	if plain := coding.StripAnsi(got); plain != command {
+		t.Fatalf("plain command = %q, want %q", plain, command)
+	}
+	for _, want := range []string{
+		theme.Fg("syntaxFunction", "cat"),
+		theme.Fg("syntaxString", "'EOF'"),
+		theme.Fg("syntaxString", "feat: do it"),
+		theme.Fg("syntaxFunction", "git"),
+		theme.Fg("syntaxVariable", "-A"),
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("heredoc command missing %q: %q", want, got)
+		}
+	}
+	for _, unwanted := range []string{
+		theme.Fg("syntaxFunction", "feat:"),
+		theme.Fg("syntaxFunction", "EOF"),
+	} {
+		if strings.Contains(got, unwanted) {
+			t.Fatalf("heredoc body was highlighted as a command %q: %q", unwanted, got)
+		}
+	}
+	unquoted := "cat <<-EOF\n\tbody\n\tEOF\necho done"
+	got = highlightShellCommand(unquoted, theme)
+	if plain := coding.StripAnsi(got); plain != unquoted {
+		t.Fatalf("plain unquoted heredoc = %q, want %q", plain, unquoted)
+	}
+	if !strings.Contains(got, theme.Fg("syntaxFunction", "echo")) {
+		t.Fatalf("command after unquoted heredoc not highlighted: %q", got)
+	}
+}
+
 // Upstream search/ls result renderers show every line when expanded
 // (`maxLines = options.expanded ? lines.length : N`).
 func TestFormatSearchResultExpandedShowsAllLines(t *testing.T) {
