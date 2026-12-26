@@ -869,7 +869,6 @@ func (h *shellCommandHighlighter) writeArrayAssignment() {
 	h.out.WriteString(highlightShellArrayContent(h.s[h.i+1:end-1], h.theme, h.depth+1))
 	h.writeStyled("syntaxPunctuation", ")")
 	h.i = end
-	h.commandStart = true
 	h.expectVar, h.expectFunction, h.expectInKeyword = false, false, false
 	h.expectRedirectTarget = false
 }

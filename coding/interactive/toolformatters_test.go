@@ -606,6 +606,14 @@ func TestShellCommandHighlighterHandlesBashEdgeCases(t *testing.T) {
 	if strings.Contains(got, theme.Fg("syntaxFunction", "one")) || !strings.Contains(got, theme.Fg("syntaxVariable", "arr")) {
 		t.Fatalf("array assignment: %q", got)
 	}
+	got = checkPlain(`declare arr=(one) cmd`)
+	if strings.Contains(got, theme.Fg("syntaxFunction", "cmd")) {
+		t.Fatalf("argument after declare array assignment: %q", got)
+	}
+	got = checkPlain(`arr=(one) cmd`)
+	if !strings.Contains(got, theme.Fg("syntaxFunction", "cmd")) {
+		t.Fatalf("command after array assignment: %q", got)
+	}
 	got = checkPlain(`arr[0]=x`)
 	if !strings.Contains(got, theme.Fg("syntaxVariable", "arr[0]")) || !strings.Contains(got, theme.Fg("syntaxOperator", "=")) {
 		t.Fatalf("indexed assignment: %q", got)
