@@ -440,6 +440,11 @@ Get-Item x`
 	if !strings.Contains(got, theme.Fg("syntaxFunction", "Where-Object")) || !strings.Contains(got, ".ps1") {
 		t.Fatalf("reserved-verb suffix = %q", got)
 	}
+	got = highlightPowerShellCommand(`1-2`, theme)
+	if !strings.Contains(got, theme.Fg("syntaxOperator", "-")) || !strings.Contains(got, theme.Fg("syntaxNumber", "2")) ||
+		strings.Contains(got, theme.Fg("syntaxNumber", "-2")) {
+		t.Fatalf("binary minus after number = %q", got)
+	}
 }
 
 // D873: bash edge cases keep plain text and use the right scopes.
@@ -563,6 +568,14 @@ func TestShellCommandHighlighterHandlesBashEdgeCases(t *testing.T) {
 	got = checkPlain(`echo $(( ${X:-)} + 1 ))`)
 	if !strings.Contains(got, theme.Fg("syntaxVariable", "$(( ${X:-)} + 1 ))")) {
 		t.Fatalf("parameter expansion inside arithmetic substitution: %q", got)
+	}
+	got = checkPlain(`echo ${X:-$(echo })}`)
+	if !strings.Contains(got, theme.Fg("syntaxVariable", `${X:-$(echo })}`)) {
+		t.Fatalf("command substitution inside braces: %q", got)
+	}
+	got = checkPlain(`echo $(echo ${X:-)})`)
+	if !strings.Contains(got, theme.Fg("syntaxVariable", `${X:-)}`)) || strings.Count(got, theme.Fg("syntaxOperator", "$(")) != 1 {
+		t.Fatalf("parameter expansion inside command substitution: %q", got)
 	}
 	deep := strings.Repeat("$(", 100) + "echo" + strings.Repeat(")", 100)
 	_ = checkPlain(deep)

@@ -1088,6 +1088,14 @@ func shellBraceEnd(s string, start int) int {
 			i = shellDoubleQuotedEnd(s, i)
 		case '`':
 			i = shellBacktickEnd(s, i)
+		case '$':
+			if i+1 < len(s) && s[i+1] == '(' {
+				if end := shellSubstitutionEnd(s, i+2); end >= 0 {
+					i = end + 1
+					continue
+				}
+			}
+			i++
 		case '{':
 			depth++
 			i++
@@ -1357,6 +1365,16 @@ func shellSubstitutionEnd(s string, start int) int {
 		case '!':
 			i++
 			commandStart = true
+		case '$':
+			if i+1 < len(s) && s[i+1] == '{' {
+				if end := shellBraceEnd(s, i+2); end >= 0 {
+					i = end
+					commandStart = false
+					continue
+				}
+			}
+			i++
+			commandStart = false
 		default:
 			if isShellKeywordByte(c) {
 				wordStart := i
@@ -2596,8 +2614,9 @@ func powerShellDashOperatorLen(lower string) int {
 }
 
 func (h *powerShellHighlighter) writeDash() {
+	prevBoundary := h.i == 0 || !isPowerShellIdentByte(h.s[h.i-1])
 	lower := strings.ToLower(h.s[h.i:])
-	if strings.HasPrefix(lower, "--%") {
+	if prevBoundary && strings.HasPrefix(lower, "--%") {
 		h.writeStyled("syntaxKeyword", "--%")
 		h.i += 3
 		start := h.i
@@ -2605,17 +2624,24 @@ func (h *powerShellHighlighter) writeDash() {
 		h.writeStyled("syntaxString", h.s[start:h.i])
 		return
 	}
-	if length := powerShellDashOperatorLen(lower); length > 0 {
-		h.writeStyled("syntaxOperator", h.s[h.i:h.i+length])
-		h.i += length
-		return
-	}
-	if h.i+1 < len(h.s) && (isPowerShellDigit(h.s[h.i+1]) || (h.s[h.i+1] == '.' && h.i+2 < len(h.s) && isPowerShellDigit(h.s[h.i+2]))) {
-		if end := powerShellNumberEnd(h.s, h.i); end > h.i {
-			h.writeStyled("syntaxNumber", h.s[h.i:end])
-			h.i = end
+	if prevBoundary {
+		if length := powerShellDashOperatorLen(lower); length > 0 {
+			h.writeStyled("syntaxOperator", h.s[h.i:h.i+length])
+			h.i += length
 			return
 		}
+	}
+	if h.i+1 < len(h.s) && (isPowerShellDigit(h.s[h.i+1]) || (h.s[h.i+1] == '.' && h.i+2 < len(h.s) && isPowerShellDigit(h.s[h.i+2]))) {
+		if prevBoundary {
+			if end := powerShellNumberEnd(h.s, h.i); end > h.i {
+				h.writeStyled("syntaxNumber", h.s[h.i:end])
+				h.i = end
+				return
+			}
+		}
+		h.writeStyled("syntaxOperator", "-")
+		h.i++
+		return
 	}
 	if h.i+1 >= len(h.s) || !(isPowerShellIdentByte(h.s[h.i+1]) || h.s[h.i+1] == '-' || h.s[h.i+1] == '.' || h.s[h.i+1] == ':' || h.s[h.i+1] == '?') {
 		h.writeStyled("syntaxOperator", "-")
