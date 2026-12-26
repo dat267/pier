@@ -463,6 +463,18 @@ Get-Item x`
 		!strings.Contains(got, theme.Fg("syntaxNumber", "2")) {
 		t.Fatalf("dash operator before unicode letter = %q", got)
 	}
+	got = highlightPowerShellCommand("$x😀", theme)
+	if !strings.Contains(got, theme.Fg("syntaxVariable", "$x")) || strings.Contains(got, theme.Fg("syntaxVariable", "$x😀")) {
+		t.Fatalf("variable before unicode punctuation = %q", got)
+	}
+	got = highlightPowerShellCommand("x😀-eq 1", theme)
+	if !strings.Contains(got, theme.Fg("syntaxOperator", "-eq")) {
+		t.Fatalf("dash operator after unicode punctuation = %q", got)
+	}
+	got = highlightPowerShellCommand("x😀Where-Object", theme)
+	if !strings.Contains(got, theme.Fg("syntaxFunction", "Where-Object")) {
+		t.Fatalf("reserved cmdlet after unicode punctuation = %q", got)
+	}
 }
 
 // D873: bash edge cases keep plain text and use the right scopes.

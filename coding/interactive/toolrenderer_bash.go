@@ -2081,7 +2081,7 @@ func (h *powerShellHighlighter) run() {
 		case c == '.':
 			rest := h.s[h.i:]
 			if h.i+1 < len(h.s) && isPowerShellDigit(h.s[h.i+1]) {
-				if h.i == 0 || !isPowerShellIdentByte(h.s[h.i-1]) {
+				if h.i == 0 || !powerShellWordBefore(h.s, h.i) {
 					if end := powerShellNumberEnd(h.s, h.i); end > h.i {
 						h.writeStyled("syntaxNumber", h.s[h.i:end])
 						h.i = end
@@ -2119,7 +2119,7 @@ func (h *powerShellHighlighter) run() {
 			}
 		case c == '+' && h.i+1 < len(h.s) &&
 			(isPowerShellDigit(h.s[h.i+1]) || (h.s[h.i+1] == '.' && h.i+2 < len(h.s) && isPowerShellDigit(h.s[h.i+2]))) &&
-			(h.i == 0 || !isPowerShellIdentByte(h.s[h.i-1])):
+			(h.i == 0 || !powerShellWordBefore(h.s, h.i)):
 			if end := powerShellNumberEnd(h.s, h.i); end > h.i {
 				h.writeStyled("syntaxNumber", h.s[h.i:end])
 				h.i = end
@@ -2189,8 +2189,31 @@ func isPowerShellLetterAt(s string, index int) bool {
 
 func isPowerShellDigit(c byte) bool { return c >= '0' && c <= '9' }
 
-func isPowerShellIdentByte(c byte) bool {
-	return isPowerShellLetter(c) || isPowerShellDigit(c) || c == '_' || c >= 0x80
+func isPowerShellWordRune(r rune) bool {
+	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
+}
+
+func powerShellWordRuneAt(s string, index int) (int, bool) {
+	if index < 0 || index >= len(s) {
+		return 0, false
+	}
+	if s[index] < utf8.RuneSelf {
+		c := s[index]
+		if isPowerShellLetter(c) || isPowerShellDigit(c) || c == '_' {
+			return 1, true
+		}
+		return 0, false
+	}
+	r, size := utf8.DecodeRuneInString(s[index:])
+	return size, isPowerShellWordRune(r)
+}
+
+func powerShellWordBefore(s string, index int) bool {
+	if index <= 0 || index > len(s) {
+		return false
+	}
+	r, _ := utf8.DecodeLastRuneInString(s[:index])
+	return isPowerShellWordRune(r)
 }
 
 func powerShellCommentLine(s string, index int) int {
@@ -2625,6 +2648,22 @@ func highlightPowerShellType(inner string, theme *Theme) string {
 			i = sub.i
 			continue
 		}
+		if _, ok := powerShellWordRuneAt(inner, i); (ok && !isPowerShellDigit(inner[i])) || inner[i] == '.' {
+			start := i
+			for i < len(inner) {
+				if inner[i] == '.' || inner[i] == '-' {
+					i++
+					continue
+				}
+				size, ok := powerShellWordRuneAt(inner, i)
+				if !ok {
+					break
+				}
+				i += size
+			}
+			out.WriteString(theme.Fg("syntaxType", inner[start:i]))
+			continue
+		}
 		c := inner[i]
 		switch {
 		case c == ' ' || c == '\t' || c == '\r' || c == '\n':
@@ -2690,12 +2729,6 @@ func highlightPowerShellType(inner string, theme *Theme) string {
 				out.WriteByte(c)
 				i++
 			}
-		case isPowerShellIdentByte(c) || c == '.':
-			start := i
-			for i < len(inner) && (isPowerShellIdentByte(inner[i]) || inner[i] == '.' || inner[i] == '-') {
-				i++
-			}
-			out.WriteString(theme.Fg("syntaxType", inner[start:i]))
 		default:
 			out.WriteByte(c)
 			i++
@@ -2719,8 +2752,12 @@ func (h *powerShellHighlighter) scanVariable(start int) int {
 		i++
 		for i < len(h.s) && h.s[i] == '.' {
 			j := i + 1
-			for j < len(h.s) && isPowerShellIdentByte(h.s[j]) {
-				j++
+			for j < len(h.s) {
+				size, ok := powerShellWordRuneAt(h.s, j)
+				if !ok {
+					break
+				}
+				j += size
 			}
 			if j == i+1 {
 				break
@@ -2729,13 +2766,21 @@ func (h *powerShellHighlighter) scanVariable(start int) int {
 		}
 		return i
 	}
-	for i < len(h.s) && isPowerShellIdentByte(h.s[i]) {
-		i++
+	for i < len(h.s) {
+		size, ok := powerShellWordRuneAt(h.s, i)
+		if !ok {
+			break
+		}
+		i += size
 	}
 	if i < len(h.s) && h.s[i] == ':' {
 		j := i + 1
-		for j < len(h.s) && isPowerShellIdentByte(h.s[j]) {
-			j++
+		for j < len(h.s) {
+			size, ok := powerShellWordRuneAt(h.s, j)
+			if !ok {
+				break
+			}
+			j += size
 		}
 		if j > i+1 {
 			i = j
@@ -2743,8 +2788,12 @@ func (h *powerShellHighlighter) scanVariable(start int) int {
 	}
 	for i < len(h.s) && h.s[i] == '.' {
 		j := i + 1
-		for j < len(h.s) && isPowerShellIdentByte(h.s[j]) {
-			j++
+		for j < len(h.s) {
+			size, ok := powerShellWordRuneAt(h.s, j)
+			if !ok {
+				break
+			}
+			j += size
 		}
 		if j == i+1 {
 			break
@@ -2770,7 +2819,7 @@ func (h *powerShellHighlighter) writeDollar(inString bool) {
 		h.i = end + 1
 		return
 	}
-	if len(rest) > 1 && (isPowerShellIdentByte(rest[1]) || rest[1] == '?' || rest[1] == '^' || rest[1] == '$' || rest[1] == '{') {
+	if len(rest) > 1 && (func() bool { _, ok := powerShellWordRuneAt(rest, 1); return ok }() || rest[1] == '?' || rest[1] == '^' || rest[1] == '$' || rest[1] == '{') {
 		end := h.scanVariable(h.i)
 		if end > h.i+1 {
 			h.writeStyled("syntaxVariable", h.s[h.i:end])
@@ -2816,12 +2865,14 @@ func (h *powerShellHighlighter) writeAt() {
 		h.i = end + 1
 		return
 	}
-	if len(rest) > 1 && isPowerShellIdentByte(rest[1]) {
-		end := h.scanVariable(h.i)
-		if end > h.i+1 {
-			h.writeStyled("syntaxVariable", h.s[h.i:end])
-			h.i = end
-			return
+	if len(rest) > 1 {
+		if _, word := powerShellWordRuneAt(rest, 1); word {
+			end := h.scanVariable(h.i)
+			if end > h.i+1 {
+				h.writeStyled("syntaxVariable", h.s[h.i:end])
+				h.i = end
+				return
+			}
 		}
 	}
 	h.out.WriteByte('@')
@@ -2858,7 +2909,7 @@ func powerShellDashOperatorLen(lower string) int {
 }
 
 func (h *powerShellHighlighter) writeDash() {
-	prevBoundary := h.i == 0 || !isPowerShellIdentByte(h.s[h.i-1])
+	prevBoundary := h.i == 0 || !powerShellWordBefore(h.s, h.i)
 	lower := strings.ToLower(h.s[h.i:])
 	if prevBoundary && strings.HasPrefix(lower, "--%") {
 		h.writeStyled("syntaxKeyword", "--%")
@@ -2887,15 +2938,24 @@ func (h *powerShellHighlighter) writeDash() {
 		h.i++
 		return
 	}
-	if h.i+1 >= len(h.s) || !(isPowerShellIdentByte(h.s[h.i+1]) || h.s[h.i+1] == '-' || h.s[h.i+1] == '.' || h.s[h.i+1] == ':' || h.s[h.i+1] == '?') {
+	_, nextWord := powerShellWordRuneAt(h.s, h.i+1)
+	if h.i+1 >= len(h.s) || !(nextWord || h.s[h.i+1] == '-' || h.s[h.i+1] == '.' || h.s[h.i+1] == ':' || h.s[h.i+1] == '?') {
 		h.writeStyled("syntaxOperator", "-")
 		h.i++
 		return
 	}
 	start := h.i
 	h.i++
-	for h.i < len(h.s) && (isPowerShellIdentByte(h.s[h.i]) || h.s[h.i] == '-' || h.s[h.i] == '.' || h.s[h.i] == ':' || h.s[h.i] == '?') {
-		h.i++
+	for h.i < len(h.s) {
+		if h.s[h.i] == '-' || h.s[h.i] == '.' || h.s[h.i] == ':' || h.s[h.i] == '?' {
+			h.i++
+			continue
+		}
+		size, ok := powerShellWordRuneAt(h.s, h.i)
+		if !ok {
+			break
+		}
+		h.i += size
 	}
 	h.writeStyled("syntaxOperator", "-")
 	h.out.WriteString(h.s[start+1 : h.i])
@@ -2960,8 +3020,10 @@ func powerShellNumberEnd(s string, start int) int {
 			i += 2
 		}
 	}
-	if i < len(s) && isPowerShellIdentByte(s[i]) {
-		return start
+	if i < len(s) {
+		if _, word := powerShellWordRuneAt(s, i); word {
+			return start
+		}
 	}
 	return i
 }
@@ -3003,8 +3065,12 @@ func (h *powerShellHighlighter) writeOperator() {
 	h.i++
 	switch c {
 	case '%', '?':
-		prevOK := index == 0 || !(isPowerShellIdentByte(h.s[index-1]) || h.s[index-1] == '-' || h.s[index-1] == '.')
-		nextOK := h.i >= len(h.s) || !isPowerShellIdentByte(h.s[h.i])
+		prevOK := index == 0 || !(powerShellWordBefore(h.s, index) || h.s[index-1] == '-' || h.s[index-1] == '.')
+		nextOK := h.i >= len(h.s)
+		if !nextOK {
+			_, word := powerShellWordRuneAt(h.s, h.i)
+			nextOK = !word
+		}
 		if prevOK && nextOK {
 			h.writeStyled("syntaxKeyword", string(c))
 		} else if c == '%' {
@@ -3030,12 +3096,14 @@ func powerShellReservedCmdletSuffix(token string) (prefix, suffix string, ok boo
 			if lower[index:index+len(name)] != name {
 				continue
 			}
-			if index > 0 && isPowerShellIdentByte(lower[index-1]) {
+			if index > 0 && powerShellWordBefore(lower, index) {
 				continue
 			}
 			end := index + len(name)
-			if end < len(lower) && isPowerShellIdentByte(lower[end]) {
-				continue
+			if end < len(lower) {
+				if _, word := powerShellWordRuneAt(lower, end); word {
+					continue
+				}
 			}
 			return token[:index], token[index:end], true
 		}
@@ -3078,18 +3146,37 @@ func powerShellClassKeywordAt(s string, end int) bool {
 		i++
 	}
 	start := i
-	for i < len(s) && (isPowerShellIdentByte(s[i]) || s[i] == '-') {
-		i++
+	for i < len(s) {
+		if s[i] == '-' {
+			i++
+			continue
+		}
+		size, ok := powerShellWordRuneAt(s, i)
+		if !ok {
+			break
+		}
+		i += size
 	}
 	if i == start {
 		return false
 	}
-	return isPowerShellIdentByte(s[i-1])
+	return powerShellWordBefore(s, i)
 }
 
 func (h *powerShellHighlighter) writeWord() {
 	start := h.i
 	for h.i < len(h.s) && !isPowerShellWordTerminator(h.s[h.i]) {
+		if _, _, ok := powerShellQuoteAt(h.s, h.i); ok {
+			break
+		}
+		if h.s[h.i] >= utf8.RuneSelf {
+			size, ok := powerShellWordRuneAt(h.s, h.i)
+			if !ok {
+				break
+			}
+			h.i += size
+			continue
+		}
 		h.i++
 	}
 	token := h.s[start:h.i]
@@ -3152,8 +3239,12 @@ func (h *powerShellHighlighter) writeUsingDirective(token string) bool {
 		return false
 	}
 	wordStart := i
-	for i < len(h.s) && isPowerShellIdentByte(h.s[i]) {
-		i++
+	for i < len(h.s) {
+		size, ok := powerShellWordRuneAt(h.s, i)
+		if !ok {
+			break
+		}
+		i += size
 	}
 	wordEnd := i
 	directive := strings.ToLower(h.s[wordStart:wordEnd])
@@ -3168,8 +3259,16 @@ func (h *powerShellHighlighter) writeUsingDirective(token string) bool {
 		return false
 	}
 	nameStart := i
-	for i < len(h.s) && (isPowerShellIdentByte(h.s[i]) || h.s[i] == '.') {
-		i++
+	for i < len(h.s) {
+		if h.s[i] == '.' {
+			i++
+			continue
+		}
+		size, ok := powerShellWordRuneAt(h.s, i)
+		if !ok {
+			break
+		}
+		i += size
 	}
 	if i == nameStart {
 		return false
