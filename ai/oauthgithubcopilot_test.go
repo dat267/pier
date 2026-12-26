@@ -305,6 +305,34 @@ func TestGitHubCopilotDeviceFlow(t *testing.T) {
 	})
 }
 
+// Reference: pi v1.11.0 968e93846 auth/oauth/github-copilot.ts fetchJson:
+// pollForGitHubAccessToken uses fetchJson, which throws
+// `${status} ${statusText}: ${text}` for every non-ok response before parsing
+// JSON. A 404 pending-looking body must fail at once, not keep polling.
+func TestGitHubCopilotPollRejectsNonOKStatusBeforeParsing(t *testing.T) {
+	fastDeviceCodeFlows(t)
+	statusServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		if request.URL.Path == "/login/device/code" {
+			_, _ = writer.Write([]byte(`{"device_code":"d","user_code":"u","verification_uri":"https://github.com/login/device","expires_in":60,"interval":1}`))
+			return
+		}
+		writer.WriteHeader(http.StatusNotFound)
+		_, _ = writer.Write([]byte(`{"error":"authorization_pending"}`))
+	}))
+	defer statusServer.Close()
+	withGitHubDomain(t, statusServer.URL, func(domain string) {
+		device, err := StartGitHubDeviceFlow(context.Background(), domain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = PollForGitHubAccessToken(context.Background(), domain, device)
+		if err == nil || err.Error() != `404 Not Found: {"error":"authorization_pending"}` {
+			t.Fatalf("err = %v", err)
+		}
+	})
+}
+
 func TestRefreshGitHubCopilotAccessToken(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.Header.Get("Authorization") != "Bearer gho_token" {

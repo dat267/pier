@@ -528,6 +528,9 @@ func PollForGitHubAccessToken(ctx context.Context, domain string, device *GitHub
 			}
 			defer func() { _ = response.Body.Close() }()
 			raw, readErr := readCappedDocument(response.Body, oauthDocumentBodyLimit)
+			if response.StatusCode < 200 || response.StatusCode >= 300 {
+				return OAuthDeviceCodePollResult[string]{Status: "failed", Message: fmt.Sprintf("%d %s: %s", response.StatusCode, http.StatusText(response.StatusCode), string(raw))}, nil
+			}
 			if readErr != nil {
 				return OAuthDeviceCodePollResult[string]{Status: "failed", Message: readErr.Error()}, nil
 			}
@@ -848,7 +851,7 @@ func decodeCopilotJSONObject(raw []byte) (map[string]any, bool, error) {
 // github-copilot.ts fetchJson).
 func readCopilotJSONBody(response *http.Response) ([]byte, error) {
 	raw, readErr := readCappedDocument(response.Body, oauthDocumentBodyLimit)
-	if response.StatusCode >= 400 {
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return nil, fmt.Errorf("%d %s: %s", response.StatusCode, http.StatusText(response.StatusCode), string(raw))
 	}
 	return raw, readErr
