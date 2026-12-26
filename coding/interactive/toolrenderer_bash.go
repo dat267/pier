@@ -1023,8 +1023,17 @@ var powerShellKeywordSet = map[string]bool{
 	"sequence": true, "switch": true, "throw": true, "trap": true, "try": true,
 	"until": true, "var": true, "while": true, "foreach": true, "where": true,
 	"hidden": true, "static": true, "class": true, "enum": true,
+}
+
+var powerShellFunctionKeywords = map[string]bool{
 	"function": true, "filter": true, "configuration": true, "workflow": true,
-	"using": true, "namespace": true, "module": true,
+}
+
+var powerShellAttributeParameterSet = map[string]bool{
+	"mandatory": true, "valuefrompipeline": true, "valuefrompipelinebypropertyname": true,
+	"valuefromremainingarguments": true, "position": true, "parametersetname": true,
+	"defaultparametersetname": true, "supportsshouldprocess": true, "supportspaging": true,
+	"positionalbinding": true, "helpuri": true, "confirmimpact": true, "helpmessage": true,
 }
 
 // highlightPowerShellCommand colors a PowerShell command line with the
@@ -1044,6 +1053,7 @@ type powerShellHighlighter struct {
 	out            strings.Builder
 	expectFunction bool
 	expectType     bool
+	attributeArgs  bool
 }
 
 func (h *powerShellHighlighter) writeStyled(color ThemeColor, text string) {
@@ -1105,7 +1115,14 @@ func (h *powerShellHighlighter) run() {
 			h.writeDash()
 		case c == '.':
 			rest := h.s[h.i:]
-			if strings.HasPrefix(rest, "..") || len(rest) == 1 || rest[1] == ' ' || rest[1] == '\t' || rest[1] == '\r' || rest[1] == '\n' {
+			if h.i+1 < len(h.s) && isPowerShellDigit(h.s[h.i+1]) {
+				if end := powerShellNumberEnd(h.s, h.i); end > h.i {
+					h.writeStyled("syntaxNumber", h.s[h.i:end])
+					h.i = end
+				} else {
+					h.writeWord()
+				}
+			} else if strings.HasPrefix(rest, "..") || len(rest) == 1 || rest[1] == ' ' || rest[1] == '\t' || rest[1] == '\r' || rest[1] == '\n' {
 				h.writeOperator()
 			} else {
 				h.writeWord()
@@ -1129,6 +1146,15 @@ func (h *powerShellHighlighter) run() {
 				h.i = end
 			} else {
 				h.writeWord()
+			}
+		case c == '+' && h.i+1 < len(h.s) &&
+			(isPowerShellDigit(h.s[h.i+1]) || (h.s[h.i+1] == '.' && h.i+2 < len(h.s) && isPowerShellDigit(h.s[h.i+2]))) &&
+			(h.i == 0 || !isPowerShellIdentByte(h.s[h.i-1])):
+			if end := powerShellNumberEnd(h.s, h.i); end > h.i {
+				h.writeStyled("syntaxNumber", h.s[h.i:end])
+				h.i = end
+			} else {
+				h.writeOperator()
 			}
 		case isPowerShellOperatorStart(c):
 			h.writeOperator()
@@ -1516,6 +1542,24 @@ func (h *powerShellHighlighter) writeBracket() {
 	h.i = end + 1
 }
 
+func powerShellLineStart(s string, index int) bool {
+	for i := index - 1; i >= 0; i-- {
+		if s[i] == '\n' {
+			return true
+		}
+		if s[i] != ' ' && s[i] != '\t' && s[i] != '\r' {
+			return false
+		}
+	}
+	return true
+}
+
+func highlightPowerShellAttributeArguments(text string, theme *Theme) string {
+	h := powerShellHighlighter{s: text, theme: theme, attributeArgs: true}
+	h.run()
+	return h.out.String()
+}
+
 func highlightPowerShellType(inner string, theme *Theme) string {
 	var out strings.Builder
 	i := 0
@@ -1548,7 +1592,11 @@ func highlightPowerShellType(inner string, theme *Theme) string {
 				continue
 			}
 			out.WriteString(theme.Fg("syntaxPunctuation", string(c)))
-			out.WriteString(highlightPowerShellCommand(inner[i+1:end], theme))
+			if c == '(' {
+				out.WriteString(highlightPowerShellAttributeArguments(inner[i+1:end], theme))
+			} else {
+				out.WriteString(highlightPowerShellCommand(inner[i+1:end], theme))
+			}
 			out.WriteString(theme.Fg("syntaxPunctuation", string(close)))
 			i = end + 1
 		case c == '$' || c == '@' || c == '\'' || c == '"' || c == '`':
@@ -1811,12 +1859,16 @@ func powerShellNumberEnd(s string, start int) int {
 			return start
 		}
 	} else {
-		if !digits(func(c byte) bool { return isPowerShellDigit(c) || c == '_' }) {
-			return start
+		hasInt := false
+		if i < len(s) && (isPowerShellDigit(s[i]) || s[i] == '_') {
+			digits(func(c byte) bool { return isPowerShellDigit(c) || c == '_' })
+			hasInt = true
 		}
 		if i+1 < len(s) && s[i] == '.' && (isPowerShellDigit(s[i+1]) || s[i+1] == '_') {
 			i++
 			digits(func(c byte) bool { return isPowerShellDigit(c) || c == '_' })
+		} else if !hasInt {
+			return start
 		}
 		if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
 			i++
@@ -1948,6 +2000,18 @@ func (h *powerShellHighlighter) writeWord() {
 		return
 	}
 	lower := strings.ToLower(token)
+	if h.attributeArgs && powerShellAttributeParameterSet[lower] {
+		h.writeStyled("syntaxVariable", token)
+		return
+	}
+	if powerShellFunctionKeywords[lower] && powerShellLineStart(h.s, start) {
+		h.writeStyled("syntaxKeyword", token)
+		h.expectFunction = true
+		return
+	}
+	if lower == "using" && h.writeUsingDirective(token) {
+		return
+	}
 	if isPowerShellCmdlet(token) {
 		h.writeStyled("syntaxFunction", token)
 		return
@@ -1955,14 +2019,52 @@ func (h *powerShellHighlighter) writeWord() {
 	if powerShellKeywordSet[lower] {
 		h.writeStyled("syntaxKeyword", token)
 		switch lower {
-		case "function", "filter", "configuration", "workflow":
-			h.expectFunction = true
 		case "class", "enum":
 			h.expectType = true
 		}
 		return
 	}
 	h.out.WriteString(token)
+}
+
+func (h *powerShellHighlighter) writeUsingDirective(token string) bool {
+	i := h.i
+	for i < len(h.s) && (h.s[i] == ' ' || h.s[i] == '\t' || h.s[i] == '\r' || h.s[i] == '\n') {
+		i++
+	}
+	if i == h.i {
+		return false
+	}
+	wordStart := i
+	for i < len(h.s) && isPowerShellIdentByte(h.s[i]) {
+		i++
+	}
+	wordEnd := i
+	directive := strings.ToLower(h.s[wordStart:wordEnd])
+	if directive != "namespace" && directive != "module" {
+		return false
+	}
+	nameGapStart := i
+	for i < len(h.s) && (h.s[i] == ' ' || h.s[i] == '\t' || h.s[i] == '\r' || h.s[i] == '\n') {
+		i++
+	}
+	if i == nameGapStart {
+		return false
+	}
+	nameStart := i
+	for i < len(h.s) && (isPowerShellIdentByte(h.s[i]) || h.s[i] == '.') {
+		i++
+	}
+	if i == nameStart {
+		return false
+	}
+	h.writeStyled("syntaxKeyword", token)
+	h.out.WriteString(h.s[h.i:wordStart])
+	h.writeStyled("syntaxKeyword", h.s[wordStart:wordEnd])
+	h.out.WriteString(h.s[wordEnd:nameStart])
+	h.writeStyled("syntaxVariable", h.s[nameStart:i])
+	h.i = i
+	return true
 }
 
 // shellNow is time.Now for the shell elapsed timer. Tests stub it so the label

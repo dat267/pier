@@ -371,6 +371,34 @@ Get-Item x`
 	if !strings.Contains(got, theme.Fg("syntaxOperator", "%")) {
 		t.Fatalf("modulo percent was not an operator: %q", got)
 	}
+	for _, number := range []string{".5", "-.5", "+.5"} {
+		got = highlightPowerShellCommand(number, theme)
+		if !strings.Contains(got, theme.Fg("syntaxNumber", number)) {
+			t.Fatalf("PowerShell decimal %q = %q", number, got)
+		}
+	}
+	got = highlightPowerShellCommand(`Get-Item namespace`, theme)
+	if strings.Contains(got, theme.Fg("syntaxKeyword", "namespace")) {
+		t.Fatalf("namespace outside using was highlighted: %q", got)
+	}
+	got = highlightPowerShellCommand(`Write-Host function`, theme)
+	if strings.Contains(got, theme.Fg("syntaxKeyword", "function")) {
+		t.Fatalf("function outside line start was highlighted: %q", got)
+	}
+	got = highlightPowerShellCommand(`using namespace System`, theme)
+	for _, want := range []string{
+		theme.Fg("syntaxKeyword", "using"),
+		theme.Fg("syntaxKeyword", "namespace"),
+		theme.Fg("syntaxVariable", "System"),
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("using directive missing %q: %q", want, got)
+		}
+	}
+	got = highlightPowerShellCommand(`[Parameter(Mandatory=$true)]`, theme)
+	if !strings.Contains(got, theme.Fg("syntaxVariable", "Mandatory")) {
+		t.Fatalf("attribute parameter name was not highlighted: %q", got)
+	}
 }
 
 // Upstream search/ls result renderers show every line when expanded
