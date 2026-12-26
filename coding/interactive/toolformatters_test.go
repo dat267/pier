@@ -610,6 +610,12 @@ func TestShellCommandHighlighterHandlesBashEdgeCases(t *testing.T) {
 	if !strings.Contains(got, theme.Fg("syntaxVariable", "arr[0]")) || !strings.Contains(got, theme.Fg("syntaxOperator", "=")) {
 		t.Fatalf("indexed assignment: %q", got)
 	}
+	for _, command := range []string{`$cmd arg`, `$(echo hi) arg`, "`echo hi` arg", `"$cmd" arg`, `\cmd arg`} {
+		got = checkPlain(command)
+		if strings.Contains(got, theme.Fg("syntaxFunction", "arg")) {
+			t.Fatalf("argument after dynamic command %q: %q", command, got)
+		}
+	}
 	got = checkPlain(`arr[$i]=x`)
 	if !strings.Contains(got, theme.Fg("syntaxVariable", "arr[$i]")) || !strings.Contains(got, theme.Fg("syntaxOperator", "=")) {
 		t.Fatalf("variable-indexed assignment: %q", got)

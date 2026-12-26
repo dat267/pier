@@ -471,8 +471,8 @@ func (h *shellCommandHighlighter) consumeCaseWord() {
 	if h.expectVar {
 		h.expectVar = false
 		h.expectInKeyword = true
-		h.commandStart = false
 	}
+	h.commandStart = false
 }
 
 func (h *shellCommandHighlighter) writeStyled(color ThemeColor, text string) {
