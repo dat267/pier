@@ -1667,7 +1667,23 @@ func shellSubstitutionEnd(s string, start int) int {
 			i++
 			commandStart = false
 		case ';':
+			if strings.HasPrefix(s[i:], ";;&") {
+				i += 3
+				if len(cases) > 0 {
+					cases[len(cases)-1].pattern = true
+				}
+				commandStart = false
+				continue
+			}
 			if strings.HasPrefix(s[i:], ";;") {
+				i += 2
+				if len(cases) > 0 {
+					cases[len(cases)-1].pattern = true
+				}
+				commandStart = false
+				continue
+			}
+			if strings.HasPrefix(s[i:], ";&") {
 				i += 2
 				if len(cases) > 0 {
 					cases[len(cases)-1].pattern = true
