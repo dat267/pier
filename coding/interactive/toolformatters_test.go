@@ -208,7 +208,7 @@ func TestFormatPowerShellCallUsesVSCodeScopes(t *testing.T) {
 	for _, want := range []string{
 		theme.Fg("syntaxFunction", "Get-ChildItem"),
 		theme.Fg("syntaxFunction", "Where-Object"),
-		theme.Fg("syntaxVariable", "$_"),
+		theme.Fg("syntaxVariable", "$_.Name"),
 		theme.Fg("syntaxOperator", "-like"),
 		theme.Fg("syntaxString", `"*.go"`),
 		theme.Fg("syntaxComment", "# list"),
@@ -247,7 +247,7 @@ func TestPowerShellCommandHighlighterMatchesVSCodeScopes(t *testing.T) {
 	for _, want := range []string{
 		theme.Fg("syntaxFunction", "Get-ChildItem"),
 		theme.Fg("syntaxFunction", "Where-Object"),
-		theme.Fg("syntaxVariable", "$_"),
+		theme.Fg("syntaxVariable", "$_.Length"),
 		theme.Fg("syntaxOperator", "-gt"),
 		theme.Fg("syntaxNumber", "10"),
 	} {
@@ -327,6 +327,7 @@ Get-Item x`
 	}
 	if !strings.Contains(got, theme.Fg("syntaxFunction", "Write-Host")) ||
 		!strings.Contains(got, theme.Fg("syntaxString", `@"`)) ||
+		!strings.Contains(got, theme.Fg("syntaxVariable", "$name")) ||
 		!strings.Contains(got, theme.Fg("syntaxFunction", "Get-Item")) {
 		t.Fatalf("PowerShell here-string = %q", got)
 	}
@@ -335,6 +336,27 @@ Get-Item x`
 		if !strings.Contains(got, want) {
 			t.Fatalf("PowerShell number missing %q: %q", want, got)
 		}
+	}
+	got = highlightPowerShellCommand("Write-Host 'it''s' \"a\"\"b\" `u{7B}", theme)
+	for _, want := range []string{theme.Fg("syntaxString", `'it''s'`), theme.Fg("syntaxString", `""`)} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("PowerShell doubled quote missing %q: %q", want, got)
+		}
+	}
+	singleHere := "Write-Host @'\nhello $name\n'@\nGet-Item x"
+	got = highlightPowerShellCommand(singleHere, theme)
+	if plain := coding.StripAnsi(got); plain != singleHere {
+		t.Fatalf("PowerShell single here-string plain = %q", plain)
+	}
+	if strings.Contains(got, theme.Fg("syntaxVariable", "$name")) {
+		t.Fatalf("single-quoted here-string expanded a variable: %q", got)
+	}
+	if !strings.Contains(got, theme.Fg("syntaxFunction", "Get-Item")) {
+		t.Fatalf("single here-string swallowed the next command: %q", got)
+	}
+	got = highlightPowerShellCommand(`Get-Item -?`, theme)
+	if strings.Contains(got, theme.Fg("syntaxKeyword", "?")) {
+		t.Fatalf("-? parameter was treated as the ? alias: %q", got)
 	}
 }
 

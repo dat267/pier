@@ -1085,9 +1085,8 @@ func (h *powerShellHighlighter) run() {
 		case c == '"':
 			h.writeDoubleQuoted()
 		case c == '@':
-			if end, ok := powerShellHereStringAt(h.s, h.i); ok {
-				h.writeStyled("syntaxString", h.s[h.i:end])
-				h.i = end
+			if _, ok := powerShellHereStringAt(h.s, h.i); ok {
+				h.writeHereString()
 			} else {
 				h.writeAt()
 			}
@@ -1211,25 +1210,26 @@ func (h *powerShellHighlighter) writeLineComment() {
 	h.writeStyled("syntaxComment", h.s[start:h.i])
 }
 
-func (h *powerShellHighlighter) writeBacktickEscape() {
-	start := h.i
-	h.i++
-	if h.i >= len(h.s) {
-		h.writeStyled("syntaxString", h.s[start:h.i])
-		return
+func powerShellBacktickEnd(s string, start int) int {
+	i := start + 1
+	if i >= len(s) {
+		return i
 	}
-	if h.s[h.i] == 'u' && h.i+1 < len(h.s) && h.s[h.i+1] == '{' {
-		if end := strings.IndexByte(h.s[h.i+2:], '}'); end >= 0 {
-			h.i += 2 + end + 1
-			h.writeStyled("syntaxString", h.s[start:h.i])
-			return
+	if s[i] == 'u' && i+1 < len(s) && s[i+1] == '{' {
+		if end := strings.IndexByte(s[i+2:], '}'); end >= 0 {
+			return i + 2 + end + 1
 		}
 	}
-	_, size := utf8.DecodeRuneInString(h.s[h.i:])
+	_, size := utf8.DecodeRuneInString(s[i:])
 	if size <= 0 {
 		size = 1
 	}
-	h.i += size
+	return i + size
+}
+
+func (h *powerShellHighlighter) writeBacktickEscape() {
+	start := h.i
+	h.i = powerShellBacktickEnd(h.s, h.i)
 	h.writeStyled("syntaxString", h.s[start:h.i])
 }
 
@@ -1253,14 +1253,7 @@ func powerShellDoubleQuotedEnd(s string, start int) int {
 	for i < len(s) {
 		switch s[i] {
 		case '`':
-			i++
-			if i < len(s) {
-				_, size := utf8.DecodeRuneInString(s[i:])
-				if size <= 0 {
-					size = 1
-				}
-				i += size
-			}
+			i = powerShellBacktickEnd(s, i)
 		case '"':
 			if i+1 < len(s) && s[i+1] == '"' {
 				i += 2
@@ -1311,6 +1304,81 @@ func powerShellHereStringAt(s string, start int) (int, bool) {
 		i = lineEnd + 1
 	}
 	return len(s), true
+}
+
+func (h *powerShellHighlighter) writeHereString() {
+	start := h.i
+	quote := h.s[start+1]
+	lineEnd := strings.IndexByte(h.s[start+2:], '\n')
+	if lineEnd < 0 {
+		h.writeStyled("syntaxString", h.s[start:])
+		h.i = len(h.s)
+		return
+	}
+	contentStart := start + 2 + lineEnd + 1
+	closeStart := -1
+	closeEnd := -1
+	for i := contentStart; i < len(h.s); {
+		lineStart := i
+		next := strings.IndexByte(h.s[lineStart:], '\n')
+		lineEndAbs := len(h.s)
+		if next >= 0 {
+			lineEndAbs = lineStart + next
+		}
+		line := strings.TrimSuffix(h.s[lineStart:lineEndAbs], "\r")
+		if len(line) >= 2 && line[0] == quote && line[1] == '@' {
+			closeStart = lineStart
+			closeEnd = lineStart + 2
+			break
+		}
+		if next < 0 {
+			break
+		}
+		i = lineEndAbs + 1
+	}
+	if closeStart < 0 {
+		h.writeStyled("syntaxString", h.s[start:])
+		h.i = len(h.s)
+		return
+	}
+	h.writeStyled("syntaxString", h.s[start:contentStart])
+	if quote == '\'' {
+		h.writeStyled("syntaxString", h.s[contentStart:closeStart])
+	} else {
+		h.writeHereStringDoubleContent(h.s[contentStart:closeStart])
+	}
+	h.writeStyled("syntaxString", h.s[closeStart:closeEnd])
+	h.i = closeEnd
+}
+
+func (h *powerShellHighlighter) writeHereStringDoubleContent(content string) {
+	sub := powerShellHighlighter{s: content, theme: h.theme}
+	segment := 0
+	for sub.i < len(sub.s) {
+		switch sub.s[sub.i] {
+		case '`':
+			if sub.i > segment {
+				h.writeStyled("syntaxString", sub.s[segment:sub.i])
+			}
+			sub.writeBacktickEscape()
+			h.out.WriteString(sub.out.String())
+			sub.out.Reset()
+			segment = sub.i
+		case '$':
+			if sub.i > segment {
+				h.writeStyled("syntaxString", sub.s[segment:sub.i])
+			}
+			sub.writeDollar(true)
+			h.out.WriteString(sub.out.String())
+			sub.out.Reset()
+			segment = sub.i
+		default:
+			sub.i++
+		}
+	}
+	if segment < len(sub.s) {
+		h.writeStyled("syntaxString", sub.s[segment:])
+	}
 }
 
 func (h *powerShellHighlighter) writeSingleQuoted() {
@@ -1376,14 +1444,7 @@ func powerShellMatchingDelimiter(s string, start int, open, close byte) int {
 	for i := start; i < len(s); {
 		switch s[i] {
 		case '`':
-			i++
-			if i < len(s) {
-				_, size := utf8.DecodeRuneInString(s[i:])
-				if size <= 0 {
-					size = 1
-				}
-				i += size
-			}
+			i = powerShellBacktickEnd(s, i)
 		case '\'':
 			i = powerShellSingleQuotedEnd(s, i)
 		case '"':
@@ -1516,7 +1577,18 @@ func (h *powerShellHighlighter) scanVariable(start int) int {
 		return len(h.s)
 	}
 	if h.s[i] == '?' || h.s[i] == '^' || h.s[i] == '$' || h.s[i] == '_' {
-		return i + 1
+		i++
+		for i < len(h.s) && h.s[i] == '.' {
+			j := i + 1
+			for j < len(h.s) && isPowerShellIdentByte(h.s[j]) {
+				j++
+			}
+			if j == i+1 {
+				break
+			}
+			i = j
+		}
+		return i
 	}
 	for i < len(h.s) && isPowerShellIdentByte(h.s[i]) {
 		i++
@@ -1670,7 +1742,7 @@ func (h *powerShellHighlighter) writeDash() {
 	}
 	start := h.i
 	h.i++
-	for h.i < len(h.s) && (isPowerShellIdentByte(h.s[h.i]) || h.s[h.i] == '-' || h.s[h.i] == '.' || h.s[h.i] == ':') {
+	for h.i < len(h.s) && (isPowerShellIdentByte(h.s[h.i]) || h.s[h.i] == '-' || h.s[h.i] == '.' || h.s[h.i] == ':' || h.s[h.i] == '?') {
 		h.i++
 	}
 	h.out.WriteString(h.s[start:h.i])
