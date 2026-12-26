@@ -7038,7 +7038,8 @@ highlight.js grammars.
 
 Tests: `TestFormatShellCallHighlightsCommand`,
 `TestShellCommandHighlighterMatchesVSCodeScopes`,
-`TestShellCommandHighlighterHeredocs`
+`TestShellCommandHighlighterHeredocs`,
+`TestShellCommandHighlighterHandlesBashEdgeCases`
 
 ### D874
 

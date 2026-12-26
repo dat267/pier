@@ -428,6 +428,69 @@ Get-Item x`
 			t.Fatalf("smart-quoted string = %q", got)
 		}
 	}
+	got = highlightPowerShellCommand(`C:\tools\Where-Object foo`, theme)
+	if !strings.Contains(got, theme.Fg("syntaxFunction", "Where-Object")) {
+		t.Fatalf("path-prefixed reserved-verb cmdlet = %q", got)
+	}
+}
+
+// D873: bash edge cases keep plain text and use the right scopes.
+func TestShellCommandHighlighterHandlesBashEdgeCases(t *testing.T) {
+	useBuiltinPierThemeForTest(t)
+	InitTheme("dark", false)
+	theme := ActiveTheme()
+	checkPlain := func(command string) string {
+		t.Helper()
+		got := highlightShellCommand(command, theme)
+		if plain := coding.StripAnsi(got); plain != command {
+			t.Fatalf("plain command = %q, want %q", plain, command)
+		}
+		return got
+	}
+	got := checkPlain(`echo \é`)
+	if !strings.Contains(got, theme.Fg("syntaxString", `\é`)) {
+		t.Fatalf("UTF-8 escape split: %q", got)
+	}
+	for _, command := range []string{`echo "$'x" && ls`, `echo "$" && ls`} {
+		got = checkPlain(command)
+		if !strings.Contains(got, theme.Fg("syntaxFunction", "ls")) {
+			t.Fatalf("double-quoted $ construct swallowed the next command: %q", got)
+		}
+	}
+	got = checkPlain(`echo ${X:-"}"}`)
+	if !strings.Contains(got, theme.Fg("syntaxVariable", `${X:-"}"}`)) {
+		t.Fatalf("quoted brace in ${}: %q", got)
+	}
+	got = checkPlain(`echo $((1+(2)))`)
+	if !strings.Contains(got, theme.Fg("syntaxVariable", `$((1+(2)))`)) {
+		t.Fatalf("nested arithmetic substitution: %q", got)
+	}
+	got = checkPlain(`>out cmd`)
+	if strings.Contains(got, theme.Fg("syntaxFunction", "out")) || !strings.Contains(got, theme.Fg("syntaxFunction", "cmd")) {
+		t.Fatalf("redirection target: %q", got)
+	}
+	got = checkPlain(`echo a 2>&1`)
+	if !strings.Contains(got, theme.Fg("syntaxOperator", "2>&1")) || strings.Contains(got, theme.Fg("syntaxNumber", "2")) {
+		t.Fatalf("fd redirection: %q", got)
+	}
+	got = checkPlain(`for x in a b; do echo $x; done`)
+	if !strings.Contains(got, theme.Fg("syntaxKeyword", "in")) {
+		t.Fatalf("for-in keyword: %q", got)
+	}
+	got = checkPlain(`case $x in a) echo one;; b) echo two;; esac`)
+	if !strings.Contains(got, theme.Fg("syntaxKeyword", "esac")) || strings.Count(got, theme.Fg("syntaxFunction", "echo")) != 2 {
+		t.Fatalf("case body: %q", got)
+	}
+	got = checkPlain("cat <<EOF\nhello $name\nEOF\nls")
+	if !strings.Contains(got, theme.Fg("syntaxVariable", "$name")) || !strings.Contains(got, theme.Fg("syntaxFunction", "ls")) {
+		t.Fatalf("unquoted heredoc: %q", got)
+	}
+	got = checkPlain("echo $(cat <<EOF\nfoo)\nEOF\n) && ls")
+	if !strings.Contains(got, theme.Fg("syntaxFunction", "ls")) {
+		t.Fatalf("heredoc inside substitution: %q", got)
+	}
+	deep := strings.Repeat("$(", 100) + "echo" + strings.Repeat(")", 100)
+	_ = checkPlain(deep)
 }
 
 // Upstream search/ls result renderers show every line when expanded
