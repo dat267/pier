@@ -520,7 +520,7 @@ func (h *shellCommandHighlighter) run() {
 		if h.expectRedirectTarget && c != ' ' && c != '\t' && c != '\r' && c != '\n' {
 			h.expectRedirectTarget = false
 			switch c {
-			case '<', '>', '&', '|', ';', '(', ')', '{', '}', '=':
+			case '<', '>', '&', '|', ';', '(', ')':
 			default:
 				h.writeAssignmentValue()
 				continue
@@ -978,6 +978,20 @@ func (h *shellCommandHighlighter) writeWord() {
 		h.expectInKeyword = false
 		h.commandStart = false
 		return
+	}
+	if !h.commandStart && h.declarationCommand {
+		if h.writeAssignment(token) {
+			if h.i < len(h.s) && h.s[h.i] == '(' {
+				h.writeArrayAssignment()
+			} else {
+				h.writeAssignmentValue()
+			}
+			return
+		}
+		if validShellAssignmentName(token) {
+			h.writeStyled("syntaxVariable", token)
+			return
+		}
 	}
 	if h.commandStart {
 		if h.writeAssignment(token) {

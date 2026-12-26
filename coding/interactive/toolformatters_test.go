@@ -633,6 +633,26 @@ func TestShellCommandHighlighterHandlesBashEdgeCases(t *testing.T) {
 	if !strings.Contains(got, theme.Fg("syntaxVariable", "arr[$i]")) || strings.Contains(got, theme.Fg("syntaxFunction", "cmd")) {
 		t.Fatalf("local variable-indexed assignment: %q", got)
 	}
+	got = checkPlain(`export FOO=bar`)
+	if !strings.Contains(got, theme.Fg("syntaxVariable", "FOO")) || !strings.Contains(got, theme.Fg("syntaxOperator", "=")) {
+		t.Fatalf("declaration assignment: %q", got)
+	}
+	got = checkPlain(`declare FOO`)
+	if !strings.Contains(got, theme.Fg("syntaxVariable", "FOO")) {
+		t.Fatalf("declaration name: %q", got)
+	}
+	got = checkPlain(`echo > =x`)
+	if strings.Contains(got, theme.Fg("syntaxOperator", "=")) || !strings.Contains(got, "=x") {
+		t.Fatalf("redirection target starting with equals: %q", got)
+	}
+	got = checkPlain(`echo > {`)
+	if strings.Contains(got, theme.Fg("syntaxPunctuation", "{")) {
+		t.Fatalf("redirection target opening brace: %q", got)
+	}
+	got = checkPlain(`echo > }`)
+	if strings.Contains(got, theme.Fg("syntaxPunctuation", "}")) {
+		t.Fatalf("redirection target closing brace: %q", got)
+	}
 	got = checkPlain(`arr[0]=x`)
 	if !strings.Contains(got, theme.Fg("syntaxVariable", "arr[0]")) || !strings.Contains(got, theme.Fg("syntaxOperator", "=")) {
 		t.Fatalf("indexed assignment: %q", got)
