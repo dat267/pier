@@ -708,6 +708,7 @@ type BackgroundTasksSelectorComponent struct {
 	selectList *tui.SelectList
 	tasks      []coding.BackgroundCall
 	cancelling map[string]bool
+	summaries  map[string]string
 
 	onSelect      func(toolCallID string)
 	onCancel      func()
@@ -825,6 +826,7 @@ func NewBackgroundTasksSelectorComponent(
 		Container:  &tui.Container{},
 		tasks:      append([]coding.BackgroundCall(nil), tasks...),
 		cancelling: map[string]bool{},
+		summaries:  map[string]string{},
 		onSelect:   onSelect,
 		onCancel:   onCancel,
 	}
@@ -856,35 +858,59 @@ func (c *BackgroundTasksSelectorComponent) SetRequestRender(fn func()) {
 	c.requestRender = fn
 }
 
+func backgroundTaskItem(task coding.BackgroundCall, summary string, cancelling map[string]bool) tui.SelectItem {
+	label := tui.SanitizeUntrustedText(task.Handle)
+	if task.ToolName != "" {
+		label += " (" + tui.SanitizeUntrustedText(task.ToolName) + ")"
+	}
+	parts := make([]string, 0, 3)
+	if summary != "" {
+		parts = append(parts, summary)
+	}
+	status := "running"
+	if task.Cancelling || cancelling[task.Handle] {
+		status = "cancelling"
+	}
+	parts = append(parts, status)
+	if task.OutputPath != "" {
+		parts = append(parts, tui.SanitizeUntrustedText(task.OutputPath))
+	}
+	return tui.SelectItem{
+		Value:       task.ToolCallID,
+		Label:       label,
+		Description: strings.Join(parts, " · "),
+	}
+}
+
 func (c *BackgroundTasksSelectorComponent) buildItems() []tui.SelectItem {
 	items := make([]tui.SelectItem, 0, len(c.tasks))
+	summaries := make(map[string]string, len(c.tasks))
 	for _, task := range c.tasks {
-		label := tui.SanitizeUntrustedText(task.Handle)
-		if task.ToolName != "" {
-			label += " (" + tui.SanitizeUntrustedText(task.ToolName) + ")"
-		}
-		parts := make([]string, 0, 3)
-		if summary := backgroundTaskSummary(task.Arguments); summary != "" {
-			parts = append(parts, summary)
-		}
-		status := "running"
-		if task.Cancelling || c.cancelling[task.Handle] {
-			status = "cancelling"
-		}
-		parts = append(parts, status)
-		if task.OutputPath != "" {
-			parts = append(parts, tui.SanitizeUntrustedText(task.OutputPath))
-		}
-		items = append(items, tui.SelectItem{
-			Value:       task.ToolCallID,
-			Label:       label,
-			Description: strings.Join(parts, " · "),
-		})
+		summary := backgroundTaskSummary(task.Arguments)
+		summaries[task.ToolCallID] = summary
+		items = append(items, backgroundTaskItem(task, summary, c.cancelling))
+	}
+	c.summaries = summaries
+	return items
+}
+
+func (c *BackgroundTasksSelectorComponent) buildItemsCached() []tui.SelectItem {
+	items := make([]tui.SelectItem, 0, len(c.tasks))
+	for _, task := range c.tasks {
+		items = append(items, backgroundTaskItem(task, c.summaries[task.ToolCallID], c.cancelling))
 	}
 	return items
 }
 
 func (c *BackgroundTasksSelectorComponent) rebuild() {
+	c.rebuildItems(c.buildItems())
+}
+
+func (c *BackgroundTasksSelectorComponent) rebuildCached() {
+	c.rebuildItems(c.buildItemsCached())
+}
+
+func (c *BackgroundTasksSelectorComponent) rebuildItems(items []tui.SelectItem) {
 	theme := ActiveTheme()
 	selectedValue := ""
 	if c.selectList != nil {
@@ -892,7 +918,6 @@ func (c *BackgroundTasksSelectorComponent) rebuild() {
 			selectedValue = item.Value
 		}
 	}
-	items := c.buildItems()
 	c.selectList = tui.NewSelectList(items, 10, GetSelectListTheme(), backgroundTasksSelectListLayout)
 	c.selectList.OnSelect = func(item tui.SelectItem) {
 		if c.onSelect != nil {
@@ -970,7 +995,7 @@ func (c *BackgroundTasksSelectorComponent) HandleInput(data string) {
 		if c.onCancelTask != nil {
 			if task, ok := c.selectedTask(); ok && !task.Cancelling && !c.cancelling[task.Handle] && c.onCancelTask(task.Handle) {
 				c.cancelling[task.Handle] = true
-				c.rebuild()
+				c.rebuildCached()
 			}
 		}
 		return
