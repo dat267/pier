@@ -458,6 +458,11 @@ Get-Item x`
 	if strings.Contains(got, theme.Fg("syntaxNumber", ".0")) || !strings.Contains(got, theme.Fg("syntaxNumber", "1.0")) {
 		t.Fatalf("dotted numeric literal = %q", got)
 	}
+	got = highlightPowerShellCommand(`$x -eqé 2`, theme)
+	if strings.Contains(got, theme.Fg("syntaxOperator", "-eq")) || !strings.Contains(got, theme.Fg("syntaxOperator", "-")) ||
+		!strings.Contains(got, theme.Fg("syntaxNumber", "2")) {
+		t.Fatalf("dash operator before unicode letter = %q", got)
+	}
 }
 
 // D873: bash edge cases keep plain text and use the right scopes.

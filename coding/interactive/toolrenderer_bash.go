@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/dat267/pier/ai"
@@ -2163,6 +2164,17 @@ func isPowerShellLetter(c byte) bool {
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 }
 
+func isPowerShellLetterAt(s string, index int) bool {
+	if index >= len(s) {
+		return false
+	}
+	if s[index] < utf8.RuneSelf {
+		return isPowerShellLetter(s[index])
+	}
+	r, _ := utf8.DecodeRuneInString(s[index:])
+	return unicode.IsLetter(r)
+}
+
 func isPowerShellDigit(c byte) bool { return c >= '0' && c <= '9' }
 
 func isPowerShellIdentByte(c byte) bool {
@@ -2813,7 +2825,7 @@ func powerShellDashOperatorLen(lower string) int {
 		if !strings.HasPrefix(body, op) {
 			return 0
 		}
-		if len(body) > len(op) && isPowerShellLetter(body[len(op)]) {
+		if len(body) > len(op) && isPowerShellLetterAt(body, len(op)) {
 			return 0
 		}
 		return len(op) + 1
