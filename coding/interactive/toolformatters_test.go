@@ -436,6 +436,10 @@ Get-Item x`
 	if !strings.Contains(got, theme.Fg("syntaxOperator", "-")) || !strings.Contains(got, "Path") {
 		t.Fatalf("parameter dash = %q", got)
 	}
+	got = highlightPowerShellCommand(`Where-Object.ps1`, theme)
+	if !strings.Contains(got, theme.Fg("syntaxFunction", "Where-Object")) || !strings.Contains(got, ".ps1") {
+		t.Fatalf("reserved-verb suffix = %q", got)
+	}
 }
 
 // D873: bash edge cases keep plain text and use the right scopes.
@@ -531,6 +535,30 @@ func TestShellCommandHighlighterHandlesBashEdgeCases(t *testing.T) {
 	got = checkPlain("echo $(cat <<EOF\nfoo)\nEOF\n) && ls")
 	if !strings.Contains(got, theme.Fg("syntaxFunction", "ls")) {
 		t.Fatalf("heredoc inside substitution: %q", got)
+	}
+	got = checkPlain(`echo $(if true; then case x in a) echo one;; esac; fi)`)
+	if !strings.Contains(got, theme.Fg("syntaxFunction", "echo")) || !strings.Contains(got, theme.Fg("syntaxKeyword", "esac")) {
+		t.Fatalf("case after then inside substitution: %q", got)
+	}
+	got = checkPlain(`echo >&2`)
+	if !strings.Contains(got, theme.Fg("syntaxOperator", ">&2")) || strings.Contains(got, theme.Fg("syntaxNumber", "2")) {
+		t.Fatalf("fd dup redirection: %q", got)
+	}
+	got = checkPlain(`>&2 cmd`)
+	if strings.Contains(got, theme.Fg("syntaxFunction", "2")) || !strings.Contains(got, theme.Fg("syntaxFunction", "cmd")) {
+		t.Fatalf("leading fd dup redirection: %q", got)
+	}
+	got = checkPlain(`arr=(one two)`)
+	if strings.Contains(got, theme.Fg("syntaxFunction", "one")) || !strings.Contains(got, theme.Fg("syntaxVariable", "arr")) {
+		t.Fatalf("array assignment: %q", got)
+	}
+	got = checkPlain(`arr[0]=x`)
+	if !strings.Contains(got, theme.Fg("syntaxVariable", "arr[0]")) || !strings.Contains(got, theme.Fg("syntaxOperator", "=")) {
+		t.Fatalf("indexed assignment: %q", got)
+	}
+	got = checkPlain(`echo $(( ${X:-)} + 1 ))`)
+	if !strings.Contains(got, theme.Fg("syntaxVariable", "$(( ${X:-)} + 1 ))")) {
+		t.Fatalf("parameter expansion inside arithmetic substitution: %q", got)
 	}
 	deep := strings.Repeat("$(", 100) + "echo" + strings.Repeat(")", 100)
 	_ = checkPlain(deep)

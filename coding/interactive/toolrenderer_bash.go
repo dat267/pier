@@ -596,6 +596,18 @@ func validShellVariableName(name string) bool {
 	return true
 }
 
+func validShellAssignmentName(name string) bool {
+	if validShellVariableName(name) {
+		return true
+	}
+	open := strings.IndexByte(name, '[')
+	if open <= 0 || !strings.HasSuffix(name, "]") || !validShellVariableName(name[:open]) {
+		return false
+	}
+	inner := name[open+1 : len(name)-1]
+	return inner != "" && !strings.ContainsAny(inner, "[]")
+}
+
 func (h *shellCommandHighlighter) writeAssignment(token string) bool {
 	eq := strings.IndexByte(token, '=')
 	if eq <= 0 {
@@ -607,13 +619,96 @@ func (h *shellCommandHighlighter) writeAssignment(token string) bool {
 		operator = name[len(name)-1:] + "="
 		name = name[:len(name)-1]
 	}
-	if !validShellVariableName(name) {
+	if !validShellAssignmentName(name) {
 		return false
 	}
 	h.writeStyled("syntaxVariable", name)
 	h.writeStyled("syntaxOperator", operator)
 	h.out.WriteString(token[eq+1:])
 	return true
+}
+
+func shellParenEnd(s string, start int) int {
+	depth := 1
+	for i := start + 1; i < len(s); {
+		switch s[i] {
+		case '\\':
+			i = shellEscapeEnd(s, i)
+		case '\'':
+			i = shellSingleQuotedEnd(s, i)
+		case '"':
+			i = shellDoubleQuotedEnd(s, i)
+		case '`':
+			i = shellBacktickEnd(s, i)
+		case '(':
+			depth++
+			i++
+		case ')':
+			depth--
+			i++
+			if depth == 0 {
+				return i
+			}
+		default:
+			i++
+		}
+	}
+	return -1
+}
+
+func highlightShellArrayContent(text string, theme *Theme, depth int) string {
+	if depth > maxShellHighlightDepth {
+		return text
+	}
+	sub := shellCommandHighlighter{s: text, theme: theme, depth: depth}
+	i := 0
+	for i < len(text) {
+		switch text[i] {
+		case '\\':
+			start := i
+			i = shellEscapeEnd(text, i)
+			sub.writeStyled("syntaxString", text[start:i])
+		case '\'':
+			sub.i = i
+			sub.writeSingleQuoted()
+			i = sub.i
+		case '"':
+			sub.i = i
+			sub.writeDoubleQuoted()
+			i = sub.i
+		case '$':
+			sub.i = i
+			sub.writeDollar(false)
+			i = sub.i
+		case '`':
+			sub.i = i
+			sub.writeBacktick()
+			i = sub.i
+		case '(', ')':
+			sub.writeStyled("syntaxPunctuation", string(text[i]))
+			i++
+		default:
+			sub.out.WriteByte(text[i])
+			i++
+		}
+	}
+	return sub.out.String()
+}
+
+func (h *shellCommandHighlighter) writeArrayAssignment() {
+	end := shellParenEnd(h.s, h.i)
+	if end < 0 {
+		h.writeStyled("syntaxPunctuation", "(")
+		h.i++
+		return
+	}
+	h.writeStyled("syntaxPunctuation", "(")
+	h.out.WriteString(highlightShellArrayContent(h.s[h.i+1:end-1], h.theme, h.depth+1))
+	h.writeStyled("syntaxPunctuation", ")")
+	h.i = end
+	h.commandStart = true
+	h.expectVar, h.expectFunction, h.expectInKeyword = false, false, false
+	h.expectRedirectTarget = false
 }
 
 func (h *shellCommandHighlighter) writeWord() {
@@ -664,6 +759,9 @@ func (h *shellCommandHighlighter) writeWord() {
 	}
 	if h.commandStart {
 		if h.writeAssignment(token) {
+			if h.i < len(h.s) && h.s[h.i] == '(' {
+				h.writeArrayAssignment()
+			}
 			return
 		}
 		if shellControlKeywords[token] {
@@ -688,6 +786,12 @@ func (h *shellCommandHighlighter) writeWord() {
 		}
 		h.writeStyled("syntaxFunction", token)
 		h.commandStart = false
+		return
+	}
+	if strings.HasSuffix(token, "=") && h.i < len(h.s) && h.s[h.i] == '(' &&
+		validShellAssignmentName(strings.TrimSuffix(token, "=")) {
+		h.writeAssignment(token)
+		h.writeArrayAssignment()
 		return
 	}
 	switch {
@@ -1009,6 +1113,14 @@ func shellDoubleParenEnd(s string, start int) int {
 			i = shellDoubleQuotedEnd(s, i)
 		case '`':
 			i = shellBacktickEnd(s, i)
+		case '$':
+			if i+1 < len(s) && s[i+1] == '{' {
+				if end := shellBraceEnd(s, i+2); end >= 0 {
+					i = end
+					continue
+				}
+			}
+			i++
 		case '(':
 			depth++
 			i++
@@ -1239,6 +1351,9 @@ func shellSubstitutionEnd(s string, start int) int {
 		case '}':
 			i++
 			commandStart = false
+		case '!':
+			i++
+			commandStart = true
 		default:
 			if isShellKeywordByte(c) {
 				wordStart := i
@@ -1249,6 +1364,11 @@ func shellSubstitutionEnd(s string, start int) int {
 				if commandStart && word == "case" {
 					cases = append(cases, shellCaseScanState{awaitIn: true})
 					commandStart = false
+					continue
+				}
+				if commandStart && (word == "if" || word == "then" || word == "else" || word == "elif" ||
+					word == "while" || word == "until" || word == "do" || word == "time") {
+					commandStart = true
 					continue
 				}
 				if len(cases) > 0 && cases[len(cases)-1].awaitIn && word == "in" {
@@ -1523,7 +1643,17 @@ func (h *shellCommandHighlighter) writeOperator() {
 		h.readHeredocDelimiter(false)
 		return
 	}
-	for _, operator := range []string{"&&", "||", ";;", ">>", ">&", "<&", "<>", ">|", "&>", "==", "!=", "=~"} {
+	if strings.HasPrefix(rest, ">&") || strings.HasPrefix(rest, "<&") {
+		j := 2
+		for j < len(rest) && rest[j] >= '0' && rest[j] <= '9' {
+			j++
+		}
+		h.writeStyled("syntaxOperator", rest[:j])
+		h.i += j
+		h.expectRedirectTarget = j == 2
+		return
+	}
+	for _, operator := range []string{"&&", "||", ";;", ">>", "<>", ">|", "&>", "==", "!=", "=~"} {
 		if strings.HasPrefix(rest, operator) {
 			h.writeStyled("syntaxOperator", operator)
 			h.i += len(operator)
@@ -2620,7 +2750,7 @@ func (h *powerShellHighlighter) writeOperator() {
 	}
 }
 
-func powerShellReservedCmdletSuffix(token string) (prefix, suffix string, ok bool) {
+func powerShellReservedCmdletSuffix(token string) (prefix, suffix, rest string, ok bool) {
 	lower := strings.ToLower(token)
 	base := lower
 	prefixLen := 0
@@ -2628,12 +2758,16 @@ func powerShellReservedCmdletSuffix(token string) (prefix, suffix string, ok boo
 		base = lower[index+1:]
 		prefixLen = index + 1
 	}
-	switch base {
-	case "foreach-object", "where-object", "sort-object", "tee-object":
-		return token[:prefixLen], token[prefixLen:], true
-	default:
-		return "", "", false
+	for _, name := range []string{"foreach-object", "where-object", "sort-object", "tee-object"} {
+		if base == name {
+			return token[:prefixLen], token[prefixLen:], "", true
+		}
+		if strings.HasPrefix(base, name+".") {
+			suffixEnd := prefixLen + len(name)
+			return token[:prefixLen], token[prefixLen:suffixEnd], token[suffixEnd:], true
+		}
 	}
+	return "", "", "", false
 }
 
 func isPowerShellCmdlet(token string) bool {
@@ -2719,9 +2853,10 @@ func (h *powerShellHighlighter) writeWord() {
 		h.expectType = true
 		return
 	}
-	if prefix, suffix, ok := powerShellReservedCmdletSuffix(token); ok {
+	if prefix, suffix, rest, ok := powerShellReservedCmdletSuffix(token); ok {
 		h.out.WriteString(prefix)
 		h.writeStyled("syntaxFunction", suffix)
+		h.out.WriteString(rest)
 		return
 	}
 	if isPowerShellCmdlet(token) {
