@@ -109,6 +109,21 @@ func TestFatalRuntimeError(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.11.0 968e93846 interactive-mode.ts
+// handleFatalRuntimeError stops with "transcript" explicitly, so the crash
+// transcript is replayed in fullscreen even when fullscreenExitOutput is
+// "resume-hint". The port's wiring ignored the output argument and read the
+// setting instead.
+func TestFatalRuntimeErrorStopReplaysTranscript(t *testing.T) {
+	app, cleanup := newTestAppB(t)
+	defer cleanup()
+	app.settings.SetFullscreenExitOutput("resume-hint")
+	newTrustCrashWiring(app).Stop("transcript")
+	if _, ok := app.lifecycle.CurrentUI().(*tui.MainScreen); !ok {
+		t.Fatalf("after fatal stop the renderer = %T, want MainScreen", app.lifecycle.CurrentUI())
+	}
+}
+
 // TestPromptForMissingCwd covers the missing-cwd prompt.
 func TestPromptForMissingCwd(t *testing.T) {
 	wiring, _, _ := newHelpersTestWiring(t)

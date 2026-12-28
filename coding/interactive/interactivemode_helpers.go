@@ -645,9 +645,10 @@ func newTrustCrashWiring(app *App) *TrustCrashWiring {
 		ShowWarning:      func(message string) { app.showWarning(message) },
 		RequestRender:    func() { app.ui.RequestRender(false) },
 		StopThemeWatcher: func() { StopThemeWatcher() },
-		// Upstream's fatal path calls stop(), which reads the
-		// fullscreenExitOutput setting.
-		Stop: func(string) { app.StopMode(app.options.Settings.GetFullscreenExitOutput()) },
+		// The fatal path passes "transcript" explicitly, so the crash transcript
+		// is replayed even when the fullscreenExitOutput setting says otherwise
+		// (upstream handleFatalRuntimeError calls stop("transcript")).
+		Stop: func(output string) { app.StopMode(output) },
 		Exit: app.options.Exit,
 	}
 }
