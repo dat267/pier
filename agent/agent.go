@@ -414,6 +414,10 @@ func NewAgent(options *AgentOptions) (*Agent, error) {
 	followUpMode := cmp.Or(options.FollowUpMode, QueueModeOneAtATime)
 	toolExecution := cmp.Or(options.ToolExecution, ToolExecutionParallel)
 	transport := cmp.Or(options.Transport, ai.TransportAuto)
+	convertToLlm := options.ConvertToLlm
+	if convertToLlm == nil {
+		convertToLlm = defaultConvertToLlm
+	}
 
 	return &Agent{
 		state:                      state,
@@ -421,7 +425,7 @@ func NewAgent(options *AgentOptions) (*Agent, error) {
 		steeringQueue:              &pendingMessageQueue{mode: steeringMode},
 		batchSteeringQueue:         &pendingMessageQueue{mode: QueueModeAll},
 		followUpQueue:              &pendingMessageQueue{mode: followUpMode},
-		ConvertToLlm:               options.ConvertToLlm,
+		ConvertToLlm:               convertToLlm,
 		TransformContext:           options.TransformContext,
 		StreamFunction:             streamFn,
 		GetAPIKey:                  options.GetAPIKey,

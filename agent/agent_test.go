@@ -29,6 +29,26 @@ func TestAgentDefaultState(t *testing.T) {
 	}
 }
 
+// Reference: packages/agent/src/agent.ts constructor defaults convertToLlm to
+// defaultConvertToLlm on the agent itself, not only when a loop snapshot is
+// built. Callers read the public field directly.
+func TestAgentDefaultsConvertToLlm(t *testing.T) {
+	agent, err := NewAgent(&AgentOptions{StreamFn: unusedStreamFn()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if agent.ConvertToLlm == nil {
+		t.Fatal("ConvertToLlm was left nil; want defaultConvertToLlm")
+	}
+	messages := []ai.Message{
+		&ai.UserMessage{Content: ai.StringOrBlocks{Text: "hi"}},
+		&ai.CustomMessage{Role: "custom"},
+	}
+	if converted := agent.ConvertToLlm(messages); len(converted) != 1 {
+		t.Fatalf("default ConvertToLlm = %d messages, want only the user message", len(converted))
+	}
+}
+
 // TestAgentStateSystemPromptFollowsTheTranscript pins D813: upstream's
 // agent.state.systemPrompt is a live getter over messages
 // (packages/agent/src/agent.ts:90-92, v1.8.0), so it follows every transcript
