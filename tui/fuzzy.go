@@ -190,7 +190,7 @@ func fuzzyQueryAnchor(query string) string {
 func alignFuzzyUnits(query string, textUnits []uint16, start int, positions []int) ([]int, bool) {
 	next := max(start, 0)
 	for _, value := range query {
-		index := -1
+		var index int
 		width := 1
 		if value > 0xFFFF {
 			high, low := utf16.EncodeRune(value)
