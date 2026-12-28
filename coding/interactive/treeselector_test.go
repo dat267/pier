@@ -19,6 +19,38 @@ import (
 	"github.com/dat267/pier/tui"
 )
 
+// Reference: pi v1.11.0 968e93846 tool renderers parse tool arguments with
+// JSON.parse, where 1e400 is Infinity. decoding a tool call's arguments with
+// encoding/json rejected the whole object on an out-of-range number in an
+// unrelated member, so the tree row lost the call's path.
+func TestTreeToolCallArgumentsTolerateOutOfRangeNumbers(t *testing.T) {
+	newRendererTestTheme(t)
+	assistantID := "a1"
+	tree := []*coding.SessionTreeNode{{
+		Entry: coding.SessionEntry{Type: "message", ID: assistantID,
+			Message: json.RawMessage(`{"role":"assistant","content":[{"type":"toolCall","id":"c1","name":"read","arguments":{"path":"/tmp/a","offset":1e400}}]}`)},
+		Children: []*coding.SessionTreeNode{{
+			Entry: coding.SessionEntry{Type: "message", ID: "t1", ParentID: &assistantID,
+				Message: json.RawMessage(`{"role":"toolResult","toolCallId":"c1","content":[]}`)},
+		}},
+	}}
+	list := NewTreeList(tree, nil, 20, nil, FilterDefault)
+	var target *flatNode
+	for _, node := range list.flatNodes {
+		if node.Node.Entry.ID == "t1" {
+			target = node
+			break
+		}
+	}
+	if target == nil {
+		t.Fatal("tool result node missing")
+	}
+	row := coding.StripAnsi(list.getEntryDisplayText(target, false))
+	if !strings.Contains(row, "[read: /tmp/a]") {
+		t.Fatalf("row = %q, want the read path", row)
+	}
+}
+
 // Regenerate with pier's palette (D154); source revisions: testdata/README.md.
 //
 //	node --experimental-strip-types coding/interactive/testdata/regenerate.mjs ./pi --write

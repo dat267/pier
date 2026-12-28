@@ -143,15 +143,14 @@ type toolCallInfo struct {
 	Arguments json.RawMessage
 }
 
-// toolCallArguments decodes a call's arguments for the row that shows them.
+// toolCallArguments decodes a call's arguments for the row that shows them,
+// the way JSON.parse does: an out-of-range number (Infinity) in one member
+// must not discard the whole object (ai.ParseJavaScriptRecord).
 func (c toolCallInfo) toolCallArguments() map[string]any {
 	if len(c.Arguments) == 0 {
 		return nil
 	}
-	var args map[string]any
-	if err := json.Unmarshal(c.Arguments, &args); err != nil {
-		return nil
-	}
+	args, _ := ai.ParseJavaScriptRecord(c.Arguments)
 	return args
 }
 
