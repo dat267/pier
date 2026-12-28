@@ -293,15 +293,13 @@ func joinPath(base url.URL, suffix string) string {
 	// candidate string is the actual request URL, so D541's serialization rule
 	// applies rather than D276's component-only spelling (D764).
 	origin := whatwgSerialize(&url.URL{Scheme: base.Scheme, Host: base.Host, Path: "/"})
-	joined := suffix
+	joined := "/" + suffix
 	if strings.HasPrefix(suffix, "/") {
 		// Resolve against the origin's root the way WHATWG does, then let
 		// parseWHATWGURL collapse dot segments in the result.
 		// D324 deliberately keeps every candidate on the issuer's origin, so a
 		// `//`-leading suffix stays a path here rather than becoming an authority.
 		joined = suffix
-	} else {
-		joined = "/" + suffix
 	}
 	candidate := strings.TrimSuffix(origin, "/") + joined
 	resolved, err := parseWHATWGURL(candidate)

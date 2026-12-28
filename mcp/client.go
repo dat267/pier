@@ -834,9 +834,9 @@ func (c *Client) handleProgress(params json.RawMessage) {
 	// and looks the request up by the token it sent. The client issues integer
 	// tokens, so a token that is not a number can only be the same token echoed
 	// back as text; accept both forms rather than drop the notification.
-	token, ok := progressTokenNumber(decoded.ProgressToken)
-	progress, ok := rawJSONNumber(decoded.Progress)
-	if !ok {
+	token, hasToken := progressTokenNumber(decoded.ProgressToken)
+	progress, hasProgress := rawJSONNumber(decoded.Progress)
+	if !hasToken || !hasProgress {
 		return
 	}
 	c.mu.Lock()
