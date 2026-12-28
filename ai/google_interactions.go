@@ -338,7 +338,6 @@ func StreamGoogleInteractions(model *Model, transcript TranscriptContext, option
 			return
 		}
 		defer func() { _ = response.Body.Close() }()
-		reportResponse(options.OnResponse, response, model)
 		// fetch returns a null body for the null-body statuses 204/205; Go's
 		// HTTP client gives an empty reader. Fail before pushing start, as the
 		// reference's `if (!response.body)` does.
@@ -454,6 +453,9 @@ func requestGoogleInteractionsStream(ctx context.Context, model *Model, payload 
 			}
 			return nil, err
 		}
+		// Reported inside the retry closure so every attempt reaches the hook,
+		// including a response classified as a final HTTP error.
+		reportResponse(options.OnResponse, response, model)
 		if response.StatusCode < 200 || response.StatusCode >= 300 {
 			body, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
 			_ = response.Body.Close()
@@ -469,8 +471,7 @@ func requestGoogleInteractionsStream(ctx context.Context, model *Model, payload 
 			}
 		}
 		return response, nil
-	}, &ProviderRetryOptions{MaxRetries: options.MaxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs,
-		OnErrorResponse: errorResponseReporter(options.OnResponse, model)})
+	}, &ProviderRetryOptions{MaxRetries: options.MaxRetries, MaxRetryDelayMS: options.MaxRetryDelayMs})
 }
 
 // googleInteractionsStepWire is a step on the wire.

@@ -408,7 +408,8 @@ func TestStreamGoogleInteractionsRetryPolicy(t *testing.T) {
 }
 
 // pi v1.10.0 e456b5e5d (api/google-interactions.ts stream): the retry closure
-// reports every response through onResponse, successes included.
+// reports every response through onResponse, successes included and final
+// classified errors included.
 func TestStreamGoogleInteractionsReportsTheResponse(t *testing.T) {
 	server := googleInteractionsSSEServer(t, []string{
 		googleInteractionsFrame("interaction.completed", `{"event_type":"interaction.completed","interaction":{"status":"completed"}}`),
@@ -431,6 +432,38 @@ func TestStreamGoogleInteractionsReportsTheResponse(t *testing.T) {
 	}
 	if len(responses) != 1 || responses[0].Status != http.StatusOK {
 		t.Fatalf("responses = %+v, want one 200", responses)
+	}
+}
+
+// A final classified HTTP error is thrown after onResponse in the reference's
+// retry closure, so the callback still sees the failed response.
+func TestStreamGoogleInteractionsReportsAFinalErrorResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("content-type", "application/json")
+		writer.WriteHeader(http.StatusTooManyRequests)
+		_, _ = writer.Write([]byte(`{"error":{"message":"You've reached your monthly Google AI Ultra allowance in third-party apps."}}`))
+	}))
+	defer server.Close()
+	model := googleInteractionsTestModel()
+	model.BaseURL = server.URL
+
+	var statuses []int
+	message, err := StreamGoogleInteractions(model, NormalizeContext(Context{Messages: []Message{
+		&UserMessage{Content: StringOrBlocks{Text: "Hi"}, Timestamp: 0},
+	}}), &GoogleInteractionsOptions{
+		Headers: googleInteractionsTestHeaders(),
+		OnResponse: func(response ProviderResponse, _ *Model) {
+			statuses = append(statuses, response.Status)
+		},
+	}).Result(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if message.StopReason != StopError {
+		t.Fatalf("stop reason = %q, want error", message.StopReason)
+	}
+	if len(statuses) != 1 || statuses[0] != http.StatusTooManyRequests {
+		t.Fatalf("onResponse statuses = %v, want [429]", statuses)
 	}
 }
 
