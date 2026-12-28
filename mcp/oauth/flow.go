@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/internal/whatwgurl"
 
 	"github.com/dat267/pier/internal/boundedio"
@@ -440,7 +441,13 @@ func tokenRequest(ctx context.Context, authorizationServerURL string, options To
 	body = stripResponseBOM(body)
 	var decoded any
 	if err := json.Unmarshal(body, &decoded); err != nil {
-		decoded = nil
+		// JSON.parse keeps a number outside float64 range as Infinity in an
+		// unrelated member; encoding/json rejects the whole document (D840).
+		if record, ok := ai.ParseJavaScriptRecord(body); ok {
+			decoded = record
+		} else {
+			decoded = nil
+		}
 	}
 	if m, ok := decoded.(map[string]any); ok {
 		if errorText, ok := m["error"].(string); ok {
@@ -553,7 +560,11 @@ func RegisterClient(ctx context.Context, authorizationServerURL string, options 
 	}
 	var decoded any
 	if err := json.Unmarshal(text, &decoded); err != nil {
-		return nil, err
+		if record, ok := ai.ParseJavaScriptRecord(text); ok {
+			decoded = record
+		} else {
+			return nil, err
+		}
 	}
 	return ParseClientInformation(decoded)
 }

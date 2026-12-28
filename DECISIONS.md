@@ -6645,12 +6645,13 @@ Test: `TestOAuthResponseToleratesOutOfRangeNumbers`
 **An OAuth response body is decoded like `JSON.parse` in every remaining caller, not just the two D839 fixed**
 
 The OpenRouter exchange, the Radius gateway config (both readers), the Radius
-discovery and the MCP OAuth metadata readers use the same fallback. Infinite
-`contextWindow` saturates as before (D332).
+discovery, the MCP OAuth metadata, token and registration readers use the same
+fallback. Infinite `contextWindow` saturates as before (D332).
 
 Tests: `TestOpenRouterExchangeToleratesOutOfRangeNumbers`,
 `TestLoadRadiusGatewayConfig`, `TestRadiusOAuthDiscoveryAndToken`,
-`TestDiscoverMetadataToleratesOutOfRangeNumbers`
+`TestDiscoverMetadataToleratesOutOfRangeNumbers`,
+`TestOAuthFlowResponsesTolerateOutOfRangeNumbers`
 
 ### D841
 

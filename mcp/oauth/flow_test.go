@@ -493,6 +493,59 @@ func TestOAuthFlowResponsesAcceptUTF8BOM(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.10.0 23b38e60d flow.ts tokenRequest and registerClient parse
+// with JSON.parse, which keeps a number outside float64 range as Infinity in an
+// unrelated member; encoding/json rejects the whole document (D840's class).
+func TestOAuthFlowResponsesTolerateOutOfRangeNumbers(t *testing.T) {
+	tokenFetch := func(context.Context, *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(`{"access_token":"at","token_type":"Bearer","big":1e400}`)),
+		}, nil
+	}
+	tokens, err := ExchangeAuthorizationCode(context.Background(), "https://auth.example", ExchangeOptions{
+		ClientInformation: &OAuthClientInformationFull{ClientID: "client"},
+		Fetch:             tokenFetch,
+		Code:              "code", CodeVerifier: "verifier", RedirectURL: "http://127.0.0.1/callback",
+	})
+	if err != nil || tokens == nil || tokens.AccessToken != "at" {
+		t.Fatalf("token response = %+v, %v", tokens, err)
+	}
+
+	errorFetch := func(context.Context, *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusBadRequest,
+			Body:       io.NopCloser(strings.NewReader(`{"error":"invalid_client","big":1e400}`)),
+		}, nil
+	}
+	_, err = ExchangeAuthorizationCode(context.Background(), "https://auth.example", ExchangeOptions{
+		ClientInformation: &OAuthClientInformationFull{ClientID: "client"},
+		Fetch:             errorFetch,
+		Code:              "code", CodeVerifier: "verifier", RedirectURL: "http://127.0.0.1/callback",
+	})
+	if oauthErr, ok := err.(*OAuthError); !ok || oauthErr.Code != "invalid_client" {
+		t.Fatalf("error response = %v, want OAuthError invalid_client", err)
+	}
+
+	endpoint := "https://auth.example/register"
+	registerFetch := func(context.Context, *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(`{"client_id":"registered","big":1e400}`)),
+		}, nil
+	}
+	client, err := RegisterClient(context.Background(), "https://auth.example", RegisterClientOptions{
+		Metadata: &AuthorizationServerMetadata{RegistrationEndpoint: &endpoint},
+		ClientMetadata: OAuthClientMetadata{
+			RedirectURIs: []string{"http://127.0.0.1/callback"},
+		},
+		Fetch: registerFetch,
+	})
+	if err != nil || client == nil || client.ClientID != "registered" {
+		t.Fatalf("registration response = %+v, %v", client, err)
+	}
+}
+
 // pi v1.10.0 23b38e60d flow.ts secureEndpoint constructs a new URL: for the
 // special http(s) schemes a backslash before the query or fragment is a path
 // separator, while backslashes inside the query and fragment stay literal, and
