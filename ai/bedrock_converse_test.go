@@ -992,6 +992,39 @@ func TestBedrockStreamEmitsOneStartEvent(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.11.0 968e93846 @smithy/core HttpBindingProtocol
+// deserializeResponse treats response.statusCode >= 300 as an HTTP error before
+// any stream deserialization. The raw Go adapter only rejected >= 400, so a
+// 300/304 response was handed to the event-stream reader instead of reporting
+// the Bedrock failure.
+func TestBedrockHTTPStatusRequiresBelow300(t *testing.T) {
+	stubBedrockRetryHooks(t)
+	for _, testCase := range []struct {
+		name   string
+		status int
+		body   string
+		want   string
+	}{
+		{"300 with message", 300, `{"message":"choose another"}`, "Unknown: choose another"},
+		{"304 without body", 304, ``, "Unknown: UnknownError"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+				writer.WriteHeader(testCase.status)
+				_, _ = writer.Write([]byte(testCase.body))
+			}))
+			defer server.Close()
+			stream := StreamBedrockConverse(bedrockTestModel(server.URL), TranscriptContext{Messages: []Message{
+				&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+			}}, &BedrockOptions{BearerToken: "token"})
+			message, _ := stream.Result(context.Background())
+			if message.StopReason != StopError || message.ErrorMessage == nil || *message.ErrorMessage != testCase.want {
+				t.Fatalf("message = stop %q error %v, want error %q", message.StopReason, message.ErrorMessage, testCase.want)
+			}
+		})
+	}
+}
+
 // pi v1.10.0 23b38e60d packages/ai/src/api/bedrock-converse-stream.ts
 // attaches addResponseHeadersMiddleware at the deserialize step, which calls
 // onResponse for failed HTTP responses before the SDK throws; the probe against

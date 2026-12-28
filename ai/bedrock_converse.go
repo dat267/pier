@@ -1056,7 +1056,7 @@ func (s *bedrockRetryStrategy) send(ctx context.Context, options *BedrockOptions
 			continue
 		}
 		reportResponse(options.OnResponse, response, model)
-		if response.StatusCode < 400 {
+		if response.StatusCode < 300 {
 			s.recordSuccess(retryCost)
 			return response, nil
 		}
