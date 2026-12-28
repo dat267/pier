@@ -796,7 +796,7 @@ func FindProviderDefault(runtime ModelRuntimeSource, provider string, models []*
 // FindInitialModel picks the initial model with upstream's priority order.
 func FindInitialModel(options FindInitialModelOptions) InitialModelResult {
 	var model *ai.Model
-	thinkingLevel := DefaultThinkingLevel
+	var thinkingLevel ai.ThinkingLevel
 
 	if options.CLIProvider != "" && options.CLIModel != "" {
 		resolved := ResolveCliModel(ResolveCliModelOptions{

@@ -55,11 +55,9 @@ func NewBackgroundNoticeComponent(title string, body string, markdownTheme *tui.
 	for strings.Contains(body, fence) {
 		fence += "`"
 	}
-	content := body
+	content := fence + "\n" + body + "\n" + fence
 	if where, result, ok := strings.Cut(body, "\n\n"); ok && strings.HasPrefix(where, "The full output is in ") {
 		content = where + "\n\n" + fence + "\n" + result + "\n" + fence
-	} else {
-		content = fence + "\n" + body + "\n" + fence
 	}
 	component := NewSkillInvocationMessageComponent(title, content, markdownTheme)
 	component.label = "background"
