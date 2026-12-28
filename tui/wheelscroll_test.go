@@ -76,6 +76,31 @@ func TestWheelScrollAcceleratorCarriesFractionalLines(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.11.0 968e93846 packages/tui/src/wheel-scroll.ts
+// terminalAcceleratesWheel tests each SSH variable with === undefined, so a
+// variable present with an empty value still marks the session as SSH and
+// disables acceleration.
+func TestTerminalAcceleratesWheelChecksVariablePresence(t *testing.T) {
+	env := map[string]string{}
+	lookup := func(key string) (string, bool) {
+		value, ok := env[key]
+		return value, ok
+	}
+	if !terminalAcceleratesWheelFor("darwin", lookup) {
+		t.Fatal("no SSH variables must accelerate on darwin")
+	}
+	for _, key := range []string{"SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"} {
+		env[key] = ""
+		if terminalAcceleratesWheelFor("darwin", lookup) {
+			t.Errorf("empty %s present must disable acceleration", key)
+		}
+		delete(env, key)
+	}
+	if terminalAcceleratesWheelFor("linux", lookup) {
+		t.Fatal("non-darwin must not accelerate")
+	}
+}
+
 // TestWheelScrollLinesJSONRoundTrip pins the settings encoding: "auto" stays a
 // string, a fixed count stays a bare integer (byte parity with settings.json).
 func TestWheelScrollLinesJSONRoundTrip(t *testing.T) {

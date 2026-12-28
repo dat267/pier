@@ -65,11 +65,15 @@ const (
 // wheel and trackpad input: a local macOS terminal does, other platforms and
 // SSH sessions do not (upstream terminalAcceleratesWheel).
 func terminalAcceleratesWheel() bool {
-	if runtime.GOOS != "darwin" {
+	return terminalAcceleratesWheelFor(runtime.GOOS, os.LookupEnv)
+}
+
+func terminalAcceleratesWheelFor(goos string, lookupEnv func(string) (string, bool)) bool {
+	if goos != "darwin" {
 		return false
 	}
 	for _, key := range []string{"SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"} {
-		if os.Getenv(key) != "" {
+		if _, ok := lookupEnv(key); ok {
 			return false
 		}
 	}
