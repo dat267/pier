@@ -90,6 +90,24 @@ func TestAppendContextEditValidation(t *testing.T) {
 	}
 }
 
+// A nil raw replacement is this port's spelling of JSON null; it must be
+// stored as the explicit null the projection and the session line need, so the
+// target is omitted rather than left in context.
+func TestAppendContextEditNilStoresAnExplicitNull(t *testing.T) {
+	manager := newTestSessionManager(t)
+	messageID := manager.AppendMessage(&ai.UserMessage{Content: ai.StringOrBlocks{Text: "hi"}, Timestamp: 1})
+	editID, err := manager.AppendContextEdit(messageID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry := manager.GetEntry(editID); entry == nil || string(entry.Replacement) != "null" {
+		t.Fatalf("entry = %+v, want an explicit null replacement", entry)
+	}
+	if messages := manager.Projection().Messages; len(messages) != 0 {
+		t.Fatalf("projection messages = %+v, want the edited message omitted", messages)
+	}
+}
+
 // TestContextEditEntryRoundTrips pins that a context_edit line keeps its
 // replacement through load and rewrite.
 func TestContextEditEntryRoundTrips(t *testing.T) {

@@ -1030,6 +1030,9 @@ func (m *SessionManager) AppendContextEdit(targetID string, replacement json.Raw
 	defer m.mu.Unlock()
 	trimmed := bytes.TrimSpace(replacement)
 	isNull := len(replacement) == 0 || bytes.Equal(trimmed, []byte("null"))
+	if isNull {
+		replacement = json.RawMessage("null")
+	}
 	var content json.RawMessage
 	if !isNull {
 		var holder map[string]json.RawMessage
