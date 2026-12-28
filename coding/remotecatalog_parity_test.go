@@ -389,6 +389,12 @@ func TestParseRemoteCatalogKeepsAModelWithWrongTypedMembers(t *testing.T) {
 					t.Fatalf("good members lost: %+v", model)
 				}
 			}},
+		{"two wrong-typed members", `{"id":"a","name":"A","maxTokens":100,"contextWindow":"big","input":"text"}`,
+			func(t *testing.T, model *ai.Model) {
+				if model.Name != "A" || model.MaxTokens != 100 {
+					t.Fatalf("good members lost: %+v", model)
+				}
+			}},
 		{"string input", `{"id":"a","name":"A","input":"text"}`,
 			func(t *testing.T, model *ai.Model) {
 				if model.Name != "A" {

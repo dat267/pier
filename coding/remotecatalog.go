@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -143,33 +144,57 @@ func ParseRemoteCatalog(providerID string, value any) ([]*ai.Model, error) {
 }
 
 // dropUndecodableModelMembers removes the model members whose values the typed
-// Model cannot hold, so the rest of the entry still decodes. A member is dropped
-// only when doing so shortens the failure, so a good member is never discarded
-// for a bad one elsewhere. It reports false when nothing can be salvaged.
+// Model cannot hold, so the rest of the entry still decodes. Each type error
+// names the offending member, so several wrong-typed members are dropped one
+// after another without discarding a good member. A member is dropped only
+// when doing so shortens the failure, so a good member is never discarded for
+// a bad one elsewhere. It reports false when nothing can be salvaged.
 func dropUndecodableModelMembers(entry json.RawMessage) (json.RawMessage, bool) {
 	keys, values, err := readJSONObjectOrdered(entry)
 	if err != nil {
 		return nil, false
 	}
 	kept := append([]string{}, keys...)
-	decodes := func(keys []string) bool {
+	decodeError := func(keys []string) error {
 		var probe ai.Model
-		return json.Unmarshal(marshalOrderedObject(keys, values), &probe) == nil
+		return json.Unmarshal(marshalOrderedObject(keys, values), &probe)
 	}
-	for !decodes(kept) {
-		dropped := false
-		for index := range slices.Backward(kept) {
-			without := append(append([]string{}, kept[:index]...), kept[index+1:]...)
-			if len(without) == 0 {
-				continue
-			}
-			if decodes(without) {
-				kept = without
-				dropped = true
-				break
+	for {
+		err := decodeError(kept)
+		if err == nil {
+			break
+		}
+		var typeError *json.UnmarshalTypeError
+		field := ""
+		if errors.As(err, &typeError) {
+			field = typeError.Field
+			if dot := strings.IndexByte(field, '.'); dot >= 0 {
+				field = field[:dot]
 			}
 		}
-		if !dropped {
+		index := slices.Index(kept, field)
+		if index < 0 {
+			// A decoder error that does not name a present member: try dropping
+			// one member that makes the whole entry decode.
+			dropped := false
+			for candidate := range slices.Backward(kept) {
+				without := append(append([]string{}, kept[:candidate]...), kept[candidate+1:]...)
+				if len(without) == 0 {
+					continue
+				}
+				if decodeError(without) == nil {
+					kept = without
+					dropped = true
+					break
+				}
+			}
+			if !dropped {
+				return nil, false
+			}
+			break
+		}
+		kept = slices.Delete(kept, index, index+1)
+		if len(kept) == 0 {
 			return nil, false
 		}
 	}
