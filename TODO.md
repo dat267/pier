@@ -5,8 +5,8 @@ fixed, and the tests that must stay green; the file is empty when none are open.
 
 ## Sweep position
 
-No reproduced finding is open. The maintenance sweep is partial: 350 files were
-inspected in full, 17 were read only in part (unverified), and 1243 remain
+No reproduced finding is open. The maintenance sweep is partial: 351 files were
+inspected in full, 17 were read only in part (unverified), and 1242 remain
 pending; the ledger is
 `/home/dat/.cache/pier-maintenance-tmp/2026-12-28-ledger.md`. This pass removed
 unused helpers and ineffectual assignments, fixed non-default port
