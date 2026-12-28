@@ -167,6 +167,29 @@ func TestValidateToolArgumentsNumberConvertsUndefined(t *testing.T) {
 	}
 }
 
+// TypeBox's tryBoolean and tryNull both read `value === null || value ===
+// undefined`, so an allOf that turns the value undefined must reach the next
+// member's boolean false or null, which the first member then reports.
+func TestValidateToolArgumentsBooleanAndNullConvertUndefined(t *testing.T) {
+	if converted, ok := tryPiBoolean(&schemaValue{IsUndefined: true}); !ok || converted.Bool {
+		t.Errorf("tryPiBoolean(undefined) = %+v, %v, want false", converted, ok)
+	}
+	if converted, ok := tryPiNull(&schemaValue{IsUndefined: true}); !ok || !converted.Null {
+		t.Errorf("tryPiNull(undefined) = %+v, %v, want null", converted, ok)
+	}
+	for _, tc := range []struct{ second, wantError string }{
+		{"boolean", "expected undefined, got boolean"},
+		{"null", "expected undefined, got null"},
+	} {
+		schema := `{"type":"object","properties":{"value":{"allOf":[{"type":"undefined"},{"type":"` + tc.second + `"}]}}}`
+		tool := Tool{Name: "t", Parameters: json.RawMessage(schema)}
+		_, err := ValidateToolArguments(tool, ToolCall{Name: "t", Arguments: json.RawMessage(`{"value":"undefined"}`)})
+		if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+			t.Errorf("%s: err = %v, want %q", tc.second, err, tc.wantError)
+		}
+	}
+}
+
 // Reference: pi v1.5.0 packages/schema/src/coerce.ts dropOptionalNulls. The
 // optional-null pass crosses patternProperties and additionalProperties, not
 // only declared properties.

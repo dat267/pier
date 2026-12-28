@@ -599,7 +599,7 @@ func tryPiBoolean(value *schemaValue) (*schemaValue, bool) {
 			return &schemaValue{IsBool: true, Bool: true}, true
 		}
 		return nil, false
-	case value.Null:
+	case value.Null, value.IsUndefined:
 		return &schemaValue{IsBool: true, Bool: false}, true
 	case value.IsNumber:
 		if value.Number == 0 {
@@ -624,6 +624,8 @@ func tryPiNull(value *schemaValue) (*schemaValue, bool) {
 	switch {
 	case value.Null:
 		return value, true
+	case value.IsUndefined:
+		return &schemaValue{Null: true}, true
 	case value.IsBigInt:
 		if value.BigInt == "0" {
 			return &schemaValue{Null: true}, true
