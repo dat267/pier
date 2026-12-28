@@ -847,3 +847,34 @@ func TestFauxFactoryReceivesStateSnapshot(t *testing.T) {
 		t.Fatalf("factory snapshot moved to CallCount = %d after a later stream, want still 1", seen.CallCount)
 	}
 }
+
+// Go content lists accept both pointer and value blocks; faux's prompt text
+// extraction and single-block content normalizer must handle both.
+func TestFauxHandlesPointerContentBlocks(t *testing.T) {
+	if got := fauxContentToText(ai.StringOrBlocks{Blocks: ai.ContentList{
+		&ai.TextContent{Text: "hello"},
+		&ai.ImageContent{Data: "AAAA", MimeType: "image/png"},
+	}}); got != "hello\n[image:image/png:4]" {
+		t.Fatalf("fauxContentToText = %q", got)
+	}
+	if got := fauxAssistantContentToText(ai.ContentList{
+		&ai.ThinkingContent{Thinking: "think"},
+		&ai.TextContent{Text: "answer"},
+		&ai.ToolCall{Name: "echo", Arguments: json.RawMessage(`{"x":1}`)},
+	}); got != "think\nanswer\necho:{\"x\":1}" {
+		t.Fatalf("fauxAssistantContentToText = %q", got)
+	}
+	msg := FauxAssistantMessage(&ai.TextContent{Text: "single"}, FauxMessageOptions{})
+	if len(msg.Content) != 1 {
+		t.Fatalf("single pointer content = %+v", msg.Content)
+	}
+	pointerCtx := ai.TranscriptContext{Messages: []ai.Message{
+		&ai.UserMessage{Content: ai.StringOrBlocks{Blocks: ai.ContentList{&ai.TextContent{Text: "hi"}, &ai.ImageContent{Data: "AAAA", MimeType: "image/png"}}}, Timestamp: 1},
+	}}
+	valueCtx := ai.TranscriptContext{Messages: []ai.Message{
+		&ai.UserMessage{Content: ai.StringOrBlocks{Blocks: ai.ContentList{ai.TextContent{Text: "hi"}, ai.ImageContent{Data: "AAAA", MimeType: "image/png"}}}, Timestamp: 1},
+	}}
+	if !slices.Equal(fauxPromptParts(pointerCtx), fauxPromptParts(valueCtx)) {
+		t.Fatalf("pointer prompt = %q, want %q", fauxPromptParts(pointerCtx), fauxPromptParts(valueCtx))
+	}
+}

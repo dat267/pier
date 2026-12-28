@@ -328,10 +328,25 @@ func normalizeFauxAssistantContent(content any) ai.ContentList {
 		return ai.ContentList{FauxText(v)}
 	case ai.TextContent:
 		return ai.ContentList{v}
+	case *ai.TextContent:
+		if v == nil {
+			return nil
+		}
+		return ai.ContentList{*v}
 	case ai.ThinkingContent:
 		return ai.ContentList{v}
+	case *ai.ThinkingContent:
+		if v == nil {
+			return nil
+		}
+		return ai.ContentList{*v}
 	case ai.ToolCall:
 		return ai.ContentList{v}
+	case *ai.ToolCall:
+		if v == nil {
+			return nil
+		}
+		return ai.ContentList{*v}
 	case ai.ContentList:
 		return v
 	case []ai.Content:
@@ -372,8 +387,16 @@ func fauxContentToText(content ai.StringOrBlocks) string {
 		switch b := block.(type) {
 		case ai.TextContent:
 			parts = append(parts, b.Text)
+		case *ai.TextContent:
+			if b != nil {
+				parts = append(parts, b.Text)
+			}
 		case ai.ImageContent:
 			parts = append(parts, fmt.Sprintf("[image:%s:%d]", b.MimeType, ai.JSLength(b.Data)))
+		case *ai.ImageContent:
+			if b != nil {
+				parts = append(parts, fmt.Sprintf("[image:%s:%d]", b.MimeType, ai.JSLength(b.Data)))
+			}
 		}
 	}
 	return joinLines(parts)
@@ -386,14 +409,30 @@ func fauxAssistantContentToText(content ai.ContentList) string {
 		switch b := block.(type) {
 		case ai.TextContent:
 			parts = append(parts, b.Text)
+		case *ai.TextContent:
+			if b != nil {
+				parts = append(parts, b.Text)
+			}
 		case ai.ThinkingContent:
 			parts = append(parts, b.Thinking)
+		case *ai.ThinkingContent:
+			if b != nil {
+				parts = append(parts, b.Thinking)
+			}
 		case ai.ToolCall:
 			args, err := ai.MarshalJSON(b.Arguments)
 			if err != nil {
 				args = []byte("null")
 			}
 			parts = append(parts, fmt.Sprintf("%s:%s", b.Name, args))
+		case *ai.ToolCall:
+			if b != nil {
+				args, err := ai.MarshalJSON(b.Arguments)
+				if err != nil {
+					args = []byte("null")
+				}
+				parts = append(parts, fmt.Sprintf("%s:%s", b.Name, args))
+			}
 		}
 	}
 	return joinLines(parts)
