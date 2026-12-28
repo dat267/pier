@@ -190,6 +190,17 @@ func TestValidateToolArgumentsBooleanAndNullConvertUndefined(t *testing.T) {
 	}
 }
 
+// pi v1.5.2 coerce.ts convertNode dispatches a schema without a type to
+// convertObject only when properties or patternProperties is declared;
+// additionalProperties alone does not trigger pass-2 conversion.
+func TestValidateToolArgumentsAdditionalPropertiesAloneDoesNotConvert(t *testing.T) {
+	schema := `{"type":"object","properties":{"value":{"additionalProperties":{"type":"number"}}}}`
+	got := validationOutcome(t, schema, `{"value":{"x":"1"}}`)
+	if got != "REJECT\n  - value.x: expected number, got string" {
+		t.Fatalf("got %s, want the unconverted string rejected", got)
+	}
+}
+
 // Reference: pi v1.5.0 packages/schema/src/coerce.ts dropOptionalNulls. The
 // optional-null pass crosses patternProperties and additionalProperties, not
 // only declared properties.

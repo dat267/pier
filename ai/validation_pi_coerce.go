@@ -165,7 +165,7 @@ func (s *piSchema) convert(value *schemaValue, active map[piCoerceVisit]bool) *s
 		}
 	}
 	if len(s.types) == 0 {
-		if s.properties != nil || s.patternProps != nil || s.additionalProps != nil {
+		if s.properties != nil || s.patternProps != nil {
 			return s.convertObject(value, active)
 		}
 		if s.itemsOne != nil || s.items != nil || s.prefixItems != nil {
