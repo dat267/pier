@@ -762,6 +762,47 @@ func (u *inlinePostUI) Post(fn func()) {
 	u.posted <- struct{}{}
 }
 
+// Reference: pi v1.11.0 968e93846 interactive-mode.ts
+// completeProviderAuthentication runs maybeWarnAboutAnthropicSubscriptionAuth
+// after a completed login. newAuthWiring's OnAuthenticated was a no-op, so a
+// user who logged in to an Anthropic subscription key never saw the warning
+// until a later model cycle or a restart.
+func TestAuthOnAuthenticatedRunsSubscriptionWarning(t *testing.T) {
+	app, cleanup := newTestApp(t)
+	defer cleanup()
+	credentials := ai.NewInMemoryCredentialStore()
+	if _, err := credentials.Modify(context.Background(), "anthropic", func(*ai.Credential) (*ai.Credential, error) {
+		return &ai.Credential{Type: ai.CredentialAPIKey, APIKey: &ai.ApiKeyCredential{Key: "sk-ant-oat01-test"}}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	runtime, err := coding.CreateModelRuntime(coding.CreateModelRuntimeOptions{
+		Credentials: credentials, DisableModelsJSON: true,
+	})
+	if err != nil {
+		t.Fatalf("create runtime: %v", err)
+	}
+	model := &ai.Model{Provider: "anthropic", ID: "m"}
+	app.startup.Session = &startupTestSession{runtime: runtime, model: model}
+	warnings := make(chan string, 1)
+	app.startup.ShowWarning = func(message string) {
+		select {
+		case warnings <- message:
+		default:
+		}
+	}
+
+	newAuthWiring(app).OnAuthenticated(model, true)
+	select {
+	case got := <-warnings:
+		if got != AnthropicSubscriptionAuthWarning {
+			t.Fatalf("warning = %q, want %q", got, AnthropicSubscriptionAuthWarning)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("login did not check the Anthropic subscription warning")
+	}
+}
+
 // Reference: pi v1.10.0 (23b38e60d) modes/interactive/interactive-mode.ts
 // completeProviderAuthentication uses the OAuth provider's signedInLabel for
 // statuses and errors before falling back to "Logged in to <name>".

@@ -1002,10 +1002,13 @@ func newAuthWiring(app *App) *AuthWiring {
 		UpdateAvailableProviderCount: func() { app.startup.UpdateAvailableProviderCount() },
 		UpdateEditorBorderColor:      func() { app.updateEditorBorderColor() },
 		OnAuthenticated: func(model *ai.Model, hasModel bool) {
-			// D693: the pin removed the daxnuts easter egg (v1.7.0, 1c1e9c0ef), so a
-			// successful login no longer adds anything to the chat. hasModel is false
-			// when the login selected none.
-			_ = model
+			// Upstream completeProviderAuthentication calls
+			// maybeWarnAboutAnthropicSubscriptionAuth after login (D693 only
+			// removed the daxnuts egg). A nil model falls back to the session's
+			// current model, like upstream's no-argument call.
+			if app.startup != nil {
+				go app.startup.MaybeWarnAboutAnthropicSubscriptionAuth(context.Background(), model)
+			}
 			_ = hasModel
 		},
 		RequestRender: func() { app.ui.RequestRender(false) },
