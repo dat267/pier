@@ -75,6 +75,19 @@ func TestScanSessionLineMatchesFullDecode(t *testing.T) {
 	}
 }
 
+// Reference: session lines decode with JSON.parse, where a duplicated member
+// keeps its last value. The fast shell scan must read the last role and fall
+// back when that last value is not a plain string.
+func TestRoleOfMessageSpanUsesTheLastDuplicateRole(t *testing.T) {
+	role, ok := roleOfMessageSpan([]byte(`{"role":"user","content":"x","role":"assistant"}`))
+	if !ok || role != "assistant" {
+		t.Fatalf("role = %q ok = %v, want assistant", role, ok)
+	}
+	if _, ok := roleOfMessageSpan([]byte(`{"role":"assistant","role":null}`)); ok {
+		t.Fatal("a non-string last role must fall back to the full decoder")
+	}
+}
+
 func TestScanSessionIndexEquivalence(t *testing.T) {
 	lines := []string{
 		`{"type":"session","version":3,"id":"s1","timestamp":"t0","cwd":"/tmp"}`,

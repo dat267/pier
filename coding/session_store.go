@@ -838,7 +838,7 @@ func roleOfMessageSpan(span []byte) (role string, ok bool) {
 			return "", false
 		}
 		if span[i] == '}' {
-			return "", i+1 == len(span)
+			return role, i+1 == len(span)
 		}
 		key, n, keyOK := scanPlainStringBytes(span[i:])
 		if !keyOK {
@@ -856,17 +856,19 @@ func roleOfMessageSpan(span []byte) (role string, ok bool) {
 			i++
 		}
 		if string(key) == "role" {
-			value, _, valueOK := scanPlainStringBytes(span[i:])
+			value, consumed, valueOK := scanPlainStringBytes(span[i:])
 			if !valueOK {
 				return "", false
 			}
-			return string(value), true
+			role = string(value)
+			i += consumed
+		} else {
+			n, valueOK := skipJSONValue(span[i:])
+			if !valueOK {
+				return "", false
+			}
+			i += n
 		}
-		n, valueOK := skipJSONValue(span[i:])
-		if !valueOK {
-			return "", false
-		}
-		i += n
 		for i < len(span) && (span[i] == ' ' || span[i] == '\t') {
 			i++
 		}
@@ -877,7 +879,7 @@ func roleOfMessageSpan(span []byte) (role string, ok bool) {
 		case ',':
 			i++
 		case '}':
-			return "", i+1 == len(span)
+			return role, i+1 == len(span)
 		default:
 			return "", false
 		}
