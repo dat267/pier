@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -448,21 +449,40 @@ func recordReasoningRemovals(output *AssistantMessage, transformations json.RawM
 	AppendAssistantMessageDiagnostic(output, CreateAssistantMessageDiagnostic("openai_input_transformations", nil, details))
 }
 
+// jsonParseFloat decodes a JSON number with JSON.parse's double semantics:
+// an out-of-range literal becomes ±Infinity instead of failing the whole object.
+// It rejects non-numbers the way decoding into float64 does.
+type jsonParseFloat float64
+
+func (f *jsonParseFloat) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if bytes.Equal(trimmed, []byte("null")) {
+		*f = 0
+		return nil
+	}
+	value, err := strconv.ParseFloat(string(trimmed), 64)
+	if err != nil && !errors.Is(err, strconv.ErrRange) {
+		return err
+	}
+	*f = jsonParseFloat(value)
+	return nil
+}
+
 // responsesTerminalResponse is the parsed terminal response payload.
 type responsesTerminalResponse struct {
 	ID          string  `json:"id"`
 	Status      string  `json:"status"`
 	ServiceTier *string `json:"service_tier,omitempty"`
 	Usage       *struct {
-		InputTokens        *int64 `json:"input_tokens"`
-		OutputTokens       *int64 `json:"output_tokens"`
-		TotalTokens        *int64 `json:"total_tokens"`
+		InputTokens        jsonParseFloat `json:"input_tokens"`
+		OutputTokens       jsonParseFloat `json:"output_tokens"`
+		TotalTokens        jsonParseFloat `json:"total_tokens"`
 		InputTokensDetails *struct {
-			CachedTokens     *int64 `json:"cached_tokens"`
-			CacheWriteTokens *int64 `json:"cache_write_tokens"`
+			CachedTokens     jsonParseFloat `json:"cached_tokens"`
+			CacheWriteTokens jsonParseFloat `json:"cache_write_tokens"`
 		} `json:"input_tokens_details"`
 		OutputTokensDetails *struct {
-			ReasoningTokens *int64 `json:"reasoning_tokens"`
+			ReasoningTokens jsonParseFloat `json:"reasoning_tokens"`
 		} `json:"output_tokens_details"`
 	} `json:"usage"`
 	IncompleteDetails *struct {
@@ -707,45 +727,33 @@ func ProcessResponsesStream(
 			output.ResponseID = &id
 		}
 		if response.Usage != nil {
-			cachedTokens := int64(0)
-			cacheWriteTokens := int64(0)
+			cachedTokens := float64(0)
+			cacheWriteTokens := float64(0)
 			if response.Usage.InputTokensDetails != nil {
-				if response.Usage.InputTokensDetails.CachedTokens != nil {
-					cachedTokens = *response.Usage.InputTokensDetails.CachedTokens
-				}
-				if response.Usage.InputTokensDetails.CacheWriteTokens != nil {
-					cacheWriteTokens = *response.Usage.InputTokensDetails.CacheWriteTokens
-				}
+				cachedTokens = float64(response.Usage.InputTokensDetails.CachedTokens)
+				cacheWriteTokens = float64(response.Usage.InputTokensDetails.CacheWriteTokens)
 			}
-			inputTokens := int64(0)
-			if response.Usage.InputTokens != nil {
-				inputTokens = *response.Usage.InputTokens
-			}
-			outputTokens := int64(0)
-			if response.Usage.OutputTokens != nil {
-				outputTokens = *response.Usage.OutputTokens
-			}
-			totalTokens := int64(0)
-			if response.Usage.TotalTokens != nil {
-				totalTokens = *response.Usage.TotalTokens
-			}
+			inputTokens := float64(response.Usage.InputTokens)
+			outputTokens := float64(response.Usage.OutputTokens)
+			totalTokens := float64(response.Usage.TotalTokens)
 			output.Usage = Usage{
 				// OpenAI includes cached and cache-write tokens in
 				// input_tokens, so subtract both.
-				Input:       jsnum.ToInt64(max(0, float64(inputTokens)-float64(cachedTokens)-float64(cacheWriteTokens))),
-				Output:      outputTokens,
-				CacheRead:   cachedTokens,
-				CacheWrite:  cacheWriteTokens,
-				TotalTokens: totalTokens,
+				Input:       jsnum.ToInt64(max(0, inputTokens-cachedTokens-cacheWriteTokens)),
+				Output:      jsnum.ToInt64(outputTokens),
+				CacheRead:   jsnum.ToInt64(cachedTokens),
+				CacheWrite:  jsnum.ToInt64(cacheWriteTokens),
+				TotalTokens: jsnum.ToInt64(totalTokens),
 				Cost:        UsageCost{},
 			}
 			// Upstream always reports a numeric reasoning count
 			// (`output_tokens_details?.reasoning_tokens || 0`), so an absent
 			// block still serializes "reasoning":0.
-			reasoning := int64(0)
-			if response.Usage.OutputTokensDetails != nil && response.Usage.OutputTokensDetails.ReasoningTokens != nil {
-				reasoning = *response.Usage.OutputTokensDetails.ReasoningTokens
+			reasoningTokens := float64(0)
+			if response.Usage.OutputTokensDetails != nil {
+				reasoningTokens = float64(response.Usage.OutputTokensDetails.ReasoningTokens)
 			}
+			reasoning := jsnum.ToInt64(reasoningTokens)
 			output.Usage.Reasoning = &reasoning
 			// The reference builds this usage as one literal with
 			// `reasoning` before `totalTokens` (D642).

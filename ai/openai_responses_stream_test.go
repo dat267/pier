@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -685,5 +686,44 @@ func TestStreamOpenAIResponsesRequires2xx(t *testing.T) {
 	want := "OpenAI API error (304): 304 status code (no body)"
 	if message.StopReason != StopError || message.ErrorMessage == nil || *message.ErrorMessage != want {
 		t.Fatalf("stopReason=%q errorMessage=%v, want %q", message.StopReason, message.ErrorMessage, want)
+	}
+}
+
+// OpenAI Responses reads the terminal usage with JSON.parse, where fractional
+// counts stay numbers and 1e400 becomes Infinity; the port decoded int64 and
+// dropped the whole terminal response on those spellings.
+func TestResponsesStreamTerminalUsageAllowsFractionalAndOutOfRangeNumbers(t *testing.T) {
+	for _, tc := range []struct {
+		name, usage              string
+		wantInput, wantOutput    int64
+		wantCacheRead, wantTotal int64
+		wantReasoning            int64
+	}{
+		{"fractional counts", `"usage":{"input_tokens":10.7,"output_tokens":5.2,"total_tokens":15.9,"input_tokens_details":{"cached_tokens":2.5},"output_tokens_details":{"reasoning_tokens":1.2}}`, 8, 5, 2, 15, 1},
+		{"out of range", `"usage":{"input_tokens":1e400,"output_tokens":5,"total_tokens":1e400}`, math.MaxInt64, 5, 0, math.MaxInt64, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = w.Write([]byte(`data: {"type":"response.completed","response":{"id":"r","status":"completed","output":[],` + tc.usage + `}}` + "\n\n"))
+			}))
+			defer server.Close()
+			model := testResponsesModel()
+			model.BaseURL = server.URL
+			message, err := StreamOpenAIResponses(model, TranscriptContext{Messages: []Message{
+				&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+			}}, &OpenAIResponsesOptions{APIKey: "sk-test"}).Result(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if message.StopReason != StopStop {
+				t.Fatalf("message = %+v", message)
+			}
+			usage := message.Usage
+			if usage.Input != tc.wantInput || usage.Output != tc.wantOutput || usage.CacheRead != tc.wantCacheRead ||
+				usage.TotalTokens != tc.wantTotal || usage.Reasoning == nil || *usage.Reasoning != tc.wantReasoning {
+				t.Fatalf("usage = %+v, want input %d output %d cache %d total %d reasoning %d", usage, tc.wantInput, tc.wantOutput, tc.wantCacheRead, tc.wantTotal, tc.wantReasoning)
+			}
+		})
 	}
 }
