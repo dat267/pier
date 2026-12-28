@@ -280,23 +280,34 @@ func requestOpenAIChatGPTToken(ctx context.Context, body url.Values) (*openAICha
 	if readErr != nil {
 		return nil, readErr
 	}
-	var payload struct {
-		AccessToken  string   `json:"access_token"`
-		RefreshToken string   `json:"refresh_token"`
-		IDToken      string   `json:"id_token"`
-		Scope        string   `json:"scope"`
-		ExpiresIn    *float64 `json:"expires_in"`
-	}
-	if err := json.Unmarshal(raw, &payload); err != nil {
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &members); err != nil {
+		if !json.Valid(raw) {
+			return nil, err
+		}
 		return nil, errors.New("OpenAI OAuth token response must be an object")
 	}
-	out := &openAIChatGPTTokenResponse{
-		AccessToken: payload.AccessToken, RefreshToken: payload.RefreshToken,
-		IDToken: payload.IDToken, Scope: payload.Scope,
+	if members == nil {
+		return nil, errors.New("OpenAI OAuth token response must be an object")
 	}
-	if payload.ExpiresIn != nil {
-		out.ExpiresIn = *payload.ExpiresIn
-		out.HasExpiresInFlag = true
+	decodeString := func(key string) string {
+		var value string
+		if member, ok := members[key]; ok {
+			if err := json.Unmarshal(member, &value); err != nil {
+				return ""
+			}
+		}
+		return value
+	}
+	out := &openAIChatGPTTokenResponse{
+		AccessToken: decodeString("access_token"), RefreshToken: decodeString("refresh_token"),
+		IDToken: decodeString("id_token"), Scope: decodeString("scope"),
+	}
+	if rawExpires, ok := members["expires_in"]; ok {
+		var value *float64
+		if err := json.Unmarshal(rawExpires, &value); err == nil && value != nil {
+			out.ExpiresIn, out.HasExpiresInFlag = *value, true
+		}
 	}
 	return out, nil
 }

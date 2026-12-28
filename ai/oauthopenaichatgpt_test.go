@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -347,5 +349,54 @@ func TestLoginOpenAIChatGPTCancelReleasesWait(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("login did not return after cancel")
+	}
+}
+
+// Reference: pi v1.10.0 23b38e60d openai-chatgpt.ts requestToken reads
+// response.json() and rejects a non-object value; JSON.parse rejects malformed
+// JSON with the decoder error, which pier must surface rather than the shape
+// message (D867). A wrongly typed member is ignored here and rejected by the
+// token validation, not treated as a non-object.
+func TestOpenAIChatGPTTokenResponseRequiresAnObject(t *testing.T) {
+	previous := OpenAIChatGPTTokenURL
+	defer func() { OpenAIChatGPTTokenURL = previous }()
+	for _, tc := range []struct {
+		name    string
+		body    string
+		wantErr bool
+		syntax  bool
+	}{
+		{name: "object with wrong-typed member", body: `{"access_token":123,"refresh_token":"r"}`},
+		{name: "null", body: `null`, wantErr: true},
+		{name: "array", body: `[]`, wantErr: true},
+		{name: "malformed", body: `{broken`, wantErr: true, syntax: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			OpenAIChatGPTTokenURL = server.URL
+			token, err := requestOpenAIChatGPTToken(context.Background(), url.Values{"grant_type": {"authorization_code"}})
+			if tc.syntax {
+				var syntaxErr *json.SyntaxError
+				if !errors.As(err, &syntaxErr) {
+					t.Fatalf("err = %v, want the JSON decoder's syntax error", err)
+				}
+				return
+			}
+			if tc.wantErr {
+				if err == nil || err.Error() != "OpenAI OAuth token response must be an object" {
+					t.Fatalf("err = %v, want the non-object error", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("object response rejected: %v", err)
+			}
+			if token.AccessToken != "" || token.RefreshToken != "r" {
+				t.Fatalf("token = %+v", token)
+			}
+		})
 	}
 }

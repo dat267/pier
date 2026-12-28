@@ -6945,7 +6945,8 @@ failure instead (same class as D221 and D269).
 
 Tests: `TestOpenAIDecisionsMalformedJSONSurfacesDecoderError`,
 `TestSystemOneMalformedJSONSurfacesDecoderError`, `TestLoadRadiusGatewayConfig`,
-`TestPersonalizeOpenRouterCatalogMalformedJSONSurfacesDecoderError`
+`TestPersonalizeOpenRouterCatalogMalformedJSONSurfacesDecoderError`,
+`TestOpenAIChatGPTTokenResponseRequiresAnObject`
 
 ### D868
 
