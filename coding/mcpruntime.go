@@ -943,11 +943,13 @@ func CreateMcpToolDefinition(options McpToolDefinitionOptions) agent.AgentTool {
 func mcpToolParameters(schema json.RawMessage) json.RawMessage {
 	object := map[string]any{}
 	if len(schema) > 0 {
-		if err := json.Unmarshal(schema, &object); err != nil {
-			object = map[string]any{}
+		var decoded map[string]any
+		if err := json.Unmarshal(schema, &decoded); err != nil || decoded == nil {
+			decoded = map[string]any{}
 		}
+		object = decoded
 	}
-	if _, ok := object["type"]; !ok {
+	if value, ok := object["type"]; !ok || value == nil {
 		object["type"] = "object"
 	}
 	if _, ok := object["properties"]; !ok {

@@ -386,6 +386,10 @@ func TestMcpToolParametersCompleteTheSchema(t *testing.T) {
 			want: `{"properties":{},"required":["q"],"type":"object"}`},
 		{name: "empty-object", input: `{}`, want: `{"properties":{},"type":"object"}`},
 		{name: "empty-input", input: ``, want: `{"properties":{},"type":"object"}`},
+		// normalizeMcpInputSchema spreads a null schema as {}, and `type ?? "object"`
+		// replaces a null type.
+		{name: "null-schema", input: `null`, want: `{"properties":{},"type":"object"}`},
+		{name: "null-type", input: `{"type":null}`, want: `{"properties":{},"type":"object"}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
