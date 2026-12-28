@@ -27,8 +27,17 @@ func TestNumberMatchesJavaScriptCoercion(t *testing.T) {
 		{"bad json number", json.Number("x"), 0, false},
 		{"numeric string", "3600", 3600, true},
 		{"padded string", "  3600\t", 3600, true},
+		{"underflow string", "1e-400", 0, true},
+		{"overflow string", "1e400", 0, false},
 		{"empty string", "", 0, true},
 		{"hex string", "0x10", 16, true},
+		// JavaScript has no hexadecimal floating-point syntax; Go's ParseFloat
+		// accepts signed 0x...p... forms such as -0x1p2 as a number.
+		{"signed hex float", "-0x1p2", 0, false},
+		{"signed positive hex float", "+0x1p2", 0, false},
+		{"signed hex integer", "-0x10", 0, false},
+		{"hex float", "0x1p2", 0, false},
+		{"hex float fraction", "0x1.8p1", 0, false},
 		{"binary string", "0b101", 5, true},
 		{"octal string", "0o17", 15, true},
 		{"separator string", "1_0", 0, false},

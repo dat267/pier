@@ -95,6 +95,12 @@ func Number(value any) (float64, bool) {
 				return Finite(number)
 			}
 		}
+		// Signed hexadecimal floating point is not JavaScript syntax; Go's
+		// ParseFloat accepts it (strconv.ParseFloat("-0x1p2", 64) is -4).
+		if len(text) > 2 && (text[0] == '+' || text[0] == '-') && text[1] == '0' &&
+			(text[2] == 'x' || text[2] == 'X') {
+			return 0, false
+		}
 		number, err := strconv.ParseFloat(text, 64)
 		if err != nil {
 			return 0, false
