@@ -261,10 +261,10 @@ func prepareBranchEntriesWith(entries []SessionEntry, tokenBudget int, payloads 
 			continue
 		}
 		for _, file := range details.ReadFiles {
-			fileOps.Read[file] = true
+			fileOps.markRead(file)
 		}
 		for _, file := range details.ModifiedFiles {
-			fileOps.Edited[file] = true
+			fileOps.markEdited(file)
 		}
 	}
 

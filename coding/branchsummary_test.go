@@ -166,6 +166,10 @@ func TestPrepareBranchEntriesCumulativeFileOps(t *testing.T) {
 	if !slices.Equal(modifiedFiles, []string{"/tmp/written.txt"}) {
 		t.Fatalf("modifiedFiles = %v", modifiedFiles)
 	}
+	// Inherited files are touches too, so the D379 recency cap must see them.
+	if !slices.Equal(preparation.FileOps.Order, []string{"/tmp/nested.txt", "/tmp/written.txt"}) {
+		t.Fatalf("touch order = %v, want inherited files in entry order", preparation.FileOps.Order)
+	}
 
 	// Extension-generated summaries do not contribute file ops.
 	fromHook := true
