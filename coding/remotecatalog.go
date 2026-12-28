@@ -164,9 +164,8 @@ func dropUndecodableModelMembers(entry json.RawMessage) (json.RawMessage, bool) 
 		if err == nil {
 			break
 		}
-		var typeError *json.UnmarshalTypeError
 		field := ""
-		if errors.As(err, &typeError) {
+		if typeError, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
 			field = typeError.Field
 			if dot := strings.IndexByte(field, '.'); dot >= 0 {
 				field = field[:dot]

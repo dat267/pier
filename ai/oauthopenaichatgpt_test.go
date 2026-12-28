@@ -379,8 +379,7 @@ func TestOpenAIChatGPTTokenResponseRequiresAnObject(t *testing.T) {
 			OpenAIChatGPTTokenURL = server.URL
 			token, err := requestOpenAIChatGPTToken(context.Background(), url.Values{"grant_type": {"authorization_code"}})
 			if tc.syntax {
-				var syntaxErr *json.SyntaxError
-				if !errors.As(err, &syntaxErr) {
+				if _, ok := errors.AsType[*json.SyntaxError](err); !ok {
 					t.Fatalf("err = %v, want the JSON decoder's syntax error", err)
 				}
 				return
