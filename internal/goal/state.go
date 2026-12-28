@@ -271,6 +271,9 @@ func ApplyChange(current *GoalSnapshot, entry GoalChangeEntry) (*GoalSnapshot, e
 	if next.Version != nil && *next.Version != GoalStateVersion {
 		return nil, fmt.Errorf("unsupported goal state version %d", *next.Version)
 	}
+	if next.Phase != PhaseBlocked && next.Phase != PhasePaused && next.BlockedReason != nil {
+		return nil, errors.New("blockedReason present on a non-stopped phase")
+	}
 	if entry.Operation == OpCreate {
 		// Creating over a completed goal is legal (terminal phase); over any
 		// live goal it is not.
@@ -301,9 +304,6 @@ func ApplyChange(current *GoalSnapshot, entry GoalChangeEntry) (*GoalSnapshot, e
 	// A stopped goal (blocked or paused) must always carry its stop reason.
 	if (next.Phase == PhaseBlocked || next.Phase == PhasePaused) && next.BlockedReason == nil {
 		return nil, errors.New("stopped goal requires a blocker reason")
-	}
-	if next.Phase != PhaseBlocked && next.Phase != PhasePaused && next.BlockedReason != nil {
-		return nil, errors.New("blockedReason present on a non-stopped phase")
 	}
 	return next, nil
 }

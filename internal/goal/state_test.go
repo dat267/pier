@@ -208,6 +208,17 @@ func TestApplyChangeEnforcesCASRevision(t *testing.T) {
 	}
 }
 
+// state.ts lifecycle validation rejects blockedReason on any non-stopped
+// phase; create skips the later transition checks but not that invariant.
+func TestApplyChangeRejectsBlockedReasonOnAnActiveCreate(t *testing.T) {
+	g := createTestGoal("obj", t0, nil)
+	g.BlockedReason = &BlockedReason{Code: "stuck", Message: "no path"}
+	_, err := ApplyChange(nil, GoalChangeEntry{Operation: OpCreate, Goal: &g, Timestamp: t0})
+	if err == nil || !strings.Contains(err.Error(), "blockedReason present on a non-stopped phase") {
+		t.Fatalf("err=%v", err)
+	}
+}
+
 func TestEnteringBlockedRequiresABlockerReason(t *testing.T) {
 	g := createTestGoal("obj", t0, nil)
 	noReason := g
