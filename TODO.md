@@ -5,9 +5,8 @@ fixed, and the tests that must stay green; the file is empty when none are open.
 
 ## Sweep position
 
-No reproduced finding is open. The maintenance sweep is partial: 488 files were
-inspected in full, 17 were read only in part (unverified), and 1105 remain
+No reproduced finding is open. The maintenance sweep is partial: 497 files were
+inspected in full, 17 were read only in part (unverified), and 1096 remain
 pending; the ledger is
-`/home/dat/.cache/pier-maintenance-tmp/2026-12-28-ledger.md`. The remaining
-large slices include `coding/interactive`, `ai` providers,
-`coding/session_store.go` and the agent loop.
+`/home/dat/.cache/pier-maintenance-tmp/2026-12-28-ledger.md`. Every production
+and non-Go file is inspected; the pending files are test files.
