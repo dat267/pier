@@ -37,6 +37,44 @@ func TestSendMessageDuringRunTriggersQueuedTurn(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.4.0 core/agent-session.ts sendCustomMessage with
+// deliverAs: "nextTurn" pushes the message onto _pendingNextTurnMessages for
+// the next prompt instead of starting a turn or queueing into the active run.
+func TestSendMessageNextTurnQueuesForNextPrompt(t *testing.T) {
+	var prompts atomic.Int64
+	session := newPromptSession(t, &ai.Model{ID: "m", Provider: "anthropic", API: ai.APIAnthropicMessages, ContextWindow: 100000}, recordingStreamFn(t, &prompts))
+	custom := goalEventMessage("note", "for the next prompt", false, nil)
+
+	if err := session.SendMessage(context.Background(), custom, &SendMessageOptions{DeliverAs: "nextTurn"}); err != nil {
+		t.Fatal(err)
+	}
+	if prompts.Load() != 0 || session.IsStreaming() {
+		t.Fatalf("nextTurn message started a run: prompts=%d streaming=%v", prompts.Load(), session.IsStreaming())
+	}
+	for _, message := range session.Messages() {
+		if message == custom {
+			t.Fatalf("nextTurn message entered the transcript before a prompt: %+v", session.Messages())
+		}
+	}
+
+	if err := session.Prompt(context.Background(), "start", nil); err != nil {
+		t.Fatal(err)
+	}
+	if prompts.Load() != 1 {
+		t.Fatalf("model requests = %d, want 1", prompts.Load())
+	}
+	found := false
+	for _, message := range session.Messages() {
+		if message == custom {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("next prompt did not carry the queued custom message: %+v", session.Messages())
+	}
+}
+
 // Reference: pi v1.4.0 core/agent-session.ts sendCustomMessage's idle
 // non-triggering branch persists the
 // message before publishing message_start/message_end, so UI listeners can

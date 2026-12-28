@@ -644,7 +644,8 @@ var errRunAlreadyActive = errors.New("Agent is already processing a prompt. Use 
 type SendMessageOptions struct {
 	// TriggerTurn starts a turn for the message (default true).
 	TriggerTurn *bool
-	// DeliverAs queues as "steer" or "followUp" when a run is active.
+	// DeliverAs queues as "steer" or "followUp" when a run is active;
+	// "nextTurn" injects the message alongside the next prompt.
 	DeliverAs string
 	// unlessDisposed starts the turn only if Dispose has not marked the
 	// session, checked where the run is installed (deferred goal rounds).
@@ -657,6 +658,10 @@ func (s *AgentSession) SendMessage(ctx context.Context, message *ai.CustomMessag
 		options = &SendMessageOptions{}
 	}
 	triggerTurn := options.TriggerTurn == nil || *options.TriggerTurn
+	if options.DeliverAs == "nextTurn" {
+		s.QueueNextTurnMessage(message)
+		return nil
+	}
 
 	state := s.prompt()
 	switch {
