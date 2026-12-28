@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/internal/whatwgurl"
 
 	"github.com/dat267/pier/internal/boundedio"
@@ -243,8 +244,17 @@ func decodeMetadataBody(response *http.Response) (any, error) {
 		return nil, err
 	}
 	var decoded any
-	err = json.Unmarshal(stripResponseBOM(body), &decoded)
-	return decoded, err
+	if err = json.Unmarshal(stripResponseBOM(body), &decoded); err != nil {
+		// JSON.parse keeps a number outside float64 range as Infinity and the
+		// metadata validation ignores or carries an unrelated member, while
+		// encoding/json rejects the whole document (D840's class).
+		if record, ok := ai.ParseJavaScriptRecord(stripResponseBOM(body)); ok {
+			decoded = record
+		} else {
+			return nil, err
+		}
+	}
+	return decoded, nil
 }
 
 // DiscoveryOptions carries the shared discovery parameters (upstream's

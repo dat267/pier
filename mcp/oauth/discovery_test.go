@@ -332,3 +332,24 @@ func TestDiscoverAuthorizationServerMetadataAcceptsUTF8BOM(t *testing.T) {
 		t.Fatalf("metadata = %+v", metadata)
 	}
 }
+
+// Reference: pi v1.10.0 23b38e60d discovery.ts reads both metadata documents
+// with response.json(); JSON.parse keeps an out-of-range number as Infinity and
+// parse*Metadata ignores an unrelated member, while encoding/json rejects the
+// whole document. D840's tolerant fallback missed these two readers.
+func TestDiscoverMetadataToleratesOutOfRangeNumbers(t *testing.T) {
+	fetch := func(_ context.Context, request *http.Request) (*http.Response, error) {
+		body := `{"resource":"https://a.example/m","big":1e400}`
+		if strings.HasSuffix(request.URL.Path, "/.well-known/oauth-authorization-server") {
+			body = `{"issuer":"https://a.example","authorization_endpoint":"https://a.example/authorize",` +
+				`"token_endpoint":"https://a.example/token","response_types_supported":["code"],"big":1e400}`
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	}
+	if _, err := DiscoverProtectedResourceMetadata(context.Background(), "https://a.example/mcp", DiscoveryOptions{Fetch: fetch}); err != nil {
+		t.Fatalf("protected resource metadata rejected: %v", err)
+	}
+	if _, err := DiscoverAuthorizationServerMetadata(context.Background(), "https://a.example", DiscoveryOptions{Fetch: fetch, SkipIssuerValidation: true}); err != nil {
+		t.Fatalf("authorization server metadata rejected: %v", err)
+	}
+}
