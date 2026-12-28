@@ -468,8 +468,6 @@ func indexUnitFrom(haystack []uint16, needle uint16, start int) int {
 }
 
 // FuzzyFilter filters and sorts items by fuzzy match quality (best first).
-// Whitespace- and slash-separated tokens must all match.
-// FuzzyFilter filters and sorts items by fuzzy match quality (best first).
 // Supports whitespace- and slash-separated tokens: all tokens must match.
 // The optional getPenalty adds to an item's score (lower is better), which
 // demotes it among similar matches without hiding it (upstream fuzzyFilter).
