@@ -952,9 +952,10 @@ func jsonRpcIdNumber(value any) (int64, bool) {
 func (c *Client) handleCancelled(params json.RawMessage) {
 	var decoded struct {
 		RequestID any `json:"requestId"`
-		// client.ts:904 aborts whatever type `reason` has, so it is not decoded
-		// here: a typed field for an unread member failed the whole notification.
-		Reason any `json:"reason"`
+		// client.ts:904 aborts whatever type `reason` has, so it stays raw: a
+		// typed field for an unread member failed the whole notification, and
+		// decoding it as `any` failed on an out-of-range number JSON.parse keeps.
+		Reason json.RawMessage `json:"reason"`
 	}
 	if err := json.Unmarshal(params, &decoded); err != nil {
 		return

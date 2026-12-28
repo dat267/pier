@@ -495,6 +495,25 @@ func TestClientCancelledNotificationToleratesANonStringReason(t *testing.T) {
 	_ = client.Close(context.Background())
 }
 
+// Reference: client.ts:904 handleCancelled parses with JSON.parse, where an
+// out-of-range reason is Infinity and still an unread value; decoding it
+// as `any` rejects the whole notification in encoding/json.
+func TestClientCancelledNotificationToleratesAnOutOfRangeReason(t *testing.T) {
+	client := NewClient(ClientOptions{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	id := protocol.StringId("roots")
+	client.mu.Lock()
+	client.incoming[id] = cancel
+	client.mu.Unlock()
+	client.handleCancelled(json.RawMessage(`{"requestId":"roots","reason":1e400}`))
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("a cancellation with an out-of-range reason did not abort the request")
+	}
+}
+
 // clientHasIncoming reports whether a server request is being served.
 func clientHasIncoming(c *Client, id protocol.JsonRpcId) bool {
 	c.mu.Lock()
