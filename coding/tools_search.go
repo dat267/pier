@@ -334,7 +334,7 @@ func CreateFindTool(cwd string) agent.AgentTool {
 			// A nonzero exit only fails the call when no result was parsed; a
 			// spawn failure already returned above (upstream find.ts's close handler).
 			if runErr != nil && len(relativized) == 0 {
-				errorMsg := strings.TrimSpace(stderr.String())
+				errorMsg := ai.JSTrim(stderr.String())
 				if errorMsg == "" {
 					errorMsg = fmt.Sprintf("fd exited with code %d", exitErr.ExitCode())
 				}
@@ -714,7 +714,7 @@ func CreateGrepTool(cwd string) agent.AgentTool {
 				if exitErr, ok := errors.AsType[*exec.ExitError](runErr); ok {
 					code := exitErr.ExitCode()
 					if code != 0 && code != 1 {
-						errorMsg := strings.TrimSpace(stderr.String())
+						errorMsg := ai.JSTrim(stderr.String())
 						if errorMsg == "" {
 							errorMsg = fmt.Sprintf("ripgrep exited with code %d", code)
 						}

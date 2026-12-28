@@ -759,3 +759,44 @@ func TestSearchToolsPreferWrittenSpelling(t *testing.T) {
 		}
 	}
 }
+
+// Reference: pi v1.11.0 968e93846 core/tools/find.ts:321 and core/tools/grep.ts:319
+// use `stderr.trim() || ...`. JavaScript's trim strips U+FEFF and keeps U+0085,
+// where strings.TrimSpace does the opposite.
+func TestSearchToolErrorMessagesTrimStderrLikeJavaScript(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX shell stubs")
+	}
+	for _, testCase := range []struct {
+		name   string
+		binary string
+		stderr string
+		want   string
+	}{
+		{"fd BOM-only stderr falls back", "fd", `\357\273\277`, "fd exited with code 2"},
+		{"rg BOM-only stderr falls back", "rg", `\357\273\277`, "ripgrep exited with code 2"},
+		{"fd NEL is not trimmed", "fd", `\302\205\342\200\242`, "\u0085\u2022"},
+		{"rg NEL is not trimmed", "rg", `\302\205\342\200\242`, "\u0085\u2022"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			stubDir := t.TempDir()
+			stub := filepath.Join(stubDir, testCase.binary)
+			script := "#!/bin/sh\nprintf '" + testCase.stderr + "' >&2\nexit 2\n"
+			if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			dir := t.TempDir()
+			var tool agent.AgentTool
+			if testCase.binary == "fd" {
+				tool = CreateFindTool(dir)
+			} else {
+				tool = CreateGrepTool(dir)
+			}
+			_, err := tool.Execute(context.Background(), "c", json.RawMessage(`{"pattern":"*.txt"}`), nil)
+			if err == nil || err.Error() != testCase.want {
+				t.Fatalf("error = %v, want %q", err, testCase.want)
+			}
+		})
+	}
+}
