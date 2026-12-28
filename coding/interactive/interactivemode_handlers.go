@@ -142,7 +142,7 @@ func (w *KeyWiring) HandleEscape(nowMS func() int64) {
 		if action == "none" {
 			return
 		}
-		now := int64(0)
+		now := time.Now().UnixMilli()
 		if nowMS != nil {
 			now = nowMS()
 		}

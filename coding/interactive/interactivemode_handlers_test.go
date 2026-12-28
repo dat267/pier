@@ -159,6 +159,22 @@ func TestKeyWiringEscape(t *testing.T) {
 	}
 }
 
+// A nil clock seam still means the wall clock, as upstream's Date.now().
+// Treating it as 0 made the first empty-editor Escape look like a second
+// press (0 - 500ms initial stamp < 500) and ran the double-escape action.
+func TestKeyWiringEscapeWithoutClockUsesWallTime(t *testing.T) {
+	keys, _, _, editor := newHandlerTestWiring(t)
+	keys.Settings.SetDoubleEscapeAction("tree")
+	trees := 0
+	keys.ShowTreeSelector = func() { trees++ }
+	keys.SetupKeyHandlers(nil)
+	editor.SetText("")
+	editor.OnEscape()
+	if trees != 0 {
+		t.Fatalf("first Escape opened the tree selector %d times", trees)
+	}
+}
+
 // TestEscapeHandlerDoesNotWaitForIdle pins D168: pressing Escape while a turn is
 // streaming restores the queue into the editor and then aborts, and the abort
 // must not wait for the session to go idle — this handler runs on the UI loop, so
