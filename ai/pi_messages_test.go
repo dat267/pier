@@ -650,6 +650,29 @@ func TestPiMessagesResponseFailureDiagnosticCarriesCode(t *testing.T) {
 	}
 }
 
+// pi-messages.ts parsePiMessagesErrorBody uses JSON.parse, so an out-of-range
+// number in a sibling or unread member is Infinity and must not discard the
+// error message and code.
+func TestPiMessagesErrorBodyToleratesOutOfRangeNumbers(t *testing.T) {
+	requestURL, err := url.Parse("http://h/path")
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := &Model{Provider: "pi", ID: "m"}
+	response := &http.Response{StatusCode: 400, Status: "400 Bad Request"}
+	body := `{"error":{"message":"bad","code":"E"},"x_quota":1e400}`
+	created := createPiMessagesResponseError(model, requestURL, response, body)
+	if created.Message != "400 Bad Request: bad (E)" {
+		t.Fatalf("message = %q, want the error message and code", created.Message)
+	}
+	if created.ErrorCode() != "E" {
+		t.Fatalf("code = %#v, want E", created.ErrorCode())
+	}
+	if !strings.Contains(string(created.DiagnosticDetails), `"error":{"message":"bad","code":"E"}`) {
+		t.Fatalf("details = %s, want the error object", created.DiagnosticDetails)
+	}
+}
+
 // Reference: pi v1.5.2 (b4afdddf) api/pi-messages.ts formatPiMessagesResponseError
 // uses `error.message ?? body`, which keeps an empty message string (a string is
 // not nullish) and drops the body. Pier fell back to the body whenever the

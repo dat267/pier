@@ -131,10 +131,12 @@ func (e *PiMessagesResponseError) ErrorCode() any {
 	return e.Code
 }
 
-// parsePiMessagesErrorBody extracts the `error` object of an error body.
+// parsePiMessagesErrorBody extracts the `error` object of an error body. It
+// decodes like JSON.parse, so an out-of-range number in any member becomes
+// ±Infinity instead of failing the whole document.
 func parsePiMessagesErrorBody(body string) map[string]any {
-	var parsed map[string]any
-	if err := json.Unmarshal([]byte(body), &parsed); err != nil {
+	parsed, ok := ParseJavaScriptRecord([]byte(body))
+	if !ok {
 		return nil
 	}
 	if _, ok := parsed["error"].(map[string]any); !ok {
