@@ -88,26 +88,19 @@ func sanitizeArgValue(value any) (any, bool) {
 	return value, false
 }
 
-// decodeToolArgs decodes the tool call arguments as a JSON object.
+// decodeToolArgs decodes the tool call arguments as a JSON object the way
+// JSON.parse does, so an out-of-range number in one member (Infinity) does not
+// discard the whole object (ai.ParseJavaScriptRecord).
 func decodeToolArgs(args any) map[string]any {
 	switch typed := args.(type) {
 	case json.RawMessage:
-		var decoded map[string]any
-		if err := json.Unmarshal(typed, &decoded); err != nil {
-			return nil
-		}
+		decoded, _ := ai.ParseJavaScriptRecord(typed)
 		return decoded
 	case []byte:
-		var decoded map[string]any
-		if err := json.Unmarshal(typed, &decoded); err != nil {
-			return nil
-		}
+		decoded, _ := ai.ParseJavaScriptRecord(typed)
 		return decoded
 	case string:
-		var decoded map[string]any
-		if err := json.Unmarshal([]byte(typed), &decoded); err != nil {
-			return nil
-		}
+		decoded, _ := ai.ParseJavaScriptRecord([]byte(typed))
 		return decoded
 	case map[string]any:
 		return typed

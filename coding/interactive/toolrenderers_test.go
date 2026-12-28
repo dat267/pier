@@ -499,6 +499,26 @@ func TestSanitizeArgValueKeepsDistinctKeys(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.11.0 968e93846 tool renderers receive arguments parsed by
+// JSON.parse, where 1e400 is Infinity. encoding/json rejects the whole payload
+// on an out-of-range number in an unrelated member, so toolArgs returned nil
+// and every renderer lost its path/command/edit list.
+func TestToolArgsToleratesOutOfRangeNumbers(t *testing.T) {
+	for _, raw := range []any{
+		[]byte(`{"path":"a.txt","offset":1e400}`),
+		json.RawMessage(`{"path":"a.txt","offset":1e400}`),
+		`{"path":"a.txt","offset":1e400}`,
+	} {
+		args := toolArgs(raw)
+		if args == nil || args["path"] != "a.txt" {
+			t.Fatalf("toolArgs(%T) = %#v, want path preserved", raw, args)
+		}
+		if got := formatReadLineRange(args["offset"], nil); got != "" {
+			t.Fatalf("offset range = %q, want omitted for an infinite offset", got)
+		}
+	}
+}
+
 // Tool result renderers trim output with JavaScript trim(), which strips a
 // leading BOM (U+FEFF) but keeps U+0085, unlike strings.TrimSpace (pi v1.10.0
 // 23b38e60d core/tools/renderers/{bash,ls,grep,find}.ts and
