@@ -336,6 +336,60 @@ func TestOpenAICodexDeviceAuthFlow(t *testing.T) {
 	})
 }
 
+// Reference: pi v1.10.0 23b38e60d openai-codex.ts startDeviceAuth reads
+// response.json(); JSON.parse accepts an unrelated number outside float64
+// range, while Number.isFinite rejects an infinite interval.
+func TestOpenAICodexDeviceAuthToleratesOutOfRangeNumbers(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"device_auth_id":"d","user_code":"U","interval":5,"extra":1e400}`))
+	}))
+	defer server.Close()
+	withCodexURLs(t, server.URL, func() {
+		device, err := StartOpenAICodexDeviceAuth(context.Background())
+		if err != nil {
+			t.Fatalf("device auth rejected: %v", err)
+		}
+		if device.DeviceAuthID != "d" || device.UserCode != "U" || device.IntervalSeconds != 5 {
+			t.Fatalf("device = %+v", device)
+		}
+	})
+
+	infinite := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"device_auth_id":"d","user_code":"U","interval":1e400}`))
+	}))
+	defer infinite.Close()
+	withCodexURLs(t, infinite.URL, func() {
+		_, err := StartOpenAICodexDeviceAuth(context.Background())
+		if err == nil || !strings.HasPrefix(err.Error(), "Invalid OpenAI Codex device code response: ") {
+			t.Fatalf("err = %v, want infinite interval rejected", err)
+		}
+	})
+
+	fastDeviceCodeFlows(t)
+	polls := 0
+	tokenServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		if polls == 0 {
+			polls++
+			writer.WriteHeader(http.StatusBadRequest)
+			_, _ = writer.Write([]byte(`{"error":{"code":"deviceauth_authorization_pending"},"extra":1e400}`))
+			return
+		}
+		_, _ = writer.Write([]byte(`{"authorization_code":"a","code_verifier":"v"}`))
+	}))
+	defer tokenServer.Close()
+	withCodexURLs(t, tokenServer.URL, func() {
+		result, err := PollOpenAICodexDeviceAuth(context.Background(), &OpenAICodexDeviceAuthInfo{
+			DeviceAuthID: "d", UserCode: "U", IntervalSeconds: 1,
+		})
+		if err != nil || result == nil || result.AuthorizationCode != "a" {
+			t.Fatalf("result = %+v, %v", result, err)
+		}
+	})
+}
+
 func TestOpenAICodexLoginMethods(t *testing.T) {
 	var tokenResponses []string
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {

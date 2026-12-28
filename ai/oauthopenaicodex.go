@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -265,10 +266,11 @@ func StartOpenAICodexDeviceAuth(ctx context.Context) (*OpenAICodexDeviceAuthInfo
 	}
 	var payload map[string]any
 	if err := json.Unmarshal(raw, &payload); err != nil {
-		var generic any
-		_ = json.Unmarshal(raw, &generic)
-		encoded, _ := MarshalJSON(generic)
-		return nil, fmt.Errorf("Invalid OpenAI Codex device code response: %s", encoded)
+		if record, ok := parseJavaScriptRecord(raw); ok {
+			payload = record
+		} else if !json.Valid(raw) {
+			return nil, err
+		}
 	}
 	deviceAuthID, _ := payload["device_auth_id"].(string)
 	userCode, _ := payload["user_code"].(string)
@@ -285,7 +287,8 @@ func StartOpenAICodexDeviceAuth(ctx context.Context) (*OpenAICodexDeviceAuthInfo
 			intervalSeconds, hasInterval = parsed, true
 		}
 	}
-	if deviceAuthID == "" || userCode == "" || !hasInterval || intervalSeconds < 0 {
+	if deviceAuthID == "" || userCode == "" || !hasInterval || math.IsNaN(intervalSeconds) ||
+		math.IsInf(intervalSeconds, 0) || intervalSeconds < 0 {
 		encoded, _ := MarshalJSON(payload)
 		return nil, fmt.Errorf("Invalid OpenAI Codex device code response: %s", encoded)
 	}
@@ -359,13 +362,18 @@ func PollOpenAICodexDeviceAuth(ctx context.Context, device *OpenAICodexDeviceAut
 			// The error code may be a string or nested under `error.code`.
 			var errorCode string
 			var parsedError map[string]any
-			if err := json.Unmarshal(raw, &parsedError); err == nil {
-				switch typed := parsedError["error"].(type) {
-				case string:
-					errorCode = typed
-				case map[string]any:
-					errorCode, _ = typed["code"].(string)
+			if err := json.Unmarshal(raw, &parsedError); err != nil {
+				// JSON.parse accepts an unrelated number outside float64 range;
+				// encoding/json rejected the whole body (D840).
+				if record, ok := parseJavaScriptRecord(raw); ok {
+					parsedError = record
 				}
+			}
+			switch typed := parsedError["error"].(type) {
+			case string:
+				errorCode = typed
+			case map[string]any:
+				errorCode, _ = typed["code"].(string)
 			}
 			switch errorCode {
 			case "deviceauth_authorization_pending":
