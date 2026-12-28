@@ -278,6 +278,33 @@ type CreateProviderOptions struct {
 // CreateProvider builds a provider from parts. A single API streams all
 // models; a per-API map dispatches on Model.API, and a model whose api has
 // no entry produces a stream error.
+// hasKnownModelType reports whether this version knows the model's type
+// (upstream models.ts hasKnownModelType).
+func hasKnownModelType(model *Model) bool {
+	switch GetModelType(model) {
+	case "chat", "image", "classifier":
+		return true
+	}
+	return false
+}
+
+// withKnownModelTypes drops models whose type this version does not know,
+// copying the entry the way upstream withKnownModelTypes structuredClones it.
+func withKnownModelTypes(entry *ModelsStoreEntry) *ModelsStoreEntry {
+	if entry == nil {
+		return nil
+	}
+	models := make([]*Model, 0, len(entry.Models))
+	for _, model := range entry.Models {
+		if model != nil && hasKnownModelType(model) {
+			models = append(models, model)
+		}
+	}
+	copied := *entry
+	copied.Models = models
+	return &copied
+}
+
 // mergeProviderModels merges a provider's static baseline with its published
 // dynamic catalog, keyed by model type and id; a dynamic entry replaces a
 // baseline entry with the same key and otherwise appends (upstream
@@ -436,6 +463,13 @@ func CreateProvider(input CreateProviderOptions) *Provider {
 			if ctxErr(context.Ctx) != nil {
 				return nil
 			}
+			known := make([]*Model, 0, len(refreshed))
+			for _, model := range refreshed {
+				if model != nil && hasKnownModelType(model) {
+					known = append(known, model)
+				}
+			}
+			refreshed = known
 			checkedAt := timeNowMS()
 			context.Publish(ModelsPublication{
 				Persist: &ModelsStoreEntry{Models: refreshed, CheckedAt: &checkedAt},
@@ -1037,7 +1071,7 @@ func (m *Models) runProviderRefreshPhase(signal context.Context, provider *Provi
 	}
 	return provider.RefreshModels(&RefreshModelsContext{
 		Credential: credential,
-		Stored:     stored,
+		Stored:     withKnownModelTypes(stored),
 		BaseURL:    provider.BaseURL,
 		Publish: func(publication ModelsPublication) bool {
 			return m.publishProviderModels(signal, provider.ID, generation, publication)

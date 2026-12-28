@@ -85,6 +85,89 @@ func TestProviderDynamicModelsMergeByTypeAndID(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.11.0 968e93846 packages/ai/src/models.ts hasKnownModelType
+// and withKnownModelTypes (lines 132-142). A dynamic catalog drops models of
+// unknown types before publishing and persisting, and the stored entry handed
+// to a refresh phase is filtered the same way, so a model from a newer release
+// cannot leak into the runtime catalog.
+func TestRefreshDropsModelsOfUnknownType(t *testing.T) {
+	chat := &Model{ID: "chat", Provider: "p", API: APIAnthropicMessages, Type: "chat"}
+	image := &Model{ID: "image", Provider: "p", API: KnownImagesApiOpenRouter, Type: "image"}
+	future := &Model{ID: "future", Provider: "p", API: "future-api", Type: "embedding"}
+
+	t.Run("fetched", func(t *testing.T) {
+		provider := CreateProvider(CreateProviderOptions{
+			ID: "p", Auth: ProviderAuth{}, Models: []*Model{chat},
+			FetchModels: func(*RefreshModelsContext) ([]*Model, error) {
+				return []*Model{image, future}, nil
+			},
+		})
+		if err := provider.RefreshModels(&RefreshModelsContext{
+			AllowNetwork: true, Ctx: context.Background(),
+			Publish: func(publication ModelsPublication) bool {
+				if publication.Update != nil {
+					publication.Update()
+				}
+				return true
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		all := provider.GetAllModels()
+		if len(all) != 2 || all[0].ID != "chat" || all[1].ID != "image" {
+			t.Fatalf("all models = %v, want only chat and image", all)
+		}
+	})
+
+	t.Run("stored", func(t *testing.T) {
+		store := NewInMemoryModelsStore()
+		ctx := context.Background()
+		if err := store.Write(ctx, "p", &ModelsStoreEntry{Models: []*Model{chat, future}}); err != nil {
+			t.Fatal(err)
+		}
+		models := CreateModels(&CreateModelsOptions{ModelsStore: store})
+		provider := CreateProvider(CreateProviderOptions{
+			ID: "p", Auth: ProviderAuth{},
+			FetchModels: func(*RefreshModelsContext) ([]*Model, error) { return nil, nil },
+		})
+		models.SetProvider(provider)
+		allowNetwork := false
+		result := models.Refresh(&ModelsRefreshOptions{AllowNetwork: &allowNetwork, Ctx: ctx})
+		if len(result.Errors) != 0 || result.Aborted {
+			t.Fatalf("refresh result = %+v", result)
+		}
+		all := provider.GetAllModels()
+		if len(all) != 1 || all[0].ID != "chat" {
+			t.Fatalf("restored models = %v, want only chat", all)
+		}
+	})
+
+	t.Run("stored phase", func(t *testing.T) {
+		store := NewInMemoryModelsStore()
+		ctx := context.Background()
+		if err := store.Write(ctx, "p", &ModelsStoreEntry{Models: []*Model{chat, future}}); err != nil {
+			t.Fatal(err)
+		}
+		models := CreateModels(&CreateModelsOptions{ModelsStore: store})
+		provider := CreateProvider(CreateProviderOptions{ID: "p", Auth: ProviderAuth{}})
+		var seen []*Model
+		provider.RefreshModels = func(refresh *RefreshModelsContext) error {
+			if refresh.Stored != nil {
+				seen = append([]*Model{}, refresh.Stored.Models...)
+			}
+			return nil
+		}
+		models.SetProvider(provider)
+		allowNetwork := false
+		if result := models.Refresh(&ModelsRefreshOptions{AllowNetwork: &allowNetwork, Ctx: ctx}); len(result.Errors) != 0 || result.Aborted {
+			t.Fatalf("refresh result = %+v", result)
+		}
+		if len(seen) != 1 || seen[0].ID != "chat" {
+			t.Fatalf("stored phase models = %v, want only chat", seen)
+		}
+	})
+}
+
 // Reference: pi v1.4.0 packages/ai/src/models.ts createProvider.classify.
 func TestModelsClassifyReportsMissingClassifierApiImplementation(t *testing.T) {
 	model := &Model{ID: "decision", API: APIOpenAIDecisions, Provider: "p", Type: "classifier"}
