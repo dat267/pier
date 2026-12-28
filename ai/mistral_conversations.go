@@ -961,25 +961,32 @@ func parseMistralUsage(raw json.RawMessage) (struct {
 		CompletionTokens int64
 		TotalTokens      int64
 	}{}
-	if len(raw) == 0 || string(raw) == "null" {
+	if len(raw) == 0 {
 		return result, false
 	}
-	var payload struct {
-		PromptTokens     *float64 `json:"prompt_tokens"`
-		CompletionTokens *float64 `json:"completion_tokens"`
-		TotalTokens      *float64 `json:"total_tokens"`
-	}
-	if err := json.Unmarshal(raw, &payload); err != nil {
+	record, ok := ParseJavaScriptRecord(raw)
+	if !ok {
 		return result, false
 	}
-	if payload.PromptTokens != nil {
-		result.PromptTokens = jsnum.ToInt64(*payload.PromptTokens)
+	parseField := func(name string) (int64, bool) {
+		value, present := record[name]
+		if !present || value == nil {
+			return 0, true
+		}
+		number, ok := value.(float64)
+		if !ok {
+			return 0, false
+		}
+		return jsnum.ToInt64(number), true
 	}
-	if payload.CompletionTokens != nil {
-		result.CompletionTokens = jsnum.ToInt64(*payload.CompletionTokens)
+	if result.PromptTokens, ok = parseField("prompt_tokens"); !ok {
+		return result, false
 	}
-	if payload.TotalTokens != nil {
-		result.TotalTokens = jsnum.ToInt64(*payload.TotalTokens)
+	if result.CompletionTokens, ok = parseField("completion_tokens"); !ok {
+		return result, false
+	}
+	if result.TotalTokens, ok = parseField("total_tokens"); !ok {
+		return result, false
 	}
 	return result, true
 }
@@ -988,8 +995,8 @@ func mistralCachedPromptTokens(raw json.RawMessage, promptTokens int64) int64 {
 	if len(raw) == 0 {
 		return 0
 	}
-	var usage map[string]any
-	if err := json.Unmarshal(raw, &usage); err != nil {
+	usage, ok := ParseJavaScriptRecord(raw)
+	if !ok {
 		return 0
 	}
 	// The reference chains the keys with `??`, which skips only null and

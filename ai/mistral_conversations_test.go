@@ -4,6 +4,7 @@ import (
 	ctxpkg "context"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -1042,5 +1043,38 @@ func TestMistralStreamingToolCallIndexAndStringIDKeysStayDistinct(t *testing.T) 
 	if len(calls) != 2 || calls[0].ID != "call1" || calls[0].Name != "first" ||
 		calls[1].ID != "#0" || calls[1].Name != "second" {
 		t.Fatalf("tool calls = %+v, want call1/first and #0/second", calls)
+	}
+}
+
+// Mistral's stream is parsed with JSON.parse, where an out-of-range number is
+// ±Infinity: a sibling 1e400 must not discard the cached-token reads, and an
+// infinite prompt count saturates like D367.
+func TestMistralUsageToleratesOutOfRangeJSONNumbers(t *testing.T) {
+	for _, tc := range []struct {
+		name, usage                     string
+		wantInput, wantCache, wantTotal int64
+	}{
+		{"sibling overflow", `"usage":{"prompt_tokens":100,"completion_tokens":5,"total_tokens":105,"x":1e400,"prompt_tokens_details":{"cached_tokens":40}}`, 60, 40, 105},
+		{"infinite prompt tokens", `"usage":{"prompt_tokens":1e400,"completion_tokens":5}`, math.MaxInt64, 0, math.MaxInt64},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `{"id":"c1","choices":[{"delta":{"content":"hi"},"finish_reason":"stop"}],` + tc.usage + `}`
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				writer.Header().Set("Content-Type", "text/event-stream")
+				_, _ = writer.Write([]byte("data: " + body + "\n\ndata: [DONE]\n\n"))
+			}))
+			defer server.Close()
+			message, err := StreamMistralConversations(mistralModel(server.URL), helloUserContext(),
+				&MistralOptions{APIKey: "key"}).Result(ctxpkg.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if message.StopReason != StopStop {
+				t.Fatalf("message = %+v", message)
+			}
+			if message.Usage.Input != tc.wantInput || message.Usage.CacheRead != tc.wantCache || message.Usage.TotalTokens != tc.wantTotal {
+				t.Fatalf("usage = %+v, want input %d cache %d total %d", message.Usage, tc.wantInput, tc.wantCache, tc.wantTotal)
+			}
+		})
 	}
 }
