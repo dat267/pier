@@ -6,7 +6,7 @@ fixed, and the tests that must stay green; the file is empty when none are open.
 ## Sweep position
 
 No reproduced finding is open. The maintenance sweep is partial: 1057 files were
-inspected in full, 17 were read only in part (unverified), and 416 remain
+inspected in full, 17 were read only in part (unverified), and 356 remain
 pending; the ledger is
 `/home/dat/.cache/pier-maintenance-tmp/2026-12-28-ledger.md`. Every production
 and non-Go file is inspected; the pending files are test files.
