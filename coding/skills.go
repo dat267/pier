@@ -993,7 +993,7 @@ func loadSkillFromFile(filePath string, source string) (*Skill, []ResourceDiagno
 	}
 
 	descriptionLength := ai.JSLength(description)
-	if descriptionLength > maxSkillDescriptionLength {
+	if hasDescription && descriptionLength > maxSkillDescriptionLength {
 		diagnostics = append(diagnostics, ResourceDiagnostic{Type: "warning", Message: fmt.Sprintf("description exceeds %d characters (%d)", maxSkillDescriptionLength, descriptionLength), Path: filePath})
 	}
 

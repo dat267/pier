@@ -550,6 +550,21 @@ func TestFormattedSkillsMatchUpstream(t *testing.T) {
 	}
 }
 
+// Reference: core/skills.ts validateDescription is an if/else if, so a
+// whitespace-only description reports only "description is required" even when
+// its raw length exceeds the limit.
+func TestWhitespaceOnlyLongDescriptionReportsOnlyRequired(t *testing.T) {
+	dir := t.TempDir()
+	content := "---\nname: demo\ndescription: \"" + strings.Repeat(" ", maxSkillDescriptionLength+1) + "\"\n---\nbody\n"
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	result := LoadSkillsFromDir(dir)
+	if len(result.Skills) != 0 || len(result.Diagnostics) != 1 || result.Diagnostics[0].Message != "description is required" {
+		t.Fatalf("skills=%+v diagnostics=%+v, want only description is required", result.Skills, result.Diagnostics)
+	}
+}
+
 // pi v1.4.0 core/skills.ts loadSkillFromFile validates both description and
 // name before rejecting a declared skill whose description is empty.
 func TestMissingSkillDescriptionStillReportsInvalidName(t *testing.T) {
