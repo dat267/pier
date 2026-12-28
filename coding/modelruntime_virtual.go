@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
-	"strings"
 
 	"github.com/dat267/pier/ai"
 )
@@ -59,10 +57,16 @@ func (r *ModelRuntime) RegisterVirtualModel(definition VirtualModelDefinition) e
 	if r.virtualModels == nil {
 		r.virtualModels = map[string]map[string]*registeredVirtualModel{}
 	}
+	if r.virtualModelOrder == nil {
+		r.virtualModelOrder = map[string][]string{}
+	}
 	models := r.virtualModels[providerID]
 	if models == nil {
 		models = map[string]*registeredVirtualModel{}
 		r.virtualModels[providerID] = models
+	}
+	if _, exists := models[id]; !exists {
+		r.virtualModelOrder[providerID] = append(r.virtualModelOrder[providerID], id)
 	}
 	models[id] = registered
 	r.mu.Unlock()
@@ -103,6 +107,18 @@ func (r *ModelRuntime) UnregisterVirtualModel(providerID, modelID string) {
 	_, present := models[modelID]
 	if present {
 		delete(models, modelID)
+		order := r.virtualModelOrder[providerID]
+		for index, id := range order {
+			if id == modelID {
+				order = append(order[:index], order[index+1:]...)
+				break
+			}
+		}
+		if len(order) == 0 {
+			delete(r.virtualModelOrder, providerID)
+		} else {
+			r.virtualModelOrder[providerID] = order
+		}
 		if len(models) == 0 {
 			delete(r.virtualModels, providerID)
 		}
@@ -121,14 +137,16 @@ func (r *ModelRuntime) virtualModelsFor(providerID string) []*ai.Model {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	models := r.virtualModels[providerID]
-	if len(models) == 0 {
+	order := r.virtualModelOrder[providerID]
+	if len(order) == 0 {
 		return nil
 	}
-	out := make([]*ai.Model, 0, len(models))
-	for _, registered := range models {
-		out = append(out, registered.model)
+	out := make([]*ai.Model, 0, len(order))
+	for _, id := range order {
+		if registered := models[id]; registered != nil {
+			out = append(out, registered.model)
+		}
 	}
-	slices.SortFunc(out, func(left, right *ai.Model) int { return strings.Compare(left.ID, right.ID) })
 	return out
 }
 

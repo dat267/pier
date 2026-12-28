@@ -122,8 +122,9 @@ type ModelRuntime struct {
 	// compositionOrder is the provider order the last rebuild composed in, which
 	// is the order the reference's compositionErrors Map was filled in. A Go map
 	// cannot carry it, so GetError records it here (D619).
-	compositionOrder []string
-	virtualModels    map[string]map[string]*registeredVirtualModel
+	compositionOrder  []string
+	virtualModels     map[string]map[string]*registeredVirtualModel
+	virtualModelOrder map[string][]string
 	// lifetime is aborted by Dispose so a retired runtime starts no new OAuth
 	// refresh (pi v1.11.0 7c02f8a91 core/model-runtime.ts lifetime).
 	lifetime       context.Context

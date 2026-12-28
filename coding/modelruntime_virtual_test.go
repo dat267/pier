@@ -201,6 +201,44 @@ func TestVirtualModelUnregister(t *testing.T) {
 	}
 }
 
+// A provider's virtual catalog keeps Map insertion order: updating an id keeps
+// its slot, deleting removes it, and re-registering appends.
+func TestVirtualModelsKeepRegistrationOrder(t *testing.T) {
+	runtime := runtimeWithProviders(t, stubProvider("routers"))
+	route := func(ModelRouteRequest) (ModelRoute, error) { return ModelRoute{}, nil }
+	ids := func() string {
+		var out []string
+		for _, model := range runtime.GetModels("routers") {
+			out = append(out, model.ID)
+		}
+		return strings.Join(out, ",")
+	}
+	for _, id := range []string{"zeta", "alpha"} {
+		if err := runtime.RegisterVirtualModel(VirtualModelDefinition{Provider: "routers", ID: id, Name: id, Route: route}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := ids(); got != "routers-model,zeta,alpha" {
+		t.Fatalf("registration order = %q, want zeta before alpha", got)
+	}
+	if err := runtime.RegisterVirtualModel(VirtualModelDefinition{Provider: "routers", ID: "zeta", Name: "Zeta 2", Route: route}); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(); got != "routers-model,zeta,alpha" {
+		t.Fatalf("after update = %q, want zeta to keep its slot", got)
+	}
+	runtime.UnregisterVirtualModel("routers", "zeta")
+	if got := ids(); got != "routers-model,alpha" {
+		t.Fatalf("after unregister = %q", got)
+	}
+	if err := runtime.RegisterVirtualModel(VirtualModelDefinition{Provider: "routers", ID: "zeta", Name: "zeta", Route: route}); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(); got != "routers-model,alpha,zeta" {
+		t.Fatalf("after re-register = %q, want zeta appended", got)
+	}
+}
+
 // pi v1.10.0 23b38e60d core/model-runtime.ts streamSimple: a virtual model is
 // routed for direct requests, clamps maxTokens to the routed model, replaces
 // reasoning with the clamped route level, and forwards caller credentials only
