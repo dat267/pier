@@ -447,3 +447,23 @@ func TestResponsesSendsHyphenatedSessionAffinityHeader(t *testing.T) {
 		t.Fatalf("x-client-request-id = %q, want sess-1", value)
 	}
 }
+
+// openai-responses-shared.ts pushes the synthetic tool_search_call with the
+// arguments object literal { query, limit }, so JSON.stringify preserves that
+// member order.
+func TestConvertResponsesMessagesToolSearchArgumentsKeyOrder(t *testing.T) {
+	input, err := ConvertResponsesMessages(toolSearchTestModel(), NormalizeContext(Context{Messages: []Message{
+		&SystemMessage{Content: StringOrBlocks{Text: "base prompt"}, ToolsAdded: []Tool{namedTestTool("base_tool", "base")}, Timestamp: 0},
+		&UserMessage{Content: StringOrBlocks{Text: "first"}, Timestamp: 1},
+		&SystemMessage{Content: StringOrBlocks{Text: ""}, ToolsAdded: []Tool{namedTestTool("late_tool", "late")}, Timestamp: 2},
+	}}), &ConvertResponsesMessagesOptions{
+		SupportsMidConvoSystemMessages: true,
+		SupportsToolSearch:             true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(input), `"arguments":{"query":"late_tool","limit":1}`) {
+		t.Fatalf("input = %s, want query before limit in tool_search_call arguments", input)
+	}
+}

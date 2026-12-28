@@ -556,7 +556,7 @@ func convertResponsesMessages(model *Model, context TranscriptContext, options *
 		messages = append(messages, orderKeys(map[string]any{
 			"type": "tool_search_call", "call_id": callID,
 			"execution": "client", "status": "completed",
-			"arguments": map[string]any{"query": strings.Join(names, " "), "limit": len(names)},
+			"arguments": orderKeys(map[string]any{"query": strings.Join(names, " "), "limit": len(names)}, "query", "limit"),
 		}, "type", "call_id", "execution", "status", "arguments"))
 		searchOptions := ConvertResponsesToolsOptions{SupportsStrictMode: true}
 		if options.ToolOptions != nil {
