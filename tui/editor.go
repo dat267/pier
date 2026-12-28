@@ -2443,8 +2443,8 @@ func (e *Editor) insertCompletionLocked(item AutocompleteItem, prefix string) {
 	e.state.lines = lines
 	e.state.cursorLine = result.CursorLine
 	cursorCol := result.CursorCol
-	if result.CursorLine >= 0 && result.CursorLine < len(lines) {
-		cursorCol = min(cursorCol, len(lines[result.CursorLine]))
+	if result.CursorLine >= 0 && result.CursorLine < len(result.Lines) {
+		cursorCol = sanitizedCursorOffset(result.Lines[result.CursorLine], result.CursorCol)
 	}
 	e.setCursorCol(cursorCol)
 	e.removedTrigger = nil
@@ -2558,8 +2558,8 @@ func (e *Editor) applyCompletionResultLocked(result CompletionResult) {
 	e.state.lines = lines
 	e.state.cursorLine = result.CursorLine
 	column := result.CursorCol
-	if result.CursorLine >= 0 && result.CursorLine < len(lines) {
-		column = min(column, len(lines[result.CursorLine]))
+	if result.CursorLine >= 0 && result.CursorLine < len(result.Lines) {
+		column = sanitizedCursorOffset(result.Lines[result.CursorLine], result.CursorCol)
 	}
 	e.setCursorCol(column)
 }

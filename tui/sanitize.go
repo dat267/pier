@@ -85,6 +85,26 @@ func SanitizeUntrustedText(text string) string {
 	return result.String()
 }
 
+// sanitizedCursorOffset maps a byte offset in text to the corresponding offset
+// in SanitizeUntrustedText(text): control sequences dropped before cursor shrink
+// the prefix, and an offset inside an escape sequence maps to where the removed
+// sequence started. A cursor inside a multi-byte rune snaps to its start.
+func sanitizedCursorOffset(text string, cursor int) int {
+	if cursor < 0 {
+		return 0
+	}
+	if cursor > len(text) {
+		cursor = len(text)
+	}
+	for cursor > 0 && cursor < len(text) && text[cursor]&0xC0 == 0x80 {
+		cursor--
+	}
+	if !HasTerminalControl(text[:cursor]) {
+		return cursor
+	}
+	return len(SanitizeUntrustedText(text[:cursor]))
+}
+
 // HasTerminalControl reports whether text contains anything
 // SanitizeUntrustedText would remove, so ordinary text stays allocation-free.
 func HasTerminalControl(text string) bool {

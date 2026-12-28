@@ -485,6 +485,65 @@ func TestEditorSanitizesTextOnEntry(t *testing.T) {
 	}
 }
 
+type cursorSanitizeCompletionProvider struct{}
+
+func (p *cursorSanitizeCompletionProvider) TriggerCharacters() []string { return nil }
+
+func (p *cursorSanitizeCompletionProvider) GetSuggestions(_ context.Context, lines []string, cursorLine, cursorCol int, _ bool) *AutocompleteSuggestions {
+	if cursorLine < 0 || cursorLine >= len(lines) || cursorCol > len(lines[cursorLine]) {
+		return nil
+	}
+	return &AutocompleteSuggestions{
+		Prefix: lines[cursorLine][:cursorCol],
+		Items:  []AutocompleteItem{{Value: "/x\x1b[31my", Label: "/x\x1b[31my"}},
+	}
+}
+
+func (p *cursorSanitizeCompletionProvider) ApplyCompletion(lines []string, cursorLine, cursorCol int, item AutocompleteItem, prefix string) CompletionResult {
+	line := lines[cursorLine]
+	start := cursorCol - len(prefix)
+	newLine := line[:start] + item.Value + line[cursorCol:]
+	return CompletionResult{
+		Lines:      []string{newLine},
+		CursorLine: cursorLine,
+		CursorCol:  start + len(item.Value),
+	}
+}
+
+// D452 sanitizes completion text before the buffer and cursor see it. The
+// cursor must move with the sanitized prefix, or inserting a completion whose
+// filename contains a control sequence lands it inside the trailing text.
+func TestEditorCompletionSanitizationKeepsCursorAtInsertedText(t *testing.T) {
+	t.Run("completion result", func(t *testing.T) {
+		editor := NewEditor(&editorHost{rows: 10}, editorTestTheme(), EditorOptions{})
+		editor.SetText("/x tail")
+		editor.state.cursorCol = len("/x")
+		editor.SetAutocompleteProvider(&cursorSanitizeCompletionProvider{})
+		editor.requestAutocompleteLocked(true, true)
+		if got := editor.GetText(); got != "/xy tail" {
+			t.Fatalf("text = %q, want %q", got, "/xy tail")
+		}
+		if line, col := editor.Cursor(); line != 0 || col != len("/xy") {
+			t.Fatalf("cursor = (%d, %d), want (0, %d)", line, col, len("/xy"))
+		}
+	})
+	t.Run("applied lines", func(t *testing.T) {
+		editor := NewEditor(&editorHost{rows: 10}, editorTestTheme(), EditorOptions{})
+		raw := "ab\x1b[31mcd tail"
+		editor.applyCompletionResultLocked(CompletionResult{
+			Lines:      []string{raw},
+			CursorLine: 0,
+			CursorCol:  len("ab\x1b[31mcd"),
+		})
+		if got := editor.GetText(); got != "abcd tail" {
+			t.Fatalf("text = %q, want %q", got, "abcd tail")
+		}
+		if line, col := editor.Cursor(); line != 0 || col != len("abcd") {
+			t.Fatalf("cursor = (%d, %d), want (0, %d)", line, col, len("abcd"))
+		}
+	})
+}
+
 // pi v1.10.0 (23b38e60d) packages/tui/src/components/editor.ts addToHistory
 // stores text verbatim and navigateHistory installs it with setTextInternal,
 // bypassing SetText's normalization. A prompt restored from an untrusted
