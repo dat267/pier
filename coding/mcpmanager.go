@@ -47,10 +47,6 @@ type McpManager struct {
 	// late tools to the live session; the session-attached manager re-attaches
 	// after every rebuild, `/reload` included (upstream _pendingToolNames).
 	onToolsChange func()
-	// rebuildStarted numbers each rebuild as it starts; published is the
-	// number of the newest rebuild whose tool set is in tools.
-	rebuildStarted uint64
-	published      uint64
 	// attachMu orders AttachTo's read-and-attach steps.
 	attachMu sync.Mutex
 	// rebuildMu serializes tool-set rebuilds so toolOwners stays consistent.
@@ -235,8 +231,6 @@ func (m *McpManager) Close(ctx context.Context) error {
 func (m *McpManager) rebuildTools() {
 	m.rebuildMu.Lock()
 	m.mu.Lock()
-	m.rebuildStarted++
-	generation := m.rebuildStarted
 	connections := append([]*McpServerConnection{}, m.connections...)
 	owners := maps.Clone(m.toolOwners)
 	m.mu.Unlock()
@@ -307,16 +301,6 @@ func (m *McpManager) rebuildTools() {
 		}
 	}
 	m.mu.Lock()
-	// Servers that connect at once rebuild concurrently. A rebuild that started
-	// later read every connection after this one began, and each connect
-	// rebuilds after it settles, so once a later rebuild has published, this
-	// older set may lack a server and must not replace it.
-	if generation < m.published {
-		m.mu.Unlock()
-		m.rebuildMu.Unlock()
-		return
-	}
-	m.published = generation
 	m.tools = tools
 	m.toolOwners = owners
 	changed := m.onToolsChange
