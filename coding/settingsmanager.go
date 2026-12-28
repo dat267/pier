@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -281,11 +282,163 @@ func decodeSettingsTokenCount(raw []byte) (int64, bool) {
 // number through JSNumberToString, an array as its items joined by commas and an
 // object as "[object Object]".
 func jsSettingsText(raw string) string {
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.UseNumber()
 	var value any
-	if err := json.Unmarshal([]byte(raw), &value); err != nil {
+	if err := decoder.Decode(&value); err != nil {
 		return raw
 	}
-	return ai.JSValueToString(value)
+	return ai.JSValueToString(jsSettingsNumberValues(value))
+}
+
+// jsSettingsNumberValues converts json.Number tokens to the JavaScript numbers
+// JSON.parse produces, including ±Infinity for out-of-range literals, so
+// String(value) can render them.
+func jsSettingsNumberValues(value any) any {
+	switch typed := value.(type) {
+	case json.Number:
+		number, err := strconv.ParseFloat(string(typed), 64)
+		if err != nil && !errors.Is(err, strconv.ErrRange) {
+			return string(typed)
+		}
+		return number
+	case []any:
+		out := make([]any, len(typed))
+		for index, item := range typed {
+			out[index] = jsSettingsNumberValues(item)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(typed))
+		for key, member := range typed {
+			out[key] = jsSettingsNumberValues(member)
+		}
+		return out
+	default:
+		return value
+	}
+}
+
+// rawSettingsNumberInfinity reports whether a raw JSON member is a number
+// literal outside float64 range, which JSON.parse turns into ±Infinity.
+func rawSettingsNumberInfinity(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return false
+	}
+	if trimmed[0] != '-' && (trimmed[0] < '0' || trimmed[0] > '9') {
+		return false
+	}
+	_, err := strconv.ParseFloat(trimmed, 64)
+	return errors.Is(err, strconv.ErrRange)
+}
+
+func settingsInfinityValue(raw string) (settingsTimeoutInfinity, bool) {
+	if !rawSettingsNumberInfinity(raw) {
+		return settingsTimeoutInfinity{}, false
+	}
+	return settingsTimeoutInfinity{negative: strings.HasPrefix(strings.TrimSpace(raw), "-")}, true
+}
+
+// settingsRawValueWithInfinity replaces non-finite numbers and their sentinels
+// with JSON number tokens outside float64 range, so standard encoding reaches
+// custom unmarshalers with the same value JSON.parse would have produced.
+func settingsRawValueWithInfinity(value any) any {
+	switch typed := value.(type) {
+	case settingsTimeoutInfinity:
+		if typed.negative {
+			return json.RawMessage("-1e400")
+		}
+		return json.RawMessage("1e400")
+	case float64:
+		if math.IsInf(typed, 0) {
+			if typed < 0 {
+				return json.RawMessage("-1e400")
+			}
+			return json.RawMessage("1e400")
+		}
+		return typed
+	case map[string]any:
+		out := make(map[string]any, len(typed))
+		for key, member := range typed {
+			out[key] = settingsRawValueWithInfinity(member)
+		}
+		return out
+	case []any:
+		out := make([]any, len(typed))
+		for index, member := range typed {
+			out[index] = settingsRawValueWithInfinity(member)
+		}
+		return out
+	default:
+		return value
+	}
+}
+
+// decodeSettingsCompactionRaw decodes a raw compaction object with JSON.parse
+// number semantics, preserving out-of-range literals as text for the getter.
+func decodeSettingsCompactionRaw(raw any) (*SettingsCompaction, bool) {
+	if _, ok := raw.(map[string]any); !ok {
+		return nil, false
+	}
+	encoded, err := json.Marshal(settingsRawValueWithInfinity(raw))
+	if err != nil {
+		return nil, false
+	}
+	var compaction SettingsCompaction
+	if err := json.Unmarshal(encoded, &compaction); err != nil {
+		return nil, false
+	}
+	return &compaction, true
+}
+
+// stampCompactionInfinity keeps a decoded Infinity text field visible through
+// the settings map roundtrip used by merge and clone.
+func stampCompactionInfinity(raw map[string]any, compaction *SettingsCompaction) {
+	if compaction == nil {
+		return
+	}
+	compactionMap, ok := raw["compaction"].(map[string]any)
+	if !ok {
+		compactionMap = map[string]any{}
+		raw["compaction"] = compactionMap
+	}
+	if sentinel, ok := settingsInfinityValue(compaction.reserveTokensText); ok {
+		compactionMap["reserveTokens"] = sentinel
+	}
+	if sentinel, ok := settingsInfinityValue(compaction.keepRecentTokensText); ok {
+		compactionMap["keepRecentTokens"] = sentinel
+	}
+	if len(compaction.ModelOverrides) == 0 {
+		return
+	}
+	overrides, _ := compactionMap["modelOverrides"].(map[string]any)
+	if overrides == nil {
+		overrides = map[string]any{}
+		compactionMap["modelOverrides"] = overrides
+	}
+	for key, entry := range compaction.ModelOverrides {
+		if sentinel, ok := settingsInfinityValue(entry.entryText); ok {
+			overrides[key] = sentinel
+			continue
+		}
+		reserveInfinity, hasReserveInfinity := settingsInfinityValue(entry.reserveTokensText)
+		keepInfinity, hasKeepInfinity := settingsInfinityValue(entry.keepRecentTokensText)
+		if !hasReserveInfinity && !hasKeepInfinity {
+			continue
+		}
+		entryMap, ok := overrides[key].(map[string]any)
+		if !ok {
+			entryMap = map[string]any{}
+			overrides[key] = entryMap
+		}
+		if hasReserveInfinity {
+			entryMap["reserveTokens"] = reserveInfinity
+		}
+		if hasKeepInfinity {
+			entryMap["keepRecentTokens"] = keepInfinity
+		}
+	}
 }
 
 func (settings *SettingsCompaction) UnmarshalJSON(data []byte) error {
@@ -1233,6 +1386,11 @@ func migrateSettingsRawWithRejects(settings map[string]any) (*Settings, []string
 			}
 		}
 	}
+	if rawCompaction, present := settings["compaction"]; present {
+		if restored, ok := decodeSettingsCompactionRaw(rawCompaction); ok {
+			out.Compaction = restored
+		}
+	}
 	return out, rejected
 }
 
@@ -1347,6 +1505,7 @@ func settingsToMap(settings *Settings) map[string]any {
 			raw[timeout.key] = settingsTimeoutInfinity{negative: number < 0}
 		}
 	}
+	stampCompactionInfinity(raw, settings.Compaction)
 	return raw
 }
 
@@ -1366,6 +1525,11 @@ func mapToSettings(raw map[string]any) *Settings {
 	}
 	if isSettingsTimeoutSentinel(wsTimeout) {
 		out.WebsocketConnectTimeoutMS = wsTimeout
+	}
+	if rawCompaction, present := raw["compaction"]; present {
+		if restored, ok := decodeSettingsCompactionRaw(rawCompaction); ok {
+			out.Compaction = restored
+		}
 	}
 	return &out
 }

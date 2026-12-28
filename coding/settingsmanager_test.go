@@ -1144,6 +1144,57 @@ func TestCompactionTokenCountAcceptsJSONNumbers(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.11.0 968e93846 core/settings-manager.ts loadFromStorage uses
+// JSON.parse, so an out-of-range compaction number is Infinity and
+// getCompactionTokenSetting reports String(value) ("Infinity" / "-Infinity")
+// for the ordinary fields, non-object entries and their fields. The port's
+// tolerance pass stripped non-finite numbers before decoding, so the member
+// disappeared and the getter silently returned the default instead.
+func TestCompactionTokenCountReportsOutOfRangeNumbersAsInfinity(t *testing.T) {
+	model := &ai.Model{Provider: "p", ID: "m"}
+	for _, testCase := range []struct {
+		name    string
+		content string
+		err     string
+	}{
+		{
+			name:    "reserveTokens",
+			content: `{"compaction":{"reserveTokens":1e400}}`,
+			err:     `Invalid compaction.reserveTokens setting: Infinity. Expected a non-negative safe integer.`,
+		},
+		{
+			name:    "negative reserveTokens",
+			content: `{"compaction":{"reserveTokens":-1e400}}`,
+			err:     `Invalid compaction.reserveTokens setting: -Infinity. Expected a non-negative safe integer.`,
+		},
+		{
+			name:    "keepRecentTokens",
+			content: `{"compaction":{"keepRecentTokens":1e400}}`,
+			err:     `Invalid compaction.keepRecentTokens setting: Infinity. Expected a non-negative safe integer.`,
+		},
+		{
+			name:    "override entry",
+			content: `{"compaction":{"modelOverrides":{"p/m":1e400}}}`,
+			err:     `Invalid compaction.modelOverrides["p/m"] setting: Infinity. Expected an object.`,
+		},
+		{
+			name:    "override reserveTokens",
+			content: `{"compaction":{"modelOverrides":{"p/m":{"reserveTokens":1e400}}}}`,
+			err:     `Invalid compaction.modelOverrides["p/m"].reserveTokens setting: Infinity. Expected a non-negative safe integer.`,
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			agentDir, projectDir := settingsDirs(t)
+			writeFileMkdir(t, filepath.Join(agentDir, "settings.json"), testCase.content)
+			manager := NewSettingsManagerFromFiles(projectDir, agentDir, SettingsManagerCreateOptions{})
+			_, err := manager.GetCompactionSettings(model)
+			if err == nil || err.Error() != testCase.err {
+				t.Fatalf("GetCompactionSettings error = %v, want %q", err, testCase.err)
+			}
+		})
+	}
+}
+
 // TestCompactionModelOverrideReportsItsInvalidValue covers the per-model form.
 // The reference's getCompactionTokenSetting throws for every member that is not
 // a safe integer, naming it with String(value) (settings-manager.ts v1.10.0
