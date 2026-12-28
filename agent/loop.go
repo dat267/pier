@@ -1186,8 +1186,16 @@ func createToolResultMessage(finalized finalizedToolCallOutcome) *ai.ToolResultM
 		switch b := block.(type) {
 		case ai.TextContent:
 			content = append(content, b)
+		case *ai.TextContent:
+			if b != nil {
+				content = append(content, *b)
+			}
 		case ai.ImageContent:
 			content = append(content, b)
+		case *ai.ImageContent:
+			if b != nil {
+				content = append(content, *b)
+			}
 		}
 	}
 	if content == nil {

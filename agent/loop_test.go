@@ -590,6 +590,26 @@ func TestRunAgentLoopExecutesPointerToolCalls(t *testing.T) {
 	}
 }
 
+// Go content lists accept *ai.TextContent and *ai.ImageContent as well as the
+// value forms; the tool result message must keep both.
+func TestCreateToolResultMessageKeepsPointerContent(t *testing.T) {
+	message := createToolResultMessage(finalizedToolCallOutcome{
+		result: AgentToolResult{Content: []ai.Content{
+			&ai.TextContent{Text: "hi"},
+			&ai.ImageContent{Data: "AAAA", MimeType: "image/png"},
+		}},
+	})
+	if len(message.Content) != 2 {
+		t.Fatalf("tool result content = %#v, want the pointer text and image", message.Content)
+	}
+	if text, ok := message.Content[0].(ai.TextContent); !ok || text.Text != "hi" {
+		t.Fatalf("content[0] = %#v, want text hi", message.Content[0])
+	}
+	if image, ok := message.Content[1].(ai.ImageContent); !ok || image.MimeType != "image/png" {
+		t.Fatalf("content[1] = %#v, want image", message.Content[1])
+	}
+}
+
 // Reference: pi v1.10.0 (23b38e60d) packages/agent/src/agent-loop.ts
 // streamAssistantResponse emits message_start with a shallow copy of the final
 // message when the stream sent done/error without a start event. The port passed

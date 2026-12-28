@@ -857,6 +857,22 @@ func TestStartedNoticeNamesBackgroundDuration(t *testing.T) {
 
 // D538: the transcript's notice parser must keep the new duration suffix in
 // the title, so a timed start notice stays recognizable and readable.
+// Go content lists accept *ai.TextContent as well as the value form; the
+// background output and notices must read both.
+func TestBackgroundTextAcceptPointerContent(t *testing.T) {
+	blocks := []ai.Content{&ai.TextContent{Text: "from a pointer"}}
+	if got := backgroundPieceText(AgentToolResult{Content: blocks}); got != "from a pointer" {
+		t.Fatalf("backgroundPieceText = %q", got)
+	}
+	if got := finalOutputText(AgentToolResult{Content: blocks}, nil); got != "from a pointer" {
+		t.Fatalf("finalOutputText = %q", got)
+	}
+	notice := CompletionNotice(ToolCallHandle{ID: "bg-1a2b3c", ToolName: "bash"}, AgentToolResult{Content: blocks})
+	if !strings.Contains(messageText(notice), "from a pointer") {
+		t.Fatalf("notice = %q, want the pointer text", messageText(notice))
+	}
+}
+
 func TestParseCompletionNoticeKeepsStartDuration(t *testing.T) {
 	handle := ToolCallHandle{
 		ID: "bg-1a2b3c", ToolName: "bash",

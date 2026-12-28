@@ -279,9 +279,7 @@ func CompletionNotice(handle ToolCallHandle, result AgentToolResult) ai.Message 
 	}
 	var body string
 	for _, block := range result.Content {
-		if text, ok := block.(ai.TextContent); ok {
-			body += text.Text
-		}
+		body += contentText(block)
 	}
 	if body == "" {
 		body = "(no output)"
@@ -671,6 +669,20 @@ func (o *backgroundOutput) close() {
 	}
 }
 
+// contentText returns a text block's text for either the value or pointer form
+// of ai.TextContent.
+func contentText(block ai.Content) string {
+	switch text := block.(type) {
+	case ai.TextContent:
+		return text.Text
+	case *ai.TextContent:
+		if text != nil {
+			return text.Text
+		}
+	}
+	return ""
+}
+
 // finalOutputText is what the output file ends with: the call's result, or its
 // failure.
 func finalOutputText(result AgentToolResult, err error) string {
@@ -679,9 +691,7 @@ func finalOutputText(result AgentToolResult, err error) string {
 	}
 	var body strings.Builder
 	for _, block := range result.Content {
-		if text, ok := block.(ai.TextContent); ok {
-			body.WriteString(text.Text)
-		}
+		body.WriteString(contentText(block))
 	}
 	return body.String()
 }
@@ -691,9 +701,7 @@ func finalOutputText(result AgentToolResult, err error) string {
 func backgroundPieceText(result AgentToolResult) string {
 	var body strings.Builder
 	for _, block := range result.Content {
-		if text, ok := block.(ai.TextContent); ok {
-			body.WriteString(text.Text)
-		}
+		body.WriteString(contentText(block))
 	}
 	return body.String()
 }
