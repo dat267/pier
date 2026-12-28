@@ -317,7 +317,8 @@ func (h *loginPromptHandler) notify(event ai.AuthEvent) {
 		}
 	case ai.AuthEventDeviceCode:
 		h.terminal.Write("Open " + DisplayURL(event.VerificationURI) + " and enter code: " + tui.SanitizeUntrustedText(event.UserCode))
-		if target, ok := WebURL(event.VerificationURI); ok && h.request.browser {
+		if target, ok := WebURL(event.VerificationURI); ok && h.request.browser &&
+			(event.OpenBrowserOnConfirm == nil || *event.OpenBrowserOnConfirm) {
 			h.terminal.OpenURL(target)
 		}
 		h.terminal.Write("Waiting for authentication...")

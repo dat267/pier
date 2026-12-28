@@ -216,6 +216,31 @@ func TestAuthLoginNotifyDropsProviderTerminalControl(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.5.2 (b4afdddf) cli/auth-login.ts createLoginInteraction only
+// opens a device-code verification page when openBrowserOnConfirm is not
+// false. The port ignored the flag and always opened it.
+func TestAuthLoginDeviceCodeHonoursOpenBrowserOnConfirm(t *testing.T) {
+	event := ai.AuthEvent{
+		Type: ai.AuthEventDeviceCode, VerificationURI: "https://x.ai/device", UserCode: "ABCD-1234",
+	}
+
+	defaultTerminal := newLoginTestTerminal(false)
+	handle := newLoginPromptHandler("pier", authLoginRequest{providerRef: "xai", browser: true}, ai.CredentialOAuth, "xai", defaultTerminal)
+	handle.notify(event)
+	if len(defaultTerminal.opened) != 1 || defaultTerminal.opened[0] != event.VerificationURI {
+		t.Fatalf("default openBrowserOnConfirm = %v, want the verification page opened", defaultTerminal.opened)
+	}
+
+	skip := false
+	event.OpenBrowserOnConfirm = &skip
+	skipTerminal := newLoginTestTerminal(false)
+	handle = newLoginPromptHandler("pier", authLoginRequest{providerRef: "xai", browser: true}, ai.CredentialOAuth, "xai", skipTerminal)
+	handle.notify(event)
+	if len(skipTerminal.opened) != 0 {
+		t.Fatalf("openBrowserOnConfirm=false opened %v, want no browser", skipTerminal.opened)
+	}
+}
+
 // Reference: pi v1.5.2 (b4afdddf) cli/auth-login.ts selectInTerminal accepts an
 // answer only when /^\d+$/u matches the whole trimmed line; pier scanned a
 // leading integer, so "1 2" or "1abc" selected the first option instead of
