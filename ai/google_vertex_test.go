@@ -682,3 +682,13 @@ func TestVertexStreamHTTPStatusRequires2xx(t *testing.T) {
 		t.Fatalf("message = %+v", message)
 	}
 }
+
+// pi v1.11.0 968e93846 google-auth-library oauth2client.js reads expires_in
+// from JSON.parse, where 1e400 is Infinity and Date.now() + Infinity is an
+// unexpired credential; encoding/json's float64 decode rejected the document.
+func TestVertexTokenAcceptsOutOfRangeExpiresIn(t *testing.T) {
+	token, err := cacheVertexToken([]byte(`{"access_token":"tok","expires_in":1e400}`), "vertex-range-key", "", "missing token")
+	if err != nil || token != "tok" {
+		t.Fatalf("token = %q, err = %v; want the access token cached", token, err)
+	}
+}

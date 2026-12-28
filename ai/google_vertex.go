@@ -501,10 +501,12 @@ func metadataAccessToken(ctx ctxpkg.Context, env ProviderEnv) (string, error) {
 func cacheVertexToken(raw []byte, cacheKey, fingerprint, missingTokenMessage string) (string, error) {
 	// expires_in is a JSON number, so a fractional lifetime decodes instead of
 	// failing the whole document (the ADC metadata server reports whole seconds,
-	// but a proxy in front of it need not).
+	// but a proxy in front of it need not). Keep the number token raw so an
+	// out-of-range value follows JSON.parse to Infinity instead of failing the
+	// whole document (google-auth-library reads it with JSON.parse).
 	var payload struct {
-		AccessToken string  `json:"access_token"`
-		ExpiresIn   float64 `json:"expires_in"`
+		AccessToken string          `json:"access_token"`
+		ExpiresIn   json.RawMessage `json:"expires_in"`
 	}
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return "", err
@@ -512,7 +514,25 @@ func cacheVertexToken(raw []byte, cacheKey, fingerprint, missingTokenMessage str
 	if payload.AccessToken == "" {
 		return "", errors.New(missingTokenMessage)
 	}
-	expiresIn := jsnum.ToInt64(payload.ExpiresIn)
+	expiresIn := int64(0)
+	if trimmed := bytes.TrimSpace(payload.ExpiresIn); len(trimmed) > 0 {
+		if trimmed[0] == '-' || (trimmed[0] >= '0' && trimmed[0] <= '9') {
+			value, err := decodeOrderedJSON(trimmed)
+			if err != nil {
+				return "", err
+			}
+			if !value.IsNumber {
+				return "", errors.New("invalid expires_in")
+			}
+			expiresIn = jsnum.ToInt64(value.Number)
+		} else {
+			var number float64
+			if err := json.Unmarshal(trimmed, &number); err != nil {
+				return "", err
+			}
+			expiresIn = jsnum.ToInt64(number)
+		}
+	}
 	if expiresIn <= 0 {
 		expiresIn = 3600
 	}
