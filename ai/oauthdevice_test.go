@@ -694,3 +694,44 @@ func TestKimiMalformedJSONResponsesMatchReadJson(t *testing.T) {
 		t.Fatalf("invalid JSON refresh calls = %d delays = %v, want one attempt", *refreshCalls, *delays)
 	}
 }
+
+// Reference: pi v1.11.0 968e93846 auth/oauth/kimi-coding.ts readJson and
+// xai.ts postForm parse with JSON.parse and stringify error payloads with
+// JSON.stringify: an out-of-range number in an array parses to Infinity and
+// serializes as null, and object members keep wire order.
+func TestOAuthResponseDocumentsPreserveOrderAndArrays(t *testing.T) {
+	serve := func(body string) *httptest.Server {
+		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = writer.Write([]byte(body))
+		}))
+		t.Cleanup(server.Close)
+		return server
+	}
+
+	arrayServer := serve(`[1e400]`)
+	if _, err := StartKimiDeviceAuthorization(context.Background(), arrayServer.URL); err == nil ||
+		err.Error() != "Invalid Kimi Code device authorization response: [null]" {
+		t.Fatalf("array with out-of-range number err = %v", err)
+	}
+
+	orderedServer := serve(`{"verification_uri":"https://kimi.example/","user_code":"u"}`)
+	if _, err := StartKimiDeviceAuthorization(context.Background(), orderedServer.URL); err == nil ||
+		err.Error() != `Invalid Kimi Code device authorization response: {"verification_uri":"https://kimi.example/","user_code":"u"}` {
+		t.Fatalf("ordered invalid response err = %v", err)
+	}
+
+	refreshServer := serve(`{"refresh_token":"r","access_token":1,"z":2}`)
+	if _, err := RefreshKimiToken(context.Background(), refreshServer.URL, "refresh"); err == nil ||
+		err.Error() != `Kimi Code token refresh response missing fields: {"refresh_token":"r","access_token":1,"z":2}` {
+		t.Fatalf("ordered refresh error = %v", err)
+	}
+
+	xaiServer := serve(`[1e400]`)
+	withXaiURLs(t, xaiServer.URL, func() {
+		if _, err := RequestXaiDeviceCode(context.Background()); err == nil ||
+			err.Error() != "Invalid xAI OAuth response field: device_code" {
+			t.Fatalf("xAI array with out-of-range number err = %v", err)
+		}
+	})
+}

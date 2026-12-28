@@ -2,7 +2,6 @@ package ai
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -62,6 +61,10 @@ type oauthHTTPResponse struct {
 	// Decoded is the object-or-array value readJson returns (anything else or
 	// malformed JSON is nil, which JSON.stringify renders as null).
 	Decoded any
+	// DocumentJSON is JSON.stringify of the parsed object or array, preserving
+	// wire member order and rendering non-finite numbers as null. It is "null"
+	// when Decoded is nil.
+	DocumentJSON string
 	// Text is the raw response body (used in failure messages).
 	Text string
 }
@@ -100,29 +103,26 @@ func oauthPostForm(ctx context.Context, requestURL string, fields map[string]str
 	}
 	body := map[string]any{}
 	var decoded any
-	var parsed any
-	if err := json.Unmarshal(raw, &parsed); err == nil {
-		switch value := parsed.(type) {
+	documentJSON := "null"
+	if parsedValue, parseErr := decodeOrderedJSON(raw); parseErr == nil {
+		bodyValue := jsAnyValue(parsedValue)
+		switch typed := bodyValue.(type) {
 		case map[string]any:
-			body, decoded = value, value
+			body, decoded = typed, typed
+			documentJSON = string(encodeSchemaValue(parsedValue))
 		case []any:
 			// readJson accepts an array because typeof [] === "object"; it is
 			// not a field record, but error messages print JSON.stringify of it.
-			decoded = value
+			decoded = typed
+			documentJSON = string(encodeSchemaValue(parsedValue))
 		}
-	} else if tolerant, ok := parseJavaScriptRecord(raw); ok {
-		// A number outside float64 range (`1e400`) makes encoding/json reject
-		// the whole document, where JSON.parse yields Infinity and the model
-		// only rejects the field it reads. A field this port never reads must
-		// not discard the response (D839).
-		body, decoded = tolerant, tolerant
 	} else if failOnInvalidJSON {
 		if ctx != nil && ctx.Err() != nil {
 			return oauthHTTPResponse{}, errLoginCancelled
 		}
 		return oauthHTTPResponse{}, errors.New(invalidJSONMessage(response.StatusCode))
 	}
-	return oauthHTTPResponse{OK: ok, Status: response.StatusCode, Body: body, Decoded: decoded, Text: string(raw)}, nil
+	return oauthHTTPResponse{OK: ok, Status: response.StatusCode, Body: body, Decoded: decoded, DocumentJSON: documentJSON, Text: string(raw)}, nil
 }
 
 // parseJavaScriptRecord decodes one JSON object the way JSON.parse does when
@@ -608,8 +608,7 @@ func StartKimiDeviceAuthorization(ctx context.Context, oauthHost string) (*KimiD
 	complete, completeOK := trustedHTTPURL(body["verification_uri_complete"])
 	trustedVerification, verificationOK := trustedHTTPURL(body["verification_uri"])
 	if !deviceCodeOK || !userCodeOK || !completeOK || !verificationOK {
-		encoded, _ := MarshalJSON(response.Decoded)
-		return nil, fmt.Errorf("Invalid Kimi Code device authorization response: %s", encoded)
+		return nil, fmt.Errorf("Invalid Kimi Code device authorization response: %s", response.DocumentJSON)
 	}
 	// kimi-coding.ts:91-94 keeps the raw JavaScript number, so a fractional
 	// interval survives to the poll loop, which floors interval*1000 (D760).
@@ -635,14 +634,18 @@ type kimiTokenResponse struct {
 }
 
 func parseKimiTokenResponse(body map[string]any, operation string) (*kimiTokenResponse, error) {
+	encoded, _ := MarshalJSON(body)
+	return parseKimiTokenResponseDocument(body, string(encoded), operation)
+}
+
+func parseKimiTokenResponseDocument(body map[string]any, documentJSON, operation string) (*kimiTokenResponse, error) {
 	access, _ := body["access_token"].(string)
 	refresh, _ := body["refresh_token"].(string)
 	expiresIn, hasExpires := body["expires_in"].(float64)
 	// Number.isFinite: an out-of-range JSON number latches to ±Infinity (D839),
 	// and an infinite lifetime pinned the credential's expiry to MaxInt64.
 	if access == "" || refresh == "" || !hasExpires || math.IsNaN(expiresIn) || math.IsInf(expiresIn, 0) || expiresIn <= 0 {
-		encoded, _ := MarshalJSON(body)
-		return nil, fmt.Errorf("Kimi Code token %s response missing fields: %s", operation, encoded)
+		return nil, fmt.Errorf("Kimi Code token %s response missing fields: %s", operation, documentJSON)
 	}
 	return &kimiTokenResponse{
 		Access: access, Refresh: refresh,
@@ -681,7 +684,7 @@ func PollKimiForToken(ctx context.Context, oauthHost string, device *KimiDeviceA
 			}
 			if response.OK {
 				if _, hasAccess := response.Body["access_token"].(string); hasAccess {
-					token, terr := parseKimiTokenResponse(response.Body, "poll")
+					token, terr := parseKimiTokenResponseDocument(response.Body, response.DocumentJSON, "poll")
 					if terr != nil {
 						return OAuthDeviceCodePollResult[*kimiTokenResponse]{Status: "failed", Message: terr.Error()}, nil
 					}
@@ -747,10 +750,9 @@ func RefreshKimiToken(ctx context.Context, oauthHost, refreshToken string) (*kim
 		}
 		if response.OK {
 			if _, ok := response.Decoded.(map[string]any); !ok {
-				encoded, _ := MarshalJSON(response.Decoded)
-				return nil, fmt.Errorf("Kimi Code token refresh response missing fields: %s", encoded)
+				return nil, fmt.Errorf("Kimi Code token refresh response missing fields: %s", response.DocumentJSON)
 			}
-			return parseKimiTokenResponse(response.Body, "refresh")
+			return parseKimiTokenResponseDocument(response.Body, response.DocumentJSON, "refresh")
 		}
 		errorCode, _ := response.Body["error"].(string)
 		description := ""
@@ -766,7 +768,7 @@ func RefreshKimiToken(ctx context.Context, oauthHost, refreshToken string) (*kim
 			lastErr = fmt.Errorf("Kimi Code token refresh failed with status %d", response.Status)
 			continue
 		}
-		encoded, _ := MarshalJSON(response.Decoded)
+		encoded := response.DocumentJSON
 		return nil, fmt.Errorf("Kimi Code token refresh failed with status %d: %s", response.Status, encoded)
 	}
 	if lastErr != nil {
