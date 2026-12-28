@@ -6374,11 +6374,9 @@ Test: `TestGetBetaFeaturesTrimsLikeJSTrim`
 
 ### D811
 
-**An Anthropic HTTP error re-serializes its body and treats a falsy one as no body.**
+**An Anthropic HTTP error follows the SDK's makeMessage rules.**
 
-`anthropicAPIErrorMessage` follows the SDK's `makeMessage`: a truthy body is
-re-serialized and a falsy one gives `"<status> status code (no body)"` (16/16
-match). The openai helper keeps its own rule for the golden.
+`anthropicAPIErrorMessage` mirrors the pinned SDK's `client.request` and `APIError.makeMessage`: a truthy top-level `message` is used directly (stringified when not a string), else a truthy parsed body is re-serialized, else the raw response text is used; only an empty result becomes `"<status> status code (no body)"`. JSON.parse number semantics apply (`1e400` stringifies as `null`). The openai helper keeps its own rule for the golden.
 
 Test: `TestAnthropicAPIErrorMessageMatchesTheSDK`
 

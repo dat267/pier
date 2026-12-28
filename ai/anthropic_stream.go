@@ -330,41 +330,43 @@ func splitAnthropicBetaParams(body []byte) ([]byte, []string, error) {
 // message: "<status> <body>", or "<status> status code (no body)". The SDK
 // already folds the body into the message, so no separate status text is added.
 func anthropicAPIErrorMessage(status int, body []byte) string {
-	// APIError.makeMessage (core/error.mjs:10-32) uses `error?.message` when
-	// truthy, else `JSON.stringify(error)` when the parsed body is truthy, else
-	// "<status> status code (no body)". A falsy JSON value (0, false, "", null)
-	// is therefore "no body", not its own text, and a truthy one is
-	// re-serialized, so whitespace in the raw bytes is gone (D811).
-	text := JSTrim(string(body))
-	if text == "" {
-		return fmt.Sprintf("%d status code (no body)", status)
-	}
-	var parsed any
-	if err := json.Unmarshal([]byte(text), &parsed); err == nil {
-		if !jsTruthyJSONValue(parsed) {
-			return fmt.Sprintf("%d status code (no body)", status)
+	// APIError.makeMessage (core/error.mjs:17-34) uses a truthy top-level
+	// `message` (JSON.stringify when not a string), else JSON.stringify of a
+	// truthy parsed body; a falsy body or parse failure falls back to the raw
+	// response text, and an empty message is "<status> status code (no body)"
+	// (D811). decodeOrderedJSON keeps JSON.parse number semantics, so a body
+	// like 1e400 is Infinity and stringifies as null.
+	raw := string(body)
+	message := ""
+	value, err := decodeOrderedJSON(body)
+	if err == nil {
+		if value.Object != nil {
+			if field, ok := value.Object.get("message"); ok && schemaValueTruthy(field) {
+				if field.IsString {
+					message = field.String
+				} else {
+					message = string(encodeSchemaValue(field))
+				}
+			}
 		}
-		if canonical, err := canonicalJavaScriptJSON([]byte(text)); err == nil {
-			return fmt.Sprintf("%d %s", status, canonical)
+		if message == "" {
+			if schemaValueTruthy(value) {
+				if canonical, cerr := canonicalJavaScriptJSON(body); cerr == nil {
+					message = string(canonical)
+				} else {
+					message = raw
+				}
+			} else {
+				message = raw
+			}
 		}
+	} else {
+		message = raw
 	}
-	return fmt.Sprintf("%d %s", status, text)
-}
-
-// jsTruthyJSONValue reports JavaScript truthiness for a decoded JSON value: nil,
-// false, 0 and "" are falsy, while an empty array or object is truthy.
-func jsTruthyJSONValue(value any) bool {
-	switch typed := value.(type) {
-	case nil:
-		return false
-	case bool:
-		return typed
-	case float64:
-		return typed != 0
-	case string:
-		return typed != ""
+	if message != "" {
+		return fmt.Sprintf("%d %s", status, message)
 	}
-	return true
+	return fmt.Sprintf("%d status code (no body)", status)
 }
 
 // BuildAnthropicRequest builds the HTTP request for the messages API,

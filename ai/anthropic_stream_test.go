@@ -875,12 +875,11 @@ func TestStreamAnthropicFallbackModelUsesFirstMatchingCost(t *testing.T) {
 }
 
 // TestAnthropicAPIErrorMessageMatchesTheSDK pins D811. The pinned
-// @anthropic-ai/sdk builds APIError's message in makeMessage
-// (core/error.mjs:10-32): `error?.message` when truthy, else
-// `JSON.stringify(error)` when the parsed body is truthy, else
-// "<status> status code (no body)". Two consequences the port missed: a falsy
-// parsed body (0, false, "", null) reports "no body" rather than its text, and a
-// truthy body is re-serialized, so whitespace in the raw bytes is gone.
+// @anthropic-ai/sdk parses the body with JSON.parse and builds APIError's
+// message in makeMessage (core/error.mjs:17-34): a truthy top-level `message`
+// is used directly (JSON.stringify when not a string), else a truthy parsed
+// body is re-serialized, else the raw response text (including whitespace) is
+// used, and only an empty result becomes "<status> status code (no body)".
 func TestAnthropicAPIErrorMessageMatchesTheSDK(t *testing.T) {
 	cases := []struct {
 		name string
@@ -888,12 +887,12 @@ func TestAnthropicAPIErrorMessageMatchesTheSDK(t *testing.T) {
 		want string
 	}{
 		{"empty", ``, `400 status code (no body)`},
-		{"whitespace only", "  \n\t ", `400 status code (no body)`},
-		// Falsy JSON values are "no body" to the SDK.
-		{"zero", `0`, `400 status code (no body)`},
-		{"false", `false`, `400 status code (no body)`},
-		{"null", `null`, `400 status code (no body)`},
-		{"empty string literal", `""`, `400 status code (no body)`},
+		{"whitespace only", "  \n\t ", "400   \n\t "},
+		// Falsy JSON values fall back to the raw response text.
+		{"zero", `0`, `400 0`},
+		{"false", `false`, `400 false`},
+		{"null", `null`, `400 null`},
+		{"empty string literal", `""`, `400 ""`},
 		// Truthy ones are re-serialized.
 		{"object", `{"error":{"type":"x","message":"m"}}`, `400 {"error":{"type":"x","message":"m"}}`},
 		{"object with raw whitespace", `{ "error": {"type":"x", "message":"m"} }`, `400 {"error":{"type":"x","message":"m"}}`},
@@ -902,9 +901,25 @@ func TestAnthropicAPIErrorMessageMatchesTheSDK(t *testing.T) {
 		{"number one", `1`, `400 1`},
 		{"string one", `"0"`, `400 "0"`},
 		{"true", `true`, `400 true`},
-		// A body that is not JSON keeps the port's trimmed text; the SDK would
-		// only reach this through a parse failure, which reports the raw text.
+		// A body that is not JSON keeps the raw response text.
 		{"not json", `gateway down`, `400 gateway down`},
+		{"not json keeps surrounding spaces", `  gateway down  `, "400   gateway down  "},
+		// A truthy top-level message short-circuits the whole-body serialization.
+		{"top-level string message", `{"message":"overloaded"}`, `400 overloaded`},
+		{"top-level message with siblings", `{"type":"error","message":"overloaded"}`, `400 overloaded`},
+		{"top-level non-string message", `{"message":{"code":7}}`, `400 {"code":7}`},
+		{"top-level array message", `{"message":[1,"x"]}`, `400 [1,"x"]`},
+		{"top-level numeric message", `{"message":123}`, `400 123`},
+		{"top-level boolean message", `{"message":true}`, `400 true`},
+		{"top-level duplicate message keeps last", `{"message":"m","message":"n"}`, `400 n`},
+		// A falsy message falls through to the whole object.
+		{"top-level falsy message false", `{"message":false}`, `400 {"message":false}`},
+		{"top-level falsy message zero", `{"message":0}`, `400 {"message":0}`},
+		{"top-level falsy message null", `{"message":null}`, `400 {"message":null}`},
+		{"top-level falsy message empty", `{"message":""}`, `400 {"message":""}`},
+		// Out-of-range numbers parse as Infinity and stringify as null.
+		{"out-of-range number", `1e400`, `400 null`},
+		{"out-of-range message", `{"message":1e400}`, `400 null`},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
