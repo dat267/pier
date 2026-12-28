@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -594,6 +596,72 @@ func TestGitHubCopilotResponsesTolerateOutOfRangeNumbers(t *testing.T) {
 		catalog, err := FetchGitHubCopilotModels(context.Background(), credential.Access, domain, CopilotRetryPolicy{})
 		if err != nil || catalog == nil || len(catalog.AvailableModelIDs) != 0 {
 			t.Fatalf("catalog = %+v err = %v", catalog, err)
+		}
+	})
+}
+
+// Reference: pi v1.10.0 23b38e60d github-copilot.ts loginGitHubCopilot
+// catches a model-enable failure and rethrows it when the interaction signal
+// aborted, instead of returning credentials after cancellation.
+func TestLoginGitHubCopilotRethrowsWhenCancelledDuringModelEnable(t *testing.T) {
+	fastDeviceCodeFlows(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	models := GetBuiltinModels("github-copilot")
+	if len(models) == 0 {
+		t.Fatal("no builtin GitHub Copilot models")
+	}
+	modelID := models[0].ID
+	policyStarted := make(chan struct{})
+	release := make(chan struct{})
+	var startedOnce, releaseOnce sync.Once
+	releasePolicy := func() { releaseOnce.Do(func() { close(release) }) }
+	defer releasePolicy()
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		switch request.URL.Path {
+		case "/login/device/code":
+			_, _ = writer.Write([]byte(`{"device_code":"dev","user_code":"CODE","verification_uri":"https://github.com/login/device","interval":0,"expires_in":900}`))
+		case "/login/oauth/access_token":
+			_, _ = writer.Write([]byte(`{"access_token":"gho_token"}`))
+		case "/copilot_internal/v2/token":
+			_, _ = writer.Write([]byte(`{"token":"tid=1;proxy-ep=proxy.individual.githubcopilot.com;","expires_at":1000000}`))
+		case "/models":
+			_, _ = writer.Write([]byte(fmt.Sprintf(`{"data":[{"id":%q,"model_picker_enabled":true,"policy":{"state":"unconfigured"}}]}`, modelID)))
+		default:
+			if strings.HasSuffix(request.URL.Path, "/policy") {
+				startedOnce.Do(func() { close(policyStarted) })
+				<-release
+				return
+			}
+			writer.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	done := make(chan error, 1)
+	withGitHubDomain(t, server.URL, func(domain string) {
+		go func() {
+			_, err := LoginGitHubCopilot(&AuthInteraction{
+				Ctx:    ctx,
+				Prompt: func(AuthPrompt) (string, error) { return "", nil },
+			})
+			done <- err
+		}()
+		select {
+		case <-policyStarted:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the model policy endpoint was never called")
+		}
+		cancel()
+		releasePolicy()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Fatal("login returned success after cancellation during model enable")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("login did not return after cancellation")
 		}
 	})
 }

@@ -752,7 +752,13 @@ func LoginGitHubCopilot(interaction *AuthInteraction) (*OAuthCredential, error) 
 		if interaction.Notify != nil {
 			interaction.Notify(AuthEvent{Type: AuthEventProgress, Message: "Enabling models..."})
 		}
-		enabledModelIDs, _ = EnableGitHubCopilotModels(ctx, credentials.Access, catalog.PolicyModelIDs, enterpriseDomain)
+		var enableErr error
+		enabledModelIDs, enableErr = EnableGitHubCopilotModels(ctx, credentials.Access, catalog.PolicyModelIDs, enterpriseDomain)
+		// Upstream rethrows a model-enable failure only when the login signal
+		// aborted; other failures are best-effort and leave the credential.
+		if enableErr != nil && ctx.Err() != nil {
+			return nil, enableErr
+		}
 	}
 	merged := append([]string{}, catalog.AvailableModelIDs...)
 	for _, modelID := range enabledModelIDs {
