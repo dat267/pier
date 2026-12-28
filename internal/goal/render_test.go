@@ -215,6 +215,18 @@ func TestUpdateGoalCallFrameExpands(t *testing.T) {
 
 // get_goal reports the goal across several lines: state, objective, and the
 // budget or blocker detail when present.
+// The set_goal status comes from model tool arguments, so a terminal control
+// sequence in it must not reach the call card (D342).
+func TestGoalStatusCallSanitizesAction(t *testing.T) {
+	text := strings.Join(RenderSetGoalStatusRenderCall("comp\x1b[31mlete", "", stubTheme{}, false).Render(200), "\n")
+	if strings.Contains(text, "\x1b[31m") {
+		t.Fatalf("status card carries a raw escape: %q", text)
+	}
+	if !strings.Contains(text, "Set goal → complete") {
+		t.Fatalf("status card = %q", text)
+	}
+}
+
 func TestGetGoalResultIsMultiline(t *testing.T) {
 	budget := &GoalBudget{TokenLimit: new(int64(500))}
 	g := GoalView{

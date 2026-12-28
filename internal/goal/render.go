@@ -339,7 +339,7 @@ func RenderSetGoalStatusRenderCall(action, blockedReason string, theme Theme, ex
 	if action == "" {
 		text += theme.Fg("toolTitle", "?")
 	} else {
-		text += theme.Fg("toolTitle", action)
+		text += theme.Fg("toolTitle", tui.SanitizeUntrustedText(action))
 	}
 	if blockedReason != "" {
 		shown, hidden := goalPreview(tui.SanitizeUntrustedText(blockedReason), expanded)
