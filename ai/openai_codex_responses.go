@@ -335,13 +335,31 @@ func codexConfigurationUpdateEffort(model *Model, options *OpenAICodexResponsesO
 	if !compat.SupportsMidConvoEffort || options == nil || options.ReasoningEffort == "" {
 		return ""
 	}
-	if mapped, ok := model.ThinkingLevelMap[options.ReasoningEffort]; ok {
-		if mapped == nil {
-			return ""
-		}
-		return *mapped
+	resolved, ok := resolveCodexReasoningEffort(model, options.ReasoningEffort)
+	if !ok {
+		return ""
 	}
-	return options.ReasoningEffort
+	return resolved
+}
+
+// resolveCodexReasoningEffort maps a requested level through the model's
+// thinkingLevelMap (upstream resolveReasoningEffort). "off" and Codex's "none"
+// are the same off sentinel; a null off mapping omits the reasoning field.
+func resolveCodexReasoningEffort(model *Model, reasoningEffort string) (string, bool) {
+	if reasoningEffort == ThinkOff || reasoningEffort == "none" {
+		mapped, ok := model.ThinkingLevelMap[ThinkOff]
+		if !ok {
+			return "none", true
+		}
+		if mapped == nil {
+			return "", false
+		}
+		return *mapped, true
+	}
+	if mapped, ok := model.ThinkingLevelMap[reasoningEffort]; ok && mapped != nil {
+		return *mapped, true
+	}
+	return reasoningEffort, true
 }
 
 // BuildCodexRequestBody renders the Codex request body (upstream
@@ -440,21 +458,9 @@ func BuildCodexRequestBody(model *Model, context TranscriptContext, options *Ope
 			body["reasoning"] = map[string]any{"effort": configurationUpdateRequestEffort, "summary": summary}
 			return body, nil
 		}
-		effort := options.ReasoningEffort
-		if options.ReasoningEffort == ThinkOff {
-			if mapped, ok := model.ThinkingLevelMap[ThinkOff]; ok {
-				if mapped == nil {
-					// A null mapping disables reasoning entirely.
-					return body, nil
-				}
-				effort = *mapped
-			} else {
-				// An unmapped off level is Codex's "none", not the port's
-				// "off" level name.
-				effort = "none"
-			}
-		} else if mapped, ok := model.ThinkingLevelMap[options.ReasoningEffort]; ok && mapped != nil {
-			effort = *mapped
+		effort, ok := resolveCodexReasoningEffort(model, options.ReasoningEffort)
+		if !ok {
+			return body, nil
 		}
 		summary := cmp.Or(options.ReasoningSummary, "auto")
 		body["reasoning"] = map[string]any{"effort": effort, "summary": summary}
@@ -849,11 +855,16 @@ func StreamOpenAICodexResponsesSimple(model *Model, context TranscriptContext, o
 		if options.ToolChoice != nil {
 			codexOptions.ToolChoice = *options.ToolChoice
 		}
+		clampedReasoning := ThinkingLevel(ThinkOff)
 		if options.Reasoning != "" {
-			clamped := ClampThinkingLevel(model, options.Reasoning)
-			if clamped != ThinkOff {
-				codexOptions.ReasoningEffort = clamped
-			}
+			clampedReasoning = ClampThinkingLevel(model, options.Reasoning)
+		}
+		switch {
+		case clampedReasoning != ThinkOff:
+			codexOptions.ReasoningEffort = clampedReasoning
+		case model.Reasoning:
+			// Off is sent as effort none, so configuration_update items keep the cache.
+			codexOptions.ReasoningEffort = "none"
 		}
 		forwardStream(stream, StreamOpenAICodexResponses(model, context, codexOptions))
 	}()

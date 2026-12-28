@@ -622,7 +622,7 @@ func TestCodexRequestBodyOrderAndNullStrict(t *testing.T) {
 	_, _ = StreamOpenAICodexResponsesSimple(model, TranscriptContext{Messages: messages}, options).Result(ctxpkg.Background())
 	// The system prompt is a leading developer item, not top-level instructions
 	// (v1.6.0, #12273).
-	want := `{"model":"gpt-5.5","store":false,"stream":true,"input":[{"role":"user","content":[{"type":"input_text","text":"hi"}]},{"type":"additional_tools","role":"developer","tools":[{"type":"function","name":"lookup","description":"Look up","parameters":{"type":"object","properties":{"z":{"type":"string"}},"required":["z"]},"strict":null}]}],"text":{"verbosity":"low"},"include":["reasoning.encrypted_content"],"prompt_cache_key":"s1","tool_choice":"auto","parallel_tool_calls":true,"temperature":0,"reasoning":{"effort":"none"}}`
+	want := `{"model":"gpt-5.5","store":false,"stream":true,"input":[{"role":"user","content":[{"type":"input_text","text":"hi"}]},{"type":"additional_tools","role":"developer","tools":[{"type":"function","name":"lookup","description":"Look up","parameters":{"type":"object","properties":{"z":{"type":"string"}},"required":["z"]},"strict":null}]}],"text":{"verbosity":"low"},"include":["reasoning.encrypted_content"],"prompt_cache_key":"s1","tool_choice":"auto","parallel_tool_calls":true,"temperature":0,"reasoning":{"effort":"none","summary":"auto"}}`
 	if payload != want {
 		t.Fatalf("payload =\n%s\nwant\n%s", payload, want)
 	}
@@ -636,19 +636,83 @@ func TestCodexRequestBodyOrderAndNullStrict(t *testing.T) {
 // port-level name, so a model whose map has no off key sent
 // `"effort":"off"`, an enum value the Codex backend rejects.
 func TestCodexExplicitOffSendsNone(t *testing.T) {
-	model := &Model{
-		ID: "gpt-5.6-sol", API: APIOpenAICodexResponses, Provider: "openai-codex", Reasoning: true,
-		ThinkingLevelMap: ThinkingLevelMap{ThinkMinimal: new("low"), ThinkXHigh: new("xhigh"), ThinkMax: new("max")},
+	for _, tc := range []struct {
+		name     string
+		effort   ThinkingLevel
+		mapping  ThinkingLevelMap
+		want     string
+		wantNone bool
+	}{
+		{
+			name:    "port off without off mapping",
+			effort:  ThinkOff,
+			mapping: ThinkingLevelMap{ThinkMinimal: new("low"), ThinkXHigh: new("xhigh"), ThinkMax: new("max")},
+			want:    "none",
+		},
+		{
+			name:    "codex none uses off mapping",
+			effort:  "none",
+			mapping: ThinkingLevelMap{ThinkOff: new("turbo")},
+			want:    "turbo",
+		},
+		{
+			name:     "codex none with null off mapping omits reasoning",
+			effort:   "none",
+			mapping:  ThinkingLevelMap{ThinkOff: nil},
+			wantNone: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			model := &Model{
+				ID: "gpt-5.6-sol", API: APIOpenAICodexResponses, Provider: "openai-codex", Reasoning: true,
+				ThinkingLevelMap: tc.mapping,
+			}
+			body, err := BuildCodexRequestBody(model, TranscriptContext{Messages: []Message{
+				&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
+			}}, &OpenAICodexResponsesOptions{ReasoningEffort: tc.effort}, "", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reasoning, ok := body["reasoning"].(map[string]any)
+			if tc.wantNone {
+				if ok {
+					t.Fatalf("reasoning = %#v, want omitted", reasoning)
+				}
+				return
+			}
+			if reasoning["effort"] != tc.want || reasoning["summary"] != "auto" {
+				t.Fatalf("reasoning = %#v, want effort %q and summary auto", reasoning, tc.want)
+			}
+		})
 	}
-	body, err := BuildCodexRequestBody(model, TranscriptContext{Messages: []Message{
+}
+
+// Reference: pi v1.11.0 968e93846 packages/ai/src/api/openai-codex-responses.ts
+// streamSimple sends off as effort "none" for reasoning models and
+// buildRequestBody adds the default summary; packages/ai/test/
+// openai-codex-stream.test.ts:1153 asserts both the body and providerThinkingLevel.
+func TestCodexSimpleOffReasoningSendsNoneWithSummary(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusBadRequest)
+		_, _ = writer.Write([]byte("{}"))
+	}))
+	defer server.Close()
+	model := codexModel(server.URL)
+	model.Compat = &ModelCompat{OpenAIResponses: &OpenAIResponsesCompat{SupportsMidConvoEffort: new(true)}}
+	model.ThinkingLevelMap = ThinkingLevelMap{ThinkOff: new("none")}
+	var payload string
+	options := &SimpleStreamOptions{}
+	options.APIKey = codexToken(t, "acc")
+	options.Env = ProviderEnv{}
+	options.OnPayload = func(p json.RawMessage, _ *Model) json.RawMessage { payload = string(p); return nil }
+	message, _ := StreamOpenAICodexResponsesSimple(model, TranscriptContext{Messages: []Message{
 		&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1},
-	}}, &OpenAICodexResponsesOptions{ReasoningEffort: ThinkOff}, "", nil)
-	if err != nil {
-		t.Fatal(err)
+	}}, options).Result(ctxpkg.Background())
+	if want := `"reasoning":{"effort":"none","summary":"auto"}`; !strings.Contains(payload, want) {
+		t.Fatalf("payload = %s, want %s", payload, want)
 	}
-	reasoning, _ := body["reasoning"].(map[string]any)
-	if reasoning["effort"] != "none" {
-		t.Fatalf("reasoning = %#v, want effort \"none\"", reasoning)
+	if message.ProviderThinkingLevel == nil || *message.ProviderThinkingLevel != "none" {
+		t.Fatalf("providerThinkingLevel = %v, want \"none\"", message.ProviderThinkingLevel)
 	}
 }
 
