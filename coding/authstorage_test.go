@@ -427,6 +427,14 @@ func TestReadStoredCredential(t *testing.T) {
 	if credential := ReadStoredCredential("anthropic", filepath.Join(dir, "nope.json")); credential != nil {
 		t.Fatalf("credential = %+v", credential)
 	}
+	// An unrelated provider's out-of-range number must not discard this one
+	// (D843 class).
+	writeAuthFile(t, authPath, `{"bad":{"type":"oauth","access":"a","refresh":"r","expires":1e400},`+
+		`"anthropic":{"type":"api_key","key":"sk-stored"}}`)
+	credential = ReadStoredCredential("anthropic", authPath)
+	if credential == nil || credential.APIKey == nil || credential.APIKey.Key != "sk-stored" {
+		t.Fatalf("out-of-range sibling credential = %+v, want sk-stored", credential)
+	}
 }
 
 func TestAuthStorageLockingAndCancellation(t *testing.T) {

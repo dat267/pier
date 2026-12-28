@@ -6679,9 +6679,11 @@ Test: `TestSwiftStringComponentRelevance`
 **auth.json is decoded like `JSON.parse`, so one provider's out-of-range number cannot discard every credential**
 
 `ReadOnlyAuthStorage.load` uses `ai.ParseJavaScriptRecord` and
-`stripNonFiniteNumbers`, keeping both error messages.
+`stripNonFiniteNumbers`, keeping both error messages. `ReadStoredCredential`
+parses through `parseAuthStorageData` so an unrelated provider's out-of-range
+number does not discard the requested credential.
 
-Test: `TestAuthStorageToleratesOutOfRangeNumbers`
+Tests: `TestAuthStorageToleratesOutOfRangeNumbers`, `TestReadStoredCredential`
 
 ### D844
 

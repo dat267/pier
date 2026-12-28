@@ -1182,8 +1182,9 @@ func ReadStoredCredential(providerID, authPath string) *ai.Credential {
 	if err != nil {
 		return nil
 	}
-	data := authStorageData{}
-	if err := json.Unmarshal([]byte(StripBom(string(raw))), &data); err != nil {
+	content := string(StripBom(string(raw)))
+	data, _, err := parseAuthStorageData(&content)
+	if err != nil {
 		return nil
 	}
 	credential, ok := data[providerID]
