@@ -43,6 +43,10 @@ func TestNormalizeAzureBaseURL(t *testing.T) {
 		{"https://my-proxy.example.com?x=1", "https://my-proxy.example.com/?x=1"},
 		// The WHATWG parser resolves dot segments while parsing.
 		{"https://my-proxy.example.com/a/../v1", "https://my-proxy.example.com/v1"},
+		// Empty segments are path elements the WHATWG parser keeps and a
+		// following .. removes, so /a//../b is /a/b, not /b.
+		{"https://my-proxy.example.com/a//../b", "https://my-proxy.example.com/a/b"},
+		{"https://my-proxy.example.com/a//b", "https://my-proxy.example.com/a//b"},
 		{"https://my-proxy.example.com/./v1", "https://my-proxy.example.com/v1"},
 		{"https://my-proxy.example.com/v1/..", "https://my-proxy.example.com"},
 		{"https://my-proxy.example.com/v1/./x", "https://my-proxy.example.com/v1/x"},

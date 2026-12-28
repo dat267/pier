@@ -162,13 +162,19 @@ func resolveDotSegments(p string) string {
 	trailingSlash := strings.HasSuffix(p, "/") || strings.HasSuffix(p, "/.") || strings.HasSuffix(p, "/..")
 	segments := strings.Split(p, "/")
 	stack := make([]string, 0, len(segments))
-	for _, segment := range segments {
+	for index, segment := range segments {
+		// The leading empty segment only represents the root slash; every
+		// other empty segment is a path element (a repeated slash) that a
+		// following ".." can remove, as in the WHATWG path parser.
+		if index == 0 && leadingSlash && segment == "" {
+			continue
+		}
 		decoded := segment
 		if unescaped, err := url.PathUnescape(segment); err == nil {
 			decoded = unescaped
 		}
 		switch decoded {
-		case "", ".":
+		case ".":
 			continue
 		case "..":
 			if len(stack) > 0 {
