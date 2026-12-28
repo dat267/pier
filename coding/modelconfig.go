@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"math"
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 
@@ -351,11 +353,11 @@ func LoadModelConfig(modelsJSONPath string) *ModelConfig {
 	// load of a 470 KB models.json against the reference's 22 ms.
 	stripped := StripJSONComments(StripBom(string(raw)))
 
-	var parsed any
-	if err := json.Unmarshal([]byte(stripped), &parsed); err != nil {
+	parsed, parseErr := decodeModelsJSONDocument(stripped)
+	if parseErr != nil {
 		return &ModelConfig{
 			providers: map[string]ModelsJSONProvider{},
-			err:       fmt.Sprintf("Failed to parse models.json: %v\n\nFile: %s", err, path),
+			err:       fmt.Sprintf("Failed to parse models.json: %v\n\nFile: %s", parseErr, path),
 		}
 	}
 
@@ -405,6 +407,60 @@ func LoadModelConfig(modelsJSONPath string) *ModelConfig {
 		providers[providerID] = provider
 	}
 	return &ModelConfig{providers: providers, order: order}
+}
+
+// decodeModelsJSONDocument decodes the stripped models.json the way JSON.parse
+// does: an out-of-range number becomes the corresponding infinity instead of
+// rejecting the whole document, while trailing text is still rejected.
+func decodeModelsJSONDocument(content string) (any, error) {
+	decoder := json.NewDecoder(strings.NewReader(content))
+	decoder.UseNumber()
+	var raw any
+	if err := decoder.Decode(&raw); err != nil {
+		return nil, err
+	}
+	var trailing json.RawMessage
+	if err := decoder.Decode(&trailing); err != io.EOF {
+		if err != nil {
+			return nil, err
+		}
+		if len(trailing) > 0 {
+			return nil, fmt.Errorf("invalid character %q after top-level value", trailing[0])
+		}
+		return nil, fmt.Errorf("invalid character after top-level value")
+	}
+	return modelsJSONValue(raw), nil
+}
+
+func modelsJSONValue(value any) any {
+	switch typed := value.(type) {
+	case json.Number:
+		number, _ := strconv.ParseFloat(string(typed), 64)
+		return number
+	case []any:
+		out := make([]any, len(typed))
+		for index, item := range typed {
+			out[index] = modelsJSONValue(item)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(typed))
+		for key, item := range typed {
+			out[key] = modelsJSONValue(item)
+		}
+		return out
+	}
+	return value
+}
+
+// finiteJSONNumber reports a JSON number that is not Infinity or NaN, which
+// TypeBox's Number.isFinite guard rejects.
+func finiteJSONNumber(entry any) (float64, bool) {
+	value, ok := entry.(float64)
+	if !ok || math.IsNaN(value) || math.IsInf(value, 0) {
+		return 0, false
+	}
+	return value, true
 }
 
 // topLevelJSONOrder returns the key order of the nested object stored under a
@@ -772,7 +828,7 @@ func validatePromptCache(record map[string]any, path string, errors *[]validatio
 		if !ok {
 			continue
 		}
-		seconds, ok := entry.(float64)
+		seconds, ok := finiteJSONNumber(entry)
 		if !ok {
 			*errors = append(*errors, validationError{path: path + ".promptCache." + name, message: expectedMessage("number")})
 			continue
@@ -848,12 +904,12 @@ func validateCost(value any, path string, ratesRequired bool, errors *[]validati
 			}
 			continue
 		}
-		if _, ok := entry.(float64); !ok {
+		if _, ok := finiteJSONNumber(entry); !ok {
 			*errors = append(*errors, validationError{path: path + "." + field, message: expectedMessage("number")})
 		}
 	}
 	if imageOutput, ok := cost["imageOutput"]; ok {
-		if _, ok := imageOutput.(float64); !ok {
+		if _, ok := finiteJSONNumber(imageOutput); !ok {
 			*errors = append(*errors, validationError{path: path + ".imageOutput", message: expectedMessage("number")})
 		}
 	}
@@ -872,7 +928,7 @@ func validateCost(value any, path string, ratesRequired bool, errors *[]validati
 			}
 			if _, ok := tierObject["inputTokensAbove"]; !ok {
 				*errors = append(*errors, validationError{path: tierPath + ".inputTokensAbove", message: "Expected required property"})
-			} else if _, ok := tierObject["inputTokensAbove"].(float64); !ok {
+			} else if _, ok := finiteJSONNumber(tierObject["inputTokensAbove"]); !ok {
 				*errors = append(*errors, validationError{path: tierPath + ".inputTokensAbove", message: expectedMessage("number")})
 			}
 			for _, field := range []string{"input", "output", "cacheRead", "cacheWrite"} {
@@ -881,7 +937,7 @@ func validateCost(value any, path string, ratesRequired bool, errors *[]validati
 					*errors = append(*errors, validationError{path: tierPath + "." + field, message: "Expected required property"})
 					continue
 				}
-				if _, ok := entry.(float64); !ok {
+				if _, ok := finiteJSONNumber(entry); !ok {
 					*errors = append(*errors, validationError{path: tierPath + "." + field, message: expectedMessage("number")})
 				}
 			}
@@ -1000,7 +1056,7 @@ func validateCompatFields(value any, path string, fields []compatField, errors *
 				*errors = append(*errors, validationError{path: fieldPath, message: expectedMessage("boolean")})
 			}
 		case compatNumber:
-			if _, ok := entry.(float64); !ok {
+			if _, ok := finiteJSONNumber(entry); !ok {
 				*errors = append(*errors, validationError{path: fieldPath, message: expectedMessage("number")})
 			}
 		case compatLiteral:
@@ -1063,7 +1119,13 @@ func validateCompatFields(value any, path string, fields []compatField, errors *
 
 func validateChatTemplateKwarg(value any, path string, errors *[]validationError) {
 	switch typed := value.(type) {
-	case string, float64, bool:
+	case string, bool:
+		return
+	case float64:
+		if !math.IsNaN(typed) && !math.IsInf(typed, 0) {
+			return
+		}
+		*errors = append(*errors, validationError{path: path, message: "Expected union value"})
 		return
 	case nil:
 		return
@@ -1156,7 +1218,7 @@ func validateOpenRouterRouting(value any, path string, errors *[]validationError
 		} else {
 			for _, name := range []string{"prompt", "completion", "image", "audio", "request"} {
 				if value, ok := price[name]; ok {
-					if _, isNumber := value.(float64); isNumber {
+					if _, isNumber := finiteJSONNumber(value); isNumber {
 						continue
 					}
 					if _, isString := value.(string); isString {
@@ -1172,7 +1234,7 @@ func validateOpenRouterRouting(value any, path string, errors *[]validationError
 		if !ok {
 			continue
 		}
-		if _, isNumber := entry.(float64); isNumber {
+		if _, isNumber := finiteJSONNumber(entry); isNumber {
 			continue
 		}
 		cutoffs, ok := entry.(map[string]any)
@@ -1182,7 +1244,7 @@ func validateOpenRouterRouting(value any, path string, errors *[]validationError
 		}
 		for _, percentile := range []string{"p50", "p75", "p90", "p99"} {
 			if value, ok := cutoffs[percentile]; ok {
-				if _, ok := value.(float64); !ok {
+				if _, ok := finiteJSONNumber(value); !ok {
 					*errors = append(*errors, validationError{
 						path:    fmt.Sprintf("%s.%s.%s", path, name, percentile),
 						message: expectedMessage("number"),
@@ -1234,7 +1296,7 @@ func validatePositiveNumber(record map[string]any, name, path string, errors *[]
 	if !ok {
 		return
 	}
-	value, ok := entry.(float64)
+	value, ok := finiteJSONNumber(entry)
 	if !ok {
 		*errors = append(*errors, validationError{path: path + "." + name, message: expectedMessage("number")})
 		return
@@ -1251,7 +1313,7 @@ func validateIntegerRange(record map[string]any, name, path string, maximum floa
 	if !ok {
 		return
 	}
-	value, ok := entry.(float64)
+	value, ok := finiteJSONNumber(entry)
 	if !ok || value != math.Trunc(value) {
 		*errors = append(*errors, validationError{path: path + "." + name, message: expectedMessage("integer")})
 		return

@@ -527,6 +527,11 @@ func TestLoadModelConfigEnforcesNumericRange(t *testing.T) {
 		{"jpegQuality zero", `"inputLimits": {"images": {"resize": {"jpegQuality": 0}}}`, true, "jpegQuality"},
 		{"jpegQuality above 100", `"inputLimits": {"images": {"resize": {"jpegQuality": 500}}}`, true, "jpegQuality"},
 		{"jpegQuality 80 control", `"inputLimits": {"images": {"resize": {"jpegQuality": 80}}}`, false, ""},
+		// JSON.parse turns a number outside float64 range into Infinity: an
+		// unknown member is tolerated while a known numeric field fails the
+		// schema's finite-number check at its own path.
+		{"unknown future member 1e400", `"future": 1e400`, false, ""},
+		{"contextWindow overflow", `"contextWindow": 1e400`, true, "contextWindow"},
 		{
 			"limits at their bounds control",
 			`"inputLimits": {"maxRequestBytes": 1, "images": {"maxPerMessage": 1, "maxPerRequest": 1, ` +
