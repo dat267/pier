@@ -66,10 +66,6 @@ func LoopPromptWithoutNote(prompt string) string {
 	return strings.TrimSpace(strings.TrimSuffix(trimmed, loopSelfPacedNote))
 }
 
-// loopPromptSentinel resolves back to the autonomous-loop instructions at fire
-// time, so a self-paced loop can re-arm itself without repeating them.
-const loopPromptSentinel = "<<autonomous-loop-dynamic>>"
-
 // LoopToolOptions configure the scheduling tools.
 type LoopToolOptions struct {
 	// Scheduler owns the jobs. A nil scheduler leaves the tools inert.

@@ -276,27 +276,6 @@ func decodeSettingsTokenCount(raw []byte) (int64, bool) {
 	return int64(number), true
 }
 
-// isJSONNumber reports whether a raw member is a JSON number, which is what the
-// reference's typeof check accepts for a token count.
-func isJSONNumber(raw []byte) bool {
-	_, ok := jsonNumberText(raw)
-	return ok
-}
-
-// jsonNumberText reports a JSON number member and its JavaScript string form,
-// which is what the reference interpolates into the invalid-setting error
-// (String(1000.9) is "1000.9", String(1e19) is "10000000000000000000").
-func jsonNumberText(raw []byte) (string, bool) {
-	var number float64
-	if json.Unmarshal(raw, &number) != nil {
-		return "", false
-	}
-	if math.IsNaN(number) || math.IsInf(number, 0) {
-		return string(bytes.TrimSpace(raw)), true
-	}
-	return ai.JSNumberToString(number), true
-}
-
 // jsSettingsText renders a raw JSON member the way the reference interpolates
 // it into an invalid-setting error: String(value) is a string as itself, a
 // number through JSNumberToString, an array as its items joined by commas and an
@@ -1181,13 +1160,8 @@ func parseSettingsRecord(content string) (map[string]any, error) {
 	return nil, errors.New("Invalid settings: expected an object")
 }
 
-func tryLoadFromStorage(storage SettingsStorage, scope SettingsScope, projectTrusted bool) (*Settings, error) {
-	settings, _, err := tryLoadFromStorageWithRejects(storage, scope, projectTrusted)
-	return settings, err
-}
-
-// tryLoadFromStorageWithRejects is tryLoadFromStorage plus the rejected member
-// names.
+// tryLoadFromStorageWithRejects loads the settings and reports the rejected
+// member names.
 func tryLoadFromStorageWithRejects(storage SettingsStorage, scope SettingsScope, projectTrusted bool) (*Settings, []string, error) {
 	settings, rejected, err := loadFromStorageWithRejects(storage, scope, projectTrusted)
 	if err != nil {

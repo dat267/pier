@@ -2388,10 +2388,6 @@ func isPowerShellWordTerminator(c byte) bool {
 	}
 }
 
-func isPowerShellWordByte(c byte) bool {
-	return !isPowerShellWordTerminator(c)
-}
-
 func isPowerShellLetter(c byte) bool {
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 }
