@@ -217,11 +217,21 @@ func (s *AgentSession) SteeringMode() QueueMode { return s.Agent.SteeringMode() 
 // FollowUpMode returns the current follow-up drain mode.
 func (s *AgentSession) FollowUpMode() QueueMode { return s.Agent.FollowUpMode() }
 
-// SetSteeringMode sets the steering drain mode.
-func (s *AgentSession) SetSteeringMode(mode QueueMode) { s.Agent.SetSteeringMode(mode) }
+// SetSteeringMode sets the steering drain mode and persists it.
+func (s *AgentSession) SetSteeringMode(mode QueueMode) {
+	s.Agent.SetSteeringMode(mode)
+	if s.control != nil && s.control.Settings != nil {
+		s.control.Settings.SetSteeringMode(mode)
+	}
+}
 
-// SetFollowUpMode sets the follow-up drain mode.
-func (s *AgentSession) SetFollowUpMode(mode QueueMode) { s.Agent.SetFollowUpMode(mode) }
+// SetFollowUpMode sets the follow-up drain mode and persists it.
+func (s *AgentSession) SetFollowUpMode(mode QueueMode) {
+	s.Agent.SetFollowUpMode(mode)
+	if s.control != nil && s.control.Settings != nil {
+		s.control.Settings.SetFollowUpMode(mode)
+	}
+}
 
 // SetTransport changes the request transport for subsequent agent turns.
 func (s *AgentSession) SetTransport(transport ai.Transport) { s.Agent.SetTransport(transport) }

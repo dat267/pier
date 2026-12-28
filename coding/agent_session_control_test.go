@@ -129,12 +129,24 @@ func TestSessionQueueModes(t *testing.T) {
 	settings := NewSettingsManagerFromFiles(dir, dir, SettingsManagerCreateOptions{})
 	session := newControlSession(t, &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic"}, settings)
 
-	// Settings drive the modes on sync.
-	session.SetSteeringMode(QueueModeAll)
-	session.SetFollowUpMode(QueueModeOneAtATime)
+	// Settings drive the modes on sync (change the agent's live modes directly so
+	// the settings-backed setters' own persistence is exercised separately).
+	session.Agent.SetSteeringMode(QueueModeAll)
+	session.Agent.SetFollowUpMode(QueueModeOneAtATime)
 	session.SyncQueueModesFromSettings()
 	if session.SteeringMode() != QueueModeOneAtATime || session.FollowUpMode() != QueueModeAll {
 		t.Fatalf("modes = %q %q", session.SteeringMode(), session.FollowUpMode())
+	}
+
+	// The public setters apply the mode and persist it, as core/agent-session.ts
+	// setSteeringMode/setFollowUpMode write settingsManager.
+	session.SetSteeringMode(QueueModeAll)
+	session.SetFollowUpMode(QueueModeOneAtATime)
+	if session.SteeringMode() != QueueModeAll || session.FollowUpMode() != QueueModeOneAtATime {
+		t.Fatalf("set modes = %q %q", session.SteeringMode(), session.FollowUpMode())
+	}
+	if settings.GetSteeringMode() != QueueModeAll || settings.GetFollowUpMode() != QueueModeOneAtATime {
+		t.Fatalf("persisted modes = %q %q", settings.GetSteeringMode(), settings.GetFollowUpMode())
 	}
 
 	// Queueing records the texts and clearing reports them.
