@@ -724,8 +724,8 @@ func googleStreamErrorChunk(data string) error {
 		return nil
 	}
 	var detail struct {
-		Code   *float64 `json:"code"`
-		Status any      `json:"status"`
+		Code   *float64        `json:"code"`
+		Status json.RawMessage `json:"status"`
 	}
 	if json.Unmarshal(errorValue, &detail) != nil || detail.Code == nil {
 		return nil
@@ -738,8 +738,12 @@ func googleStreamErrorChunk(data string) error {
 		return nil
 	}
 	status := "undefined"
-	if detail.Status != nil {
-		status = JSValueToString(detail.Status)
+	if len(detail.Status) > 0 {
+		if value, err := decodeOrderedJSON(detail.Status); err == nil {
+			status = JSValueToString(jsAnyValue(value))
+		} else {
+			status = string(detail.Status)
+		}
 	}
 	encoded, err := canonicalJavaScriptJSON(trimmed)
 	if err != nil {

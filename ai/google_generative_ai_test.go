@@ -1101,3 +1101,24 @@ func TestStreamGoogleReportsAFractionalErrorChunkCode(t *testing.T) {
 		t.Fatalf("errorMessage =\n%s\nwant:\n%s", *msg.ErrorMessage, want)
 	}
 }
+
+// @google/genai throwIfStreamErrorChunk interpolates errorJson.status into a
+// template literal: null stays "null", an absent property is undefined, and
+// JSON.parse's Infinity for 1e400 prints Infinity while JSON.stringify writes null.
+func TestGoogleStreamErrorChunkFormatsStatusValues(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw, want string
+	}{
+		{"null status", `{"error":{"code":503,"status":null}}`,
+			`got status: null. {"error":{"code":503,"status":null}}`},
+		{"missing status", `{"error":{"code":503}}`,
+			`got status: undefined. {"error":{"code":503}}`},
+		{"infinite status", `{"error":{"code":503,"status":1e400}}`,
+			`got status: Infinity. {"error":{"code":503,"status":null}}`},
+	} {
+		err := googleStreamErrorChunk(tc.raw)
+		if err == nil || err.Error() != tc.want {
+			t.Errorf("%s: err = %v, want %q", tc.name, err, tc.want)
+		}
+	}
+}
