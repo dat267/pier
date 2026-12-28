@@ -593,6 +593,9 @@ func TestIsOpenAIReasoningDetailRejectsNullPayloads(t *testing.T) {
 		{`{"type":"reasoning.text","text":"a","format":null}`, false},
 		{`{"type":"reasoning.text","text":"a","index":null}`, false},
 		{`{"type":"reasoning.text","text":"a","index":2}`, true},
+		// JSON.parse turns 1e400 into Infinity, which is still typeof
+		// "number"; encoding/json rejects it into float64.
+		{`{"type":"reasoning.text","text":"a","index":1e400}`, true},
 		{`{"type":"reasoning.text","text":"a","index":"2"}`, false},
 		{`{"type":"reasoning.text","text":"a","id":2}`, false},
 		// The optional signature is a string when present.

@@ -1137,8 +1137,15 @@ func isOpenAIReasoningDetail(raw json.RawMessage) bool {
 			if isNullJSON(indexRaw) {
 				return false
 			}
-			var f float64
-			if json.Unmarshal(indexRaw, &f) != nil {
+			trimmed := bytes.TrimSpace(indexRaw)
+			if len(trimmed) == 0 || (trimmed[0] != '-' && (trimmed[0] < '0' || trimmed[0] > '9')) {
+				return false
+			}
+			// JSON.parse turns an out-of-range number into Infinity, which is
+			// still typeof "number"; json.Number keeps the token without a
+			// float64 range error.
+			var number json.Number
+			if json.Unmarshal(trimmed, &number) != nil {
 				return false
 			}
 		}
