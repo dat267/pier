@@ -20,37 +20,58 @@ import (
 func iterateOpenAIChunks(ctx context.Context, body io.Reader, emit func(json.RawMessage)) error {
 	scanner := newSSEScanner(body)
 	decoder := &SSEDecoder{}
+	process := func(event *ServerSentEvent) (bool, error) {
+		data := event.Data
+		// The SDK compares `sse.data === '[DONE]'` with no trim
+		// (openai/core/streaming.mjs:100), so a padded sentinel is data that
+		// JSON.parse then rejects. D753.
+		if data == "[DONE]" {
+			return true, nil
+		}
+		// JSON.parse throws on a malformed payload and the SDK rethrows it as
+		// `Error reading response: malformed server-sent event JSON.`
+		// (streaming.mjs:105-109), which fails the whole response. D753.
+		if !json.Valid([]byte(data)) {
+			return false, errors.New("Error reading response: malformed server-sent event JSON.")
+		}
+		if event.Event == "error" {
+			// The OpenAI SDK throws APIError(undefined, data?.error ?? data)
+			// for a named error event, before yielding the chunk.
+			errValue := json.RawMessage(data)
+			var members map[string]json.RawMessage
+			if json.Unmarshal([]byte(data), &members) == nil && members != nil {
+				if value, ok := members["error"]; ok && string(bytes.TrimSpace(value)) != "null" {
+					errValue = value
+				}
+			}
+			if !jsJSONTruthy(errValue) {
+				return false, errors.New("(no status code or body)")
+			}
+			return false, errors.New(openAIStreamErrorMessage(errValue))
+		}
+		emit(json.RawMessage(data))
+		return false, nil
+	}
 	for scanner.Scan() {
 		if ctxErr(ctx) != nil {
 			return ctxErr(ctx)
 		}
 		if event := decoder.decodeLine(scanner.Text()); event != nil {
-			data := event.Data
-			// The SDK compares `sse.data === '[DONE]'` with no trim
-			// (openai/core/streaming.mjs:100), so a padded sentinel is data that
-			// JSON.parse then rejects. D753.
-			if data == "[DONE]" {
+			stop, err := process(event)
+			if err != nil {
+				return err
+			}
+			if stop {
 				return nil
 			}
-			// JSON.parse throws on a malformed payload and the SDK rethrows it as
-			// `Error reading response: malformed server-sent event JSON.`
-			// (streaming.mjs:105-109), which fails the whole response. D753.
-			if !json.Valid([]byte(data)) {
-				return errors.New("Error reading response: malformed server-sent event JSON.")
-			}
-			emit(json.RawMessage(data))
 		}
 	}
 	if err := scanner.Err(); err != nil {
 		return err
 	}
 	if event := decoder.flush(); event != nil {
-		data := event.Data
-		if data != "[DONE]" {
-			if !json.Valid([]byte(data)) {
-				return errors.New("Error reading response: malformed server-sent event JSON.")
-			}
-			emit(json.RawMessage(data))
+		if _, err := process(event); err != nil {
+			return err
 		}
 	}
 	return nil

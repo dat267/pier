@@ -1166,3 +1166,33 @@ func TestStreamOpenAICompletionsIgnoresFunctionArgumentsOnACustomBlock(t *testin
 		t.Fatalf("tool call = %+v", message.Content[0])
 	}
 }
+
+// openai/core/streaming.mjs throws an APIError for `event: error` frames even
+// without a top-level `error` member, choosing data.error if non-nullish and
+// otherwise the whole data value, then APIError.makeMessage builds the text.
+func TestStreamOpenAICompletionsNamedErrorEvent(t *testing.T) {
+	for _, tc := range []struct{ name, event, want string }{
+		{"message object", "event: error\ndata: {\"message\":\"oops\"}\n\n", "oops"},
+		{"nested error metadata", "event: error\ndata: {\"error\":{\"message\":\"x\",\"metadata\":{\"raw\":\"R\"}}}\n\n", "x\nR"},
+		{"null data", "event: error\ndata: null\n\n", "(no status code or body)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = w.Write([]byte(tc.event))
+			}))
+			defer server.Close()
+			model := testOpenAIModel()
+			model.BaseURL = server.URL
+			message, err := StreamOpenAICompletions(model, NormalizeContext(Context{
+				Messages: []Message{&UserMessage{Content: StringOrBlocks{Text: "hi"}, Timestamp: 1}},
+			}), &OpenAICompletionsOptions{APIKey: "k"}).Result(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if message.StopReason != StopError || message.ErrorMessage == nil || *message.ErrorMessage != tc.want {
+				t.Fatalf("message = %+v, want error %q", message, tc.want)
+			}
+		})
+	}
+}
