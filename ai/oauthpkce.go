@@ -59,12 +59,6 @@ type OAuthDeviceCodePollResult[T any] struct {
 	Value T
 }
 
-// deviceCodeIntervalDuration converts server-provided seconds without
-// overflowing, preserving the setTimeout-compatible sleep range.
-func deviceCodeIntervalDuration(intervalSeconds int) time.Duration {
-	return deviceCodeIntervalDurationFromSeconds(float64(intervalSeconds))
-}
-
 // deviceCodeIntervalDurationFromSeconds is the reference's shape: a JavaScript
 // `number` of seconds multiplied by 1000 and floored, clamped up to the 1 s
 // minimum (device-code.ts:52-53, :85-86). The multiply happens BEFORE the floor,

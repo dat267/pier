@@ -593,12 +593,6 @@ func mapCodexSSEEvents(
 	return buffer.Bytes(), nil
 }
 
-// extractCodexEventError reads a code/message from an error event
-// (upstream extractCodexEventError).
-func extractCodexEventError(raw json.RawMessage) (string, string) {
-	return extractCodexEventErrorValue(decodeSchemaValue(raw))
-}
-
 // extractCodexEventErrorValue applies upstream's typeof checks: a string
 // top-level member wins even when empty; otherwise a string nested member is
 // used. A differently typed member is ignored rather than failing the event.
