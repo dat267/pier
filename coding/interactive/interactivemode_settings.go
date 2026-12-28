@@ -577,6 +577,8 @@ func (w *SettingsWiring) applyOutputPad(padding int) bool {
 					component.SetOutputPad(padding)
 				case *CompactionSummaryMessageComponent:
 					component.SetOutputPad(padding)
+				case *CompactedHistoryNoticeComponent:
+					component.SetOutputPad(padding)
 				}
 			}
 		}

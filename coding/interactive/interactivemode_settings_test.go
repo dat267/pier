@@ -537,6 +537,40 @@ func TestApplyOutputPadUpdatesCustomEntryComponents(t *testing.T) {
 	}
 }
 
+// pi v1.11.0 968e93846 interactive-mode.ts onOutputPadChange updates every
+// child with a setOutputPad method; CompactedHistoryNoticeComponent has one
+// and must follow a live padding change too.
+func TestApplyOutputPadUpdatesCompactedHistoryNotice(t *testing.T) {
+	useBuiltinPierThemeForTest(t)
+	InitTheme("dark", false)
+	settings := coding.NewInMemorySettingsManager(nil, coding.SettingsManagerCreateOptions{})
+	chat := &tui.Container{}
+	notice := NewCompactedHistoryNoticeComponent(1000, 0)
+	chat.AddChild(notice)
+	streaming := NewAssistantMessageComponent(nil, false, nil, "", 0, nil)
+	wiring := &SettingsWiring{
+		Settings:           settings,
+		Chat:               chat,
+		StreamingComponent: streaming,
+		RequestRender:      func() {},
+	}
+	wiring.applyOutputPad(3)
+	found := false
+	for _, line := range notice.Render(80) {
+		plain := coding.StripAnsi(line)
+		if !strings.Contains(plain, "earlier messages compacted") {
+			continue
+		}
+		found = true
+		if !strings.HasPrefix(plain, "   [") {
+			t.Fatalf("compacted history notice kept its old padding: %q", plain)
+		}
+	}
+	if !found {
+		t.Fatal("compacted history notice did not render")
+	}
+}
+
 // pi v1.10.0 23b38e60d interactive-mode.ts onOutputPadChange updates every
 // child with a setOutputPad method; SkillInvocationMessageComponent has one and
 // must follow a live padding change too.
