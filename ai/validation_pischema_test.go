@@ -239,6 +239,39 @@ func TestValidateToolArgumentsResolvesLocalRefs(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.11.0 968e93846 packages/schema/src/resolver.ts pointer().
+// A JSON Pointer into an array resolves owned properties with JavaScript key
+// lookup: canonical indices only, plus the array's own length property. Go's
+// strconv.Atoi accepted "01", "+1" and "-0" as indices, and it rejected the
+// length property that the reference resolves to a number (a schema error).
+func TestValidateToolArgumentsPointerArrayUsesOwnProperties(t *testing.T) {
+	listSchema := func(ref string) string {
+		return `{"type":"object","properties":{"v":{"$ref":"` + ref + `"}},"$defs":{"list":{"type":"array","prefixItems":[{"type":"number"},{"type":"number"}]}}}`
+	}
+	for _, index := range []string{"01", "+1", "-0"} {
+		ref := "#/$defs/list/prefixItems/" + index
+		tool := Tool{Name: "t", Parameters: json.RawMessage(listSchema(ref))}
+		_, err := ValidateToolArguments(tool, ToolCall{Name: "t", Arguments: json.RawMessage(`{"v":5}`)})
+		want := "  - v: unresolved reference " + ref
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("index %q: err = %v, want %q", index, err, want)
+		}
+	}
+	for _, index := range []string{"0", "1"} {
+		ref := "#/$defs/list/prefixItems/" + index
+		tool := Tool{Name: "t", Parameters: json.RawMessage(listSchema(ref))}
+		if got := mustValidate(t, string(tool.Parameters), `{"v":5}`); got != `{"v":5}` {
+			t.Errorf("index %q: got %s", index, got)
+		}
+	}
+	lengthRef := "#/$defs/list/prefixItems/length"
+	tool := Tool{Name: "t", Parameters: json.RawMessage(listSchema(lengthRef))}
+	_, err := ValidateToolArguments(tool, ToolCall{Name: "t", Arguments: json.RawMessage(`{"v":5}`)})
+	if err == nil || !strings.Contains(err.Error(), "A schema must be an object or a boolean, got 2") {
+		t.Fatalf("length pointer err = %v, want the reference schema error", err)
+	}
+}
+
 func validationOutcome(t *testing.T, schema, args string) string {
 	t.Helper()
 	got, err := ValidateToolArguments(Tool{Name: "t", Parameters: json.RawMessage(schema)}, ToolCall{Name: "t", Arguments: json.RawMessage(args)})

@@ -2,7 +2,6 @@ package ai
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"math/big"
@@ -220,7 +219,7 @@ func (d *piDoc) node(pointer string) *piSchema {
 	if value.Object == nil {
 		node.false = true
 		if d.err == nil {
-			d.err = errors.New("A schema must be an object or a boolean")
+			d.err = fmt.Errorf("A schema must be an object or a boolean, got %s", encodeSchemaValue(value))
 		}
 		return node
 	}
@@ -1547,6 +1546,12 @@ func valueAtPointer(root *schemaValue, pointer string) *schemaValue {
 			continue
 		}
 		if current.IsArray {
+			if key == "length" {
+				return &schemaValue{Number: float64(len(current.Array)), IsNumber: true}
+			}
+			if !isPiArrayIndex(key) {
+				return nil
+			}
 			index, err := strconv.Atoi(key)
 			if err != nil || index < 0 || index >= len(current.Array) {
 				return nil
@@ -1557,6 +1562,18 @@ func valueAtPointer(root *schemaValue, pointer string) *schemaValue {
 		return nil
 	}
 	return current
+}
+
+func isPiArrayIndex(key string) bool {
+	if key == "" || (len(key) > 1 && key[0] == '0') {
+		return false
+	}
+	for i := range len(key) {
+		if key[i] < '0' || key[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func escapeJSONPointer(key string) string {
