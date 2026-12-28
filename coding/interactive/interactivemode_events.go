@@ -178,7 +178,16 @@ func (d *EventDispatcher) HandleEvent(event *coding.SessionEvent) {
 		if d.UIState != nil && !d.UIState.WorkingClockRunning() {
 			d.UIState.StartWorkingClock(workingClock())
 		}
-		d.pendingTools = map[string]*ToolExecutionComponent{}
+		// A backgrounded call outlives the run that started it, so its frame must
+		// stay tracked across a new agent run; every other pending frame is
+		// dropped with the previous run as upstream's pendingTools.clear().
+		kept := map[string]*ToolExecutionComponent{}
+		for callID, component := range d.pendingTools {
+			if component != nil && component.IsBackgrounded() {
+				kept[callID] = component
+			}
+		}
+		d.pendingTools = kept
 		if d.Transcript != nil {
 			d.Transcript.goalActions = goalActionCards{}
 		}
@@ -561,10 +570,18 @@ func (d *EventDispatcher) handleMessageEnd(event *coding.SessionEvent) {
 		// notice prints under them, like every other run failure. A replay draws
 		// the same frames from the same message.
 		d.syncToolCallComponents(assistant)
-		for _, component := range d.pendingTools {
+		kept := map[string]*ToolExecutionComponent{}
+		for callID, component := range d.pendingTools {
+			if component == nil {
+				continue
+			}
+			if component.IsBackgrounded() {
+				kept[callID] = component
+				continue
+			}
 			component.UpdateResult(&SortToolResultContent{IsError: true}, false)
 		}
-		d.pendingTools = map[string]*ToolExecutionComponent{}
+		d.pendingTools = kept
 		if d.Transcript != nil && assistantHasToolCalls(display) {
 			d.Transcript.Chat.AddChild(tui.NewSpacer(1))
 			d.Transcript.Chat.AddChild(NewThemedText(func() string {

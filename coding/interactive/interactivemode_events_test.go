@@ -843,6 +843,62 @@ func TestAgentEndStopsOrphanedFramesButKeepsABackgroundedOne(t *testing.T) {
 	}
 }
 
+// D538/D859: a backgrounded call outlives the run that started it, and its
+// frame must stay tracked across a new agent run (a user prompt while the call
+// is still running) so the finish event or notice can finalize it. Upstream's
+// agent_start clears pendingTools, which dropped the displaced frame and let it
+// tick forever.
+func TestAgentStartKeepsBackgroundedFramePending(t *testing.T) {
+	newRendererTestTheme(t)
+	transcript := NewTranscriptRenderer(&tui.Container{}, nil, nil, nil, nil)
+	dispatcher := NewEventDispatcher(transcript, nil, nil, nil, nil, nil, nil)
+
+	plain := NewToolExecutionComponent("bash", "c1", map[string]any{}, ToolExecutionOptions{},
+		WithBuiltInRenderers("bash", nil), nil, "/tmp")
+	plain.MarkExecutionStarted()
+	dispatcher.pendingTools["c1"] = plain
+	backgrounded := NewToolExecutionComponent("bash", "c2", map[string]any{}, ToolExecutionOptions{},
+		WithBuiltInRenderers("bash", nil), nil, "/tmp")
+	backgrounded.MarkExecutionStarted()
+	dispatcher.pendingTools["c2"] = backgrounded
+	dispatcher.handleToolExecutionEnd(&coding.SessionEvent{Agent: &agent.AgentEvent{
+		Type: agent.ToolExecutionEnd, ToolCallID: "c2", ToolName: "bash",
+		Result: agent.AgentToolResult{Content: []ai.Content{ai.TextContent{Text: "moved"}},
+			Details: json.RawMessage(`{"backgroundHandle":"bg-2","toolCallId":"c2","toolName":"bash","outputPath":"/tmp/y.log"}`)},
+	}})
+
+	dispatcher.HandleEvent(&coding.SessionEvent{Type: coding.SessionAgentStart})
+
+	if _, ok := dispatcher.pendingTools["c1"]; ok {
+		t.Fatal("a plain pending tool survived agent_start")
+	}
+	if _, ok := dispatcher.pendingTools["c2"]; !ok {
+		t.Fatal("agent_start dropped the backgrounded frame")
+	}
+	// A failed assistant message finalizes its own tool frames, not a
+	// backgrounded call from an earlier run.
+	dispatcher.streamingComponent = NewAssistantMessageComponent(nil, false, nil, "", 0, nil)
+	errorText := "failed"
+	failed := &ai.AssistantMessage{
+		StopReason: ai.StopError, ErrorMessage: &errorText,
+		Content: ai.ContentList{ai.ToolCall{ID: "c3", Name: "bash", Arguments: json.RawMessage(`{}`)}},
+	}
+	dispatcher.HandleEvent(&coding.SessionEvent{Type: coding.SessionMessageEnd, Agent: &agent.AgentEvent{Message: failed}})
+	if _, ok := dispatcher.pendingTools["c2"]; !ok {
+		t.Fatal("a failed assistant message dropped the backgrounded frame")
+	}
+	if _, ok := dispatcher.pendingTools["c3"]; ok {
+		t.Fatal("the failed message's own tool frame stayed pending")
+	}
+	dispatcher.HandleEvent(&coding.SessionEvent{Type: coding.SessionBackgroundCallFinished, ID: "bg-2"})
+	if _, ok := dispatcher.pendingTools["c2"]; ok {
+		t.Fatal("the background finish event could not finalize the frame")
+	}
+	if need, _ := backgrounded.AnimationFrame(time.Now()); need {
+		t.Fatal("the backgrounded frame kept ticking after finishing")
+	}
+}
+
 // TestBackgroundCallFinishedEventClosesTheFrame covers the desync D859 records:
 // the editor divider counts running calls from the registry, which drops the
 // count the moment the process exits, while the frame waited for the finish
