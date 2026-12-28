@@ -42,12 +42,9 @@ func newOpenRouterImagesResult(model *ImagesModel) *AssistantImages {
 }
 
 func openRouterHookModel(model *ImagesModel) *Model {
-	// Upstream passes the image model itself to both hooks, so the fields a hook
-	// can read (input modalities, cost, per-model headers) are carried over.
-	return &Model{
-		ID: model.ID, Name: model.Name, API: model.API, Provider: model.Provider, BaseURL: model.BaseURL,
-		Input: model.Input, Cost: model.Cost, Headers: model.Headers,
-	}
+	// Upstream passes the image model itself to both hooks. The unified Model
+	// carries every image-model field, so return it unchanged.
+	return model
 }
 
 // failOpenRouterImagesThrown records an error thrown inside the upstream try

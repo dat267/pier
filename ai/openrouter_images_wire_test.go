@@ -149,9 +149,12 @@ func TestOpenRouterImagesWireMatchesUpstream(t *testing.T) {
 					// The reference hands the image model itself to the hook, so the
 					// fields it can read beyond identity must match too.
 					if !reflect.DeepEqual(hooked.Cost, model.Cost) || !slices.Equal(hooked.Input, model.Input) ||
+						!slices.Equal(hooked.Output, model.Output) || hooked.Type != model.Type ||
+						!reflect.DeepEqual(hooked.InputLimits, model.InputLimits) ||
 						!reflect.DeepEqual(hooked.Headers, model.Headers) {
-						t.Errorf("%s model input/cost/headers = %+v/%+v/%+v, want %+v/%+v/%+v",
-							name, hooked.Input, hooked.Cost, hooked.Headers, model.Input, model.Cost, model.Headers)
+						t.Errorf("%s model input/output/type/limits/cost/headers = %+v/%+v/%q/%+v/%+v/%+v, want %+v/%+v/%q/%+v/%+v/%+v",
+							name, hooked.Input, hooked.Output, hooked.Type, hooked.InputLimits, hooked.Cost, hooked.Headers,
+							model.Input, model.Output, model.Type, model.InputLimits, model.Cost, model.Headers)
 					}
 				}
 				if len(gotPaths) == 0 || gotPaths[len(gotPaths)-1] != fixture.Path {
