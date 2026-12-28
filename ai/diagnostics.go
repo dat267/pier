@@ -33,6 +33,11 @@ func FormatThrownValue(err error) string {
 	}
 	msg := err.Error()
 	if msg == "" {
+		if n, ok := err.(Namer); ok {
+			if name := n.ErrorName(); name != "" {
+				return name
+			}
+		}
 		return fmt.Sprintf("%T", err)
 	}
 	return msg

@@ -1568,9 +1568,11 @@ Reproducer: `TestEstimateContextTokensMatchesUpstream`.
 **Diagnostic error names use Go types when no explicit name is available.**
 
 Go errors have no `Error.name`, so `ExtractDiagnosticError` uses a `Namer` or
-the dynamic type.
+the dynamic type. `FormatThrownValue` uses the same chosen name when the
+error's message is empty, as `error.message || error.name` does upstream.
 
-Reproducer: `TestDiagnosticErrorUsesGoTypeNameWithoutNamer`.
+Reproducer: `TestDiagnosticErrorUsesGoTypeNameWithoutNamer`,
+`TestDiagnosticErrorWithEmptyMessageUsesNamerForMessage`.
 
 ### D321
 
