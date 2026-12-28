@@ -837,9 +837,8 @@ func resolveBedrockRetryConfig(options *BedrockOptions) bedrockRetryConfig {
 	} else if selected := GetProviderEnvValueOr("AWS_PROFILE", env); selected != "" {
 		profile = selected
 	}
-	maxAttempts := bedrockDefaultMaxAttempts
-	envMaxAttempts, hasEnvMax := GetProviderEnvValue("AWS_MAX_ATTEMPTS", env)
-	if hasEnvMax {
+	var maxAttempts float64
+	if envMaxAttempts, hasEnvMax := GetProviderEnvValue("AWS_MAX_ATTEMPTS", env); hasEnvMax {
 		if parsed, ok := parseJSIntPrefix(envMaxAttempts); ok {
 			maxAttempts = parsed
 		} else {

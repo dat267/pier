@@ -658,7 +658,6 @@ func StreamAnthropic(model *Model, context TranscriptContext, options *Anthropic
 		if requestErr != nil && !disablePreferredStrictTools && ctxErr(ctx) == nil && hasPreferredStrictTools {
 			if reason := anthropicStrictToolRejectionReason(requestErr); reason != "" {
 				if fallbackContext, changed := downgradePreferredStrictAnthropicTools(normalizedContext); changed {
-					disablePreferredStrictTools = true
 					MarkStrictToolsRejected(options.SessionID)
 					output.Diagnostics = append(output.Diagnostics, AssistantMessageDiagnostic{
 						Type: "anthropic_strict_tools_fallback", Timestamp: time.Now().UnixMilli(),
