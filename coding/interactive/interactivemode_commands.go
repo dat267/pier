@@ -619,11 +619,18 @@ func (w *CommandWiring) HandleSessionCommand(now int64) {
 	}
 	// Resolve the session on the owner loop: the worker must describe the
 	// session /session was issued on, and the loop rewrites the wiring on every
-	// rebind, so reading it there mixed the old stats with the new name.
-	session, sessionInfo := w.Session, w.SessionInfo
+	// rebind, so reading it there mixed the old stats with the new name. A
+	// switch while the scan runs drops the panel instead of appending the old
+	// session's info to the new session's transcript.
+	session, sessionInfo, chat := w.Session, w.SessionInfo, w.Chat
 	go func() {
 		snapshot := w.sessionInfoSnapshot(session, sessionInfo, now)
-		w.UI.Post(func() { w.addSessionInfoPanel(snapshot) })
+		w.UI.Post(func() {
+			if w.Session != session || w.SessionInfo != sessionInfo || w.Chat != chat {
+				return
+			}
+			w.addSessionInfoPanel(snapshot)
+		})
 	}()
 }
 

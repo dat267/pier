@@ -25,6 +25,7 @@ type commandTestSession struct {
 	stats      *coding.SessionStats
 	// statsBlock, when set, holds GetSessionStats (test seam: the panel's work).
 	statsBlock           chan struct{}
+	statsStarted         chan struct{}
 	lastText             string
 	name                 string
 	exported             []string
@@ -39,6 +40,9 @@ type commandTestSession struct {
 }
 
 func (s *commandTestSession) GetSessionStats() *coding.SessionStats {
+	if s.statsStarted != nil {
+		close(s.statsStarted)
+	}
 	if s.statsBlock != nil {
 		<-s.statsBlock
 	}
@@ -797,6 +801,40 @@ func TestSessionCommandRunsTheScansOffTheUILoop(t *testing.T) {
 	// Release it and play the loop: the posted panel lands.
 	close(session.statsBlock)
 	waitForCondition(t, panelOnScreen)
+}
+
+// A session switch while the panel scan runs must drop the old session's
+// panel, the same way a superseded switch or fork callback is dropped: the
+// worker captured the old session, and its Session Info must not land in the
+// new session's transcript.
+func TestSessionCommandDropsPanelAfterSessionSwitch(t *testing.T) {
+	wiring, session, _ := newCommandTestWiring(t)
+	ui := &postRecordUI{posts: make(chan func(), 1)}
+	wiring.UI = ui
+	session.statsBlock = make(chan struct{})
+	session.statsStarted = make(chan struct{})
+
+	wiring.HandleSessionCommand(1000)
+	select {
+	case <-session.statsStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("session panel scan never started")
+	}
+
+	wiring.Session = &commandTestSession{stats: &coding.SessionStats{SessionID: "sess-2"}}
+	wiring.SessionInfo = coding.NewSessionManager("/tmp/other", &coding.SessionManagerOptions{Persist: new(false)})
+	close(session.statsBlock)
+
+	select {
+	case fn := <-ui.posts:
+		fn()
+	case <-time.After(5 * time.Second):
+		t.Fatal("session panel never reached the owner loop")
+	}
+	lines := coding.StripAnsi(strings.Join(wiring.Chat.Render(120), "\n"))
+	if strings.Contains(lines, "Session Info") || strings.Contains(lines, "sess-1") {
+		t.Fatalf("the previous session's panel landed after the switch:\n%s", lines)
+	}
 }
 
 // Upstream strips `/name` followed by JS whitespace
