@@ -203,6 +203,8 @@ func canonicalMcpServerURL(raw string) string {
 	if (parsed.Scheme == "http" && isDefaultPort(parsed, "80")) ||
 		(parsed.Scheme == "https" && isDefaultPort(parsed, "443")) {
 		port = ""
+	} else {
+		port = normalizeSerializedPort(port)
 	}
 	if port != "" {
 		parsed.Host = net.JoinHostPort(hostname, port)

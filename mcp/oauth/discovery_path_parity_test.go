@@ -205,6 +205,8 @@ func TestWhatwgSerializeNormalizesTheHost(t *testing.T) {
 		{"http://[::ffff:127.0.0.1]:8443/meta", "http://[::ffff:7f00:1]:8443/meta"},
 		{"https://[::ffff:127.0.0.1]:443/meta", "https://[::ffff:7f00:1]/meta"},
 		{"https://MCP.example:443/meta", "https://mcp.example/meta"},
+		{"https://mcp.example:08443/meta", "https://mcp.example:8443/meta"},
+		{"http://mcp.example:0000/meta", "http://mcp.example:0/meta"},
 	} {
 		parsed, err := parseWHATWGURL(testCase.input)
 		if err != nil {
@@ -323,6 +325,7 @@ func TestWwwAuthenticateDropsASpecialSchemesDefaultPort(t *testing.T) {
 		{`Bearer resource_metadata="ws://h:80/m"`, "ws://h/m"},
 		{`Bearer resource_metadata="ftp://h:21/m"`, "ftp://h/m"},
 		{`Bearer resource_metadata="https://h:443/m"`, "https://h/m"},
+		{`Bearer resource_metadata="https://h:08443/m"`, "https://h:8443/m"},
 		// A non-default port and a non-special scheme both survive.
 		{`Bearer resource_metadata="wss://h:80/m"`, "wss://h:80/m"},
 		{`Bearer resource_metadata="gopher://h:21/m"`, "gopher://h:21/m"},

@@ -56,10 +56,30 @@ func lowercaseHost(url *url.URL) *url.URL {
 		host = "[" + host + "]"
 	}
 	if port := copied.Port(); port != "" {
-		host = host + ":" + port
+		host = host + ":" + normalizeSerializedPort(port)
 	}
 	copied.Host = host
 	return &copied
+}
+
+// normalizeSerializedPort rewrites a numeric port the way the WHATWG parser
+// serializes it: as its decimal value without leading zeros. Go keeps the
+// spelling, so `:08443` otherwise survived into a request URL and a
+// credential-store key; D848 covered only the default port.
+func normalizeSerializedPort(port string) string {
+	if port == "" {
+		return ""
+	}
+	for index := 0; index < len(port); index++ {
+		if port[index] < '0' || port[index] > '9' {
+			return port
+		}
+	}
+	trimmed := strings.TrimLeft(port, "0")
+	if trimmed == "" {
+		return "0"
+	}
+	return trimmed
 }
 
 // whatwgSerialize returns the WHATWG serialization the reference gets from

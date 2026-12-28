@@ -233,6 +233,10 @@ func TestCanonicalMcpServerURLMatchesNewURL(t *testing.T) {
 		{"https://example.test:0443/mcp", "https://example.test/mcp"},
 		{"https://example.test:00443/mcp", "https://example.test/mcp"},
 		{"http://example.test:080/mcp", "http://example.test/mcp"},
+		// A non-default port is serialized as its numeric value too, so
+		// zero-padded spellings key as one server like `new URL`.
+		{"https://example.test:08443/mcp", "https://example.test:8443/mcp"},
+		{"http://example.test:0000/mcp", "http://example.test:0/mcp"},
 		// WHATWG's parse_ipv4_number accepts only decimal, `0x` hex and a
 		// leading-zero octal; there is no `0o` form. `0o10` is therefore a
 		// DOMAIN NAME, not the address 0.0.0.8, and `new URL` keeps it.

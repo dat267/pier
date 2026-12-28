@@ -6717,12 +6717,15 @@ Test: `TestCanonicalMcpServerURLMatchesNewURL`
 
 ### D848
 
-**A default port is recognized by value, so `:0443` on https is the same server as `:443`**
+**A port is compared and serialized by value, so `:0443` is `:443` and `:08443` is `:8443`**
 
-`isDefaultPort` compares the parsed number (23 URLs: 0 diffs). An empty fragment
-remains a known Go limitation that fails closed.
+`isDefaultPort` compares the parsed number (23 URLs: 0 diffs), and serialization
+writes a non-default port as its decimal value without leading zeros, as `new
+URL` does. An empty fragment remains a known Go limitation that fails closed.
 
-Test: `TestCanonicalMcpServerURLMatchesNewURL`
+Tests: `TestCanonicalMcpServerURLMatchesNewURL`,
+`TestWhatwgSerializeNormalizesTheHost`,
+`TestWwwAuthenticateDropsASpecialSchemesDefaultPort`
 
 ### D849
 
