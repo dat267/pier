@@ -558,6 +558,38 @@ func TestRunAgentLoopFailsWhenTheStreamEndsWithoutATerminalEvent(t *testing.T) {
 	}
 }
 
+// Go content lists allow a *ai.ToolCall wherever an ai.ToolCall is valid; the
+// loop must dispatch both pointer and value tool-call blocks.
+func TestRunAgentLoopExecutesPointerToolCalls(t *testing.T) {
+	executed := 0
+	tool := AgentTool{
+		Name: "probe", Parameters: json.RawMessage(`{"type":"object"}`),
+		Execute: func(context.Context, string, json.RawMessage, func(AgentToolResult)) (AgentToolResult, error) {
+			executed++
+			return AgentToolResult{Content: []ai.Content{ai.TextContent{Text: "ok"}}}, nil
+		},
+	}
+	assistant := createAssistantMessage(ai.ContentList{
+		&ai.ToolCall{ID: "ptr", Name: "probe", Arguments: json.RawMessage(`{}`)},
+	}, ai.StopToolUse)
+	streamFn, _ := mockStreamFn(assistant, createAssistantMessage(ai.ContentList{ai.TextContent{Text: "done"}}, ai.StopStop))
+	config := &AgentLoopConfig{Model: createModel(), ConvertToLlm: func(messages []ai.Message) []ai.Message { return messages }}
+	messages := RunAgentLoop(context.Background(), []ai.Message{createUserMessage("hi")}, AgentContext{Tools: []AgentTool{tool}}, config,
+		func(AgentEvent) error { return nil }, streamFn)
+	if executed != 1 {
+		t.Fatalf("tool executed %d times, want 1", executed)
+	}
+	found := false
+	for _, message := range messages {
+		if result, ok := message.(*ai.ToolResultMessage); ok && result.ToolCallID == "ptr" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no tool result for the pointer tool call: %+v", messages)
+	}
+}
+
 // Reference: pi v1.10.0 (23b38e60d) packages/agent/src/agent-loop.ts
 // streamAssistantResponse emits message_start with a shallow copy of the final
 // message when the stream sent done/error without a start event. The port passed

@@ -286,7 +286,7 @@ func runLoop(
 			// Check for tool calls.
 			var toolCalls []ai.ToolCall
 			for _, block := range message.Content {
-				if tc, ok := block.(ai.ToolCall); ok {
+				if tc, ok := toolCallBlock(block); ok {
 					toolCalls = append(toolCalls, tc)
 				}
 			}
@@ -589,6 +589,20 @@ func failToolCallsFromTruncatedMessage(toolCalls []ai.ToolCall, emit AgentEventS
 	return executedToolCallBatch{messages: messages, terminate: false}
 }
 
+// toolCallBlock returns the tool call a content block carries, for both the
+// value and pointer Go representations of an assistant tool call.
+func toolCallBlock(block ai.Content) (ai.ToolCall, bool) {
+	switch call := block.(type) {
+	case ai.ToolCall:
+		return call, true
+	case *ai.ToolCall:
+		if call != nil {
+			return *call, true
+		}
+	}
+	return ai.ToolCall{}, false
+}
+
 // executedToolCallBatch is one round of tool execution.
 type executedToolCallBatch struct {
 	messages  []ai.Message
@@ -605,7 +619,7 @@ func executeToolCalls(
 ) executedToolCallBatch {
 	var toolCalls []ai.ToolCall
 	for _, block := range assistantMessage.Content {
-		if tc, ok := block.(ai.ToolCall); ok {
+		if tc, ok := toolCallBlock(block); ok {
 			toolCalls = append(toolCalls, tc)
 		}
 	}
