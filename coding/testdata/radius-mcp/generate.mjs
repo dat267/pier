@@ -1,6 +1,6 @@
 // Regenerate from the repository root (read-only upstream):
 // node --experimental-strip-types coding/testdata/radius-mcp/generate.mjs ./pi > coding/testdata/radius-mcp/golden.json
-// pi v1.5.0 (f9a26365), interactive-mode.ts offerRadiusMcpServer and
+// pi v1.12.0 (145f6b3a1), interactive-mode.ts offerRadiusMcpServer and
 // extensions/mcp/config.ts addMcpServerConfig. Execute the actual method with
 // a minimal host instead of importing the interactive app and native helpers.
 import { registerHooks, stripTypeScriptTypes } from "node:module";
@@ -85,6 +85,7 @@ const results = cases.map((entry) => {
       sessionManager: {getCwd: () => dir},
       showSelector: (create) => create(() => {}),
       showError: () => { error = true; },
+      showStatus: () => {},
       handleReloadCommand: () => { reloads++; },
       ui: {requestRender() {}},
     }, "radius", "Radius");

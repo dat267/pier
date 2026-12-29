@@ -322,6 +322,19 @@ func TestAuthLoginListsProviderIDsInUTF16Order(t *testing.T) {
 	}
 }
 
+// pi v1.12.0 (145f6b3a1) cli/auth-login.ts configureRadiusMcpServer writes the
+// login notice as "using the <provider> login".
+func TestAuthLoginRadiusMcpNoticeUsesTheLoginWording(t *testing.T) {
+	agentDir := t.TempDir()
+	terminal := newLoginTestTerminal(true)
+	configureRadiusMcpServerAfterLogin(&ai.Provider{Name: "Radius"}, terminal, agentDir)
+	path := filepath.Join(agentDir, "mcp.json")
+	want := `Added MCP server "radius" in ` + path + ` using the Radius login.`
+	if !strings.Contains(terminal.output(), want) {
+		t.Fatalf("output = %q, want %q", terminal.output(), want)
+	}
+}
+
 // pi v1.10.0 e456b5e5d (cli/auth-login.ts): a successful account sign-in uses
 // the OAuth method's signed-in label, and the provider's "Logged in to <name>"
 // when it sets none. Both the success line and the credential-sync failure

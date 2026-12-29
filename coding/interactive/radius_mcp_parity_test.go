@@ -65,7 +65,12 @@ func TestRadiusMcpOfferMatchesUpstream(t *testing.T) {
 					t.Errorf("unexpected login error: %s", message)
 				}
 			}
-			app.auth.OnMcpConfigured = func() { reloads++ }
+			app.auth.OnMcpConfigured = func(done func()) {
+				reloads++
+				if done != nil {
+					done()
+				}
+			}
 			app.auth.ShowLoginDialog(context.Background(), "radius", "Radius")
 			waitForCondition(t, func() bool {
 				app.ui.RenderNow(true)
@@ -73,7 +78,8 @@ func TestRadiusMcpOfferMatchesUpstream(t *testing.T) {
 			})
 			app.offloopGroup.FlushAll()
 			app.ui.RenderNow(true)
-			offered := strings.Contains(strings.Join(app.editorContainer.Render(160), "\n"), "Configure Radius MCP in ")
+			offered := strings.Contains(strings.Join(app.editorContainer.Render(160), "\n"),
+				"Configure the Radius MCP for the best experience within Pi and to add web search?")
 			if offered != c.Offer {
 				t.Fatalf("offer = %v, want %v", offered, c.Offer)
 			}

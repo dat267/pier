@@ -146,6 +146,41 @@ func TestHandleReloadCommand(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.12.0 (145f6b3a1) interactive-mode.ts offerRadiusMcpServer
+// awaits handleReloadCommand before showing its status, so a detached MCP
+// rebuild must resolve the continuation only after it is installed.
+func TestHandleReloadCommandRunsCompletionAfterDetachedBuild(t *testing.T) {
+	wiring, _ := newReloadTestWiring(t)
+	statuses := []string{}
+	wiring.ShowStatus = func(message string) { statuses = append(statuses, message) }
+	wiring.ReloadNow = func() (string, string, bool, error) { return "", "", false, nil }
+	wiring.ReloadMCP = func() ReloadMCPPlan {
+		return ReloadMCPPlan{
+			Build: func(context.Context) (*coding.McpManager, []string) {
+				return &coding.McpManager{}, nil
+			},
+			Apply: func(*coding.McpManager) {},
+		}
+	}
+	var worker func()
+	wiring.RunDetached = func(fn func()) bool { worker = fn; return true }
+	completed := 0
+	wiring.handleReloadCommand(func() {
+		completed++
+		statuses = append(statuses, "configured")
+	})
+	if completed != 0 || worker == nil {
+		t.Fatalf("completed = %d, worker = %v before the detached build", completed, worker != nil)
+	}
+	worker()
+	if completed != 1 {
+		t.Fatalf("completion calls = %d, want 1", completed)
+	}
+	if len(statuses) != 2 || !strings.Contains(statuses[0], "Reloaded "+reloadedItems) || statuses[1] != "configured" {
+		t.Fatalf("statuses = %v, want the reload status before the continuation", statuses)
+	}
+}
+
 // Reference: pi v1.4.0 core/agent-session.ts reload reloads settings before
 // extensions/mcp/index.ts session_start reads the MCP config and project trust.
 func TestReloadLoadsSettingsBeforeMCP(t *testing.T) {

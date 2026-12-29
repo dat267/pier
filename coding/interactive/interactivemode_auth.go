@@ -3,6 +3,7 @@ package interactive
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"sort"
 	"time"
@@ -95,7 +96,7 @@ type AuthWiring struct {
 	// before shutdown and reloads only after an accepted update succeeds.
 	AgentDir        string
 	McpConfigQueue  *offloop.Queue
-	OnMcpConfigured func()
+	OnMcpConfigured func(done func())
 	// ScheduleTimer schedules the refresh timeout (test seam).
 	ScheduleTimer func(ms int, fn func()) func()
 	// OnPromptShown runs after a dialog prompt is created (test seam).
@@ -725,19 +726,30 @@ func (w *AuthWiring) offerRadiusMcpServer(providerName string) {
 		}
 		w.post(func() {
 			w.Slot.Show(func(done func()) CreatedSelector {
-				selector := NewExtensionSelectorComponent("Configure "+providerName+" MCP in "+mcpPath+"?", []string{"Yes", "No"},
+				selector := NewExtensionSelectorComponent(
+					"Configure the "+providerName+" MCP for the best experience within Pi and to add web search?",
+					[]string{"Yes", "No"},
 					func(option string) {
 						done()
 						if option != "Yes" {
 							return
 						}
 						w.McpConfigQueue.Go(func() {
-							_, err := coding.AddMcpServerConfig(mcpPath, name, config)
+							replaced, err := coding.AddMcpServerConfig(mcpPath, name, config)
 							w.post(func() {
 								if err != nil {
 									w.showError("Could not update " + mcpPath + ": " + err.Error())
-								} else if w.OnMcpConfigured != nil {
-									w.OnMcpConfigured()
+									return
+								}
+								verb := "Added"
+								if replaced {
+									verb = "Updated"
+								}
+								status := fmt.Sprintf("%s MCP server %q in %s using the %s login.", verb, name, mcpPath, providerName)
+								if w.OnMcpConfigured != nil {
+									w.OnMcpConfigured(func() { w.showStatus(status) })
+								} else {
+									w.showStatus(status)
 								}
 							})
 						})
@@ -988,7 +1000,7 @@ func newAuthWiring(app *App) *AuthWiring {
 		},
 		AgentDir:                     app.mcpAgentDir,
 		McpConfigQueue:               app.offloopGroup.Queue(),
-		OnMcpConfigured:              func() { app.commands.HandleReloadCommand() },
+		OnMcpConfigured:              func(done func()) { app.commands.handleReloadCommand(done) },
 		CopyClipboard:                app.copyClipboardAsync,
 		Slot:                         app.slot,
 		EditorContainer:              app.editorContainer,

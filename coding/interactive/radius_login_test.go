@@ -61,37 +61,80 @@ func TestRadiusLoginMenuShimmersOnlyWhileSelected(t *testing.T) {
 	})
 }
 
-// pi v1.4.0 (4a080252), interactive-mode.ts showLoginDialog and
-// offerRadiusMcpServer ask before creating the global provider-auth entry.
+// pi v1.12.0 (145f6b3a1), interactive-mode.ts offerRadiusMcpServer asks the
+// clarified question, awaits the reload and then shows the added/updated status.
 func TestRadiusLoginOffersMcpConfiguration(t *testing.T) {
-	app, cleanup := newTestApp(t)
-	defer cleanup()
-	provider := app.session.ModelRuntime().GetProvider("radius")
-	provider.RefreshModels = func(*ai.RefreshModelsContext) error { return nil }
-	provider.Auth.OAuth.Login = func(*ai.AuthInteraction) (*ai.OAuthCredential, error) {
-		return &ai.OAuthCredential{Access: "test-token", Expires: time.Now().Add(time.Hour).UnixMilli()}, nil
-	}
-	app.commands.ReloadNow = func() (string, string, bool, error) { return "", "", false, nil }
-	app.commands.ReloadMCP = nil // Never connect to the hosted service in a test.
-	app.auth.ShowLoginDialog(context.Background(), "radius", "Radius")
-	waitForCondition(t, func() bool {
-		app.ui.RenderNow(true)
-		return strings.Contains(strings.Join(app.editorContainer.Render(160), "\n"), "Configure Radius MCP in ")
-	})
-	mcpPath := filepath.Join(app.mcpAgentDir, "mcp.json")
-	if _, err := os.Stat(mcpPath); !os.IsNotExist(err) {
-		t.Fatalf("configuration written before consent: %v", err)
-	}
-	app.editorContainer.Children[0].(interface{ HandleInput(string) }).HandleInput("\r")
-	app.offloopGroup.FlushAll()
-	app.ui.RenderNow(true)
-	data, err := os.ReadFile(mcpPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "{\n  \"mcpServers\": {\n    \"radius\": {\n      \"url\": \"https://radius.pi.dev/mcp\",\n      \"auth\": {\n        \"provider\": \"radius\"\n      }\n    }\n  }\n}\n"
-	if string(data) != want {
-		t.Fatalf("MCP config = %s, want %s", data, want)
+	for _, testCase := range []struct {
+		name    string
+		initial string
+		verb    string
+	}{
+		{name: "added", verb: "Added"},
+		{name: "updated", initial: `{"mcpServers":{"radius":{"url":"https://radius.pi.dev/mcp"}}}`, verb: "Updated"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			app, cleanup := newTestApp(t)
+			defer cleanup()
+			mcpPath := filepath.Join(app.mcpAgentDir, "mcp.json")
+			if testCase.initial != "" {
+				if err := os.WriteFile(mcpPath, []byte(testCase.initial), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			provider := app.session.ModelRuntime().GetProvider("radius")
+			provider.RefreshModels = func(*ai.RefreshModelsContext) error { return nil }
+			provider.Auth.OAuth.Login = func(*ai.AuthInteraction) (*ai.OAuthCredential, error) {
+				return &ai.OAuthCredential{Access: "test-token", Expires: time.Now().Add(time.Hour).UnixMilli()}, nil
+			}
+			app.commands.ReloadNow = func() (string, string, bool, error) { return "", "", false, nil }
+			app.commands.ReloadMCP = nil // Never connect to the hosted service in a test.
+			statuses := []string{}
+			app.auth.ShowStatus = func(message string) { statuses = append(statuses, message) }
+			app.commands.ShowStatus = func(message string) { statuses = append(statuses, message) }
+			app.auth.ShowLoginDialog(context.Background(), "radius", "Radius")
+			prompt := "Configure the Radius MCP for the best experience within Pi and to add web search?"
+			waitForCondition(t, func() bool {
+				app.ui.RenderNow(true)
+				return strings.Contains(strings.Join(app.editorContainer.Render(160), "\n"), prompt)
+			})
+			if testCase.initial == "" {
+				if _, err := os.Stat(mcpPath); !os.IsNotExist(err) {
+					t.Fatalf("configuration written before consent: %v", err)
+				}
+			}
+			app.editorContainer.Children[0].(interface{ HandleInput(string) }).HandleInput("\r")
+			wantStatus := testCase.verb + ` MCP server "radius" in ` + mcpPath + ` using the Radius login.`
+			waitForCondition(t, func() bool {
+				app.offloopGroup.FlushAll()
+				app.ui.RenderNow(true)
+				for _, status := range statuses {
+					if status == wantStatus {
+						return true
+					}
+				}
+				return false
+			})
+			data, err := os.ReadFile(mcpPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "{\n  \"mcpServers\": {\n    \"radius\": {\n      \"url\": \"https://radius.pi.dev/mcp\",\n      \"auth\": {\n        \"provider\": \"radius\"\n      }\n    }\n  }\n}\n"
+			if string(data) != want {
+				t.Fatalf("MCP config = %s, want %s", data, want)
+			}
+			reloaded, added := -1, -1
+			for index, status := range statuses {
+				switch {
+				case status == "Reloaded "+reloadedItems:
+					reloaded = index
+				case status == wantStatus:
+					added = index
+				}
+			}
+			if added < 0 || reloaded < 0 || added < reloaded {
+				t.Fatalf("statuses = %v, want %q after Reloaded", statuses, wantStatus)
+			}
+		})
 	}
 }
 

@@ -373,5 +373,5 @@ func configureRadiusMcpServerAfterLogin(provider *ai.Provider, terminal LoginTer
 	if replaced {
 		verb = "Updated"
 	}
-	terminal.Write(fmt.Sprintf("%s MCP server %q in %s to use the %s login.", verb, name, path, provider.Name))
+	terminal.Write(fmt.Sprintf("%s MCP server %q in %s using the %s login.", verb, name, path, provider.Name))
 }

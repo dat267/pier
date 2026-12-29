@@ -397,15 +397,31 @@ const reloadedItems = "keybindings, skills, prompts, themes, context files, and 
 // work detached so the box paints, then re-apply settings-dependent state
 // and restore the editor. Extension mechanics are out of scope (D41).
 func (w *CommandWiring) HandleReloadCommand() {
+	w.handleReloadCommand(nil)
+}
+
+// handleReloadCommand runs the reload and invokes onDone when it finishes,
+// including after a detached MCP rebuild. Upstream's handleReloadCommand
+// returns a Promise that offerRadiusMcpServer awaits before showing its
+// configuration status; the callback is the port's continuation.
+func (w *CommandWiring) handleReloadCommand(onDone func()) {
+	complete := func() {
+		if onDone != nil {
+			onDone()
+		}
+	}
 	if w.Session != nil && w.Session.IsStreaming() {
 		w.showWarning("Wait for the current response to finish before reloading.")
+		complete()
 		return
 	}
 	if w.Session != nil && w.Session.IsCompacting() {
 		w.showWarning("Wait for compaction to finish before reloading.")
+		complete()
 		return
 	}
 	if w.EditorContainer == nil || w.Editor == nil || w.ReloadNow == nil {
+		complete()
 		return
 	}
 
@@ -440,6 +456,7 @@ func (w *CommandWiring) HandleReloadCommand() {
 		if err != nil {
 			restore()
 			w.showError("Reload failed: " + err.Error())
+			complete()
 			return
 		}
 		if w.ApplyReloadedSettings != nil {
@@ -474,6 +491,7 @@ func (w *CommandWiring) HandleReloadCommand() {
 		if w.ReloadGoal != nil {
 			w.ReloadGoal()
 		}
+		complete()
 	}
 
 	// Settings, session resources, keybindings and trust are owner-loop state,
@@ -483,6 +501,7 @@ func (w *CommandWiring) HandleReloadCommand() {
 	if err != nil {
 		restore()
 		w.showError("Reload failed: " + err.Error())
+		complete()
 		return
 	}
 	var plan ReloadMCPPlan
@@ -524,6 +543,7 @@ func (w *CommandWiring) HandleReloadCommand() {
 			}
 			restore()
 			w.showWarning("MCP servers were not reloaded: background work is busy.")
+			complete()
 		}
 		return
 	}
