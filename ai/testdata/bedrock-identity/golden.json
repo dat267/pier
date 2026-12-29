@@ -4,11 +4,11 @@
     "custom": [
       [
         "pi",
-        "1.11.0"
+        "1.12.0"
       ]
     ],
-    "want": "pi/1.11.0",
-    "amzWant": "pi/1.11.0"
+    "want": "pi/1.12.0",
+    "amzWant": "pi/1.12.0"
   },
   {
     "identity": {
