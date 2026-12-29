@@ -151,6 +151,26 @@ func TestRetryDelayParsesHTTPDateFormsLikeDateParse(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.12.0 (145f6b3a1) utils/provider-retry.ts falls back to
+// Date.parse for a non-numeric Retry-After. Date.parse trims leading U+FEFF
+// and rejects a trailing U+0085; strings.TrimSpace is the opposite in both.
+func TestRetryDelayHTTPDateTrimsLikeDateParse(t *testing.T) {
+	when := time.Now().Add(20 * time.Minute).UTC()
+	noCap := 0
+	bom := http.Header{}
+	bom.Set("Retry-After", "\uFEFF"+when.Format("Mon, 02 Jan 2006 15:04:05 MST"))
+	delay, err := GetRetryDelayMS(&ProviderError{Message: "boom", Headers: bom}, 1, &noCap)
+	if err != nil || delay < 19*60*1000 || delay > 21*60*1000 {
+		t.Fatalf("BOM-prefixed HTTP date = %d, %v; want the parsed 20-minute delay", delay, err)
+	}
+	trailingNEL := http.Header{}
+	trailingNEL.Set("Retry-After", when.Format("Mon, 02 Jan 2006 15:04:05 MST")+"\u0085")
+	delay, err = GetRetryDelayMS(&ProviderError{Message: "boom", Headers: trailingNEL}, 0, nil)
+	if err != nil || delay < 375 || delay > 500 {
+		t.Fatalf("NEL-suffixed HTTP date = %d, %v; want the exponential fallback", delay, err)
+	}
+}
+
 // Upstream interpolates Math.ceil(delayMs/1000) with String(number), so a large
 // delay is not rendered in exponential notation.
 func TestServerRetryDelayMessageUsesJSNumber(t *testing.T) {

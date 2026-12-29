@@ -64,7 +64,7 @@ func parseHTTPDateLikeDateParse(value string) (time.Time, error) {
 	if at, err := http.ParseTime(value); err == nil {
 		return at, nil
 	}
-	trimmed := strings.TrimSpace(value)
+	trimmed := JSTrim(value)
 	for _, layout := range []string{
 		time.RFC1123Z, // RFC 1123 with a numeric zone
 		"Mon, 02 Jan 2006 15:04:05 MST",
