@@ -594,6 +594,41 @@ func TestStreamGoogleTextDeltasAvoidPrefixCopies(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.12.0 (145f6b3a1) @google/genai processStreamResponse trims a
+// chunk's data with String.prototype.trim, which strips a leading U+FEFF and
+// keeps a trailing U+0085; strings.TrimSpace does the opposite.
+func TestStreamGoogleChunkDataUsesJavaScriptTrim(t *testing.T) {
+	chunk := `{"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]},"finishReason":"STOP"}]}`
+	for _, tc := range []struct {
+		name    string
+		payload string
+		wantErr bool
+	}{
+		{name: "leading BOM", payload: "\uFEFF" + chunk},
+		{name: "trailing NEL", payload: chunk + "\u0085", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte("data: " + tc.payload + "\n\n"))
+			}))
+			defer server.Close()
+			model := testGoogleModel()
+			model.BaseURL = server.URL
+			stream := StreamGoogleGenerativeAI(model, NormalizeContext(Context{}), &GoogleOptions{APIKey: "k"})
+			msg, _ := stream.Result(context.Background())
+			if tc.wantErr {
+				if msg.StopReason != StopError {
+					t.Fatalf("stopReason = %s, message = %+v; want a parse error", msg.StopReason, msg)
+				}
+				return
+			}
+			if msg.StopReason != StopStop || len(msg.Content) != 1 || msg.Content[0].(TextContent).Text != "ok" {
+				t.Fatalf("message = %+v; want the parsed ok text", msg)
+			}
+		})
+	}
+}
+
 func TestStreamGoogleGenerativeAI(t *testing.T) {
 	chunks := []string{
 		`{"responseId":"resp_1","candidates":[{"content":{"role":"model","parts":[{"text":"think","thought":true,"thoughtSignature":"c2lnbmF0dXJl"}]}}]}`,

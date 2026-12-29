@@ -666,7 +666,7 @@ func iterateGoogleChunks(ctx context.Context, body io.Reader, emit func(chunk *g
 	scanner := newSSEScanner(body)
 	decoder := &SSEDecoder{}
 	process := func(data string) error {
-		data = strings.TrimSpace(data)
+		data = JSTrim(data)
 		if data == "" || data == "[DONE]" {
 			return nil
 		}
