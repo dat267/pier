@@ -297,15 +297,21 @@ func TestSessionBackgroundCallsSnapshot(t *testing.T) {
 	var releaseOnce sync.Once
 	releaseTool := func() { releaseOnce.Do(func() { close(release) }) }
 	defer releaseTool()
+	toolCancelled := make(chan struct{})
 	slow := agent.AgentTool{
 		Name: "slow", Label: "slow", Description: "slow", Parameters: json.RawMessage(`{"type":"object"}`),
 		Execute: func(ctx context.Context, _ string, _ json.RawMessage, _ func(agent.AgentToolResult)) (agent.AgentToolResult, error) {
 			select {
 			case <-release:
+				return agent.AgentToolResult{Content: []ai.Content{ai.TextContent{Text: "done"}}}, nil
 			case <-ctx.Done():
+				// Stay registered until the test takes its snapshot; without this
+				// pause the tool can finish and unregister before BackgroundCalls
+				// runs, which is a legal outcome but races the assertion below.
+				close(toolCancelled)
+				<-release
 				return agent.AgentToolResult{}, ctx.Err()
 			}
-			return agent.AgentToolResult{Content: []ai.Content{ai.TextContent{Text: "done"}}}, nil
 		},
 	}
 	script := []*ai.AssistantMessage{
@@ -353,6 +359,11 @@ func TestSessionBackgroundCallsSnapshot(t *testing.T) {
 	}
 	if session.CancelBackgroundCall(calls[0].Handle) {
 		t.Fatal("CancelBackgroundCall reported true twice for one handle")
+	}
+	select {
+	case <-toolCancelled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancel did not cancel the background tool's context")
 	}
 	if after := session.BackgroundCalls(); len(after) != 1 || !after[0].Cancelling {
 		t.Fatalf("BackgroundCalls after cancel = %+v, want cancelling", after)
