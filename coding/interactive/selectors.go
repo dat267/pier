@@ -773,7 +773,7 @@ func summaryFieldFromObject(input []byte) string {
 			if json.Unmarshal(raw, &value) != nil {
 				continue
 			}
-			if trimmed := strings.TrimSpace(value); trimmed != "" {
+			if trimmed := ai.JSTrim(value); trimmed != "" {
 				return truncateTaskSummary(trimmed)
 			}
 			continue

@@ -141,6 +141,17 @@ func TestBackgroundTasksSelectorShowsToolSummary(t *testing.T) {
 	}
 }
 
+// D870: /tasks argument summaries trim a known string value like JavaScript
+// String.prototype.trim: a leading BOM is removed and a leading NEL is kept.
+func TestBackgroundTaskSummaryTrimsLikeJavaScript(t *testing.T) {
+	if got := backgroundTaskSummary(json.RawMessage(`{"command":"\uFEFFsleep 30"}`)); got != "sleep 30" {
+		t.Fatalf("BOM summary = %q, want sleep 30", got)
+	}
+	if got := backgroundTaskSummary(json.RawMessage(`{"command":"\u0085sleep 30"}`)); got != "\u0085sleep 30" {
+		t.Fatalf("NEL summary = %q, want \\u0085sleep 30", got)
+	}
+}
+
 // D870: a non-string value for an early known key is skipped so a later
 // known string key still summarizes the row.
 func TestBackgroundTasksSelectorSkipsNonStringKnownArguments(t *testing.T) {

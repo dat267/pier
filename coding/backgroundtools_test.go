@@ -129,7 +129,12 @@ func TestBackgroundToolsListGetAndCancel(t *testing.T) {
 		t.Fatalf("list result = %+v", listed)
 	}
 
-	// A handle returns metadata plus the current output.
+	// A handle returns metadata plus the current output; the lookup trims the
+	// handle like JavaScript String.prototype.trim.
+	text, isError = callBackgroundTool(t, session, `get_background_task`, "{\"handle\":\"\\uFEFF"+handle.Handle+"\"}")
+	if isError || !strings.Contains(text, handle.Handle) {
+		t.Fatalf("BOM-prefixed handle get failed: %s", text)
+	}
 	text, isError = callBackgroundTool(t, session, "get_background_task", fmt.Sprintf(`{"handle":%q}`, handle.Handle))
 	if isError {
 		t.Fatalf("get_background_task detail failed: %s", text)

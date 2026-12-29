@@ -133,7 +133,7 @@ func getBackgroundTaskTool(opts BackgroundToolOptions) agent.AgentTool {
 			if opts.Agent == nil {
 				return backgroundToolTextResult("Background task management is not available in this session.", true), nil
 			}
-			handle := strings.TrimSpace(input.Handle)
+			handle := ai.JSTrim(input.Handle)
 			calls := opts.Agent.BackgroundCalls()
 			now := backgroundNow(opts)
 			if handle == "" {
@@ -182,7 +182,7 @@ func cancelBackgroundTaskTool(opts BackgroundToolOptions) agent.AgentTool {
 			if err := json.Unmarshal(params, &input); err != nil {
 				return backgroundToolTextResult(err.Error(), true), nil
 			}
-			handle := strings.TrimSpace(input.Handle)
+			handle := ai.JSTrim(input.Handle)
 			if handle == "" {
 				return backgroundToolTextResult("Pass the handle of the background call to cancel.", true), nil
 			}
