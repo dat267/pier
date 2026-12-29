@@ -35,7 +35,7 @@ func (e *ModelsError) Unwrap() error { return e.Cause }
 // only, so the underlying reason is kept in it).
 func NewModelsError(code ModelsErrorCode, message string, cause error) *ModelsError {
 	if cause != nil {
-		detail := strings.TrimSpace(cause.Error())
+		detail := JSTrim(FormatThrownValue(cause))
 		if detail != "" && !strings.Contains(message, detail) {
 			message = message + ": " + detail
 		}

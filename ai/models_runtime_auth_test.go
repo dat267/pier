@@ -9,7 +9,20 @@ import (
 	"time"
 )
 
-// Port of the auth-resolution and models-runtime subset of
+// Reference: pi v1.12.0 (145f6b3a1) utils/models-error.ts withCauseDetail uses
+// formatThrownValue(cause).trim(): the cause name when its message is empty,
+// and JavaScript String.prototype.trim (strips U+FEFF, keeps U+0085).
+func TestNewModelsErrorFormatsCauseLikeUpstream(t *testing.T) {
+	err := NewModelsError(ErrCodeAuth, "base", errors.New("\uFEFFbad\u0085"))
+	if err.Error() != "base: bad\u0085" {
+		t.Fatalf("trimmed cause = %q, want base: bad\\u0085", err.Error())
+	}
+	err = NewModelsError(ErrCodeAuth, "base", diagnosticNamedError{})
+	if err.Error() != "base: CustomError" {
+		t.Fatalf("empty cause = %q, want base: CustomError", err.Error())
+	}
+}
+
 // packages/ai/test/providers.test.ts, plus calculateCost/thinking-level
 // units from models.ts. Builtin-catalog cases (models.dev data) await the
 // catalog port.
