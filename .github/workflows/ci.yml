@@ -22,10 +22,12 @@ env:
 # keyed by commit with the previous commit restored as fallback. Measured on run
 # 50718629182 before sharding: 5m07s wall clock, with test 3m41s/3m25s, stress
 # 3m27s, checks 2m08s, isolated 1m46s/2m59s and cross 5m02s. Run 51297387635
-# after sharding and caching: 3m17s wall clock; run 52518369738 before the
-# runtime-weighted shards and split stress: 5m48s, with test steps 4m44s/1m35s,
-# stress job 4m04s, checks 1m48s, isolated jobs 2m23s/2m15s and cross jobs
-# 2m29s/1m44s.
+# after sharding and caching: 3m17s wall clock. Run 52518369738 before the
+# runtime-weighted shards, split stress and test speedups: 5m48s, with test
+# steps 4m44s/1m35s, stress job 4m04s, checks 1m48s, isolated jobs 2m23s/2m15s
+# and cross jobs 2m29s/1m44s. Run 52534120202 after: 2m49s wall clock, with test
+# jobs 2m37s/2m26s/2m29s/2m08s, stress 2m30s/2m15s, checks 1m42s, isolated
+# 2m30s/1m35s and cross 2m44s/1m50s.
 jobs:
   checks:
     runs-on: ubuntu-24.04
