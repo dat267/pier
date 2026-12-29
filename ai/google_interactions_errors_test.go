@@ -113,7 +113,7 @@ func TestClassifyGoogleInteractionsError(t *testing.T) {
 
 	t.Run("asks to sign in again on 401 bodies sent as JSON arrays", func(t *testing.T) {
 		body := `[{"error":{"code":401,"message":"Request had invalid authentication credentials.","status":"UNAUTHENTICATED"}}]`
-		if got, want := classifyGoogleUltra(401, body, nil, "").Message, "401 Request had invalid authentication credentials. Run /login to sign in again."; got != want {
+		if got, want := classifyGoogleUltra(401, body, nil, "").Message, "401 Request had invalid authentication credentials. Please sign in again."; got != want {
 			t.Errorf("got %q, want %q", got, want)
 		}
 	})
@@ -122,11 +122,11 @@ func TestClassifyGoogleInteractionsError(t *testing.T) {
 		errorInfo := func(reason string) string {
 			return `[{"error":{"code":403,"message":"Permission denied.","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"` + reason + `"}]}}]`
 		}
-		if got, want := classifyGoogleUltra(403, errorInfo("ACCESS_TOKEN_SCOPE_INSUFFICIENT"), nil, "").Message, "403 Permission denied. Run /login to sign in again."; got != want {
+		if got, want := classifyGoogleUltra(403, errorInfo("ACCESS_TOKEN_SCOPE_INSUFFICIENT"), nil, "").Message, "403 Permission denied. Please sign in again."; got != want {
 			t.Errorf("scope = %q, want %q", got, want)
 		}
 		scopes := `{"error":{"message":"Request had insufficient authentication scopes."}}`
-		if got, want := classifyGoogleUltra(403, scopes, nil, "").Message, "403 Request had insufficient authentication scopes. Run /login to sign in again."; got != want {
+		if got, want := classifyGoogleUltra(403, scopes, nil, "").Message, "403 Request had insufficient authentication scopes. Please sign in again."; got != want {
 			t.Errorf("message scope = %q, want %q", got, want)
 		}
 		if got, want := classifyGoogleUltra(403, errorInfo("SERVICE_DISABLED"), nil, "").Message, "403 Permission denied. The Google AI Ultra plan is currently unavailable in Pi."; got != want {
@@ -306,14 +306,14 @@ func TestGoogleInteractionsErrorDetailsUseFirstMatchingDetail(t *testing.T) {
 	}
 }
 
-// pi v1.10.0 23b38e60d api/google-interactions-errors.ts parseErrorBody
+// pi v1.12.0 145f6b3a1 api/google-interactions-errors.ts parseErrorBody
 // matches String(d["@type"]).endsWith(...), so a one-element array @type
 // stringifies to its element and is recognized.
 func TestGoogleInteractionsErrorDetailTypeUsesJavaScriptString(t *testing.T) {
 	body := `{"error":{"message":"x","details":[` +
 		`{"@type":["type.googleapis.com/google.rpc.ErrorInfo"],"reason":"ACCESS_TOKEN_SCOPE_INSUFFICIENT"}]}}`
 	if got, want := classifyGoogleUltra(403, body, nil, ""),
-		(GoogleInteractionsError{Message: "403 x Run /login to sign in again.", Final: false}); got != want {
+		(GoogleInteractionsError{Message: "403 x Please sign in again.", Final: false}); got != want {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }

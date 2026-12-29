@@ -30,7 +30,7 @@ type GoogleInteractionsError struct {
 const (
 	googleInteractionsUpgradeURL  = "https://ai.dev/ultra"
 	googleInteractionsGuideURL    = "https://ai.dev/connect"
-	googleInteractionsSignInAgain = "Run /login to sign in again."
+	googleInteractionsSignInAgain = "Please sign in again."
 	// Google sends a short default Retry-After (such as 30 s) when it has no
 	// reset time; only longer values are a reset.
 	googleInteractionsMinResetSeconds = 300

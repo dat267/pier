@@ -28,7 +28,7 @@ import (
 
 const (
 	googleAIUltraTokenURLValueFallback = "https://oauth2.googleapis.com/token"
-	googleAIUltraSignInAgain           = "Your Google AI Ultra plan sign-in is no longer valid. Run /login to sign in again."
+	googleAIUltraSignInAgain           = "Your Google AI Ultra plan sign-in is no longer valid. Please sign in again."
 	googleAIUltraTokenTimeout          = 30 * time.Second
 )
 
@@ -422,25 +422,8 @@ func googleAIUltraCheckIDToken(idToken, nonce, clientID string) error {
 }
 
 // googleAIUltraRedirectCode reads the authorization code from a pasted final
-// URL; a matching state proves the URL belongs to this sign-in.
+// URL with the shared authorizationCodeFromRedirect helper (pi v1.12.0
+// 145f6b3a1 auth/oauth/google-ai-ultra.ts).
 func googleAIUltraRedirectCode(rawURL, state string) (string, error) {
-	parsed, ok := parseAbsoluteRedirectURL(JSTrim(rawURL))
-	if !ok {
-		return "", fmt.Errorf("Invalid URL")
-	}
-	query := parsed.RawQuery
-	if urlSearchParamsGet(query, "state") != state {
-		return "", fmt.Errorf("Sign-in state mismatch")
-	}
-	if errParam := urlSearchParamsGet(query, "error"); errParam != "" {
-		if errParam == "access_denied" {
-			return "", fmt.Errorf("Sign-in was canceled")
-		}
-		return "", fmt.Errorf("Google sign-in failed: %s", errParam)
-	}
-	code := urlSearchParamsGet(query, "code")
-	if code == "" {
-		return "", fmt.Errorf("Missing authorization code")
-	}
-	return code, nil
+	return AuthorizationCodeFromRedirect(rawURL, "Google AI Ultra plan", state)
 }

@@ -197,7 +197,7 @@ func TestGoogleAIUltraRefreshAsksToSignInAgain(t *testing.T) {
 
 			oauth := CreateGoogleAIUltraOAuth(GoogleAIUltraClient{ClientID: "app-client", ClientSecret: "app-secret"})
 			_, err := oauth.Refresh(context.Background(), newGoogleAIUltraCredential(t))
-			if err == nil || !strings.Contains(err.Error(), "Run /login to sign in again.") {
+			if err == nil || !strings.Contains(err.Error(), "Please sign in again.") {
 				t.Fatalf("err = %v", err)
 			}
 		})
@@ -415,19 +415,20 @@ func TestGoogleAIUltraCheckIDToken(t *testing.T) {
 	}
 }
 
-// pi v1.10.0 e456b5e5d: the pasted URL must carry this sign-in's state, and
-// its errors map to the flow's messages.
+// pi v1.12.0 (145f6b3a1): the pasted URL uses the shared
+// authorizationCodeFromRedirect helper, so errors name the Google AI Ultra plan
+// and state mismatches say "State mismatch".
 func TestGoogleAIUltraRedirectCode(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		raw  string
 		want string
 	}{
-		{"relative URL", "?state=s1&code=4%2F0Aabc", "Invalid URL"},
-		{"state mismatch", "http://localhost:1/oauth2callback?code=4%2F0Aabc", "Sign-in state mismatch"},
-		{"other state", "http://localhost:1/oauth2callback?code=4%2F0Aabc&state=someone-else", "Sign-in state mismatch"},
-		{"denied", "http://localhost:1/oauth2callback?state=s1&error=access_denied", "Sign-in was canceled"},
-		{"other error", "http://localhost:1/oauth2callback?state=s1&error=server_error", "Google sign-in failed: server_error"},
+		{"relative URL", "?state=s1&code=4%2F0Aabc", "Expected the full address from the browser's address bar"},
+		{"state mismatch", "http://localhost:1/oauth2callback?code=4%2F0Aabc", "State mismatch"},
+		{"other state", "http://localhost:1/oauth2callback?code=4%2F0Aabc&state=someone-else", "State mismatch"},
+		{"denied", "http://localhost:1/oauth2callback?state=s1&error=access_denied", "Google AI Ultra plan authorization failed: access_denied"},
+		{"other error", "http://localhost:1/oauth2callback?state=s1&error=server_error", "Google AI Ultra plan authorization failed: server_error"},
 		{"missing code", "http://localhost:1/oauth2callback?state=s1", "Missing authorization code"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -482,7 +483,7 @@ func TestLoginGoogleAIUltraRejectsForeignState(t *testing.T) {
 		func(redirectURI string) string { return redirectURI + "?code=4%2F0Aabc" },
 		func(redirectURI string) string { return redirectURI + "?code=4%2F0Aabc&state=someone-else" },
 	} {
-		if err := run(paste); err == nil || !strings.Contains(err.Error(), "Sign-in state mismatch") {
+		if err := run(paste); err == nil || !strings.Contains(err.Error(), "State mismatch") {
 			t.Fatalf("err = %v, want a state mismatch", err)
 		}
 	}
@@ -555,7 +556,7 @@ func TestLoginGoogleAIUltraShowsUnpaidTermsNotice(t *testing.T) {
 		},
 	}
 	oauth := CreateGoogleAIUltraOAuth(GoogleAIUltraClient{ClientID: "app-client", ClientSecret: "app-secret"})
-	if _, err := oauth.Login(interaction); err == nil || !strings.Contains(err.Error(), "Sign-in state mismatch") {
+	if _, err := oauth.Login(interaction); err == nil || !strings.Contains(err.Error(), "State mismatch") {
 		t.Fatalf("err = %v", err)
 	}
 	if len(events) < 2 || events[0].Type != AuthEventAuthURL || events[1].Type != AuthEventInfo {
