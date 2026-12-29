@@ -128,34 +128,26 @@ func TestRetryDelayParsesHTTPDateFormsLikeDateParse(t *testing.T) {
 		"Mon Jan _2 15:04:05 2006",       // asctime
 		"Mon, 02 Jan 2006 15:04:05 -0700",
 	}
+	noCap := 0
 	for _, layout := range layouts {
 		header := when.Format(layout)
 		headers := http.Header{}
 		headers.Set("Retry-After", header)
-		delay, err := GetRetryDelayMS(&ProviderError{Message: "boom", Headers: headers}, 1, nil)
+		delay, err := GetRetryDelayMS(&ProviderError{Message: "boom", Headers: headers}, 1, &noCap)
 		if err != nil {
-			// The delay is about 20 minutes, past the default 60 s cap, so the
-			// cap error is correct; what must not happen is the exponential
-			// fallback the miss used to produce.
-			if !strings.Contains(err.Error(), "Server requested 1200s retry delay") {
-				t.Errorf("%s (%q): err = %v; want the 20-minute delay to reach the cap", layout, header, err)
-			}
+			t.Errorf("%s (%q): uncapped err = %v; want the 20-minute delay", layout, header, err)
 			continue
 		}
-		if delay < 19*60*1000 {
+		if delay < 19*60*1000 || delay > 21*60*1000 {
 			t.Errorf("%s (%q): delay = %d ms; want about 20 minutes", layout, header, delay)
 		}
-	}
-	// With the cap lifted the whole wait is returned.
-	noCap := 0
-	headers := http.Header{}
-	headers.Set("Retry-After", when.Format("Mon, 02 Jan 2006 15:04:05 MST"))
-	delay, err := GetRetryDelayMS(&ProviderError{Message: "boom", Headers: headers}, 1, &noCap)
-	if err != nil {
-		t.Fatalf("uncapped: %v", err)
-	}
-	if delay < 19*60*1000 || delay > 21*60*1000 {
-		t.Fatalf("uncapped delay = %d ms; want about 20 minutes", delay)
+		// With the default cap the same date must report the cap. Do not pin
+		// the rendered seconds: the parsed header has whole-second precision, so
+		// any scheduler pause past the next second lowers the ceil by one.
+		_, err = GetRetryDelayMS(&ProviderError{Message: "boom", Headers: headers}, 1, nil)
+		if err == nil || !strings.Contains(err.Error(), "retry delay (max: 60s)") {
+			t.Errorf("%s (%q): capped err = %v; want the default 60s cap", layout, header, err)
+		}
 	}
 }
 
