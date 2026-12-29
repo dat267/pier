@@ -1,8 +1,8 @@
 {
  "_meta": {
-  "generatedAt": "2026-12-23T20:12:13.374Z",
+  "generatedAt": "2026-12-29T10:35:46.503Z",
   "schemaVersion": 6,
-  "upstreamManifestSHA256": "b1a028d241fba33d716cec3ceb53219f54983f49a895f0f4c07cc64f3189ca4b"
+  "upstreamManifestSHA256": "de5e2240251886e2a41e28a7089bffff5c5ce0ae717a5f38d86c6dfcb8282c1f"
  },
  "providers": {
   "cloudflare-workers-ai": {

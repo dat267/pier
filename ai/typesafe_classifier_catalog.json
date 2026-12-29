@@ -1,8 +1,8 @@
 {
  "_meta": {
-  "generatedAt": "2026-12-23T20:12:13.374Z",
+  "generatedAt": "2026-12-29T10:35:46.503Z",
   "schemaVersion": 6,
-  "upstreamManifestSHA256": "b1a028d241fba33d716cec3ceb53219f54983f49a895f0f4c07cc64f3189ca4b"
+  "upstreamManifestSHA256": "de5e2240251886e2a41e28a7089bffff5c5ce0ae717a5f38d86c6dfcb8282c1f"
  },
  "providers": {
   "baseten": {
@@ -645,11 +645,11 @@
       "imageInput": "state-image-urls",
       "sendImageOptInHeader": false
      },
-     "contextWindow": 65536,
+     "contextWindow": 65537,
      "cost": {
       "cacheRead": 0,
       "cacheWrite": 0,
-      "input": 0.24,
+      "input": 0.192,
       "output": 0
      },
      "id": "cloudflare/clef",
@@ -1115,28 +1115,6 @@
      "provider": "openrouter",
      "type": "classifier"
     },
-    "nvidia/nemotron-3.5-decision-8b:free": {
-     "api": "typesafe-system-one",
-     "baseUrl": "https://openrouter.ai/api/v1",
-     "compat": {
-      "imageInput": "state-image-urls",
-      "sendImageOptInHeader": false
-     },
-     "contextWindow": 131072,
-     "cost": {
-      "cacheRead": 0,
-      "cacheWrite": 0,
-      "input": 0,
-      "output": 0
-     },
-     "id": "nvidia/nemotron-3.5-decision-8b:free",
-     "input": [
-      "text"
-     ],
-     "name": "NVIDIA: Nemotron 3.5 Decision 8B (free)",
-     "provider": "openrouter",
-     "type": "classifier"
-    },
     "openai/gpt-6-luna-decisions": {
      "api": "typesafe-system-one",
      "baseUrl": "https://openrouter.ai/api/v1",
@@ -1202,29 +1180,6 @@
       "image"
      ],
      "name": "Perplexity: Guardian 1 Decider",
-     "provider": "openrouter",
-     "type": "classifier"
-    },
-    "perplexity/pplx-decider-flash-v1.2": {
-     "api": "typesafe-system-one",
-     "baseUrl": "https://openrouter.ai/api/v1",
-     "compat": {
-      "imageInput": "state-image-urls",
-      "sendImageOptInHeader": false
-     },
-     "contextWindow": 262144,
-     "cost": {
-      "cacheRead": 0,
-      "cacheWrite": 0,
-      "input": 0.01,
-      "output": 0
-     },
-     "id": "perplexity/pplx-decider-flash-v1.2",
-     "input": [
-      "text",
-      "image"
-     ],
-     "name": "Perplexity: Decider Flash V1.2",
      "provider": "openrouter",
      "type": "classifier"
     },
@@ -1634,29 +1589,6 @@
       "image"
      ],
      "name": "Perplexity: Guardian Decider Latest",
-     "provider": "openrouter",
-     "type": "classifier"
-    },
-    "~perplexity/pplx-decider-flash-latest": {
-     "api": "typesafe-system-one",
-     "baseUrl": "https://openrouter.ai/api/v1",
-     "compat": {
-      "imageInput": "state-image-urls",
-      "sendImageOptInHeader": false
-     },
-     "contextWindow": 262144,
-     "cost": {
-      "cacheRead": 0,
-      "cacheWrite": 0,
-      "input": 0.01,
-      "output": 0
-     },
-     "id": "~perplexity/pplx-decider-flash-latest",
-     "input": [
-      "text",
-      "image"
-     ],
-     "name": "Perplexity: Decider Flash Latest",
      "provider": "openrouter",
      "type": "classifier"
     },
@@ -2096,7 +2028,7 @@
      "cost": {
       "cacheRead": 0,
       "cacheWrite": 0,
-      "input": 0.04,
+      "input": 0.035,
       "output": 0
      },
      "id": "nace-ai/drex-max-v2",
@@ -2104,6 +2036,24 @@
       "text"
      ],
      "name": "Drex Max v2",
+     "provider": "vercel-ai-gateway",
+     "type": "classifier"
+    },
+    "nace-ai/drex-max-v2.5": {
+     "api": "typesafe-system-one",
+     "baseUrl": "https://ai-gateway.vercel.sh/typesafe/v1",
+     "contextWindow": 262144,
+     "cost": {
+      "cacheRead": 0,
+      "cacheWrite": 0,
+      "input": 0.035,
+      "output": 0
+     },
+     "id": "nace-ai/drex-max-v2.5",
+     "input": [
+      "text"
+     ],
+     "name": "Drex Max v2.5",
      "provider": "vercel-ai-gateway",
      "type": "classifier"
     },
@@ -2140,24 +2090,6 @@
       "text"
      ],
      "name": "Decisions Fast",
-     "provider": "vercel-ai-gateway",
-     "type": "classifier"
-    },
-    "perplexity/pplx-decider-flash-v1.2": {
-     "api": "typesafe-system-one",
-     "baseUrl": "https://ai-gateway.vercel.sh/typesafe/v1",
-     "contextWindow": 262144,
-     "cost": {
-      "cacheRead": 0,
-      "cacheWrite": 0,
-      "input": 0.01,
-      "output": 0
-     },
-     "id": "perplexity/pplx-decider-flash-v1.2",
-     "input": [
-      "text"
-     ],
-     "name": "Decider Flash V1.2 4B",
      "provider": "vercel-ai-gateway",
      "type": "classifier"
     },
