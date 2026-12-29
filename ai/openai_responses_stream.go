@@ -1051,15 +1051,16 @@ func iterateResponsesEvents(ctx context.Context, body io.Reader, emit func(event
 }
 
 func iterateResponsesEventsUntil(ctx context.Context, body io.Reader, emit func(event *responsesStreamEvent) bool) error {
-	return iterateResponsesEventsImpl(ctx, body, emit, true)
+	return iterateResponsesEventsImpl(ctx, body, emit, true, false)
 }
 
 // iterateResponsesEventsImpl decodes the SSE stream. checkErrorMember is true
 // for the OpenAI Responses SDK: it consumes the SSE event name "error" and
 // throws on a truthy top-level error member before yielding an event. The
 // Codex backend mapper consumes already-decoded events and handles errors
-// itself, so it passes false.
-func iterateResponsesEventsImpl(ctx context.Context, body io.Reader, emit func(event *responsesStreamEvent) bool, checkErrorMember bool) error {
+// itself, so it passes false. trimData trims each event's data with JavaScript
+// String.prototype.trim for the Codex SSE loop; the OpenAI SDK does not trim.
+func iterateResponsesEventsImpl(ctx context.Context, body io.Reader, emit func(event *responsesStreamEvent) bool, checkErrorMember bool, trimData bool) error {
 	scanner := newSSEScanner(body)
 	decoder := &SSEDecoder{}
 	stopped := false
@@ -1126,10 +1127,14 @@ func iterateResponsesEventsImpl(ctx context.Context, body io.Reader, emit func(e
 			return ctxErr(ctx)
 		}
 		if event := decoder.decodeLine(scanner.Text()); event != nil {
-			if err := send(event.Event, event.Data); err != nil {
+			data := event.Data
+			if trimData {
+				data = JSTrim(data)
+			}
+			if err := send(event.Event, data); err != nil {
 				return err
 			}
-			if stopped || event.Data == "[DONE]" {
+			if stopped || data == "[DONE]" {
 				return nil
 			}
 		}
@@ -1138,7 +1143,11 @@ func iterateResponsesEventsImpl(ctx context.Context, body io.Reader, emit func(e
 		return err
 	}
 	if event := decoder.flush(); event != nil {
-		if err := send(event.Event, event.Data); err != nil {
+		data := event.Data
+		if trimData {
+			data = JSTrim(data)
+		}
+		if err := send(event.Event, data); err != nil {
 			return err
 		}
 	}

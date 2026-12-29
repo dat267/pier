@@ -592,7 +592,7 @@ func mapCodexSSEEvents(
 			}
 			return true
 		}
-	}, false)
+	}, false, true)
 	if err != nil {
 		return nil, err
 	}

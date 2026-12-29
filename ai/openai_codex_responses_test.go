@@ -1017,6 +1017,24 @@ func TestCodexPinsTheRequestEffortToTheInitialBaseline(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.12.0 (145f6b3a1) api/openai-codex-responses.ts trims each
+// Codex SSE event's data with String.prototype.trim before JSON.parse; the
+// shared Responses iterator does not trim, because the OpenAI SDK does not.
+func TestMapCodexSSEEventsTrimsDataLikeJavaScript(t *testing.T) {
+	body := "data: \uFEFF{\"type\":\"response.done\",\"response\":{\"id\":\"r\",\"status\":\"completed\",\"output\":[]}}\n\n"
+	mapped, err := mapCodexSSEEvents(strings.NewReader(body), &AssistantMessage{}, codexModel(""), nil)
+	if err != nil {
+		t.Fatalf("BOM-prefixed Codex SSE event: %v", err)
+	}
+	if !strings.Contains(string(mapped), `"type":"response.completed"`) {
+		t.Fatalf("mapped = %s, want a completed response event", mapped)
+	}
+	trailingNEL := "data: {\"type\":\"response.done\",\"response\":{\"id\":\"r\",\"status\":\"completed\",\"output\":[]}}\u0085\n\n"
+	if _, err := mapCodexSSEEvents(strings.NewReader(trailingNEL), &AssistantMessage{}, codexModel(""), nil); err == nil {
+		t.Fatal("trailing U+0085 Codex SSE event parsed; JavaScript trim keeps U+0085")
+	}
+}
+
 // Reference: pi v1.11.0 968e93846 api/openai-codex-responses.ts mapCodexEvents
 // returns after the first terminal event and throws on an error event, and
 // extractCodexEventError reads only string-typed members. The port kept
