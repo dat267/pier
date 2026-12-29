@@ -120,6 +120,25 @@ func TestLoadSkillsFromDirRespectsGitignore(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.12.0 (145f6b3a1) core/skills.ts prefixIgnorePattern trims
+// each ignore line with JavaScript String.prototype.trim, so a UTF-8 BOM on the
+// first line is removed before the pattern is prefixed.
+func TestLoadSkillsFromDirIgnoreFileStripsBOM(t *testing.T) {
+	if _, ok := parseSkillIgnoreRule("\uFEFF# comment", ""); ok {
+		t.Fatal("a BOM-prefixed comment became an ignore rule")
+	}
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("\uFEFFignored/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeSkill(t, root, "ignored", "Must not load")
+
+	result := LoadSkillsFromDir(root)
+	if len(result.Skills) != 0 {
+		t.Fatalf("skills = %+v, want BOM-prefixed ignored skill omitted", result.Skills)
+	}
+}
+
 // node-ignore matches JS UTF-16 units: one `?` does not consume an astral code point.
 func TestLoadSkillsFromDirIgnoreQuestionMarkUsesUTF16Units(t *testing.T) {
 	root := t.TempDir()

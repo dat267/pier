@@ -1192,11 +1192,11 @@ func skillIgnoreRulesForDir(dir, root string) []skillIgnoreRule {
 }
 
 func parseSkillIgnoreRule(line, prefix string) (skillIgnoreRule, bool) {
-	trimmed := strings.TrimSpace(line)
+	trimmed := ai.JSTrim(line)
 	if trimmed == "" || (strings.HasPrefix(trimmed, "#") && !strings.HasPrefix(trimmed, "\\#")) {
 		return skillIgnoreRule{}, false
 	}
-	pattern := line
+	pattern := strings.TrimPrefix(line, "\uFEFF")
 	for strings.HasSuffix(pattern, " ") {
 		backslashes := 0
 		for index := len(pattern) - 2; index >= 0 && pattern[index] == 0x5c; index-- {
