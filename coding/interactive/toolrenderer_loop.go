@@ -9,6 +9,7 @@ package interactive
 import (
 	"strings"
 
+	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/tui"
 )
 
@@ -22,12 +23,12 @@ var loopSetRenderers = ToolRenderers{
 		prompt, _ := argString(argsMap, "prompt")
 		title := theme.Fg("toolTitle", theme.Bold("set_loop"))
 		summary := strings.Join([]string{"interval=" + interval, "prompt=" + singleLine(prompt)}, " ")
-		text.SetText(strings.TrimSpace(title + " " + theme.Fg("muted", summary)))
+		text.SetText(ai.JSTrim(title + " " + theme.Fg("muted", summary)))
 		return text
 	},
 	RenderResult: func(result *SortToolResultContent, options ToolRenderResultOptions, theme *Theme, context *ToolRenderContext) tui.Component {
 		text := toolTextComponent(context)
-		output := strings.TrimSpace(GetTextOutput(result, context.ShowImages))
+		output := ai.JSTrim(GetTextOutput(result, context.ShowImages))
 		if result.IsError || output == "" {
 			text.SetText(renderPlainResult(result, options, theme, context))
 			return text
@@ -66,7 +67,7 @@ func singleLine(text string) string {
 // renderPlainResult is a result frame for a tool whose result is one sentence: the
 // text itself, trimmed, with an error kept visible.
 func renderPlainResult(result *SortToolResultContent, options ToolRenderResultOptions, theme *Theme, context *ToolRenderContext) string {
-	output := strings.TrimSpace(GetTextOutput(result, context.ShowImages))
+	output := ai.JSTrim(GetTextOutput(result, context.ShowImages))
 	if output == "" {
 		if result.IsError {
 			return theme.Fg("toolOutput", "(failed)")

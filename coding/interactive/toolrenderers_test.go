@@ -527,11 +527,15 @@ func TestToolRenderersTrimLikeJavaScript(t *testing.T) {
 	theme := newRendererTestTheme(t)
 	mcp := mcpRenderers("server/tool")
 	renderers := map[string]*ToolRenderers{
-		"bash": &bashRenderers,
-		"ls":   &lsRenderers,
-		"grep": &grepRenderers,
-		"find": &findRenderers,
-		"mcp":  &mcp,
+		"bash":              &bashRenderers,
+		"ls":                &lsRenderers,
+		"grep":              &grepRenderers,
+		"find":              &findRenderers,
+		"mcp":               &mcp,
+		"background-get":    &backgroundGetRenderers,
+		"background-cancel": &backgroundCancelRenderers,
+		"loop-set":          &loopSetRenderers,
+		"loop-get":          &loopGetRenderers,
 	}
 	for name, renderers := range renderers {
 		for _, tc := range []struct {

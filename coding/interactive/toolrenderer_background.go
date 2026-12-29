@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/dat267/pier/ai"
 	"github.com/dat267/pier/tui"
 )
 
@@ -38,7 +39,7 @@ var backgroundGetRenderers = ToolRenderers{
 			text.SetText(renderPlainResult(result, options, theme, context))
 			return text
 		}
-		raw := strings.TrimSpace(GetTextOutput(result, context.ShowImages))
+		raw := ai.JSTrim(GetTextOutput(result, context.ShowImages))
 		if rendered, ok := renderBackgroundTaskResult(raw, options, theme); ok {
 			text.SetText(rendered)
 			return text
@@ -54,7 +55,7 @@ var backgroundCancelRenderers = ToolRenderers{
 	},
 	RenderResult: func(result *SortToolResultContent, options ToolRenderResultOptions, theme *Theme, context *ToolRenderContext) tui.Component {
 		text := toolTextComponent(context)
-		output := strings.TrimSpace(GetTextOutput(result, context.ShowImages))
+		output := ai.JSTrim(GetTextOutput(result, context.ShowImages))
 		if result.IsError || output == "" {
 			text.SetText(renderPlainResult(result, options, theme, context))
 			return text
@@ -70,7 +71,7 @@ func backgroundTaskCall(name string, args any, theme *Theme, context *ToolRender
 	title := theme.Fg("toolTitle", theme.Bold(name))
 	argsMap := toolArgs(args)
 	handle, _ := argString(argsMap, "handle")
-	handle = strings.TrimSpace(handle)
+	handle = ai.JSTrim(handle)
 	if handle == "" {
 		text.SetText(title)
 		return text
