@@ -433,7 +433,7 @@ func TestBackgroundRealShellCallStreamsToFile(t *testing.T) {
 		{API: "anthropic-messages", Provider: "anthropic", Model: "m", StopReason: ai.StopToolUse,
 			Content: ai.ContentList{ai.ToolCall{
 				ID: "call-bg", Name: "bash",
-				Arguments: []byte(`{"command":"seq 1 300; sleep 5; echo FINISHED-MARKER"}`),
+				Arguments: []byte(`{"command":"seq 1 300; sleep 0.4; echo FINISHED-MARKER"}`),
 			}}},
 		{API: "anthropic-messages", Provider: "anthropic", Model: "m", StopReason: ai.StopStop,
 			Content: ai.ContentList{ai.TextContent{Text: "I have a handle."}}},
@@ -454,7 +454,7 @@ func TestBackgroundRealShellCallStreamsToFile(t *testing.T) {
 		Cwd: dir, Sessions: manager, StreamFn: streamFn, ConvertToLlm: ConvertToLlm,
 		Model:                &ai.Model{ID: "m", API: ai.APIAnthropicMessages, Provider: "anthropic", ContextWindow: 100000},
 		Tools:                []agent.AgentTool{bashTool},
-		BackgroundToolCalls:  func() time.Duration { return 2 * time.Second },
+		BackgroundToolCalls:  func() time.Duration { return 100 * time.Millisecond },
 		BackgroundOutputPath: backgroundTestOutputPath(t),
 	})
 	if err != nil {
@@ -489,7 +489,7 @@ func TestBackgroundRealShellCallStreamsToFile(t *testing.T) {
 		if len(early) > 0 {
 			break
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 	}
 	if len(early) == 0 {
 		t.Fatal("the output file was empty while the shell ran, so the handle points at nothing")
@@ -503,7 +503,7 @@ func TestBackgroundRealShellCallStreamsToFile(t *testing.T) {
 		if final, err := os.ReadFile(path); err == nil && strings.Contains(string(final), "FINISHED-MARKER") {
 			return
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
 	final, _ := os.ReadFile(path)
 	t.Fatalf("the finished output never reached the file:\n%s", final)

@@ -114,49 +114,58 @@ func TestMatchGlobDeepBraceNestingStaysLiteral(t *testing.T) {
 // so a pattern with many brace groups cannot exhaust memory. minimatch 10.x
 // ships those limits; the port expanded every combination.
 func TestExpandBracesIsBounded(t *testing.T) {
-	many := strings.Repeat("{a,b}", 20)
-	expanded := expandBraces(many)
-	if len(expanded) > 100_000 {
-		t.Fatalf("expandBraces(%d groups) produced %d results", strings.Count(many, "{"), len(expanded))
-	}
-	if len(expanded) == 0 {
-		t.Fatal("no expansions produced")
-	}
-
-	// 65,536 possible 116-byte results reach the length cap before the count
-	// cap, without repeatedly rebuilding a 4 MB accumulator for 1,500 groups.
-	long := strings.Repeat("x", 100) + strings.Repeat("{a,b}", 16)
-	expanded = expandBraces(long)
-	// Node brace-expansion retains floor(4,000,000 / 116) whole results.
-	if len(expanded) != 34_482 {
-		t.Fatalf("length-bounded expansion produced %d results, want 34482", len(expanded))
-	}
-	total := 0
-	for _, entry := range expanded {
-		total += len(entry)
-	}
-	if total > 4_000_000+len(long) {
-		t.Fatalf("expandBraces accumulated %d characters", total)
-	}
-
-	// An ordinary pattern still expands fully.
-	if got, want := expandBraces("a{b,c}d{e,f}"), []string{"abde", "abdf", "acde", "acdf"}; !slices.Equal(got, want) {
-		t.Fatalf("ordinary expansion = %v, want %v", got, want)
-	}
-
-	// EXPANSION_MAX_LENGTH counts characters, not bytes: it is JavaScript's
-	// `.length`, which is UTF-16 code units. 9000 members of 200 CJK characters
-	// are 1,800,000 units but 5,400,000 bytes, so a byte count cut the list short
-	// at 6666 results while the reference (brace-expansion 5.0.12) expands all
-	// 9000.
-	wide := strings.Repeat("\u4e2d", 200)
-	members := make([]string, 9000)
-	for index := range members {
-		members[index] = wide
-	}
-	if got := len(expandBraces("{" + strings.Join(members, ",") + "}")); got != 9000 {
-		t.Fatalf("multibyte expansion produced %d results, want 9000: the length cap counts characters", got)
-	}
+	t.Run("count cap", func(t *testing.T) {
+		t.Parallel()
+		many := strings.Repeat("{a,b}", 20)
+		expanded := expandBraces(many)
+		if len(expanded) > 100_000 {
+			t.Fatalf("expandBraces(%d groups) produced %d results", strings.Count(many, "{"), len(expanded))
+		}
+		if len(expanded) == 0 {
+			t.Fatal("no expansions produced")
+		}
+	})
+	t.Run("length cap", func(t *testing.T) {
+		t.Parallel()
+		// 65,536 possible 116-byte results reach the length cap before the count
+		// cap, without repeatedly rebuilding a 4 MB accumulator for 1,500 groups.
+		long := strings.Repeat("x", 100) + strings.Repeat("{a,b}", 16)
+		expanded := expandBraces(long)
+		// Node brace-expansion retains floor(4,000,000 / 116) whole results.
+		if len(expanded) != 34_482 {
+			t.Fatalf("length-bounded expansion produced %d results, want 34482", len(expanded))
+		}
+		total := 0
+		for _, entry := range expanded {
+			total += len(entry)
+		}
+		if total > 4_000_000+len(long) {
+			t.Fatalf("expandBraces accumulated %d characters", total)
+		}
+	})
+	t.Run("ordinary", func(t *testing.T) {
+		t.Parallel()
+		// An ordinary pattern still expands fully.
+		if got, want := expandBraces("a{b,c}d{e,f}"), []string{"abde", "abdf", "acde", "acdf"}; !slices.Equal(got, want) {
+			t.Fatalf("ordinary expansion = %v, want %v", got, want)
+		}
+	})
+	t.Run("multibyte length cap", func(t *testing.T) {
+		t.Parallel()
+		// EXPANSION_MAX_LENGTH counts characters, not bytes: it is JavaScript's
+		// `.length`, which is UTF-16 code units. 9000 members of 200 CJK characters
+		// are 1,800,000 units but 5,400,000 bytes, so a byte count cut the list short
+		// at 6666 results while the reference (brace-expansion 5.0.12) expands all
+		// 9000.
+		wide := strings.Repeat("\u4e2d", 200)
+		members := make([]string, 9000)
+		for index := range members {
+			members[index] = wide
+		}
+		if got := len(expandBraces("{" + strings.Join(members, ",") + "}")); got != 9000 {
+			t.Fatalf("multibyte expansion produced %d results, want 9000: the length cap counts characters", got)
+		}
+	})
 }
 
 // TestMatchGlobEscapedBraces covers brace-expansion's escapes: a backslash

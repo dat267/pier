@@ -286,6 +286,11 @@ func sessionFileTimestamp(timestamp string) string {
 	return strings.NewReplacer(":", "-", ".", "-").Replace(timestamp)
 }
 
+// sessionOpenSizeStatHook is the second stat OpenSession performs on an empty
+// session file. Tests replace it to delete the file between the existence
+// check and the size check.
+var sessionOpenSizeStatHook = os.Stat
+
 // OpenSession loads a session file (SessionManager.open).
 func OpenSession(path string, sessionDir string, cwdOverride string) (*SessionManager, error) {
 	resolvedPath := ResolvePath(path, "", PathInputOptions{})
@@ -354,7 +359,7 @@ func OpenSession(path string, sessionDir string, cwdOverride string) (*SessionMa
 
 	if PathExists(resolvedPath) {
 		if len(entries) == 0 {
-			info, err := os.Stat(resolvedPath)
+			info, err := sessionOpenSizeStatHook(resolvedPath)
 			if err != nil {
 				// Upstream's statSync throws when the file vanished between the
 				// existence check and this size check.

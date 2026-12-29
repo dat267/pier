@@ -76,6 +76,7 @@ func TestTimingsStartupFlag(t *testing.T) {
 	}
 	for _, value := range []string{"", "1"} {
 		t.Run("PI_TIMING="+value, func(t *testing.T) {
+			t.Parallel()
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			command := exec.CommandContext(ctx, binary, "-test.run=^TestTimingsStartupFlag$")

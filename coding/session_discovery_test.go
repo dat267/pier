@@ -4,8 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -483,36 +481,20 @@ func TestOpenSessionSurvivesAFileDeletedWhileOpening(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var stop atomic.Bool
-	var writer sync.WaitGroup
-	writer.Go(func() {
-		for !stop.Load() {
-			_ = os.Remove(path)
-			_ = os.WriteFile(path, nil, 0o600)
+	// Delete the file at the exact second stat, after the existence check saw
+	// it. The old code ignored that error and dereferenced a nil FileInfo.
+	previous := sessionOpenSizeStatHook
+	t.Cleanup(func() { sessionOpenSizeStatHook = previous })
+	sessionOpenSizeStatHook = func(name string) (os.FileInfo, error) {
+		if name == path {
+			_ = os.Remove(name)
 		}
-	})
-
-	var panics atomic.Int64
-	for range 20000 {
-		func() {
-			defer func() {
-				if recovered := recover(); recovered != nil {
-					panics.Add(1)
-				}
-			}()
-			// Either outcome is valid while another goroutine removes the file:
-			// a fresh manager for the empty file, or the vanished-file error.
-			_, _ = OpenSession(path, "", "")
-		}()
-		if panics.Load() > 0 {
-			break
-		}
+		return previous(name)
 	}
-	stop.Store(true)
-	writer.Wait()
-	if panics.Load() > 0 {
-		t.Fatal("opening a session file deleted mid-open panicked")
+	if _, err := OpenSession(path, "", ""); err == nil {
+		t.Fatal("a session file deleted between the existence and size checks opened without error")
 	}
+	sessionOpenSizeStatHook = previous
 
 	// Controls: a stable empty file opens as a new session; stable invalid
 	// content is rejected.

@@ -22,6 +22,7 @@ import (
 func TestPromptQueuedAsARunEndsIsNotStranded(t *testing.T) {
 	for _, behavior := range []string{"followUp", "steer"} {
 		t.Run(behavior, func(t *testing.T) {
+			t.Parallel()
 			session := newJitteredSession(t)
 			defer session.Dispose()
 

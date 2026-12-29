@@ -79,6 +79,7 @@ func TestCacheWarmerCallbackFailuresAreBestEffort(t *testing.T) {
 	}
 	for _, mode := range []string{"control", "decision-warm", "decision-stop", "stream", "notification"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
 			command := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCacheWarmerCallbackFailuresAreBestEffort$", "-test.timeout=10s")

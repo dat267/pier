@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
+	"regexp/syntax"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -109,9 +111,26 @@ func TestNormalizePattern(t *testing.T) {
 // The units are also checked against node's own \s, which is the authority for
 // ECMAScript WhiteSpace + LineTerminator; the 25 entries match it exactly.
 func TestJavaScriptWhitespaceSetAgreement(t *testing.T) {
-	re, err := regexp.Compile("[" + jsSpaceRunes + "]")
+	if _, err := regexp.Compile("[" + jsSpaceRunes + "]"); err != nil {
+		t.Fatalf("jsSpaceRunes does not parse as a class: %v", err)
+	}
+	// Inspect the compiled class ranges directly instead of matching every
+	// Unicode code point through regexp: the parsed ranges are the exact set.
+	parsed, err := syntax.Parse("["+jsSpaceRunes+"]", syntax.Perl)
 	if err != nil {
 		t.Fatalf("jsSpaceRunes does not parse as a class: %v", err)
+	}
+	if parsed.Op != syntax.OpCharClass {
+		t.Fatalf("jsSpaceRunes parsed as %v, want a character class", parsed.Op)
+	}
+	var inClass []rune
+	for i := 0; i+1 < len(parsed.Rune); i += 2 {
+		for r := parsed.Rune[i]; r <= parsed.Rune[i+1]; r++ {
+			inClass = append(inClass, r)
+		}
+	}
+	if !slices.Equal(inClass, jsSpaceUnits) {
+		t.Fatalf("jsSpaceRunes and jsSpaceUnits disagree: class %v, units %v", inClass, jsSpaceUnits)
 	}
 	units := make(map[rune]bool, len(jsSpaceUnits))
 	for _, unit := range jsSpaceUnits {
@@ -119,21 +138,6 @@ func TestJavaScriptWhitespaceSetAgreement(t *testing.T) {
 	}
 	if len(units) != len(jsSpaceUnits) {
 		t.Fatalf("jsSpaceUnits has %d entries but %d distinct", len(jsSpaceUnits), len(units))
-	}
-	var mismatches []rune
-	for r := rune(0); r <= 0x10ffff; r++ {
-		if r >= 0xd800 && r <= 0xdfff {
-			continue
-		}
-		if inClass := re.MatchString(string(r)); inClass != units[r] {
-			mismatches = append(mismatches, r)
-			if len(mismatches) > 8 {
-				break
-			}
-		}
-	}
-	if len(mismatches) > 0 {
-		t.Fatalf("jsSpaceRunes and jsSpaceUnits disagree at %v", mismatches)
 	}
 	// The documented 25 code points, from node: \s over every code point.
 	want := []rune{

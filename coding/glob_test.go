@@ -165,34 +165,32 @@ func TestMatchGlobAgainstMinimatch(t *testing.T) {
 // the range matches. Pier expanded every sequence and stopped at the 100,000
 // expansion cap, so `{1..200000}` silently matched nothing past 100000. D849.
 func TestMatchGlobLargeBraceRangeBeyondTheExpansionCap(t *testing.T) {
-	for _, value := range []string{"1", "99999", "100000", "100001", "150000", "200000"} {
-		if !MatchGlob("{1..200000}", value, false) {
-			t.Errorf("MatchGlob(%q, %q) = false, want true (the reference tests the range, not an expansion)", "{1..200000}", value)
-		}
+	cases := []struct {
+		pattern, value string
+		want           bool
+	}{
+		{"{1..200000}", "1", true},
+		{"{1..200000}", "99999", true},
+		{"{1..200000}", "100000", true},
+		{"{1..200000}", "100001", true},
+		{"{1..200000}", "150000", true},
+		{"{1..200000}", "200000", true},
+		{"{1..200000}", "0", false},
+		{"{1..200000}", "200001", false},
+		{"{1..200000}", "000150000", false},
+		{"{200000..1}", "150000", true},
+		{"{-100000..100000}", "-50000", true},
+		{"foo/{1..200000}", "foo/150000", true},
+		{"foo/bar/{1..200000}", "foo/bar/150000", true},
+		{"{a,b}/{1..200000}", "b/150000", true},
 	}
-	// Outside the range is still rejected.
-	for _, value := range []string{"0", "200001", "000150000"} {
-		if MatchGlob("{1..200000}", value, false) {
-			t.Errorf("MatchGlob(%q, %q) = true, want false", "{1..200000}", value)
-		}
-	}
-	// A descending large range and a negative one behave the same way.
-	if !MatchGlob("{200000..1}", "150000", false) {
-		t.Error("descending range must match 150000")
-	}
-	if !MatchGlob("{-100000..100000}", "-50000", false) {
-		t.Error("negative range must match -50000")
-	}
-	// A deferred range in one path segment still matches beside literal and
-	// brace-expanded segments.
-	for _, tc := range []struct{ pattern, value string }{
-		{"foo/{1..200000}", "foo/150000"},
-		{"foo/bar/{1..200000}", "foo/bar/150000"},
-		{"{a,b}/{1..200000}", "b/150000"},
-	} {
-		if !MatchGlob(tc.pattern, tc.value, false) {
-			t.Errorf("MatchGlob(%q, %q) = false, want true", tc.pattern, tc.value)
-		}
+	for _, tc := range cases {
+		t.Run(tc.pattern+"="+tc.value, func(t *testing.T) {
+			t.Parallel()
+			if got := MatchGlob(tc.pattern, tc.value, false); got != tc.want {
+				t.Errorf("MatchGlob(%q, %q) = %v, want %v", tc.pattern, tc.value, got, tc.want)
+			}
+		})
 	}
 }
 
@@ -218,9 +216,12 @@ func TestMatchGlobLargeBraceRangeCombinesWithBracesAndGlobMagic(t *testing.T) {
 		{"foo/{1..200000}{a,b}", "foo/150000b", true},
 		{"{1..200000}", "200001", false},
 	} {
-		if got := MatchGlob(testCase.pattern, testCase.value, true); got != testCase.want {
-			t.Errorf("MatchGlob(%q, %q) = %v, want %v", testCase.pattern, testCase.value, got, testCase.want)
-		}
+		t.Run(testCase.pattern+"="+testCase.value, func(t *testing.T) {
+			t.Parallel()
+			if got := MatchGlob(testCase.pattern, testCase.value, true); got != testCase.want {
+				t.Errorf("MatchGlob(%q, %q) = %v, want %v", testCase.pattern, testCase.value, got, testCase.want)
+			}
+		})
 	}
 }
 
