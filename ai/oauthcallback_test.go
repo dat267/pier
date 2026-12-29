@@ -9,8 +9,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -279,22 +281,32 @@ func TestOAuthCallbackServerDropsAStalledConnection(t *testing.T) {
 	}
 }
 
+// oauthTestPortSeq varies the candidate port between tests in one process.
+var oauthTestPortSeq atomic.Uint64
+
 // useFreeOAuthCallbackPort gives one test its own loopback port through
 // PI_OAUTH_CALLBACK_PORT. The isolated gate runs each test in its own process,
 // several at a time, and the providers' fixed port (1455, shared by the Codex and
 // ChatGPT flows) cannot be bound twice: without an override those processes open
-// the port, take each other's callbacks and fail as if the flow had hung.
+// the port, take each other's callbacks and fail as if the flow had hung. The
+// candidate comes from the PID instead of an ephemeral port, so two concurrent
+// isolated processes do not race to receive the same just-closed port.
 func useFreeOAuthCallbackPort(t *testing.T) {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("find a free callback port: %v", err)
+	base := int64(os.Getpid())*97 + int64(oauthTestPortSeq.Add(1))*7919
+	for attempt := int64(0); attempt < 200; attempt++ {
+		port := int(10000 + (base+attempt*997)%20000)
+		listener, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
+		if err != nil {
+			continue
+		}
+		if err := listener.Close(); err != nil {
+			t.Fatalf("release the callback port: %v", err)
+		}
+		t.Setenv("PI_OAUTH_CALLBACK_PORT", strconv.Itoa(port))
+		return
 	}
-	port := listener.Addr().(*net.TCPAddr).Port
-	if err := listener.Close(); err != nil {
-		t.Fatalf("release the callback port: %v", err)
-	}
-	t.Setenv("PI_OAUTH_CALLBACK_PORT", strconv.Itoa(port))
+	t.Fatal("find a free callback port")
 }
 
 // The override changes both the bound port and the advertised redirect URI, which
