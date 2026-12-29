@@ -186,6 +186,18 @@ func TestGoogleAIUltraRefreshKeepsTheWorkingNonce(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.12.0 (145f6b3a1) auth/oauth/google-ai-ultra.ts
+// describeTokenError trims with String.prototype.trim: a trailing U+FEFF is
+// removed while a trailing U+0085 is kept.
+func TestGoogleAIUltraTokenErrorTrimsLikeJavaScript(t *testing.T) {
+	body := googleAIUltraTokenResponse{ErrorDescription: "bad\u0085\uFEFF"}
+	got := describeGoogleAIUltraTokenError("Google sign-in failed", 400, body)
+	want := "Google sign-in failed: 400  bad\u0085"
+	if got != want {
+		t.Fatalf("described error = %q, want %q", got, want)
+	}
+}
+
 func TestGoogleAIUltraRefreshAsksToSignInAgain(t *testing.T) {
 	for _, code := range []string{"invalid_grant", "unauthorized_client"} {
 		t.Run(code, func(t *testing.T) {

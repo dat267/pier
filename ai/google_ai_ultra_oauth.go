@@ -314,7 +314,7 @@ func refreshGoogleAIUltra(ctx context.Context, client GoogleAIUltraClient, crede
 }
 
 func describeGoogleAIUltraTokenError(prefix string, status int, body googleAIUltraTokenResponse) string {
-	return strings.TrimSpace(fmt.Sprintf("%s: %d %s %s", prefix, status, body.Error, body.ErrorDescription))
+	return JSTrim(fmt.Sprintf("%s: %d %s %s", prefix, status, body.Error, body.ErrorDescription))
 }
 
 // googleAIUltraAccessExpiry is when the access token really expires; pi
