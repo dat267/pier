@@ -326,7 +326,7 @@ func readClipboardFilePathsWith(ctx context.Context, goos string, getenv func(st
 
 func containsURIList(data []byte) bool {
 	for line := range strings.SplitSeq(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
-		if strings.TrimSpace(line) == "text/uri-list" {
+		if ai.JSTrim(line) == "text/uri-list" {
 			return true
 		}
 	}
@@ -336,7 +336,7 @@ func containsURIList(data []byte) bool {
 func parsePathLines(data []byte) []string {
 	var paths []string
 	for line := range strings.SplitSeq(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
-		if trimmed := strings.TrimSpace(line); trimmed != "" {
+		if trimmed := ai.JSTrim(line); trimmed != "" {
 			paths = append(paths, trimmed)
 		}
 	}
@@ -348,7 +348,7 @@ func parsePathLines(data []byte) []string {
 func parseURIList(data []byte) []string {
 	var paths []string
 	for line := range strings.SplitSeq(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
-		trimmed := strings.TrimSpace(line)
+		trimmed := ai.JSTrim(line)
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue
 		}

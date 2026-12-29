@@ -440,6 +440,21 @@ func TestParseURIListUsesThePackageFileURLRules(t *testing.T) {
 	}
 }
 
+// Path and URI clipboard lines trim with JavaScript String.prototype.trim like
+// the rest of clipboard-image.ts: a leading U+FEFF is removed, a leading U+0085
+// is kept.
+func TestClipboardPathListTrimLikeJavaScript(t *testing.T) {
+	if !containsURIList([]byte("\uFEFFtext/uri-list")) {
+		t.Fatal("BOM-prefixed text/uri-list target was not recognized")
+	}
+	if got, want := parsePathLines([]byte("\uFEFF/tmp/a\r\n\u0085/tmp/b")), []string{"/tmp/a", "\u0085/tmp/b"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("parsePathLines = %q, want %q", got, want)
+	}
+	if got, want := parseURIList([]byte("\uFEFFfile:///tmp/a.png\r\n\u0085file:///tmp/b.png")), []string{"/tmp/a.png", "\u0085file:///tmp/b.png"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("parseURIList = %q, want %q", got, want)
+	}
+}
+
 // Reference: pi v1.10.0 23b38e60d utils/clipboard-image.ts baseMimeType trims
 // with JavaScript String.trim and lowercases with String.toLowerCase. Go's
 // strings.TrimSpace and strings.ToLower disagree on BOM, NEL and U+0130.
