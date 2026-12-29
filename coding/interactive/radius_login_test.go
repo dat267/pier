@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -107,12 +108,7 @@ func TestRadiusLoginOffersMcpConfiguration(t *testing.T) {
 			waitForCondition(t, func() bool {
 				app.offloopGroup.FlushAll()
 				app.ui.RenderNow(true)
-				for _, status := range statuses {
-					if status == wantStatus {
-						return true
-					}
-				}
-				return false
+				return slices.Contains(statuses, wantStatus)
 			})
 			data, err := os.ReadFile(mcpPath)
 			if err != nil {
