@@ -467,6 +467,35 @@ func TestBashTimeoutAfterTheShellExited(t *testing.T) {
 	}
 }
 
+// Reference: pi v1.12.0 (145f6b3a1) core/tools/bash.ts #11613 starts the
+// shell's clock before the setup after spawn() and schedules the timeout with
+// the remaining timeout, so slow setup cannot push the deadline past it.
+func TestBashTimeoutDelayStartsAtSpawn(t *testing.T) {
+	requirePosixShell(t)
+	previousHook := shellSpawnSetupHook
+	previousTimer := shellTimeoutAfterFunc
+	t.Cleanup(func() {
+		shellSpawnSetupHook = previousHook
+		shellTimeoutAfterFunc = previousTimer
+	})
+	shellSpawnSetupHook = func(pid int) {
+		time.Sleep(120 * time.Millisecond)
+		previousHook(pid)
+	}
+	var captured time.Duration
+	shellTimeoutAfterFunc = func(delay time.Duration, _ func()) *time.Timer {
+		captured = delay
+		return time.AfterFunc(time.Hour, func() {})
+	}
+	tool := CreateBashTool(t.TempDir(), nil)
+	if _, err := tool.Execute(context.Background(), "c", json.RawMessage(`{"command":"exit 0","timeout":1}`), nil); err != nil {
+		t.Fatal(err)
+	}
+	if captured > 970*time.Millisecond || captured < 500*time.Millisecond {
+		t.Fatalf("timeout delay = %v, want about 1s minus the 120ms setup", captured)
+	}
+}
+
 // D407: a call that names no timeout still ends, after the default one, with
 // the output so far and a note that names the default. pi v1.5.0
 // core/tools/bash.ts sets no timer when timeout is undefined.

@@ -781,7 +781,7 @@ func CreateShellTool(cwd string, config ShellToolConfig, options *BashToolOption
 			}
 			startedAt := time.Now()
 			pgid := cmd.Process.Pid
-			trackShellChild(pgid)
+			shellSpawnSetupHook(pgid)
 			defer untrackShellChild(pgid)
 			// The guard owns the tree's kill handle: a Windows job object, the
 			// process group identity on unix (D178).
@@ -835,7 +835,7 @@ func CreateShellTool(cwd string, config ShellToolConfig, options *BashToolOption
 			// D407: a call without a timeout gets the default one, so a hung
 			// command hands control back to the agent instead of blocking the turn
 			// until the user aborts it. Upstream has no default.
-			timed := time.AfterFunc(timeoutDur, func() {
+			timed := shellTimeoutAfterFunc(max(0, timeoutDur-time.Since(startedAt)), func() {
 				shellExitMu.Lock()
 				shellExitBeforeDeadline = shellExitedAt
 				shellExitMu.Unlock()
@@ -1051,6 +1051,13 @@ func prependAgentBinDir(env []string) []string {
 // defaultBashTimeoutSeconds is the timeout of a shell call that names none
 // (D407). A variable so tests can shorten it.
 var defaultBashTimeoutSeconds = 600.0
+
+// shellSpawnSetupHook runs after spawn and before wait setup; tests slow it to
+// pin the timeout clock start (upstream trackDetachedChildPid).
+var shellSpawnSetupHook = trackShellChild
+
+// shellTimeoutAfterFunc is time.AfterFunc; tests capture the computed delay.
+var shellTimeoutAfterFunc = time.AfterFunc
 
 // bashTimeoutMessage is upstream's `Command timed out after ${timeoutSecs}
 // seconds`, where timeoutSecs is String(timeout) carried through the
