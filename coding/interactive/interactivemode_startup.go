@@ -263,7 +263,7 @@ func runTmuxShow(option string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	return strings.TrimSpace(string(output)), true
+	return ai.JSTrim(string(output)), true
 }
 
 // GetChangelogForDisplay returns the new changelog markdown, recording the

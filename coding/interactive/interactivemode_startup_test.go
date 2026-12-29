@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -54,6 +55,25 @@ func newStartupTestWiring(t *testing.T) (*StartupWiring, *coding.SettingsManager
 		LoadedResources: &tui.Container{},
 	}
 	return wiring, settings
+}
+
+// Reference: pi v1.12.0 (145f6b3a1) interactive-mode.ts checkTmuxKeyboardSetup
+// trims tmux stdout with String.prototype.trim: a leading U+FEFF is removed and
+// a trailing U+0085 is kept.
+func TestRunTmuxShowTrimsLikeJavaScript(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a POSIX shell stub")
+	}
+	dir := t.TempDir()
+	script := "#!/bin/sh\nprintf '\\357\\273\\277on\\302\\205'\n"
+	if err := os.WriteFile(filepath.Join(dir, "tmux"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	got, ok := runTmuxShow("extended-keys")
+	if !ok || got != "on\u0085" {
+		t.Fatalf("runTmuxShow = %q, %v; want on\\u0085", got, ok)
+	}
 }
 
 // TestStartupUserInput covers the submission channel: buffered delivery,
