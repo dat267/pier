@@ -161,6 +161,7 @@ func TestOpenAICodexAuthorizationFlow(t *testing.T) {
 }
 
 func TestLoginOpenAICodexUsesInteractionAgentName(t *testing.T) {
+	useFreeOAuthCallbackPort(t)
 	var authURL string
 	_, err := LoginOpenAICodex(&AuthInteraction{
 		AgentName: "ExampleApp",
@@ -515,12 +516,7 @@ func withCodexURLs(t *testing.T, base string, run func()) {
 // Matches pinned pi/packages/ai/src/auth/oauth/callback-server.ts, which aborts
 // the concurrent manual prompt when a browser callback wins.
 func TestLoginOpenAICodexCallbackUnblocksManualPrompt(t *testing.T) {
-	host := oauthCallbackHost()
-	listener, err := net.Listen("tcp", fmt.Sprintf("%s:%d", host, OpenAICodexCallbackPort))
-	if err != nil {
-		t.Skipf("port %d is not free: %v", OpenAICodexCallbackPort, err)
-	}
-	listener.Close()
+	useFreeOAuthCallbackPort(t)
 
 	tokenServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		_, _ = fmt.Fprintf(writer, `{"access_token":%q,"refresh_token":"refresh","expires_in":3600}`,
@@ -562,7 +558,7 @@ func TestLoginOpenAICodexCallbackUnblocksManualPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	callbackURL := fmt.Sprintf("http://localhost:%d/auth/callback?code=browser-code&state=%s",
-		OpenAICodexCallbackPort, url.QueryEscape(loginURL.Query().Get("state")))
+		oauthCallbackPort(OpenAICodexCallbackPort), url.QueryEscape(loginURL.Query().Get("state")))
 	response, err := http.Get(callbackURL)
 	if err != nil {
 		t.Fatal(err)
@@ -725,6 +721,7 @@ func TestOpenAICodexCallbackServerCloseUnblocksWait(t *testing.T) {
 // manual prompt never settles: both the callback wait and the manual read
 // race ctx.Done, as the ChatGPT flow now does (H17).
 func TestLoginOpenAICodexCancelReleasesWait(t *testing.T) {
+	useFreeOAuthCallbackPort(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	entered := make(chan struct{})
 	release := make(chan struct{})

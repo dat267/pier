@@ -317,6 +317,7 @@ func TestOpenAIChatGPTOAuthToAuthRejectsNilCredential(t *testing.T) {
 // manual prompt never returns: the callback wait races the context, as the
 // Anthropic flow's WaitForCode(manualCtx) does.
 func TestLoginOpenAIChatGPTCancelReleasesWait(t *testing.T) {
+	useFreeOAuthCallbackPort(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	entered := make(chan struct{})
 	release := make(chan struct{})
