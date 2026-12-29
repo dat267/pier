@@ -294,7 +294,7 @@ var oauthTestPortSeq atomic.Uint64
 func useFreeOAuthCallbackPort(t *testing.T) {
 	t.Helper()
 	base := int64(os.Getpid())*97 + int64(oauthTestPortSeq.Add(1))*7919
-	for attempt := int64(0); attempt < 200; attempt++ {
+	for attempt := range int64(200) {
 		port := int(10000 + (base+attempt*997)%20000)
 		listener, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
 		if err != nil {

@@ -247,8 +247,7 @@ func TestEditorAutocompleteSerializesProviderRequests(t *testing.T) {
 
 	close(provider.releaseFirst)
 	waitForAutocompleteProvider(t, host, provider.secondStarted)
-	host.waitPost(t)
-	host.drain()
+	waitForAutocompletePrefix(t, host, editor, "@m")
 }
 
 // waitForAutocompletePrefix drains posted callbacks until the editor shows the
