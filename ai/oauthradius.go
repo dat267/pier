@@ -670,11 +670,12 @@ func loginRadiusWithBrowser(interaction *AuthInteraction, gateway, authorization
 
 // RadiusDeviceAuthorization is one device authorization response.
 type RadiusDeviceAuthorization struct {
-	DeviceCode      string
-	UserCode        string
-	VerificationURI string
-	ExpiresIn       int
-	IntervalSeconds *float64
+	DeviceCode              string
+	UserCode                string
+	VerificationURI         string
+	VerificationURIComplete string
+	ExpiresIn               int
+	IntervalSeconds         *float64
 }
 
 // RequestRadiusDeviceAuthorization starts the device authorization.
@@ -713,9 +714,11 @@ func requestRadiusDeviceAuthorization(ctx context.Context, gateway, product stri
 	if !ok {
 		return nil, errors.New("Untrusted verification_uri in Radius OAuth device authorization response")
 	}
+	verificationURIComplete, _ := trustedHTTPURL(payload["verification_uri_complete"])
 	device := &RadiusDeviceAuthorization{
 		DeviceCode: deviceCode, UserCode: userCode,
-		VerificationURI: verificationURI, ExpiresIn: jsnum.ToInt(expiresIn),
+		VerificationURI: verificationURI, VerificationURIComplete: verificationURIComplete,
+		ExpiresIn: jsnum.ToInt(expiresIn),
 	}
 	if interval, ok := payload["interval"].(float64); ok {
 		device.IntervalSeconds = &interval
@@ -743,7 +746,8 @@ func loginRadiusWithDeviceCode(interaction *AuthInteraction, gateway, product st
 	if interaction.Notify != nil {
 		event := AuthEvent{
 			Type: AuthEventDeviceCode, UserCode: device.UserCode,
-			VerificationURI: device.VerificationURI, ExpiresSeconds: device.ExpiresIn,
+			VerificationURI: device.VerificationURI, VerificationURIComplete: device.VerificationURIComplete,
+			ExpiresSeconds: device.ExpiresIn,
 		}
 		if device.IntervalSeconds != nil {
 			event.IntervalSeconds = *device.IntervalSeconds

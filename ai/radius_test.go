@@ -651,7 +651,7 @@ func TestRadiusDeviceCodeLogin(t *testing.T) {
 			if form.Get("client_id") != RadiusOAuthClientID || form.Get("scope") != RadiusOAuthScope {
 				t.Errorf("form = %v", form)
 			}
-			_, _ = writer.Write([]byte(`{"device_code":"dev","user_code":"CODE","verification_uri":"https://gw.example/device","expires_in":600,"interval":1}`))
+			_, _ = writer.Write([]byte(`{"device_code":"dev","user_code":"CODE","verification_uri":"https://gw.example/device","verification_uri_complete":"https://gw.example/device?code=CODE","expires_in":600,"interval":1}`))
 		case "/v1/oauth/token":
 			polls++
 			if polls == 1 {
@@ -678,7 +678,8 @@ func TestRadiusDeviceCodeLogin(t *testing.T) {
 		t.Fatalf("credential = %+v", credential)
 	}
 	if len(notified) != 1 || notified[0].Type != AuthEventDeviceCode || notified[0].UserCode != "CODE" ||
-		notified[0].VerificationURI != "https://gw.example/device" || notified[0].IntervalSeconds != 1 {
+		notified[0].VerificationURI != "https://gw.example/device" ||
+		notified[0].VerificationURIComplete != "https://gw.example/device?code=CODE" || notified[0].IntervalSeconds != 1 {
 		t.Fatalf("notified = %+v", notified)
 	}
 
@@ -787,15 +788,26 @@ func TestRadiusOAuthRejectsUntrustedURLs(t *testing.T) {
 		case "/v1/oauth":
 			_, _ = writer.Write([]byte(`{"authorizationEndpoint":"http://auth.example/authorize"}`))
 		case "/v1/oauth/device":
-			_, _ = writer.Write([]byte(`{"device_code":"device","user_code":"user","verification_uri":"http://auth.example/device","expires_in":600}`))
+			_, _ = writer.Write([]byte(`{"device_code":"device","user_code":"user","verification_uri":"http://auth.example/device","verification_uri_complete":"http://auth.example/device?code=user","expires_in":600}`))
 		}
 	}))
 	defer accepting.Close()
 	if discovery, err := LoadRadiusOAuthDiscovery(context.Background(), accepting.URL); err != nil || discovery.AuthorizationEndpoint != "http://auth.example/authorize" {
 		t.Fatalf("http endpoint = %+v err = %v", discovery, err)
 	}
-	if device, err := RequestRadiusDeviceAuthorization(context.Background(), accepting.URL); err != nil || device.VerificationURI != "http://auth.example/device" {
+	if device, err := RequestRadiusDeviceAuthorization(context.Background(), accepting.URL); err != nil ||
+		device.VerificationURI != "http://auth.example/device" ||
+		device.VerificationURIComplete != "http://auth.example/device?code=user" {
 		t.Fatalf("http verification = %+v err = %v", device, err)
+	}
+	untrustedComplete := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"device_code":"device","user_code":"user","verification_uri":"https://auth.example/device","verification_uri_complete":"javascript:alert(2)","expires_in":600}`))
+	}))
+	defer untrustedComplete.Close()
+	if device, err := RequestRadiusDeviceAuthorization(context.Background(), untrustedComplete.URL); err != nil ||
+		device.VerificationURI != "https://auth.example/device" || device.VerificationURIComplete != "" {
+		t.Fatalf("untrusted complete uri = %+v err = %v, want it omitted", device, err)
 	}
 }
 
