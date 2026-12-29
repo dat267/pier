@@ -10,19 +10,22 @@ env:
   # deadlock helper used to test the SIGQUIT stack parser.
   GOTRACEBACK: all
 
-# Gates are split across jobs to keep wall clock short. The race suite and the
-# isolated tests are each split into two package shards balanced by top-level
-# test count (scripts/ci_shard.sh); the checks job keeps the static gates and
-# golden fixtures, stress runs the concurrent packages shuffled on one and four
-# CPUs, and cross builds the six targets in two groups of three because a
-# seven-target matrix lost jobs to runner acquisition before. Rolling native
-# and race build caches keep recompilation from repeating on every push: checks
-# saves the native cache and stress saves the race cache, both keyed by commit
-# with the previous commit restored as fallback. Measured on run 50718629182
-# before these changes: 5m07s wall clock, with test 3m41s/3m25s, stress 3m27s,
-# checks 2m08s, isolated 1m46s/2m59s and cross 5m02s. Run 51297387635 after:
-# 3m17s wall clock, with test 3m06s/2m06s, stress 3m16s, checks 1m16s,
-# isolated 1m46s/2m16s and cross 2m25s/1m54s.
+# Gates are split across jobs to keep wall clock short. The race suite uses
+# four package shards balanced by measured runtime (scripts/ci_shard.sh race);
+# the isolated tests use two shards balanced by top-level test count; stress
+# runs the concurrent packages shuffled on one CPU and four in separate jobs so
+# the CPU settings execute in parallel; the checks job keeps the static gates
+# and golden fixtures; cross builds the six targets in two groups of three
+# because a seven-target matrix lost jobs to runner acquisition before. Rolling
+# native and race build caches keep recompilation from repeating on every push:
+# checks saves the native cache and the stress job saves the race cache, both
+# keyed by commit with the previous commit restored as fallback. Measured on run
+# 50718629182 before sharding: 5m07s wall clock, with test 3m41s/3m25s, stress
+# 3m27s, checks 2m08s, isolated 1m46s/2m59s and cross 5m02s. Run 51297387635
+# after sharding and caching: 3m17s wall clock; run 52518369738 before the
+# runtime-weighted shards and split stress: 5m48s, with test steps 4m44s/1m35s,
+# stress job 4m04s, checks 1m48s, isolated jobs 2m23s/2m15s and cross jobs
+# 2m29s/1m44s.
 jobs:
   checks:
     runs-on: ubuntu-24.04
@@ -118,7 +121,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1]
+        shard: [0, 1, 2, 3]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -143,11 +146,15 @@ jobs:
         # Run every test twice under the race detector. The timeout is a hang
         # guard, not a performance budget; measure suite duration separately.
         run: |
-          selected=$(scripts/ci_shard.sh ${{ matrix.shard }} 2)
+          selected=$(scripts/ci_shard.sh ${{ matrix.shard }} 4 race)
           readarray -t packages <<<"$selected"
           go test -race -count=2 -timeout 300s "${packages[@]}"
 
   stress:
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: [1, 4]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -169,16 +176,16 @@ jobs:
 
       # The packages with the most shared state again, shuffled, on one CPU and
       # on four: GOMAXPROCS=1 starves goroutines the way a busy machine does,
-      # and shuffling catches a test that depends on another's leftovers. With
-      # -cpu=1,4 and -count=1 each test runs once per GOMAXPROCS setting; the
+      # and shuffling catches a test that depends on another's leftovers. The
+      # two CPU settings run as parallel jobs so each gets its own runner; the
       # test job already runs every test twice under the race detector.
       - name: race stress
         env:
           PIER_TEST_BIN: ${{ github.workspace }}/pier
-        run: go test -race -count=1 -cpu=1,4 -shuffle=on -timeout 900s ./agent ./coding ./coding/interactive ./mcp
+        run: go test -race -count=1 -cpu=${{ matrix.cpu }} -shuffle=on -timeout 900s ./agent ./coding ./coding/interactive ./mcp
 
       - name: save race build cache
-        if: success() && steps.go-build-cache.outputs.cache-hit != 'true'
+        if: success() && matrix.cpu == 4 && steps.go-build-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/go-build
