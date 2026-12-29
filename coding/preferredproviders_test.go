@@ -34,7 +34,7 @@ func TestComparePreferredProvidersIsSafeForConcurrentUse(t *testing.T) {
 	for range 4 {
 		wg.Go(func() {
 			for range 200 {
-				if ComparePreferredProviders("a", "Ålborg", "b", "zeta") >= 0 {
+				if ComparePreferredProviders("a", "Ålborg", "b", "zeta") >= 0 || CompareRootCollation("Ålborg", "zeta") >= 0 {
 					t.Error("Ålborg must sort before zeta")
 					return
 				}
